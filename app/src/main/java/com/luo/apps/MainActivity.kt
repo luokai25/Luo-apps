@@ -287,7 +287,7 @@ private fun LuoHome(
     }
 
     selected?.let { app ->
-        AppDetailSheet(app = app, updateMessage = updateMessage, onClose = { selected = null }, onLaunch = {
+        AppDetailSheet(app = app, updateMessage = updateMessage, onClose = { selected = null }, onSwitch = { selected = it }, onLaunch = {
             selected = null
             onOpen(app)
         }, selectedMedia = selectedMedia, onCheckUpdates = onCheckUpdates)
@@ -375,6 +375,7 @@ private fun AppDetailSheet(
     app: LuoApp,
     updateMessage: String?,
     onClose: () -> Unit,
+    onSwitch: (LuoApp) -> Unit,
     onLaunch: () -> Unit,
     selectedMedia: Uri?,
     onCheckUpdates: () -> Unit
@@ -504,6 +505,24 @@ private fun AppDetailSheet(
                     }
                 }
                 Spacer(Modifier.height(18.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    shape = RoundedCornerShape(22.dp),
+                    color = Color(0x332D3541),
+                    border = BorderStroke(1.dp, Line)
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 9.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        LuoApp.entries.forEach { destination ->
+                            Column(
+                                modifier = Modifier.weight(1f).clip(RoundedCornerShape(13.dp)).clickable { onSwitch(destination) }.padding(vertical = 5.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Icon(destination.icon, contentDescription = destination.title, tint = if (destination == app) Silver else Muted, modifier = Modifier.size(20.dp))
+                                Text(destination.title.removePrefix("Luo "), color = if (destination == app) Silver else Muted, fontSize = 8.sp, maxLines = 1)
+                            }
+                        }
+                    }
+                }
                 Text("LUO'S CREATIONS", color = Muted, fontSize = 9.sp, letterSpacing = 3.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp))
             }
         }
@@ -521,8 +540,8 @@ private fun WorkspaceButton(label: String, icon: ImageVector, onClick: () -> Uni
 }
 
 @Composable
-private fun SettingsRow(title: String, description: String, icon: ImageVector, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun SettingsRow(title: String, description: String, icon: ImageVector, onClick: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable { onClick() } else Modifier).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Surface(shape = RoundedCornerShape(13.dp), color = Glass, modifier = Modifier.size(42.dp)) {
             Box(contentAlignment = Alignment.Center) { Icon(icon, null, tint = Silver) }
         }
@@ -530,6 +549,6 @@ private fun SettingsRow(title: String, description: String, icon: ImageVector, o
             Text(title, color = Silver, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Text(description, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp))
         }
-        Icon(Icons.Rounded.ChevronRight, null, tint = Muted)
+        if (onClick != null) Icon(Icons.Rounded.ChevronRight, null, tint = Muted)
     }
 }
