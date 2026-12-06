@@ -691,7 +691,15 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                             }
                         }
                     },
-                    confirmButton = { TextButton(onClick = { showQueueDialog = false }) { Text("Done") } }
+                    confirmButton = { TextButton(onClick = { showQueueDialog = false }) { Text("Done") } },
+                    dismissButton = {
+                        TextButton(onClick = {
+                            queueUris = emptyList()
+                            queueCustomized = true
+                            musicPrefs.edit().putString("queue_uris", "[]").putBoolean("queue_customized", true).apply()
+                            showQueueDialog = false
+                        }, enabled = queueTracks.isNotEmpty()) { Text("Clear queue") }
+                    }
                 )
             }
             if (showCreatePlaylist) {
