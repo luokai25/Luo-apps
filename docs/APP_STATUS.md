@@ -195,6 +195,7 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - Vault imports are now integrated into Luo Camera (captured photo and video), Gallery (multi-select media), Files (selected documents) and Notes (encrypt a private text copy).
 - Handoffs preserve the source item: the Vault stores an encrypted copy and never silently deletes the original.
 - When an app password is configured, direct Vault launches and cross-app handoffs route through the existing password/biometric lock even if the global all-app lock switch is off.
+- Vault and Password Vault re-authenticate when the user returns from the background. The Vault temporarily suppresses this re-authentication for Android's document picker round trips so import/export results are not lost.
 - The AppLock target router explicitly recognizes VaultActivity and forwards the approved import payload after successful authentication.
 - The current Vault still does not provide portable recovery-key export, independent biometric-per-session controls, or encrypted note editing in place.
 - Large-file stress testing, key invalidation recovery UX, security review and Android-version/device matrix validation remain required.
@@ -232,7 +233,7 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - Password Vault is integrated inside Luo Vault (not another launcher icon). Service title metadata is indexed locally; usernames, passwords, website URLs and private notes are stored in authenticated AES-256-GCM encrypted records.
 - Credential records can be added, opened, edited and permanently deleted. Password reveal is opt-in in the detail view.
 - Username/password clipboard copies are cleared after 30 seconds when the copied value is still the current clipboard item. This is best-effort; Android and other apps can retain clipboard content.
-- Password manager and Vault activities set FLAG_SECURE. Password metadata is excluded from Android backup and device transfer; encrypted record files are in no-backup app-private storage.
+- Password manager and Vault activities set FLAG_SECURE and re-authenticate after returning from the background when a Luo password is configured. Password metadata is excluded from Android backup and device transfer; encrypted record files are in no-backup app-private storage.
 - Secure file sharing decrypts to an app-private temporary cache file only after GCM authentication succeeds, shares it with a read-granted FileProvider URI, and schedules local cleanup after 15 minutes. Recipients can still copy or retain the shared content; this is not end-to-end encrypted messaging or a remote wipe.
 - Temporary shared plaintext is cleaned on next Vault start when older than one hour if the scheduled cleanup did not run.
 - Portable recovery is still not implemented. The Android Keystore key is device-bound; key loss can make the encrypted file and password stores unrecoverable.
