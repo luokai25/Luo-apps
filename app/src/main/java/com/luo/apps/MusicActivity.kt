@@ -101,6 +101,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
     var pendingPlaylistTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var playlistSeedTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var newPlaylistName by remember { mutableStateOf("") }
+    var playlistNameError by remember { mutableStateOf<String?>(null) }
     var savedTrackUri by remember { mutableStateOf(musicPrefs.getString("last_track_uri", null)) }
     var savedPositionMs by remember { mutableIntStateOf(musicPrefs.getInt("last_position_ms", 0).coerceAtLeast(0)) }
     var lastPersistedPositionMs by remember { mutableIntStateOf(savedPositionMs) }
@@ -626,6 +627,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                     dismissButton = {
                         TextButton(onClick = {
                             newPlaylistName = ""
+                            playlistNameError = null
                             playlistSeedTrack = pendingPlaylistTrack
                             pendingPlaylistTrack = null
                             showCreatePlaylist = true
@@ -694,28 +696,38 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
             }
             if (showCreatePlaylist) {
                 AlertDialog(
-                    onDismissRequest = { showCreatePlaylist = false; playlistSeedTrack = null },
+                    onDismissRequest = { showCreatePlaylist = false; playlistSeedTrack = null; playlistNameError = null },
                     title = { Text("Create playlist") },
-                    text = { OutlinedTextField(value = newPlaylistName, onValueChange = { newPlaylistName = it.take(32) }, singleLine = true, label = { Text("Playlist name") }) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedTextField(value = newPlaylistName, onValueChange = { newPlaylistName = it.take(32); playlistNameError = null }, singleLine = true, label = { Text("Playlist name") }, isError = playlistNameError != null)
+                            playlistNameError?.let { Text(it, color = Color(0xFFFFB4AB), fontSize = 11.sp) }
+                        }
+                    },
                     confirmButton = {
                         TextButton(onClick = {
                             val name = newPlaylistName.trim()
-                            if (name.isNotEmpty() && (tracks.isNotEmpty() || playlistSeedTrack != null)) {
-                                val selectedTrack = playlistSeedTrack
-                                val initialUris = if (selectedTrack != null) listOf(selectedTrack.uri.toString())
-                                    else tracks.map { it.uri.toString() }
-                                playlists = playlists + (name to initialUris)
-                                playlistSeedTrack = null
-                                val root = org.json.JSONObject()
-                                playlists.forEach { (playlistName, uris) -> root.put(playlistName, org.json.JSONArray().apply { uris.forEach { put(it) } }) }
-                                musicPrefs.edit().putString("playlists_json", root.toString()).apply()
-                                activePlaylist = name
-                                favoritesOnly = false
+                            when {
+                                name.isEmpty() -> playlistNameError = "Enter a playlist name."
+                                playlists.containsKey(name) -> playlistNameError = "A playlist with this name already exists."
+                                tracks.isEmpty() && playlistSeedTrack == null -> playlistNameError = "No tracks are available yet."
+                                else -> {
+                                    val selectedTrack = playlistSeedTrack
+                                    val initialUris = if (selectedTrack != null) listOf(selectedTrack.uri.toString())
+                                        else tracks.map { it.uri.toString() }
+                                    playlists = playlists + (name to initialUris)
+                                    playlistSeedTrack = null
+                                    val root = org.json.JSONObject()
+                                    playlists.forEach { (playlistName, uris) -> root.put(playlistName, org.json.JSONArray().apply { uris.forEach { put(it) } }) }
+                                    musicPrefs.edit().putString("playlists_json", root.toString()).apply()
+                                    activePlaylist = name
+                                    favoritesOnly = false
+                                    showCreatePlaylist = false
+                                }
                             }
-                            showCreatePlaylist = false
                         }) { Text("Create") }
                     },
-                    dismissButton = { TextButton(onClick = { showCreatePlaylist = false; playlistSeedTrack = null }) { Text("Cancel") } }
+                    dismissButton = { TextButton(onClick = { showCreatePlaylist = false; playlistSeedTrack = null; playlistNameError = null }) { Text("Cancel") } }
                 )
             }
         }
