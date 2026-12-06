@@ -242,6 +242,9 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
             next.prepareAsync()
         }.onFailure {
             error = it.localizedMessage ?: "Unable to open this track."
+            runCatching { player?.release() }
+            player = null
+            abandonAudioFocus()
             playing = false
             prepared = false
         }
