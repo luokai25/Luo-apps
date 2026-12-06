@@ -126,12 +126,12 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                     else { playing = false; position = duration }
                 }
             }
-            next.setOnErrorListener { _, _, _ ->
+            next.setOnErrorListener { failedPlayer, _, _ ->
                 error = "This audio file could not be played."
                 playing = false
                 prepared = false
-                runCatching { media.release() }
-                if (player === media) player = null
+                runCatching { failedPlayer.release() }
+                if (player === failedPlayer) player = null
                 true
             }
             next.prepareAsync()
