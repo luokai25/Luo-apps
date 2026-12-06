@@ -117,8 +117,8 @@ private fun LuoNetworkScreen(onBack: () -> Unit, snapshot: () -> DeviceSnapshot)
     var previousRx by remember { mutableLongStateOf(-1L) }
     var previousTx by remember { mutableLongStateOf(-1L) }
     var previousSampleAt by remember { mutableLongStateOf(0L) }
-    var downSpeed by remember { mutableLongStateOf(0L) }
-    var upSpeed by remember { mutableLongStateOf(0L) }
+    var downSpeed by remember { mutableLongStateOf(-1L) }
+    var upSpeed by remember { mutableLongStateOf(-1L) }
     var refreshing by remember { mutableStateOf(false) }
     var lastUpdated by remember { mutableStateOf("Waiting for first reading…") }
 
@@ -132,12 +132,18 @@ private fun LuoNetworkScreen(onBack: () -> Unit, snapshot: () -> DeviceSnapshot)
             }
             val now = SystemClock.elapsedRealtime()
             val elapsed = if (previousSampleAt > 0L) (now - previousSampleAt).coerceAtLeast(1L) else 0L
-            downSpeed = if (elapsed > 0L && previousRx >= 0L && next.down >= previousRx) {
-                (((next.down - previousRx).toDouble() * 1000.0) / elapsed).coerceIn(0.0, Long.MAX_VALUE.toDouble()).toLong()
-            } else 0L
-            upSpeed = if (elapsed > 0L && previousTx >= 0L && next.up >= previousTx) {
-                (((next.up - previousTx).toDouble() * 1000.0) / elapsed).coerceIn(0.0, Long.MAX_VALUE.toDouble()).toLong()
-            } else 0L
+            downSpeed = when {
+                next.down < 0L -> -1L
+                elapsed <= 0L || previousRx < 0L -> -1L
+                next.down < previousRx -> 0L
+                else -> (((next.down - previousRx).toDouble() * 1000.0) / elapsed).coerceIn(0.0, Long.MAX_VALUE.toDouble()).toLong()
+            }
+            upSpeed = when {
+                next.up < 0L -> -1L
+                elapsed <= 0L || previousTx < 0L -> -1L
+                next.up < previousTx -> 0L
+                else -> (((next.up - previousTx).toDouble() * 1000.0) / elapsed).coerceIn(0.0, Long.MAX_VALUE.toDouble()).toLong()
+            }
             previousRx = next.down
             previousTx = next.up
             previousSampleAt = now
