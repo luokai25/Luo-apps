@@ -116,6 +116,7 @@ class AppLockActivity : FragmentActivity() {
             "NetworkActivity" -> NetworkActivity::class.java
             "LuoAiActivity" -> LuoAiActivity::class.java
             "VaultActivity" -> VaultActivity::class.java
+            "PasswordVaultActivity" -> PasswordVaultActivity::class.java
             else -> null
         }
         if (target != null) {
