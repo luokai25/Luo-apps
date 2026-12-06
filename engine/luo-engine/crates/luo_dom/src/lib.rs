@@ -1,6 +1,6 @@
-//! Minimal, dependency-free DOM foundation for Luo Engine.
+//! DOM tree and limited fragment parser for Luo Engine.
 //!
-//! This is a deliberately limited fragment parser, not an HTML5 parser.
+//! This crate is an experimental foundation, not an HTML5 implementation.
 //! It must not be used to render untrusted production web content.
 
 pub mod tokenizer;
@@ -51,20 +51,30 @@ impl Node {
             Self::Text(_) => None,
         }
     }
+
+    pub fn attribute(&self, name: &str) -> Option<&str> {
+        match self {
+            Self::Element { attributes, .. } => attributes
+                .iter()
+                .find(|(attribute_name, _)| attribute_name == name)
+                .map(|(_, value)| value.as_str()),
+            Self::Document { .. } | Self::Text(_) => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ParseError {
-    MalformedTag,
-    UnexpectedClosingTag,
+    Tokenize(TokenizeError),
+    UnexpectedClosingTag(String),
     UnclosedElement(String),
 }
 
 impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::MalformedTag => write!(f, "malformed tag"),
-            Self::UnexpectedClosingTag => write!(f, "unexpected closing tag"),
+            Self::Tokenize(error) => write!(f, "tokenization failed: {error}"),
+            Self::UnexpectedClosingTag(tag) => write!(f, "unexpected closing tag: {tag}"),
             Self::UnclosedElement(tag) => write!(f, "unclosed element: {tag}"),
         }
     }
@@ -72,124 +82,86 @@ impl fmt::Display for ParseError {
 
 impl std::error::Error for ParseError {}
 
-/// Parses a tiny HTML-like fragment subset.
+impl From<TokenizeError> for ParseError {
+    fn from(error: TokenizeError) -> Self {
+        Self::Tokenize(error)
+    }
+}
+
+/// Parses the supported HTML-like fragment subset using the tokenizer.
 ///
-/// Supported: basic start/end tags, simple attributes, text, comments, and
-/// HTML void elements. Unsupported: entities, doctypes, raw-text elements,
-/// namespaces, full HTML error recovery, and the standard tree-construction
-/// algorithm. Closing tags must match the current open element.
+/// Comments and doctypes are currently discarded. Closing tags must match
+/// the most recently opened non-void element. This strict stack behavior is
+/// intentionally simpler than the HTML Living Standard tree builder.
 pub fn parse_fragment(input: &str) -> Result<Node, ParseError> {
+    let tokens = tokenize(input)?;
     let mut stack = vec![Node::Document { children: Vec::new() }];
-    let mut cursor = 0;
 
-    while cursor < input.len() {
-        let rest = &input[cursor..];
-
-        if rest.starts_with("<!--") {
-            match rest.find("-->") {
-                Some(end) => cursor += end + 3,
-                None => break,
+    for token in tokens {
+        match token {
+            Token::Text(value) => {
+                append_child(
+                    stack.last_mut().expect("document root is always present"),
+                    Node::Text(value),
+                );
             }
-            continue;
-        }
-
-        if rest.starts_with("</") {
-            let end = rest.find('>').ok_or(ParseError::MalformedTag)?;
-            let name = rest[2..end].trim().to_ascii_lowercase();
-            if stack.len() == 1 {
-                return Err(ParseError::UnexpectedClosingTag);
-            }
-            let is_match = matches!(
-                stack.last(),
-                Some(Node::Element { tag, .. }) if tag == &name
-            );
-            if !is_match {
-                return Err(ParseError::UnexpectedClosingTag);
-            }
-            let completed = stack.pop().ok_or(ParseError::UnexpectedClosingTag)?;
-            append_child(stack.last_mut().ok_or(ParseError::MalformedTag)?, completed);
-            cursor += end + 1;
-            continue;
-        }
-
-        if rest.starts_with('<') {
-            let end = rest.find('>').ok_or(ParseError::MalformedTag)?;
-            let inside = rest[1..end].trim();
-            let self_closing = inside.ends_with('/');
-            let body = inside.strip_suffix('/').unwrap_or(inside).trim();
-            let (tag, attributes) = parse_start_tag(body)?;
-            let element = Node::Element {
-                tag: tag.clone(),
+            Token::Comment(_) | Token::Doctype(_) => {}
+            Token::StartTag {
+                name,
                 attributes,
-                children: Vec::new(),
-            };
-            if self_closing || is_void(&tag) {
-                append_child(stack.last_mut().ok_or(ParseError::MalformedTag)?, element);
-            } else {
-                stack.push(element);
+                self_closing,
+            } => {
+                let element = Node::Element {
+                    tag: name.clone(),
+                    attributes,
+                    children: Vec::new(),
+                };
+                if self_closing || is_void(&name) {
+                    append_child(
+                        stack.last_mut().expect("document root is always present"),
+                        element,
+                    );
+                } else {
+                    stack.push(element);
+                }
             }
-            cursor += end + 1;
-            continue;
+            Token::EndTag { name } => {
+                if stack.len() == 1 {
+                    return Err(ParseError::UnexpectedClosingTag(name));
+                }
+                let matches_open = matches!(
+                    stack.last(),
+                    Some(Node::Element { tag, .. }) if tag == &name
+                );
+                if !matches_open {
+                    return Err(ParseError::UnexpectedClosingTag(name));
+                }
+                let completed = stack.pop().expect("non-root element was checked");
+                append_child(
+                    stack.last_mut().expect("document root is always present"),
+                    completed,
+                );
+            }
         }
-
-        let next = rest.find('<').unwrap_or(rest.len());
-        if next == 0 {
-            return Err(ParseError::MalformedTag);
-        }
-        append_child(
-            stack.last_mut().ok_or(ParseError::MalformedTag)?,
-            Node::Text(rest[..next].to_string()),
-        );
-        cursor += next;
     }
 
     while stack.len() > 1 {
-        let node = stack.pop().ok_or(ParseError::MalformedTag)?;
+        let node = stack.pop().expect("non-root element was checked");
         let tag = match &node {
             Node::Element { tag, .. } => tag.clone(),
-            _ => return Err(ParseError::MalformedTag),
+            Node::Document { .. } | Node::Text(_) => unreachable!("only elements are pushed"),
         };
-        if !is_void(&tag) {
-            return Err(ParseError::UnclosedElement(tag));
-        }
-        append_child(stack.last_mut().ok_or(ParseError::MalformedTag)?, node);
+        return Err(ParseError::UnclosedElement(tag));
     }
 
-    stack.pop().ok_or(ParseError::MalformedTag)
+    Ok(stack.pop().expect("document root is always present"))
 }
 
 fn append_child(parent: &mut Node, child: Node) {
     match parent {
         Node::Document { children } | Node::Element { children, .. } => children.push(child),
-        Node::Text(_) => {}
+        Node::Text(_) => unreachable!("text nodes cannot contain children"),
     }
-}
-
-fn parse_start_tag(input: &str) -> Result<(String, Vec<(String, String)>), ParseError> {
-    let mut parts = input.splitn(2, char::is_whitespace);
-    let tag = parts.next().unwrap_or("").to_ascii_lowercase();
-    if tag.is_empty() || !tag.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-') {
-        return Err(ParseError::MalformedTag);
-    }
-    let mut attributes = Vec::new();
-    let mut rest = parts.next().unwrap_or("").trim();
-    while !rest.is_empty() {
-        let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-        let token = &rest[..end];
-        rest = rest[end..].trim();
-        if token.is_empty() {
-            continue;
-        }
-        let (name, value) = match token.split_once('=') {
-            Some((name, value)) => (
-                name.to_ascii_lowercase(),
-                value.trim_matches(|ch| ch == '"' || ch == '\'').to_string(),
-            ),
-            None => (token.to_ascii_lowercase(), String::new()),
-        };
-        attributes.push((name, value));
-    }
-    Ok((tag, attributes))
 }
 
 fn is_void(tag: &str) -> bool {
@@ -205,7 +177,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_nested_elements_and_text() {
+    fn parses_nested_elements_and_text_through_tokenizer() {
         let document = parse_fragment("<main><h1>Luo</h1><p>Engine</p></main>").unwrap();
         assert_eq!(document.text_content(), "LuoEngine");
         assert!(document.find_first("h1").is_some());
@@ -216,17 +188,23 @@ mod tests {
         let document =
             parse_fragment(r#"<img src="logo.png"><p class=lead>Ready</p>"#).unwrap();
         let image = document.find_first("img").unwrap();
-        assert!(matches!(
-            image,
-            Node::Element { attributes, .. }
-                if attributes.contains(&("src".into(), "logo.png".into()))
-        ));
+        assert_eq!(image.attribute("src"), Some("logo.png"));
         assert_eq!(document.text_content(), "Ready");
     }
 
     #[test]
-    fn skips_comments() {
-        let document = parse_fragment("A<!-- ignored -->B").unwrap();
+    fn retains_slashes_inside_unquoted_attribute_values() {
+        let document =
+            parse_fragment("<a href=https://example.test/path>link</a>").unwrap();
+        assert_eq!(
+            document.find_first("a").unwrap().attribute("href"),
+            Some("https://example.test/path")
+        );
+    }
+
+    #[test]
+    fn ignores_comments_and_doctypes() {
+        let document = parse_fragment("<!doctype html>A<!-- ignored -->B").unwrap();
         assert_eq!(document.text_content(), "AB");
     }
 
@@ -234,7 +212,7 @@ mod tests {
     fn rejects_mismatched_closing_tags() {
         assert_eq!(
             parse_fragment("<div></span>"),
-            Err(ParseError::UnexpectedClosingTag)
+            Err(ParseError::UnexpectedClosingTag("span".into()))
         );
     }
 
@@ -250,5 +228,13 @@ mod tests {
     fn preserves_utf8_text() {
         let document = parse_fragment("<p>مرحبا Luo</p>").unwrap();
         assert_eq!(document.text_content(), "مرحبا Luo");
+    }
+
+    #[test]
+    fn rejects_unterminated_comments() {
+        assert!(matches!(
+            parse_fragment("<!-- unfinished"),
+            Err(ParseError::Tokenize(TokenizeError::UnterminatedComment))
+        ));
     }
 }

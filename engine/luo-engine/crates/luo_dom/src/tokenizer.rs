@@ -140,15 +140,21 @@ struct ParsedStartTag {
 }
 
 fn parse_start_tag(raw: &str) -> Result<ParsedStartTag, TokenizeError> {
+    let raw = raw.trim();
+    let (raw, self_closing) = if raw.ends_with('/')
+        && (raw.len() == 1 || raw.as_bytes()[raw.len() - 2].is_ascii_whitespace())
+    {
+        (&raw[..raw.len() - 1], true)
+    } else {
+        (raw, false)
+    };
+
     let bytes = raw.as_bytes();
     let mut cursor = 0;
-
     skip_spaces(bytes, &mut cursor);
+
     let name_start = cursor;
-    while cursor < bytes.len()
-        && !bytes[cursor].is_ascii_whitespace()
-        
-    {
+    while cursor < bytes.len() && !bytes[cursor].is_ascii_whitespace() {
         cursor += 1;
     }
     let name = raw[name_start..cursor].to_ascii_lowercase();
@@ -157,27 +163,16 @@ fn parse_start_tag(raw: &str) -> Result<ParsedStartTag, TokenizeError> {
     }
 
     let mut attributes = Vec::new();
-    let mut self_closing = false;
-
     while cursor < bytes.len() {
         skip_spaces(bytes, &mut cursor);
         if cursor >= bytes.len() {
-            break;
-        }
-        if bytes[cursor] == b'/' {
-            self_closing = true;
-            cursor += 1;
-            skip_spaces(bytes, &mut cursor);
-            if cursor != bytes.len() {
-                return Err(TokenizeError::MalformedTag);
-            }
             break;
         }
 
         let attr_start = cursor;
         while cursor < bytes.len()
             && !bytes[cursor].is_ascii_whitespace()
-            && !matches!(bytes[cursor], b'=' | b'/')
+            && bytes[cursor] != b'='
         {
             cursor += 1;
         }
@@ -207,10 +202,7 @@ fn parse_start_tag(raw: &str) -> Result<ParsedStartTag, TokenizeError> {
                 value
             } else {
                 let value_start = cursor;
-                while cursor < bytes.len()
-                    && !bytes[cursor].is_ascii_whitespace()
-                    && bytes[cursor] != b'/'
-                {
+                while cursor < bytes.len() && !bytes[cursor].is_ascii_whitespace() {
                     cursor += 1;
                 }
                 raw[value_start..cursor].to_string()
@@ -267,6 +259,30 @@ mod tests {
     }
 
     #[test]
+    fn keeps_slashes_inside_unquoted_values() {
+        assert_eq!(
+            tokenize("<a href=https://example.test/path>ok</a>").unwrap()[0],
+            Token::StartTag {
+                name: "a".into(),
+                attributes: vec![("href".into(), "https://example.test/path".into())],
+                self_closing: false,
+            }
+        );
+    }
+
+    #[test]
+    fn recognizes_self_closing_tag_without_attributes() {
+        assert_eq!(
+            tokenize("<br/>").unwrap(),
+            vec![Token::StartTag {
+                name: "br".into(),
+                attributes: Vec::new(),
+                self_closing: true,
+            }]
+        );
+    }
+
+    #[test]
     fn tokenizes_comments_and_doctypes() {
         let tokens = tokenize("<!DOCTYPE html><!-- note -->").unwrap();
         assert_eq!(
@@ -287,7 +303,7 @@ mod tests {
     }
 
     #[test]
-    fn recognizes_self_closing_tags() {
+    fn recognizes_self_closing_tags_with_space() {
         assert_eq!(
             tokenize("<img src=x />").unwrap(),
             vec![Token::StartTag {
