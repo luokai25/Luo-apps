@@ -155,7 +155,6 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
             put(MediaStore.Images.Media.DISPLAY_NAME, "Luo-" + System.currentTimeMillis() + ".jpg")
             put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
             put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Luo Apps")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) put(MediaStore.Images.Media.IS_PENDING, 1)
         }
         val output = ImageCapture.OutputFileOptions.Builder(context.contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values).build()
         useCapture.takePicture(output, executor, object : ImageCapture.OnImageSavedCallback {
@@ -290,9 +289,17 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         ) { Box(contentAlignment = Alignment.Center) { Text(if (factor == 1f) "1×" else factor.toString() + "×", color = if (zoom == factor) CamBg else CamText, fontSize = 12.sp) } }
                     }
                 }
+                val supportedExposure = camera?.cameraInfo?.exposureState?.exposureCompensationRange
+                val evMinimum = supportedExposure?.lower?.toFloat() ?: -3f
+                val evMaximum = supportedExposure?.upper?.toFloat() ?: 3f
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("EV", color = CamMuted, fontSize = 10.sp)
-                    Slider(value = exposure.toFloat(), onValueChange = { exposure = it.toInt() }, valueRange = -3f..3f, modifier = Modifier.weight(1f))
+                    Slider(
+                        value = exposure.toFloat().coerceIn(evMinimum, evMaximum),
+                        onValueChange = { exposure = it.toInt() },
+                        valueRange = evMinimum..evMaximum,
+                        modifier = Modifier.weight(1f)
+                    )
                     Text(if (exposure > 0) "+" + exposure else exposure.toString(), color = CamText, fontSize = 11.sp)
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
