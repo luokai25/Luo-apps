@@ -178,7 +178,7 @@ private class NotesStore(context: Context) : SQLiteOpenHelper(context, "luo_note
 
 private fun exportFileName(note: LuoNote, extension: String): String {
     val base = note.title.trim().ifBlank { "Luo Note" }
-        .replace(Regex("[\\\\/:*?\\"<>|]"), "_")
+        .filterNot { it == '/' || it == '\\' || it == ':' || it == '*' || it == '?' || it == '"' || it == '<' || it == '>' || it == '|' }
         .take(70)
     return "$base.$extension"
 }
