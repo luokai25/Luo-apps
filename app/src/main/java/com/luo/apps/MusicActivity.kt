@@ -113,7 +113,6 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
     val latestRepeatMode by rememberUpdatedState(repeatMode)
     val latestQueueUris by rememberUpdatedState(queueUris)
     val latestQueueCustomized by rememberUpdatedState(queueCustomized)
-    val latestShuffle by rememberUpdatedState(shuffleEnabled)
     val latestActivePlaylist by rememberUpdatedState(activePlaylist)
     val latestPlaylists by rememberUpdatedState(playlists)
     val latestFavoritesOnly by rememberUpdatedState(favoritesOnly)
@@ -207,7 +206,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
         musicPrefs.edit().putStringSet("favorite_uris", updated.toMutableSet()).apply()
     }
 
-    fun playTrack(track: MusicTrack, resumeAtMs: Int = 0) {
+    fun playTrack(track: MusicTrack, resumeAtMs: Int = 0, preferredQueueUris: List<String>? = null) {
         val controller = player
         if (controller == null) {
             error = "Music player is still starting. Please try again."
@@ -227,7 +226,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
             error = null
             val available = latestTracks.associateBy { it.uri.toString() }.toMutableMap()
             available[track.uri.toString()] = track
-            val scopedUris = when {
+            val scopedUris = preferredQueueUris ?: when {
                 latestActivePlaylist != null -> latestPlaylists[latestActivePlaylist].orEmpty()
                 latestFavoritesOnly -> latestTracks.filter { it.uri.toString() in latestFavoriteUris }.map { it.uri.toString() }
                 latestQueueCustomized -> latestQueueUris
@@ -248,7 +247,8 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                 2 -> Player.REPEAT_MODE_ONE
                 else -> Player.REPEAT_MODE_OFF
             }
-            controller.shuffleModeEnabled = latestShuffle
+            // Queue order is authoritative; shuffle is applied to the queue itself.
+            controller.shuffleModeEnabled = false
             controller.setMediaItems(mediaItems, selectedIndex, resumeAtMs.coerceAtLeast(0).toLong())
             controller.prepare()
             controller.play()
@@ -258,6 +258,30 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
             prepared = false
             loading = false
         }
+    }
+
+    fun syncPlaybackQueue(requestedUris: List<String>) {
+        val controller = player ?: return
+        val wasPlaying = controller.isPlaying
+        val currentUri = controller.currentMediaItem?.mediaId ?: currentTrack?.uri?.toString()
+        val available = latestTracks.associateBy { it.uri.toString() }.toMutableMap()
+        currentTrack?.let { available[it.uri.toString()] = it }
+        val orderedUris = requestedUris.distinct().toMutableList()
+        if (currentUri != null && currentUri !in orderedUris) orderedUris.add(0, currentUri)
+        val queue = orderedUris.mapNotNull { available[it] }
+        if (queue.isEmpty()) return
+        val selectedIndex = queue.indexOfFirst { it.uri.toString() == currentUri }.coerceAtLeast(0)
+        val mediaItems = queue.map { item ->
+            MediaItem.Builder().setMediaId(item.uri.toString()).setUri(item.uri)
+                .setMediaMetadata(MediaMetadata.Builder().setTitle(item.title).setArtist(item.artist).setAlbumTitle(item.album).build()).build()
+        }
+        val resumePosition = controller.currentPosition.coerceAtLeast(0L)
+        runCatching {
+            controller.shuffleModeEnabled = false
+            controller.setMediaItems(mediaItems, selectedIndex, resumePosition)
+            controller.prepare()
+            if (wasPlaying) controller.play() else controller.pause()
+        }.onFailure { error = it.localizedMessage ?: "Unable to update the playback queue." }
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -286,14 +310,30 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
             (deviceTracks + importedTracks).distinctBy { it.uri.toString() }
         }
         tracks = loadedTracks
-        if (currentTrack == null && savedTrackUri != null) {
-            loadedTracks.firstOrNull { it.uri.toString() == savedTrackUri }?.let { restoredTrack ->
+        val sessionUri = player?.currentMediaItem?.mediaId
+        val restoreUri = sessionUri ?: savedTrackUri
+        if (restoreUri != null) {
+            loadedTracks.firstOrNull { it.uri.toString() == restoreUri }?.let { restoredTrack ->
                 currentTrack = restoredTrack
-                duration = restoredTrack.durationMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                position = savedPositionMs.coerceIn(0, duration.coerceAtLeast(0))
+                duration = (player?.duration?.takeIf { it > 0L } ?: restoredTrack.durationMs)
+                    .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                position = (player?.currentPosition?.takeIf { it > 0L } ?: savedPositionMs.toLong())
+                    .coerceIn(0L, duration.toLong()).toInt()
+                savedTrackUri = restoredTrack.uri.toString()
             }
         }
         loading = false
+    }
+
+    LaunchedEffect(player, tracks) {
+        val activeUri = player?.currentMediaItem?.mediaId ?: return@LaunchedEffect
+        val restoredTrack = tracks.firstOrNull { it.uri.toString() == activeUri } ?: return@LaunchedEffect
+        currentTrack = restoredTrack
+        savedTrackUri = activeUri
+        duration = player?.duration?.coerceAtLeast(0L)?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt()
+            ?: restoredTrack.durationMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        position = player?.currentPosition?.coerceAtLeast(0L)?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt() ?: 0
+        musicPrefs.edit().putString("last_track_uri", activeUri).apply()
     }
 
     LaunchedEffect(playing, prepared) {
@@ -412,7 +452,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                                         queueCustomized = true
                                         musicPrefs.edit().putString("queue_uris", musicStringListJson(queueUris))
                                             .putBoolean("queue_customized", true).apply()
-                                        playTrack(item)
+                                        playTrack(item, preferredQueueUris = chosen)
                                     }.padding(horizontal = 12.dp, vertical = 11.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -477,9 +517,8 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                         IconButton(onClick = {
                             val enabled = !shuffleEnabled
                             shuffleEnabled = enabled
-                            player?.shuffleModeEnabled = enabled
                             val currentUri = currentTrack?.uri?.toString()
-                            val existing = (if (queueCustomized) queueUris else tracks.map { it.uri.toString() })
+                            val existing = scopedQueueUris
                                 .filter { uri -> tracks.any { it.uri.toString() == uri } }.distinct()
                             val currentFirst = currentUri?.takeIf { it in existing }
                             val remaining = existing.filterNot { it == currentFirst }
@@ -489,6 +528,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                             musicPrefs.edit().putBoolean("shuffle_enabled", enabled)
                                 .putString("queue_uris", musicStringListJson(queueUris))
                                 .putBoolean("queue_customized", true).apply()
+                            syncPlaybackQueue(queueUris)
                         }) {
                             Icon(Icons.Rounded.Shuffle, "Toggle shuffle", tint = if (shuffleEnabled) MusicSilver else MusicMuted)
                         }
@@ -731,6 +771,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                                                 queueUris = updated.map { it.uri.toString() }
                                                 queueCustomized = true
                                                 musicPrefs.edit().putString("queue_uris", musicStringListJson(queueUris)).putBoolean("queue_customized", true).apply()
+                                                syncPlaybackQueue(queueUris)
                                             }
                                         }, enabled = index > 0) {
                                             Icon(Icons.Rounded.KeyboardArrowUp, "Move up", tint = if (index > 0) MusicSilver else MusicMuted)
@@ -742,6 +783,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                                                 queueUris = updated.map { it.uri.toString() }
                                                 queueCustomized = true
                                                 musicPrefs.edit().putString("queue_uris", musicStringListJson(queueUris)).putBoolean("queue_customized", true).apply()
+                                                syncPlaybackQueue(queueUris)
                                             }
                                         }, enabled = index < queueTracks.lastIndex) {
                                             Icon(Icons.Rounded.KeyboardArrowDown, "Move down", tint = if (index < queueTracks.lastIndex) MusicSilver else MusicMuted)
@@ -751,6 +793,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                                             queueUris = updated.map { it.uri.toString() }
                                             queueCustomized = true
                                             musicPrefs.edit().putString("queue_uris", musicStringListJson(queueUris)).putBoolean("queue_customized", true).apply()
+                                            syncPlaybackQueue(queueUris)
                                         }) {
                                             Icon(Icons.Rounded.Close, "Remove from queue", tint = MusicMuted)
                                         }
@@ -765,6 +808,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                             queueUris = emptyList()
                             queueCustomized = true
                             musicPrefs.edit().putString("queue_uris", "[]").putBoolean("queue_customized", true).apply()
+                            syncPlaybackQueue(emptyList())
                             showQueueDialog = false
                         }, enabled = queueTracks.isNotEmpty()) { Text("Clear queue") }
                     }
