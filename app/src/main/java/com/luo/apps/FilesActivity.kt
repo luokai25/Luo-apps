@@ -191,9 +191,12 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
         val folder = resolveCurrentFolder(context, rootUri, currentUri)
         if (folder != null && uris.isNotEmpty()) scope.launch {
             busy = true
-            val count = withContext(Dispatchers.IO) { uris.count { uri -> importInto(context, uri, folder) } }
+            val results = withContext(Dispatchers.IO) { uris.map { uri -> importInto(context, uri, folder) } }
+            val count = results.count { it }
+            val failed = results.size - count
             busy = false; refresh++
-            Toast.makeText(context, count.toString() + " files imported", Toast.LENGTH_SHORT).show()
+            val message = if (failed == 0) "$count files imported" else "$count imported · $failed couldn't be imported"
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -675,12 +678,38 @@ private fun findFolder(root: DocumentFile, target: Uri?): DocumentFile? {
 }
 
 private fun importInto(context: android.content.Context, uri: Uri, folder: DocumentFile): Boolean {
-    val name = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "Imported-" + System.currentTimeMillis()
-    val target = folder.createFile(context.contentResolver.getType(uri) ?: "application/octet-stream", name) ?: return false
     return runCatching {
-        context.contentResolver.openInputStream(uri)?.use { input -> context.contentResolver.openOutputStream(target.uri)?.use { output -> input.copyTo(output) } ?: error("Cannot write destination") } ?: error("Cannot read source")
-        true
-    }.getOrElse { target.delete(); false }
+        val name = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+            ?.takeIf { it.isNotBlank() } ?: "Imported-" + System.currentTimeMillis()
+        val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+        val target = folder.createFile(mime, name) ?: error("Cannot create destination")
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                context.contentResolver.openOutputStream(target.uri)?.use { output -> input.copyTo(output) }
+                    ?: error("Cannot write destination")
+            } ?: error("Cannot read source")
+            true
+        } catch (error: Throwable) {
+            target.delete()
+            throw error
+        }
+    }.getOrDefault(false)
+}
+
+private fun readZipEntryLimited(zip: java.util.zip.ZipInputStream, maxBytes: Int): ByteArray {
+    val output = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    var total = 0
+    while (true) {
+        val read = zip.read(buffer)
+        if (read < 0) break
+        if (read == 0) continue
+        total += read
+        require(total <= maxBytes) { "Office preview entry exceeds the safe size limit" }
+        output.write(buffer, 0, read)
+    }
+    return output.toByteArray()
 }
 
 private fun readOfficePreview(context: android.content.Context, file: DocumentFile, extension: String): String {
@@ -689,6 +718,7 @@ private fun readOfficePreview(context: android.content.Context, file: DocumentFi
         source.use { input ->
             java.util.zip.ZipInputStream(input).use { zip ->
                 val result = StringBuilder()
+                var totalXmlBytes = 0
                 var entry = zip.nextEntry
                 var count = 0
                 while (entry != null && count < 30 && result.length < 100000) {
@@ -699,7 +729,10 @@ private fun readOfficePreview(context: android.content.Context, file: DocumentFi
                         else -> false
                     }
                     if (wanted) {
-                        val xml = zip.readBytes().toString(Charsets.UTF_8)
+                        val xmlBytes = readZipEntryLimited(zip, 2 * 1024 * 1024)
+                        totalXmlBytes += xmlBytes.size
+                        require(totalXmlBytes <= 8 * 1024 * 1024) { "Office preview reached its safe size limit" }
+                        val xml = xmlBytes.toString(Charsets.UTF_8)
                         val regex = Regex("<(?:w:t|a:t|t|v)(?:\\s[^>]*)?>(.*?)</(?:w:t|a:t|t|v)>", setOf(RegexOption.DOT_MATCHES_ALL))
                         regex.findAll(xml).forEach { match ->
                             val value = match.groupValues[1].replace(Regex("<[^>]+>"), "")
