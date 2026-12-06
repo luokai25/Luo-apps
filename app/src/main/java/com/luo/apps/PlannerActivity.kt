@@ -1,6 +1,9 @@
 package com.luo.apps
 
 import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.content.Intent
+import android.provider.CalendarContract
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
@@ -42,25 +45,27 @@ private val PlannerBg = Color(0xFF090B10)
 private val PlannerSilver = Color(0xFFE9EDF4)
 private val PlannerMuted = Color(0xFFA3ADBA)
 
-private data class LuoTask(val id: String, val title: String, val detail: String, val due: Long, val priority: Int, val done: Boolean, val created: Long)
+private data class LuoTask(val id: String, val title: String, val detail: String, val due: Long, val priority: Int, val done: Boolean, val created: Long, val repeat: Int = 0)
 
-private class PlannerStore(context: Context) : SQLiteOpenHelper(context, "luo_planner.db", null, 1) {
+private class PlannerStore(context: Context) : SQLiteOpenHelper(context, "luo_planner.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE tasks (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL, due INTEGER NOT NULL, priority INTEGER NOT NULL, done INTEGER NOT NULL, created INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE tasks (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL, due INTEGER NOT NULL, priority INTEGER NOT NULL, done INTEGER NOT NULL, created INTEGER NOT NULL, repeat_rule INTEGER NOT NULL DEFAULT 0)")
         db.execSQL("CREATE INDEX tasks_due_idx ON tasks(done, due)")
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) db.execSQL("ALTER TABLE tasks ADD COLUMN repeat_rule INTEGER NOT NULL DEFAULT 0")
+    }
     fun save(task: LuoTask) {
         val values = ContentValues().apply {
             put("id", task.id); put("title", task.title); put("detail", task.detail); put("due", task.due)
-            put("priority", task.priority); put("done", if (task.done) 1 else 0); put("created", task.created)
+            put("priority", task.priority); put("done", if (task.done) 1 else 0); put("created", task.created); put("repeat_rule", task.repeat)
         }
         writableDatabase.insertWithOnConflict("tasks", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
     fun all(): List<LuoTask> {
         val result = mutableListOf<LuoTask>()
         readableDatabase.query("tasks", null, null, null, null, null, "done ASC, due ASC, priority DESC").use { c ->
-            while (c.moveToNext()) result += LuoTask(c.getString(0), c.getString(1), c.getString(2), c.getLong(3), c.getInt(4), c.getInt(5) == 1, c.getLong(6))
+            while (c.moveToNext()) result += LuoTask(c.getString(c.getColumnIndexOrThrow("id")), c.getString(c.getColumnIndexOrThrow("title")), c.getString(c.getColumnIndexOrThrow("detail")), c.getLong(c.getColumnIndexOrThrow("due")), c.getInt(c.getColumnIndexOrThrow("priority")), c.getInt(c.getColumnIndexOrThrow("done")) == 1, c.getLong(c.getColumnIndexOrThrow("created")), c.getInt(c.getColumnIndexOrThrow("repeat_rule")))
         }
         return result
     }
@@ -90,6 +95,7 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
     var detail by remember { mutableStateOf("") }
     var due by remember { mutableLongStateOf(dayStart(System.currentTimeMillis())) }
     var priority by remember { mutableIntStateOf(1) }
+    var repeatRule by remember { mutableIntStateOf(0) }
     var refresh by remember { mutableIntStateOf(0) }
     var pendingDelete by remember { mutableStateOf<LuoTask?>(null) }
 
@@ -157,7 +163,23 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
                     LuoGlassPanel(Modifier.fillMaxWidth(), radius = 18.dp, subtle = true) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = task.done, onCheckedChange = { checked ->
-                                scope.launch { withContext(Dispatchers.IO) { store.save(task.copy(done = checked)) }; refresh++ }
+                                scope.launch {
+                                    withContext(Dispatchers.IO) {
+                                        if (checked && task.repeat > 0) {
+                                            store.save(task.copy(done = true))
+                                            val next = Calendar.getInstance().apply {
+                                                timeInMillis = task.due
+                                                when (task.repeat) {
+                                                    1 -> add(Calendar.DAY_OF_YEAR, 1)
+                                                    2 -> add(Calendar.WEEK_OF_YEAR, 1)
+                                                    3 -> add(Calendar.MONTH, 1)
+                                                }
+                                            }.timeInMillis
+                                            store.save(task.copy(id = UUID.randomUUID().toString(), due = next, done = false, created = System.currentTimeMillis()))
+                                        } else store.save(task.copy(done = checked))
+                                    }
+                                    refresh++
+                                }
                             }, colors = CheckboxDefaults.colors(checkedColor = PlannerSilver, checkmarkColor = PlannerBg))
                             Column(Modifier.weight(1f).padding(start = 6.dp)) {
                                 Text(task.title, color = if (task.done) PlannerMuted else PlannerSilver, fontWeight = FontWeight.Medium)
