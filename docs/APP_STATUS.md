@@ -261,3 +261,12 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - Downloads are deliberately disabled in this first browser iteration rather than writing unencrypted downloads outside Vault.
 - FLAG_SECURE blocks screenshots and recent-task previews; background return requires re-authentication when a Luo password is configured.
 - This is a privacy-hardened session browser, not an anonymity network. Websites and network operators can still observe connections and IP metadata; HTTP pages are not encrypted.
+
+
+### Vault reliability hardening
+
+- Vault, Password Vault and Recovery now share one synchronized Android Keystore key provider.
+- The provider tests whether an existing AES-GCM key can still initialize encryption; if Android has invalidated it, the unusable alias is removed and a fresh local key is generated so a recovery restore can proceed.
+- Existing ciphertext encrypted under a lost/invalidated key still requires a previously created recovery backup. Creating a new device key does not decrypt old data.
+- Password Vault now includes a 24-character cryptographically random password generator that guarantees at least one uppercase, lowercase, digit and symbol character.
+- Private Browser explicitly denies geolocation in addition to disabling file access and third-party cookies.
