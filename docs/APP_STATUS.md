@@ -46,7 +46,7 @@ All work is kept on `main`.
 - Android's package installer performs the final installation with user approval
 
 ## Next development targets
-1. Finish and verify CI builds; test the APK on physical Android devices
+1. Automatic signed GitHub Releases on every main-branch push; pull requests build debug APKs only. Release publication requires the one-time persistent signing secrets documented in README.md
 2. Upgrade Gallery to a native album/timeline browser with thumbnails and video playback
 3. Expand Editor with crop, precision adjustments, richer looks, and export quality controls
 4. Build Luo Camera's own capture UI, zoom, timer, flash, and front/rear camera controls
