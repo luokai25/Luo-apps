@@ -93,7 +93,7 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
     var showCreate by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
     var detail by remember { mutableStateOf("") }
-    var due by remember { mutableLongStateOf(dayStart(System.currentTimeMillis())) }
+    var due by remember { mutableLongStateOf(dayStart(System.currentTimeMillis()) + 9 * 60 * 60 * 1000L) }
     var priority by remember { mutableIntStateOf(1) }
     var repeatRule by remember { mutableIntStateOf(0) }
     var refresh by remember { mutableIntStateOf(0) }
@@ -112,7 +112,7 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
     val filtered = tasks.filter { task ->
         when (filter) {
             "SELECTED" -> dayStart(task.due) == selectedDay
-            "TODAY" -> !task.done && task.due < tomorrow
+            "TODAY" -> !task.done && task.due >= today && task.due < tomorrow
             "UPCOMING" -> !task.done && task.due >= tomorrow
             "DONE" -> task.done
             else -> !task.done
