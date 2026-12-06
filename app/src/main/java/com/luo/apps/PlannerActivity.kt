@@ -87,6 +87,7 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
     var due by remember { mutableLongStateOf(dayStart(System.currentTimeMillis())) }
     var priority by remember { mutableIntStateOf(1) }
     var refresh by remember { mutableIntStateOf(0) }
+    var pendingDelete by remember { mutableStateOf<LuoTask?>(null) }
 
     LaunchedEffect(refresh) { tasks = withContext(Dispatchers.IO) { store.all() } }
     val today = dayStart(System.currentTimeMillis())
@@ -99,8 +100,11 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
             else -> !task.done
         }
     }
-    val completed = tasks.count { it.done }
-    val progress = if (tasks.isEmpty()) 0f else completed.toFloat() / tasks.size.toFloat()
+    val dayTasks = tasks.filter { it.due >= today && it.due < tomorrow }
+    val dayCompleted = dayTasks.count { it.done }
+    val progress = if (dayTasks.isEmpty()) 0f else dayCompleted.toFloat() / dayTasks.size.toFloat()
+    val dueToday = tasks.count { !it.done && it.due >= today && it.due < tomorrow }
+    val overdue = tasks.count { !it.done && it.due < today }
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF242D3A), PlannerBg, Color(0xFF08090C))))) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 18.dp)) {
@@ -117,12 +121,12 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("Your day, in focus", color = PlannerSilver, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
-                            Text(tasks.count { !it.done }.toString() + " tasks remaining", color = PlannerMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                            Text(tasks.count { !it.done }.toString() + " open tasks · " + overdue.toString() + " overdue", color = PlannerMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                         }
                         Text((progress * 100).toInt().toString() + "%", color = PlannerSilver, fontSize = 25.sp, fontWeight = FontWeight.Light)
                     }
                     LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(top = 15.dp).height(7.dp), color = PlannerSilver, trackColor = Color(0x33FFFFFF))
-                    Text(completed.toString() + " completed · " + tasks.count { !it.done && it.due < tomorrow }.toString() + " due today", color = PlannerMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+                    Text(dayCompleted.toString() + " of " + dayTasks.size + " scheduled today completed · " + dueToday + " still due", color = PlannerMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
                 }
             }
             Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -140,10 +144,10 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
                             Column(Modifier.weight(1f).padding(start = 6.dp)) {
                                 Text(task.title, color = if (task.done) PlannerMuted else PlannerSilver, fontWeight = FontWeight.Medium)
                                 if (task.detail.isNotBlank()) Text(task.detail, color = PlannerMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp))
-                                val dateLabel = if (task.due < tomorrow) "Today" else SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date(task.due))
+                                val dateLabel = when { task.due < today -> "Overdue · " + SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(task.due)); task.due < tomorrow -> "Today"; else -> SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date(task.due)) }
                                 Text(dateLabel + " · " + listOf("Low", "Normal", "High")[task.priority.coerceIn(0, 2)] + " priority", color = PlannerMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
                             }
-                            IconButton(onClick = { scope.launch { withContext(Dispatchers.IO) { store.delete(task.id) }; refresh++ } }) { Icon(Icons.Rounded.DeleteOutline, "Delete task", tint = PlannerMuted) }
+                            IconButton(onClick = { pendingDelete = task }) { Icon(Icons.Rounded.DeleteOutline, "Delete task", tint = PlannerMuted) }
                         }
                     }
                 }
@@ -184,6 +188,24 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
             } else Toast.makeText(context, "Add a task title first", Toast.LENGTH_SHORT).show()
         }) { Text("Save task") }
     }, dismissButton = { TextButton(onClick = { showCreate = false }) { Text("Cancel") } })
+
+    pendingDelete?.let { task ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Delete this task?") },
+            text = { Text("\u0022" + task.title + "\u0022 will be permanently removed from your planner.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDelete = null
+                    scope.launch {
+                        withContext(Dispatchers.IO) { store.delete(task.id) }
+                        refresh++
+                    }
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Keep task") } }
+        )
+    }
 }
 
 private fun dayStart(time: Long): Long = Calendar.getInstance().apply {
