@@ -943,7 +943,8 @@ private suspend fun transferDocuments(
                 (destinationId == sourceId || destinationId.startsWith(sourceId.trimEnd('/') + "/"))) {
                 error("A folder cannot be copied or moved into itself or one of its subfolders")
             }
-            copyDocumentTree(context, source, destination, 0, mutableSetOf(), createdItems)
+            val destinationNames = destination.listFiles().mapNotNull { it.name?.lowercase() }.toMutableSet()
+            copyDocumentTree(context, source, destination, 0, mutableSetOf(), createdItems, destinationNames)
             currentCoroutineContext().ensureActive()
             if (move && !source.delete()) {
                 error("Couldn't remove the original item; the copied destination was rolled back")
@@ -968,21 +969,24 @@ private suspend fun copyDocumentTree(
     destination: DocumentFile,
     depth: Int,
     visited: MutableSet<String>,
-    createdItems: MutableList<DocumentFile>
+    createdItems: MutableList<DocumentFile>,
+    destinationNames: MutableSet<String>
 ): DocumentFile {
     require(depth <= 64) { "Folder nesting is too deep to copy safely" }
     require(visited.add(source.uri.toString())) { "A folder loop was detected" }
     val sourceName = source.name?.takeIf { it.isNotBlank() } ?: "Copied item"
-    val targetName = uniqueSafeDocumentName(sourceName, destination.listFiles().mapNotNull { it.name }.toSet())
+    val targetName = uniqueSafeDocumentName(sourceName, destinationNames)
     val target = (if (source.isDirectory) destination.createDirectory(targetName)
         else destination.createFile(resolveFileMimeType(source.type, sourceName), targetName))
         ?: error("Couldn't create $targetName")
+    destinationNames += targetName.lowercase()
     createdItems += target
     try {
         if (source.isDirectory) {
+            val childDestinationNames = mutableSetOf<String>()
             for (child in source.listFiles()) {
                 currentCoroutineContext().ensureActive()
-                copyDocumentTree(context, child, target, depth + 1, visited, createdItems)
+                copyDocumentTree(context, child, target, depth + 1, visited, createdItems, childDestinationNames)
             }
         } else {
             context.contentResolver.openInputStream(source.uri)?.use { input ->
