@@ -25,6 +25,18 @@ Open this repository in Android Studio with JDK 17 and Android SDK installed, th
 The release APK must be signed with the same signing key for in-place updates to work.
 
 
+## The Luo Apps collection
+
+Luo Apps brings five purpose-built experiences together in one Android app:
+
+- **Luo Gallery** — device media library, photo/video filters, full-screen previews, video playback and shared media handoff.
+- **Luo Editor** — image looks, light/color controls, rotation, aspect-ratio crop presets, undo/redo and high-quality export.
+- **Luo Camera** — native CameraX photo and video capture, tap-to-focus, flash/torch, zoom, exposure, timer and composition grid.
+- **Luo Music** — in-app local audio playback with seek, pause/resume and skip controls.
+- **Luo Settings** — app information and consent-based update controls.
+
+Opening an app enters its own full-screen workspace. A shared app dock connects the collection; the launcher is only the entry point, not the app experience.
+
 ## Automatic GitHub Releases
 
 Every push to `main` starts the **Build and Publish Luo Apps Release** workflow. It builds a release APK signed with the persistent Luo Apps upload key, then publishes a versioned APK and SHA-256 checksum to GitHub Releases. Release versions are generated automatically as `1.0.<GitHub workflow run number>`. Pull requests run a separate debug build and do not publish releases.
