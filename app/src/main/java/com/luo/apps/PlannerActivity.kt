@@ -119,7 +119,7 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
     val overdue = tasks.count { !it.done && it.due < today }
 
     LuoGlassBackdrop {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 18.dp)) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 18.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClose) { Icon(Icons.Rounded.ArrowBack, "Back", tint = PlannerSilver) }
                 Column(Modifier.weight(1f)) {
