@@ -1,6 +1,6 @@
 # Luo Apps — Application Status
 
-All development work stays on the `main` branch. Luo Apps currently contains ten native Android app experiences inside one icon-only launcher.
+All development work stays on the `main` branch. Luo Apps currently contains eleven native Android app experiences inside one icon-only launcher.
 
 ## Luo Motion Launcher
 
@@ -10,7 +10,7 @@ All development work stays on the `main` branch. Luo Apps currently contains ten
 - Pinch to zoom the app field.
 - Icons respond with depth, scale, ambient motion, spring feedback and haptics.
 - Safe drawing insets keep the field clear of system bars and display cutouts.
-- Ten app icons: Gallery, Camera, Music, Notes, Files, Planner, Settings, Recorder, Network and AI.
+- Eleven app icons: Gallery, Camera, Music, Notes, Files, Planner, Settings, Recorder, Network, AI and Vault.
 
 ## Luo Gallery + Photo Studio
 
@@ -178,3 +178,16 @@ Luo Apps is designed for the full declared Android support range, not one handse
 
 
 - **IME / compact-screen behavior:** Notes, Files, Planner, Settings, Gallery, Music and Recorder content now applies keyboard insets at the screen container so text-entry controls and focused content have room above the on-screen keyboard on devices with different navigation modes and display sizes.
+
+
+## Luo Vault — initial encrypted-storage implementation
+
+- Added an icon-only launcher entry and a dedicated Vault screen.
+- Imports files through Android's system document picker; no broad storage permission is requested.
+- Encrypts actual file contents using AES-256-GCM with a non-exportable Android Keystore key.
+- Ciphertext is stored in app-private no-backup storage; the original source file is never silently deleted or modified.
+- Authenticated decryption detects modified or corrupted ciphertext.
+- Includes search, per-file decrypt-and-export through Android's save picker, and permanent deletion of encrypted copies.
+- **Security boundary:** this first implementation is device-local encryption, not cloud backup or portable recovery. Clearing app data, uninstalling, some device resets, or loss/invalidation of the Android Keystore key can make stored ciphertext unrecoverable. Do not promise recovery until a separately designed, user-controlled recovery-key/export format is implemented and tested.
+- The current screen does not yet add per-session biometric re-authentication or direct in-app Camera/Gallery/Files/Notes handoff actions. Existing Luo Apps app lock can protect Vault access when enabled.
+- Large-file stress testing, key invalidation recovery UX, security review and Android-version/device matrix validation remain required.
