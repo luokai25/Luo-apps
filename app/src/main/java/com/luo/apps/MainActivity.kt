@@ -1,8 +1,11 @@
 package com.luo.apps
 
 import android.content.Intent
+import android.content.ContentValues
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
+import android.os.Environment
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -91,7 +94,17 @@ class MainActivity : ComponentActivity() {
     }
     private var pendingCameraUri: Uri? = null
     private val cameraCapture = registerForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
-        if (saved) selectedMedia = pendingCameraUri
+        val captured = pendingCameraUri
+        if (saved) {
+            selectedMedia = captured
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                captured?.let { contentResolver.update(it, ContentValues().apply {
+                    put(MediaStore.Images.Media.IS_PENDING, 0)
+                }, null, null) }
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            captured?.let { contentResolver.delete(it, null, null) }
+        }
         pendingCameraUri = null
     }
 
@@ -134,9 +147,20 @@ class MainActivity : ComponentActivity() {
             }
             LuoApp.Camera -> {
                 runCatching {
-                    val cameraFolder = File(cacheDir, "camera").apply { mkdirs() }
-                    val photo = File(cameraFolder, "Luo-${System.currentTimeMillis()}.jpg")
-                    val uri = FileProvider.getUriForFile(this, "$packageName.provider", photo)
+                    val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val values = ContentValues().apply {
+                            put(MediaStore.Images.Media.DISPLAY_NAME, "Luo-${System.currentTimeMillis()}.jpg")
+                            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Luo Apps")
+                            put(MediaStore.Images.Media.IS_PENDING, 1)
+                        }
+                        contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                            ?: error("Could not create a photo in your gallery")
+                    } else {
+                        val folder = File(getExternalFilesDir(Environment.DIRECTORY_PICTURES), "Luo Apps").apply { mkdirs() }
+                        val photo = File(folder, "Luo-${System.currentTimeMillis()}.jpg")
+                        FileProvider.getUriForFile(this, "$packageName.provider", photo)
+                    }
                     pendingCameraUri = uri
                     cameraCapture.launch(uri)
                 }
