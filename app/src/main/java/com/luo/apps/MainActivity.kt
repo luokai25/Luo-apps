@@ -325,7 +325,7 @@ private fun AppDetailSheet(app: LuoApp, updateMessage: String?, onClose: () -> U
                 LuoApp.Editor -> Text("Select a photo to begin editing. More creative tools will arrive in future updates.", color = Muted, textAlign = TextAlign.Center)
                 LuoApp.Camera -> Text("Open your device camera from Luo's unified launcher.", color = Muted)
                 LuoApp.Music -> Text("Choose audio from your device to start listening.", color = Muted)
-                LuoApp.Settings -> Text("Luo Apps version 1.0.0 · GitHub release updates", color = Muted)
+                LuoApp.Settings -> Column(horizontalAlignment = Alignment.CenterHorizontally) { Text("Luo Apps · GitHub release updates", color = Muted, fontSize = 12.sp); if (updateMessage != null) Text(updateMessage, color = Silver, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 10.dp)) }
             }
             if (selectedMedia != null && app in listOf(LuoApp.Gallery, LuoApp.Editor)) {
                 Text("A file has been selected.", color = Silver, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
