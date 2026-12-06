@@ -81,9 +81,19 @@ private fun privateCaptureDirectory(context: Context): File {
 private fun createPrivateCaptureFile(context: Context, prefix: String, suffix: String): File =
     File.createTempFile(prefix, suffix, privateCaptureDirectory(context))
 
-private fun savePendingPrivateCapture(context: Context, key: String, file: File) {
-    context.getSharedPreferences(CAMERA_PRIVATE_PREFS, Context.MODE_PRIVATE)
-        .edit().putString(key, file.absolutePath).apply()
+private fun savePendingPrivateCapture(context: Context, key: String, file: File): Boolean {
+    // A private capture path must survive process death, including while CameraX
+    // is still writing the file. Commit this tiny marker before capture starts.
+    return context.getSharedPreferences(CAMERA_PRIVATE_PREFS, Context.MODE_PRIVATE)
+        .edit().putString(key, file.absolutePath).commit()
+}
+
+private fun clearPendingPrivateCapture(context: Context, key: String, file: File? = null) {
+    val prefs = context.getSharedPreferences(CAMERA_PRIVATE_PREFS, Context.MODE_PRIVATE)
+    val current = prefs.getString(key, null)
+    if (file == null || current == file.absolutePath) {
+        prefs.edit().remove(key).commit()
+    }
 }
 
 private fun restorePendingPrivateCapture(context: Context, key: String): File? {
@@ -280,12 +290,17 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                 status = "PRIVATE STORAGE UNAVAILABLE"
                 return
             }
+            if (!savePendingPrivateCapture(context, PENDING_PRIVATE_PHOTO, privateFile)) {
+                privateFile.delete()
+                busy = false
+                status = "COULDN'T SAVE PRIVATE CAPTURE STATE"
+                return
+            }
             val privateOutput = ImageCapture.OutputFileOptions.Builder(privateFile).build()
             useCapture.takePicture(privateOutput, executor, object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(result: ImageCapture.OutputFileResults) {
                     ContextCompat.getMainExecutor(context).execute {
                         busy = false
-                        savePendingPrivateCapture(context, PENDING_PRIVATE_PHOTO, privateFile)
                         if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                             val opened = runCatching { VaultIntents.openPrivateFile(context, privateFile) }.isSuccess
                             if (opened) {
@@ -303,6 +318,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                 }
                 override fun onError(exception: ImageCaptureException) {
                     privateFile.delete()
+                    clearPendingPrivateCapture(context, PENDING_PRIVATE_PHOTO, privateFile)
                     ContextCompat.getMainExecutor(context).execute { busy = false; status = "PRIVATE CAPTURE FAILED · TRY AGAIN" }
                 }
             })
@@ -376,6 +392,11 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                 return
             }
         } else null
+        if (privateFile != null && !savePendingPrivateCapture(context, PENDING_PRIVATE_VIDEO, privateFile)) {
+            privateFile.delete()
+            status = "COULDN'T SAVE PRIVATE CAPTURE STATE"
+            return
+        }
         val pending = if (privateFile != null) {
             useVideo.output.prepareRecording(context, FileOutputOptions.Builder(privateFile).build())
         } else {
@@ -403,9 +424,9 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                     if (privateFile != null) {
                         if (event.hasError()) {
                             privateFile.delete()
+                            clearPendingPrivateCapture(context, PENDING_PRIVATE_VIDEO, privateFile)
                             status = "PRIVATE VIDEO FAILED · TRY AGAIN"
                         } else {
-                            savePendingPrivateCapture(context, PENDING_PRIVATE_VIDEO, privateFile)
                             if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                                 status = "PRIVATE VIDEO · OPENING VAULT"
                                 runCatching { VaultIntents.openPrivateFile(context, privateFile) }
