@@ -70,6 +70,9 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
     var selectedAlbum by remember { mutableStateOf("ALL") }
     var searchText by remember { mutableStateOf("") }
     var refreshTick by remember { mutableIntStateOf(0) }
+    var permissionGranted by remember {
+        mutableStateOf(hasGalleryPermission(context))
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -80,9 +83,6 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-    var permissionGranted by remember {
-        mutableStateOf(hasGalleryPermission(context))
     }
     var loading by remember { mutableStateOf(false) }
     val permissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
