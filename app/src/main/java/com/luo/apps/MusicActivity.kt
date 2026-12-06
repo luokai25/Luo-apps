@@ -26,6 +26,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,6 +74,20 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var repeatTrack by remember { mutableStateOf(false) }
     var permissionGranted by remember { mutableStateOf(hasAudioPermission(context)) }
+    var refreshTick by remember { mutableIntStateOf(0) }
+    val latestTracks by rememberUpdatedState(tracks)
+    val latestRepeat by rememberUpdatedState(repeatTrack)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                permissionGranted = hasAudioPermission(context)
+                refreshTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         permissionGranted = hasAudioPermission(context)
@@ -97,14 +114,15 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                 playing = true
             }
             next.setOnCompletionListener { media ->
-                if (repeatTrack) {
+                if (latestRepeat) {
                     media.seekTo(0)
                     media.start()
                     playing = true
                     position = 0
                 } else {
-                    val index = tracks.indexOfFirst { it.uri == track.uri }
-                    if (index >= 0 && index < tracks.lastIndex) playTrack(tracks[index + 1])
+                    val queue = latestTracks
+                    val index = queue.indexOfFirst { it.uri == track.uri }
+                    if (index >= 0 && index < queue.lastIndex) playTrack(queue[index + 1])
                     else { playing = false; position = duration }
                 }
             }
@@ -112,6 +130,8 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                 error = "This audio file could not be played."
                 playing = false
                 prepared = false
+                runCatching { media.release() }
+                if (player === media) player = null
                 true
             }
             next.prepareAsync()
@@ -138,7 +158,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
 
     DisposableEffect(Unit) { onDispose { player?.release(); player = null } }
 
-    LaunchedEffect(permissionGranted) {
+    LaunchedEffect(permissionGranted, refreshTick) {
         if (permissionGranted) {
             loading = true
             tracks = withContext(Dispatchers.IO) { loadAudioTracks(context.contentResolver) }
