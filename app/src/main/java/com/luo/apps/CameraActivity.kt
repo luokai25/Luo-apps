@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -39,6 +40,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -97,6 +102,8 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     }
     var preview by remember { mutableStateOf<PreviewView?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var lastPhotoUri by remember { mutableStateOf<Uri?>(null) }
+    var showPhotoReview by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) { onDispose { recording?.stop(); executor.shutdown() } }
 
@@ -167,7 +174,11 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         }, null, null)
                     }
                 }
-                activity.runOnUiThread { busy = false; status = "PHOTO SAVED" }
+                activity.runOnUiThread {
+                    result.savedUri?.let { lastPhotoUri = it }
+                    busy = false
+                    status = "PHOTO SAVED"
+                }
             }
             override fun onError(exception: ImageCaptureException) {
                 activity.runOnUiThread { busy = false; status = "CAPTURE FAILED" }
@@ -303,8 +314,19 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                     )
                     Text(if (exposure > 0) "+" + exposure else exposure.toString(), color = CamText, fontSize = 11.sp)
                 }
+                Text(status + " · TAP TO FOCUS", color = CamMuted, fontSize = 8.sp, letterSpacing = 1.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(status + " · TAP TO FOCUS", color = CamMuted, fontSize = 8.sp, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x332FFFFFF)).clickable(enabled = lastPhotoUri != null) {
+                        showPhotoReview = true
+                    }, contentAlignment = Alignment.Center) {
+                        if (lastPhotoUri != null) {
+                            AsyncImage(model = lastPhotoUri, contentDescription = "Review last photo", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)))
+                        } else {
+                            Icon(Icons.Rounded.Photo, null, tint = CamMuted, modifier = Modifier.size(19.dp))
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
                     Box(Modifier.size(76.dp).border(3.dp, if (recording != null) Color(0xFFFF5D62) else CamText, CircleShape).padding(6.dp).clip(CircleShape)
                         .background(if (busy) CamMuted else if (recording != null) Color(0xFFFF5D62) else CamText)
                         .clickable(enabled = permitted && (!busy || mode == "VIDEO")) {
@@ -318,10 +340,20 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         else if (mode == "VIDEO") Text(if (recording == null) "●" else "■", color = if (recording == null) Color(0xFFFF5D62) else Color.White, fontSize = 26.sp)
                     }
                     Spacer(Modifier.weight(1f))
+                    Spacer(Modifier.size(44.dp))
                 }
             }
         }
     }
+    if (showPhotoReview && lastPhotoUri != null) {
+        Dialog(onDismissRequest = { showPhotoReview = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                AsyncImage(model = lastPhotoUri, contentDescription = "Captured photo", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                CamControl(Icons.Rounded.Close, "Close photo review") { showPhotoReview = false }
+            }
+        }
+    }
+
     LaunchedEffect(countdown) {
         if (countdown > 0) {
             delay(1000)
