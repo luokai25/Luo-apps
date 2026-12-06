@@ -718,6 +718,8 @@ private fun galleryPermissions(): Array<String> = when {
 
 private fun loadGalleryEntries(resolver: android.content.ContentResolver): List<GalleryEntry> {
     val result = mutableListOf<GalleryEntry>()
+    var successfulQueries = 0
+    var lastQueryFailure: Exception? = null
     val imageCollection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
     } else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
@@ -736,7 +738,8 @@ private fun loadGalleryEntries(resolver: android.content.ContentResolver): List<
             add(bucketColumn)
             if (video) add(MediaStore.Video.VideoColumns.DURATION)
         }.toTypedArray()
-        resolver.query(collection, projection, null, null, MediaStore.MediaColumns.DATE_ADDED + " DESC")?.use { cursor ->
+        try {
+            resolver.query(collection, projection, null, null, MediaStore.MediaColumns.DATE_ADDED + " DESC")?.use { cursor ->
             val idColumn = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
             val nameColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
             val dateAddedColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_ADDED)
@@ -762,11 +765,16 @@ private fun loadGalleryEntries(resolver: android.content.ContentResolver): List<
                     )
                 )
             }
+            }
+            successfulQueries++
+        } catch (error: Exception) {
+            lastQueryFailure = error
         }
     }
 
     read(imageCollection, false)
     read(videoCollection, true)
+    if (successfulQueries == 0 && lastQueryFailure != null) throw lastQueryFailure
     return result.distinctBy { it.uri }.sortedByDescending { it.date }
 }
 
