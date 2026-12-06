@@ -11,6 +11,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.*
+import androidx.camera.video.MediaStoreOutputOptions
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -67,6 +74,10 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     var permitted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permitted = it }
     var facing by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
+    var mode by remember { mutableStateOf("PHOTO") }
+    var audioGranted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) }
+    var audioPermissionAsked by remember { mutableStateOf(audioGranted) }
+    var torch by remember { mutableStateOf(false) }
     var flash by remember { mutableIntStateOf(ImageCapture.FLASH_MODE_AUTO) }
     var grid by remember { mutableStateOf(true) }
     var timer by remember { mutableIntStateOf(0) }
@@ -75,11 +86,18 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     var zoom by remember { mutableFloatStateOf(1f) }
     var camera by remember { mutableStateOf<Camera?>(null) }
     var capture by remember { mutableStateOf<ImageCapture?>(null) }
+    var videoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
+    var recording by remember { mutableStateOf<Recording?>(null) }
+    val audioPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        audioGranted = it
+        audioPermissionAsked = true
+        status = if (it) "MIC READY · TAP RECORD" else "SILENT VIDEO · TAP RECORD"
+    }
     var preview by remember { mutableStateOf<PreviewView?>(null) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("READY") }
 
-    DisposableEffect(Unit) { onDispose { executor.shutdown() } }
+    DisposableEffect(Unit) { onDispose { recording?.stop(); executor.shutdown() } }
 
     LaunchedEffect(permitted, facing, preview) {
         val view = preview
@@ -90,10 +108,15 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                     val provider = future.get()
                     val usePreview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
                     val useCapture = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).setFlashMode(flash).build()
+                    val recorder = Recorder.Builder()
+                        .setQualitySelector(QualitySelector.fromOrderedList(listOf(Quality.FHD, Quality.HD, Quality.SD)))
+                        .build()
+                    val useVideo = VideoCapture.withOutput(recorder)
                     val selector = CameraSelector.Builder().requireLensFacing(facing).build()
                     provider.unbindAll()
-                    camera = provider.bindToLifecycle(owner, selector, usePreview, useCapture)
+                    camera = provider.bindToLifecycle(owner, selector, usePreview, useCapture, useVideo)
                     capture = useCapture
+                    videoCapture = useVideo
                     camera?.cameraControl?.setZoomRatio(zoom)
                     val range = camera?.cameraInfo?.exposureState?.exposureCompensationRange
                     if (range != null) camera?.cameraControl?.setExposureCompensationIndex(exposure.coerceIn(range.lower, range.upper))
@@ -104,6 +127,9 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     }
     LaunchedEffect(flash) { capture?.flashMode = flash }
     LaunchedEffect(zoom) { camera?.cameraControl?.setZoomRatio(zoom) }
+    LaunchedEffect(mode, torch) {
+        camera?.cameraControl?.enableTorch(mode == "VIDEO" && torch)
+    }
     LaunchedEffect(exposure) {
         val range = camera?.cameraInfo?.exposureState?.exposureCompensationRange
         if (range != null) camera?.cameraControl?.setExposureCompensationIndex(exposure.coerceIn(range.lower, range.upper))
@@ -128,6 +154,41 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                 activity.runOnUiThread { busy = false; status = "CAPTURE FAILED" }
             }
         })
+    }
+
+    fun startVideoRecording() {
+        val useVideo = videoCapture ?: return
+        val values = ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, "Luo-Video-" + System.currentTimeMillis() + ".mp4")
+            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Luo Apps")
+        }
+        val output = MediaStoreOutputOptions.Builder(context.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+            .setContentValues(values)
+            .build()
+        var pending = useVideo.output.prepareRecording(context, output)
+        if (audioGranted) pending = pending.withAudioEnabled()
+        recording = pending.start(ContextCompat.getMainExecutor(context)) { event ->
+            when (event) {
+                is VideoRecordEvent.Start -> status = "RECORDING"
+                is VideoRecordEvent.Finalize -> {
+                    recording = null
+                    status = if (event.hasError()) "VIDEO FAILED" else "VIDEO SAVED"
+                }
+            }
+        }
+    }
+
+    fun toggleVideoRecording() {
+        val active = recording
+        if (active != null) {
+            status = "SAVING VIDEO"
+            active.stop()
+        } else if (!audioPermissionAsked) {
+            audioPermission.launch(Manifest.permission.RECORD_AUDIO)
+        } else {
+            startVideoRecording()
+        }
     }
 
     Box(Modifier.fillMaxSize().background(CamBg)) {
@@ -173,15 +234,31 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                 CamControl(Icons.Rounded.GridOn, "Composition grid") { grid = !grid }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                CamControl(when (flash) { ImageCapture.FLASH_MODE_ON -> Icons.Rounded.FlashOn; ImageCapture.FLASH_MODE_OFF -> Icons.Rounded.FlashOff; else -> Icons.Rounded.FlashAuto }, "Flash mode") {
-                    flash = when (flash) { ImageCapture.FLASH_MODE_AUTO -> ImageCapture.FLASH_MODE_ON; ImageCapture.FLASH_MODE_ON -> ImageCapture.FLASH_MODE_OFF; else -> ImageCapture.FLASH_MODE_AUTO }
+                CamControl(
+                    if (mode == "VIDEO") { if (torch) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff }
+                    else when (flash) { ImageCapture.FLASH_MODE_ON -> Icons.Rounded.FlashOn; ImageCapture.FLASH_MODE_OFF -> Icons.Rounded.FlashOff; else -> Icons.Rounded.FlashAuto },
+                    if (mode == "VIDEO") "Video light" else "Flash mode"
+                ) {
+                    if (mode == "VIDEO") torch = !torch
+                    else flash = when (flash) { ImageCapture.FLASH_MODE_AUTO -> ImageCapture.FLASH_MODE_ON; ImageCapture.FLASH_MODE_ON -> ImageCapture.FLASH_MODE_OFF; else -> ImageCapture.FLASH_MODE_AUTO }
                 }
-                CamControl(Icons.Rounded.Timer, "Capture timer") { timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } }
-                Text(if (timer == 0) "TIMER OFF" else timer.toString() + "s TIMER", color = CamText, fontSize = 10.sp, letterSpacing = 1.sp)
+                if (mode == "PHOTO") {
+                    CamControl(Icons.Rounded.Timer, "Capture timer") { timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } }
+                    Text(if (timer == 0) "TIMER OFF" else timer.toString() + "s TIMER", color = CamText, fontSize = 10.sp, letterSpacing = 1.sp)
+                } else {
+                    Text(if (recording == null) "VIDEO READY" else "● REC", color = if (recording == null) CamText else Color(0xFFFF5D62), fontSize = 10.sp, letterSpacing = 1.sp)
+                }
                 CamControl(if (facing == CameraSelector.LENS_FACING_BACK) Icons.Rounded.CameraFront else Icons.Rounded.CameraRear, "Switch lens") {
-                    facing = if (facing == CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
-                    zoom = 1f
+                    if (recording == null) {
+                        facing = if (facing == CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
+                        zoom = 1f
+                    }
                 }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.Center) {
+                FilterChip(selected = mode == "PHOTO", onClick = { if (recording == null) mode = "PHOTO" }, label = { Text("PHOTO") })
+                Spacer(Modifier.width(10.dp))
+                FilterChip(selected = mode == "VIDEO", onClick = { if (recording == null) mode = "VIDEO" }, label = { Text("VIDEO") })
             }
             Spacer(Modifier.weight(1f))
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)).background(Color(0xE8090B0F)).padding(horizontal = 22.dp, vertical = 16.dp)) {
@@ -201,11 +278,17 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(status + " · TAP TO FOCUS", color = CamMuted, fontSize = 8.sp, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
-                    Box(Modifier.size(76.dp).border(3.dp, CamText, CircleShape).padding(6.dp).clip(CircleShape)
-                        .background(if (busy) CamMuted else CamText).clickable(enabled = permitted && !busy) {
-                            if (timer == 0) takePhoto() else countdown = timer
+                    Box(Modifier.size(76.dp).border(3.dp, if (recording != null) Color(0xFFFF5D62) else CamText, CircleShape).padding(6.dp).clip(CircleShape)
+                        .background(if (busy) CamMuted else if (recording != null) Color(0xFFFF5D62) else CamText)
+                        .clickable(enabled = permitted && (!busy || mode == "VIDEO")) {
+                            if (mode == "PHOTO") {
+                                if (timer == 0) takePhoto() else countdown = timer
+                            } else {
+                                toggleVideoRecording()
+                            }
                         }, contentAlignment = Alignment.Center) {
                         if (countdown > 0) Text(countdown.toString(), color = CamBg, fontSize = 24.sp)
+                        else if (mode == "VIDEO") Text(if (recording == null) "●" else "■", color = if (recording == null) Color(0xFFFF5D62) else Color.White, fontSize = 26.sp)
                     }
                     Spacer(Modifier.weight(1f))
                 }
