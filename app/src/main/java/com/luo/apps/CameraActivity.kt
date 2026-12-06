@@ -302,7 +302,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(CamBg)) {
+    LuoGlassBackdrop {
         if (permitted) {
             AndroidView(
                 factory = { ctx -> PreviewView(ctx).also { it.scaleType = PreviewView.ScaleType.FILL_CENTER; preview = it } },
@@ -399,7 +399,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         Surface(
                             modifier = Modifier.size(43.dp).clickable { zoom = factor },
                             shape = CircleShape,
-                            color = if (zoom == factor) CamText else Color(0x22FFFFFF)
+                            color = if (zoom == factor) CamText else Color(0x35FFFFFF)
                         ) { Box(contentAlignment = Alignment.Center) { Text(if (factor == 1f) "1×" else factor.toString() + "×", color = if (zoom == factor) CamBg else CamText, fontSize = 12.sp) } }
                     }
                 }

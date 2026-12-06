@@ -252,10 +252,10 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
         }
     }
     val timeline = if (sortOrder == "NAME") mapOf("All media" to visible) else visible.groupBy { galleryDateLabel(it.date) }
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF242D3A), GalleryBg, Color(0xFF08090C))))) {
+    LuoGlassBackdrop {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 18.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Surface(Modifier.size(42.dp).clip(RoundedCornerShape(15.dp)).clickable(onClick = onClose), color = Color(0x22FFFFFF)) {
+                Surface(Modifier.size(42.dp).clip(RoundedCornerShape(15.dp)).clickable(onClick = onClose), color = Color(0x35FFFFFF)) {
                     Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.ArrowBack, "Back", tint = GallerySilver) }
                 }
                 Column(Modifier.weight(1f).padding(start = 13.dp)) {
@@ -385,7 +385,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
                     focusedTextColor = GallerySilver,
                     unfocusedTextColor = GallerySilver,
                     focusedBorderColor = Color(0x66FFFFFF),
-                    unfocusedBorderColor = Color(0x22FFFFFF),
+                    unfocusedBorderColor = Color(0x35FFFFFF),
                     cursorColor = GallerySilver
                 )
             )
@@ -513,9 +513,9 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
                     }
                     Surface(
                         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                        color = Color(0x22FFFFFF),
+                        color = Color(0x35FFFFFF),
                         shape = RoundedCornerShape(14.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x22FFFFFF))
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x35FFFFFF))
                     ) {
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),

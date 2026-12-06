@@ -265,13 +265,13 @@ private fun LuoSettingsScreen(
     var pinInput by remember { mutableStateOf("") }
     var pinConfirm by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf("") }
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF242D3A), SettingsBg, Color(0xFF08090C))))) {
+    LuoGlassBackdrop {
         Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
                 .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)
         ) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 26.dp), verticalAlignment = Alignment.CenterVertically) {
-                Surface(Modifier.size(44.dp).clickable(onClick = onBack), shape = CircleShape, color = Color(0x22FFFFFF), border = BorderStroke(1.dp, Color(0x33FFFFFF)) ) {
+                Surface(Modifier.size(44.dp).clickable(onClick = onBack), shape = CircleShape, color = Color(0x35FFFFFF), border = BorderStroke(1.dp, Color(0x33FFFFFF)) ) {
                     Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.ArrowBack, "Back", tint = SettingsSilver) }
                 }
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
@@ -288,7 +288,7 @@ private fun LuoSettingsScreen(
             Spacer(Modifier.height(12.dp))
             SettingsInfoCard(Icons.Rounded.Security, "App permissions", "Review what Luo Apps can access", permissionSummary)
             Spacer(Modifier.height(12.dp))
-            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = Color(0xAA171B22), border = BorderStroke(1.dp, Color(0x24FFFFFF))) {
+            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = Color(0x2BFFFFFF), border = BorderStroke(1.dp, Color(0x24FFFFFF))) {
                 Column(Modifier.padding(17.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Security, null, tint = SettingsSilver, modifier = Modifier.size(25.dp))

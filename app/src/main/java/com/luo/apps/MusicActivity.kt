@@ -349,7 +349,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                 placeholder = { Text("Search your music", color = MusicMuted) },
                 leadingIcon = { Icon(Icons.Rounded.Search, null, tint = MusicMuted) },
                 colors = OutlinedTextFieldDefaults.colors(focusedTextColor = MusicSilver, unfocusedTextColor = MusicSilver,
-                    focusedBorderColor = Color(0x66FFFFFF), unfocusedBorderColor = Color(0x22FFFFFF), cursorColor = MusicSilver)
+                    focusedBorderColor = Color(0x66FFFFFF), unfocusedBorderColor = Color(0x35FFFFFF), cursorColor = MusicSilver)
             )
 
             Row(
@@ -577,7 +577,7 @@ private fun timeLabel(milliseconds: Long): String {
 
 @Composable
 private fun MusicIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit) {
-    Surface(Modifier.size(42.dp).clickable(onClick = onClick), shape = CircleShape, color = Color(0x22FFFFFF),
+    Surface(Modifier.size(42.dp).clickable(onClick = onClick), shape = CircleShape, color = Color(0x35FFFFFF),
         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x44FFFFFF))) {
         Box(contentAlignment = Alignment.Center) { Icon(icon, description, tint = MusicSilver, modifier = Modifier.size(20.dp)) }
     }

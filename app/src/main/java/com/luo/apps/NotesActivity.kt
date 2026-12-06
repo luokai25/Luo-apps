@@ -409,11 +409,7 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
         draft = draft?.let { change(it).copy(updatedAt = System.currentTimeMillis()) }
     }
 
-    Box(
-        Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(Color(0xFF242D3A), NotesBg, Color(0xFF08090C)))
-        )
-    ) {
+    LuoGlassBackdrop {
         val current = draft
         if (current == null) {
             Column(
@@ -426,7 +422,7 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
                 ) {
                     Surface(
                         Modifier.size(42.dp).clip(RoundedCornerShape(15.dp)).clickable(onClick = onClose),
-                        color = Color(0x22FFFFFF)
+                        color = Color(0x35FFFFFF)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.ArrowBack, "Back", tint = NotesText)
@@ -468,7 +464,7 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
                         focusedTextColor = NotesText,
                         unfocusedTextColor = NotesText,
                         focusedBorderColor = Color(0x77FFFFFF),
-                        unfocusedBorderColor = Color(0x22FFFFFF),
+                        unfocusedBorderColor = Color(0x35FFFFFF),
                         cursorColor = NotesText
                     )
                 )
@@ -625,7 +621,7 @@ private fun NoteCard(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable(onClick = onOpen),
         color = Color(note.tint),
         shape = RoundedCornerShape(20.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x22FFFFFF))
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x35FFFFFF))
     ) {
         Column(Modifier.padding(15.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -819,7 +815,7 @@ private fun NoteEditor(
                             ),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedTextColor = NotesText, unfocusedTextColor = NotesText,
-                                focusedBorderColor = Color(0x22FFFFFF), unfocusedBorderColor = Color.Transparent,
+                                focusedBorderColor = Color(0x35FFFFFF), unfocusedBorderColor = Color.Transparent,
                                 cursorColor = NotesText
                             )
                         )
@@ -861,7 +857,7 @@ private fun NoteEditor(
             leadingIcon = { Icon(Icons.Rounded.Folder, null, tint = NotesMuted) },
             colors = OutlinedTextFieldDefaults.colors(
                 focusedTextColor = NotesText, unfocusedTextColor = NotesText,
-                focusedBorderColor = Color(0x33FFFFFF), unfocusedBorderColor = Color(0x22FFFFFF),
+                focusedBorderColor = Color(0x33FFFFFF), unfocusedBorderColor = Color(0x35FFFFFF),
                 cursorColor = NotesText
             )
         )
@@ -874,7 +870,7 @@ private fun NoteEditor(
             leadingIcon = { Icon(Icons.Rounded.Label, null, tint = NotesMuted) },
             colors = OutlinedTextFieldDefaults.colors(
                 focusedTextColor = NotesText, unfocusedTextColor = NotesText,
-                focusedBorderColor = Color(0x33FFFFFF), unfocusedBorderColor = Color(0x22FFFFFF),
+                focusedBorderColor = Color(0x33FFFFFF), unfocusedBorderColor = Color(0x35FFFFFF),
                 cursorColor = NotesText
             )
         )
