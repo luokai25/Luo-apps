@@ -419,6 +419,11 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                             runCatching { context.startActivity(Intent.createChooser(intent, "Share files")) }
                         }) { Icon(Icons.Rounded.Share, "Share", tint = FilesSilver) }
                         IconButton(onClick = {
+                            val chosen = visible.filter { it.file.uri.toString() in selected && !it.folder }
+                            if (chosen.isNotEmpty()) VaultIntents.openUris(context, chosen.map { it.file.uri })
+                            else Toast.makeText(context, "Select files, not folders, to encrypt.", Toast.LENGTH_SHORT).show()
+                        }) { Icon(Icons.Rounded.Lock, "Encrypt selected files in Vault", tint = FilesSilver) }
+                        IconButton(onClick = {
                             transferItems = visible.filter { it.file.uri.toString() in selected }.map { it.file }
                             transferMode = "COPY"
                             chooseTransferDestination.launch(null)
