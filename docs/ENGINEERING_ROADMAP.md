@@ -80,3 +80,22 @@ A successful signed APK build proves compilation and packaging only. It does not
 - [ ] Attachments and drawing canvas
 - [ ] Reminders, widgets and calendar integration
 - [ ] Encrypted export/import backup and optional cross-device sync
+
+
+## Luo Files product roadmap
+- [x] Permission-scoped folder access through Android's Storage Access Framework
+- [x] Folder navigation, import, search and sorting
+- [x] Multi-select, sharing, rename, delete and ZIP creation
+- [ ] Safe copy/move between folders and conflict handling
+- [ ] ZIP extraction with traversal protection and archive validation
+- [ ] Storage usage analytics, recent files, favourites and robust paging for very large folders
+- [ ] Image/PDF preview, batch operations and optional local indexing
+
+## Luo Planner product roadmap
+- [x] Offline-first task persistence
+- [x] Today, Upcoming, All and Done task views
+- [x] Due dates, notes, priority and completion progress
+- [ ] Calendar month/week/day views
+- [ ] Reliable reminders with reboot recovery and Android notification permission handling
+- [ ] Recurring tasks, habits, goals and subtasks
+- [ ] Export/import backup and optional cross-device sync
