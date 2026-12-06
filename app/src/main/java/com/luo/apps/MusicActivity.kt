@@ -97,6 +97,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
     var activePlaylist by remember { mutableStateOf<String?>(null) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
     var showQueueDialog by remember { mutableStateOf(false) }
+    var pendingPlaylistTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var newPlaylistName by remember { mutableStateOf("") }
     var savedTrackUri by remember { mutableStateOf(musicPrefs.getString("last_track_uri", null)) }
     var savedPositionMs by remember { mutableIntStateOf(musicPrefs.getInt("last_position_ms", 0).coerceAtLeast(0)) }
@@ -456,6 +457,9 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                                     Text(item.artist + " · " + item.album, color = MusicMuted, fontSize = 10.sp, maxLines = 1)
                                 }
                                 Text(timeLabel(item.durationMs), color = MusicMuted, fontSize = 10.sp)
+                                IconButton(onClick = { pendingPlaylistTrack = item }) {
+                                    Icon(Icons.Rounded.PlaylistAdd, "Add track to playlist", tint = MusicMuted)
+                                }
                                 IconButton(onClick = { toggleFavorite(item) }) {
                                     Icon(
                                         if (item.uri.toString() in favoriteUris) Icons.Rounded.Star else Icons.Rounded.StarBorder,
@@ -582,6 +586,45 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                 }
             }
             if (error != null) Text(error!!, color = Color(0xFFFFB4AB), fontSize = 11.sp, modifier = Modifier.padding(bottom = 8.dp))
+            pendingPlaylistTrack?.let { track ->
+                AlertDialog(
+                    onDismissRequest = { pendingPlaylistTrack = null },
+                    title = { Text("Add to playlist") },
+                    text = {
+                        if (playlists.isEmpty()) Text("Create a playlist first, then add songs from your library.")
+                        else Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            playlists.keys.forEach { name ->
+                                val alreadyAdded = track.uri.toString() in playlists[name].orEmpty()
+                                TextButton(
+                                    onClick = {
+                                        if (!alreadyAdded) {
+                                            playlists = playlists + (name to (playlists[name].orEmpty() + track.uri.toString()))
+                                            val root = org.json.JSONObject()
+                                            playlists.forEach { (playlistName, uris) ->
+                                                root.put(playlistName, org.json.JSONArray().apply { uris.forEach { put(it) } })
+                                            }
+                                            musicPrefs.edit().putString("playlists_json", root.toString()).apply()
+                                        }
+                                        pendingPlaylistTrack = null
+                                    },
+                                    enabled = !alreadyAdded,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(if (alreadyAdded) "$name · Added" else name, modifier = Modifier.fillMaxWidth())
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { pendingPlaylistTrack = null }) { Text("Done") } },
+                    dismissButton = {
+                        TextButton(onClick = {
+                            newPlaylistName = ""
+                            pendingPlaylistTrack = null
+                            showCreatePlaylist = true
+                        }) { Text("New playlist") }
+                    }
+                )
+            }
             if (showQueueDialog) {
                 AlertDialog(
                     onDismissRequest = { showQueueDialog = false },
@@ -646,8 +689,12 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                     confirmButton = {
                         TextButton(onClick = {
                             val name = newPlaylistName.trim()
-                            if (name.isNotEmpty() && tracks.isNotEmpty()) {
-                                playlists = playlists + (name to tracks.map { it.uri.toString() })
+                            if (name.isNotEmpty() && (tracks.isNotEmpty() || pendingPlaylistTrack != null)) {
+                                val selectedTrack = pendingPlaylistTrack
+                                val initialUris = if (selectedTrack != null) listOf(selectedTrack.uri.toString())
+                                    else tracks.map { it.uri.toString() }
+                                playlists = playlists + (name to initialUris)
+                                pendingPlaylistTrack = null
                                 val root = org.json.JSONObject()
                                 playlists.forEach { (playlistName, uris) -> root.put(playlistName, org.json.JSONArray().apply { uris.forEach { put(it) } }) }
                                 musicPrefs.edit().putString("playlists_json", root.toString()).apply()
