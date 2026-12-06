@@ -168,14 +168,7 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
                                     withContext(Dispatchers.IO) {
                                         if (checked && task.repeat > 0) {
                                             store.save(task.copy(done = true))
-                                            val next = Calendar.getInstance().apply {
-                                                timeInMillis = task.due
-                                                when (task.repeat) {
-                                                    1 -> add(Calendar.DAY_OF_YEAR, 1)
-                                                    2 -> add(Calendar.WEEK_OF_YEAR, 1)
-                                                    3 -> add(Calendar.MONTH, 1)
-                                                }
-                                            }.timeInMillis
+                                            val next = nextPlannerOccurrence(task.due, task.repeat)
                                             store.save(task.copy(id = UUID.randomUUID().toString(), due = next, done = false, created = System.currentTimeMillis()))
                                         } else store.save(task.copy(done = checked))
                                     }
