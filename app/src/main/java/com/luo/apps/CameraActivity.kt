@@ -83,7 +83,6 @@ class CameraActivity : ComponentActivity() {
 private fun LuoCameraScreen(onClose: () -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
-    val activity = context as ComponentActivity
     val executor = remember { Executors.newSingleThreadExecutor() }
     var permitted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permitted = it }
@@ -246,7 +245,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
             val privateOutput = ImageCapture.OutputFileOptions.Builder(privateFile).build()
             useCapture.takePicture(privateOutput, executor, object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(result: ImageCapture.OutputFileResults) {
-                    activity.runOnUiThread {
+                    ContextCompat.getMainExecutor(context).execute {
                         busy = false
                         status = "PRIVATE PHOTO · ENCRYPTING"
                         VaultIntents.openPrivateFile(context, privateFile)
@@ -254,7 +253,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                 }
                 override fun onError(exception: ImageCaptureException) {
                     privateFile.delete()
-                    activity.runOnUiThread { busy = false; status = "PRIVATE CAPTURE FAILED · TRY AGAIN" }
+                    ContextCompat.getMainExecutor(context).execute { busy = false; status = "PRIVATE CAPTURE FAILED · TRY AGAIN" }
                 }
             })
             return
@@ -277,7 +276,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         }, null, null)
                     }
                 }
-                activity.runOnUiThread {
+                ContextCompat.getMainExecutor(context).execute {
                     result.savedUri?.let { lastPhotoUri = it }
                     busy = false
                     status = "PHOTO SAVED"
@@ -302,7 +301,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         }
                     }
                 }
-                activity.runOnUiThread { busy = false; status = "CAPTURE FAILED · TRY AGAIN" }
+                ContextCompat.getMainExecutor(context).execute { busy = false; status = "CAPTURE FAILED · TRY AGAIN" }
             }
         })
     }
