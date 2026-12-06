@@ -244,45 +244,55 @@ private fun createRecoveryBackup(context: Context, destination: Uri, passphrase:
     passwords.forEach { passwordArray.put(JSONObject().put("id", it.id).put("title", it.title)) }
     manifest.put("files", fileArray).put("passwords", passwordArray)
 
+    var estimatedBytes = files.sumOf { it.size }
+    passwords.forEach { entry ->
+        val record = File(File(context.noBackupFilesDir, "luo-vault/passwords"), "${entry.id}.lvpwd")
+        require(record.isFile) { "Password record is missing: ${entry.title}" }
+        estimatedBytes += record.length()
+    }
+    require(estimatedBytes <= RecoveryMaxBytes) { "Vault contents exceed the 512 MB recovery-backup limit." }
+
     val salt = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
     val key = recoveryKey(passphrase, salt)
     val cipher = Cipher.getInstance("AES/GCM/NoPadding")
     cipher.init(Cipher.ENCRYPT_MODE, key)
     val iv = cipher.iv
     val output = context.contentResolver.openOutputStream(destination, "wt") ?: error("Backup destination is not writable.")
-    output.use { raw ->
-        raw.write(RecoveryMagic)
-        raw.write(salt)
-        raw.write(iv.size)
-        raw.write(iv)
-        val encrypted = CipherOutputStream(raw, cipher)
-        ZipOutputStream(BufferedOutputStream(encrypted)).use { zip ->
-            zip.putNextEntry(ZipEntry("manifest.json"))
-            zip.write(manifest.toString().toByteArray(Charsets.UTF_8))
-            zip.closeEntry()
-            files.forEach { entry ->
-                val source = File(File(context.noBackupFilesDir, "luo-vault"), "${entry.id}.lvault")
-                require(source.isFile) { "Vault file is missing: ${entry.name}" }
-                zip.putNextEntry(ZipEntry("payload/files/${entry.id}"))
-                copyDeviceDecrypted(context, source, zip)
+    try {
+        output.use { raw ->
+            raw.write(RecoveryMagic)
+            raw.write(salt)
+            raw.write(iv.size)
+            raw.write(iv)
+            val encrypted = CipherOutputStream(raw, cipher)
+            ZipOutputStream(BufferedOutputStream(encrypted)).use { zip ->
+                zip.putNextEntry(ZipEntry("manifest.json"))
+                zip.write(manifest.toString().toByteArray(Charsets.UTF_8))
                 zip.closeEntry()
-            }
-            passwords.forEach { entry ->
-                val source = File(File(context.noBackupFilesDir, "luo-vault/passwords"), "${entry.id}.lvpwd")
-                require(source.isFile) { "Password record is missing: ${entry.title}" }
-                zip.putNextEntry(ZipEntry("payload/passwords/${entry.id}"))
-                copyDeviceDecrypted(context, source, zip)
-                zip.closeEntry()
+                files.forEach { entry ->
+                    val source = File(File(context.noBackupFilesDir, "luo-vault"), "${entry.id}.lvault")
+                    require(source.isFile) { "Vault file is missing: ${entry.name}" }
+                    zip.putNextEntry(ZipEntry("payload/files/${entry.id}"))
+                    copyDeviceDecrypted(context, source, zip)
+                    zip.closeEntry()
+                }
+                passwords.forEach { entry ->
+                    val source = File(File(context.noBackupFilesDir, "luo-vault/passwords"), "${entry.id}.lvpwd")
+                    zip.putNextEntry(ZipEntry("payload/passwords/${entry.id}"))
+                    copyDeviceDecrypted(context, source, zip)
+                    zip.closeEntry()
+                }
             }
         }
+    } catch (error: Throwable) {
+        runCatching { context.contentResolver.delete(destination, null, null) }
+        throw error
     }
 }
 
 private fun restoreRecoveryBackup(context: Context, sourceUri: Uri, passphrase: String): Pair<Int, Int> {
-    val staging = File.createTempFile("luo-recovery-", ".dir", context.cacheDir).apply {
-        delete()
-        mkdirs()
-    }
+    val staging = File.createTempFile("luo-recovery-", ".dir", context.cacheDir)
+    check(staging.delete() && staging.mkdirs()) { "Couldn't create a private restore workspace." }
     val zipFile = File(staging, "recovery.zip")
     try {
         val input = context.contentResolver.openInputStream(sourceUri) ?: error("Backup file cannot be opened.")
@@ -296,7 +306,17 @@ private fun restoreRecoveryBackup(context: Context, sourceUri: Uri, passphrase: 
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, recoveryKey(passphrase, salt), GCMParameterSpec(128, iv))
             FileOutputStream(zipFile).use { out ->
-                CipherInputStream(BufferedInputStream(raw), cipher).use { decrypted -> decrypted.copyTo(out, 64 * 1024) }
+                CipherInputStream(BufferedInputStream(raw), cipher).use { decrypted ->
+                    val buffer = ByteArray(64 * 1024)
+                    var written = 0L
+                    while (true) {
+                        val read = decrypted.read(buffer)
+                        if (read < 0) break
+                        written += read
+                        require(written <= RecoveryMaxBytes + 2L * 1024L * 1024L) { "Recovery backup exceeds the 512 MB safety limit." }
+                        out.write(buffer, 0, read)
+                    }
+                }
             }
         }
 
@@ -345,24 +365,26 @@ private fun restoreRecoveryBackup(context: Context, sourceUri: Uri, passphrase: 
         val usedFileIds = currentFiles.map { it.id }.toMutableSet()
         val usedPasswordIds = currentPasswords.map { it.id }.toMutableSet()
         val created = mutableListOf<File>()
+        val seenFileIds = mutableSetOf<String>()
+        val seenPasswordIds = mutableSetOf<String>()
         try {
             for (i in 0 until filesArray.length()) {
                 val item = filesArray.getJSONObject(i)
                 val oldId = item.getString("id")
-                require(oldId.matches(Regex("[A-Za-z0-9-]{1,80}"))) { "Invalid file identifier." }
+                require(oldId.matches(Regex("[A-Za-z0-9-]{1,80}")) && seenFileIds.add(oldId)) { "Invalid or duplicate file identifier." }
                 val staged = stagedEntries["payload/files/$oldId"] ?: error("Backup payload is missing for ${item.optString("name")}.")
                 var id = oldId
                 if (id in usedFileIds) id = UUID.randomUUID().toString()
                 val destination = File(File(context.noBackupFilesDir, "luo-vault").apply { mkdirs() }, "$id.lvault")
                 encryptForDevice(context, staged, destination)
                 created += destination
-                currentFiles += RecoveryFile(id, item.optString("name", "Recovered file"), destination.length())
+                currentFiles += RecoveryFile(id, item.optString("name", "Recovered file").take(512), destination.length())
                 usedFileIds += id
             }
             for (i in 0 until passwordsArray.length()) {
                 val item = passwordsArray.getJSONObject(i)
                 val oldId = item.getString("id")
-                require(oldId.matches(Regex("[A-Za-z0-9-]{1,80}"))) { "Invalid password record identifier." }
+                require(oldId.matches(Regex("[A-Za-z0-9-]{1,80}")) && seenPasswordIds.add(oldId)) { "Invalid or duplicate password record identifier." }
                 val staged = stagedEntries["payload/passwords/$oldId"] ?: error("Password backup payload is missing.")
                 var id = oldId
                 if (id in usedPasswordIds) id = UUID.randomUUID().toString()
@@ -370,7 +392,7 @@ private fun restoreRecoveryBackup(context: Context, sourceUri: Uri, passphrase: 
                 val destination = File(destinationDir, "$id.lvpwd")
                 encryptForDevice(context, staged, destination)
                 created += destination
-                currentPasswords += RecoveryPassword(id, item.optString("title", "Recovered credential"))
+                currentPasswords += RecoveryPassword(id, item.optString("title", "Recovered credential").take(80))
                 usedPasswordIds += id
             }
             val previousFiles = vaultPrefs.getString("entries", "[]")
