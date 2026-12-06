@@ -203,11 +203,13 @@ Luo Apps is designed for the full declared Android support range, not one handse
 ### Luo Vault ecosystem integration — source pushed
 
 - Shared `VaultIntents` handoff API routes app-originated file URIs or private note text into Vault.
-- Camera: encrypt the most recently captured photo from photo review and the most recently completed video from the capture controls.
+- Camera: a dedicated Private Photo mode captures to a private temporary file and encrypts directly into Vault without publishing the photo to MediaStore/Gallery. The temporary plaintext is deleted after successful encryption; if encryption fails, Vault keeps the temporary capture available for an explicit retry.
+- Camera: regular photos can be encrypted from photo review, and the most recently completed video can be encrypted from the capture controls. These regular-capture actions create an encrypted copy; the original remains in the media library.
 - Gallery: multi-select photos/videos and encrypt them in one handoff.
 - Files: encrypt selected non-folder files; folders are deliberately excluded because a folder URI is not a readable file stream.
 - Notes: encrypt a private text copy containing title, tags and body without changing or deleting the original note.
 - Security routing: configured app PIN/biometric gate is applied to Vault even when the optional global lock toggle is disabled; AppLock forwards the handoff payload only after successful authentication.
-- Crash recovery: stale plaintext verification temp files are cleaned when Vault starts. Decryption authenticates AES-GCM completely before exporting any plaintext.
+- Privacy hardening: Vault sets Android FLAG_SECURE to block screenshots and recent-task previews; Vault index and app-lock preferences are excluded from cloud backup and device transfer.
+- Crash recovery: stale plaintext verification temp files are cleaned when Vault starts. Decryption authenticates AES-GCM completely before exporting any plaintext. Private capture retries remain available while the temporary file exists.
 - All these actions create encrypted copies. They do not remove or alter the original media, documents or notes.
 - Required verification: test photo/video and multi-file imports, file-provider URI access, large files, interrupted imports, PIN and biometric flows, corrupted ciphertext, and key loss across supported Android API levels. A successful CI build is not physical-device validation.
