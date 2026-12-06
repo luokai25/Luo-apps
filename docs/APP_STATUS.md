@@ -45,7 +45,7 @@ All development work stays on the `main` branch. Luo Apps currently contains ele
 - Playlist creation and playlist filtering; playlist contents persist locally.
 - Shuffle order persists across launches; repeat modes cycle through Off, Repeat All and Repeat One.
 - Queue, playlists, shuffle and repeat state are stored locally; missing/unavailable tracks are skipped when rebuilding the active queue.
-- Background service, notification/lock-screen controls and uninterrupted playback after leaving the activity remain planned.
+- **Media3 service foundation added to source:** ExoPlayer + MediaSessionService dependencies, media-playback foreground-service declarations and a dedicated LuoMusicService are now present. The existing MusicActivity is still using its activity-owned MediaPlayer at this stage; controller integration and migration of queue/playlist/favourites state are not yet complete, so background playback and system controls must not be considered enabled until that integration is built and verified.
 
 ## Luo Notes
 
