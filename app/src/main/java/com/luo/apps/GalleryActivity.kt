@@ -254,14 +254,16 @@ private fun loadGalleryEntries(resolver: android.content.ContentResolver): List<
     } else MediaStore.Video.Media.EXTERNAL_CONTENT_URI
 
     fun read(collection: Uri, video: Boolean) {
-        val projection = arrayOf(
-            MediaStore.MediaColumns._ID,
-            MediaStore.MediaColumns.DISPLAY_NAME,
-            MediaStore.MediaColumns.DATE_ADDED,
-            MediaStore.MediaColumns.DATE_MODIFIED,
-            MediaStore.MediaColumns.BUCKET_DISPLAY_NAME,
-            MediaStore.MediaColumns.DURATION
-        )
+        val bucketColumn = if (video) MediaStore.Video.VideoColumns.BUCKET_DISPLAY_NAME
+            else MediaStore.Images.ImageColumns.BUCKET_DISPLAY_NAME
+        val projection = buildList {
+            add(MediaStore.MediaColumns._ID)
+            add(MediaStore.MediaColumns.DISPLAY_NAME)
+            add(MediaStore.MediaColumns.DATE_ADDED)
+            add(MediaStore.MediaColumns.DATE_MODIFIED)
+            add(bucketColumn)
+            if (video) add(MediaStore.Video.VideoColumns.DURATION)
+        }.toTypedArray()
         runCatching {
             resolver.query(collection, projection, null, null, MediaStore.MediaColumns.DATE_ADDED + " DESC")
         }.getOrNull()?.use { cursor ->
@@ -269,8 +271,8 @@ private fun loadGalleryEntries(resolver: android.content.ContentResolver): List<
             val nameColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
             val dateAddedColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_ADDED)
             val dateModifiedColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
-            val albumColumn = cursor.getColumnIndex(MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
-            val durationColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DURATION)
+            val albumColumn = cursor.getColumnIndex(bucketColumn)
+            val durationColumn = if (video) cursor.getColumnIndex(MediaStore.Video.VideoColumns.DURATION) else -1
             while (cursor.moveToNext()) {
                 if (idColumn < 0) continue
                 val id = cursor.getLong(idColumn)
