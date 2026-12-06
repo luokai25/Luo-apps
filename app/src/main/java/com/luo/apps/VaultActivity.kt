@@ -71,7 +71,6 @@ class VaultActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         val now = System.currentTimeMillis()
-        cacheDir.listFiles()?.filter { it.name.startsWith("vault-verified-") }?.forEach { runCatching { it.delete() } }
         cacheDir.listFiles()?.filter {
             it.isFile && (it.name.startsWith("luo-private-capture-") || it.name.startsWith("vault-verified-")) &&
                 now - it.lastModified() > 24 * 60 * 60 * 1000L
