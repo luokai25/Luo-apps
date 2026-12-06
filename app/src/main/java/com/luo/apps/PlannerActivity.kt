@@ -185,8 +185,18 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
                                 Text(task.title, color = if (task.done) PlannerMuted else PlannerSilver, fontWeight = FontWeight.Medium)
                                 if (task.detail.isNotBlank()) Text(task.detail, color = PlannerMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp))
                                 val dateLabel = when { task.due < today -> "Overdue · " + SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(task.due)); task.due < tomorrow -> "Today"; else -> SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date(task.due)) }
-                                Text(dateLabel + " · " + listOf("Low", "Normal", "High")[task.priority.coerceIn(0, 2)] + " priority", color = PlannerMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
+                                Text(dateLabel + " · " + SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(task.due)) + " · " + listOf("Low", "Normal", "High")[task.priority.coerceIn(0, 2)] + " priority" + if (task.repeat > 0) " · " + listOf("", "Daily", "Weekly", "Monthly")[task.repeat.coerceIn(1, 3)] else "", color = PlannerMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
                             }
+                            IconButton(onClick = {
+                                val intent = Intent(Intent.ACTION_INSERT).setData(CalendarContract.Events.CONTENT_URI)
+                                    .putExtra(CalendarContract.Events.TITLE, task.title)
+                                    .putExtra(CalendarContract.Events.DESCRIPTION, task.detail)
+                                    .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, task.due)
+                                    .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, task.due + 60 * 60 * 1000L)
+                                runCatching { context.startActivity(intent) }.onFailure {
+                                    Toast.makeText(context, "No calendar app is available.", Toast.LENGTH_SHORT).show()
+                                }
+                            }) { Icon(Icons.Rounded.Event, "Add to device calendar", tint = PlannerMuted) }
                             IconButton(onClick = { pendingDelete = task }) { Icon(Icons.Rounded.DeleteOutline, "Delete task", tint = PlannerMuted) }
                         }
                     }
@@ -207,12 +217,27 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(title, { title = it }, label = { Text("What needs to get done?") }, singleLine = true)
             OutlinedTextField(detail, { detail = it }, label = { Text("Notes (optional)") }, minLines = 2)
-            OutlinedButton(onClick = {
-                val calendar = Calendar.getInstance().apply { timeInMillis = due }
-                DatePickerDialog(context, { _, year, month, day ->
-                    calendar.set(year, month, day, 9, 0, 0); calendar.set(Calendar.MILLISECOND, 0); due = calendar.timeInMillis
-                }, calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH), calendar.get(Calendar.DAY_OF_MONTH)).show()
-            }) { Icon(Icons.Rounded.CalendarMonth, null); Spacer(Modifier.width(7.dp)); Text("Due " + SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(due))) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    val calendar = Calendar.getInstance().apply { timeInMillis = due }
+                    DatePickerDialog(context, { _, year, month, day ->
+                        calendar.set(year, month, day, calendar.get(Calendar.HOUR_OF_DAY), calendar.get(Calendar.MINUTE), 0)
+                        calendar.set(Calendar.MILLISECOND, 0); due = calendar.timeInMillis
+                    }, calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH), calendar.get(Calendar.DAY_OF_MONTH)).show()
+                }, modifier = Modifier.weight(1f)) { Icon(Icons.Rounded.CalendarMonth, null); Spacer(Modifier.width(5.dp)); Text(SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(due)), maxLines = 1) }
+                OutlinedButton(onClick = {
+                    val calendar = Calendar.getInstance().apply { timeInMillis = due }
+                    TimePickerDialog(context, { _, hour, minute ->
+                        calendar.set(Calendar.HOUR_OF_DAY, hour); calendar.set(Calendar.MINUTE, minute); calendar.set(Calendar.SECOND, 0); calendar.set(Calendar.MILLISECOND, 0); due = calendar.timeInMillis
+                    }, calendar.get(Calendar.HOUR_OF_DAY), calendar.get(Calendar.MINUTE), false).show()
+                }, modifier = Modifier.weight(1f)) { Icon(Icons.Rounded.Schedule, null); Spacer(Modifier.width(5.dp)); Text(SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(due)), maxLines = 1) }
+            }
+            Text("Repeat", color = PlannerMuted)
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                listOf("Never", "Daily", "Weekly", "Monthly").forEachIndexed { index, label ->
+                    FilterChip(selected = repeatRule == index, onClick = { repeatRule = index }, label = { Text(label, fontSize = 10.sp) })
+                }
+            }
             Text("Priority", color = PlannerMuted)
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 listOf("Low", "Normal", "High").forEachIndexed { index, label -> FilterChip(selected = priority == index, onClick = { priority = index }, label = { Text(label) }) }
@@ -223,8 +248,8 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
             val clean = title.trim()
             if (clean.isNotEmpty()) scope.launch {
                 val now = System.currentTimeMillis()
-                withContext(Dispatchers.IO) { store.save(LuoTask(UUID.randomUUID().toString(), clean, detail.trim(), due, priority, false, now)) }
-                title = ""; detail = ""; priority = 1; due = dayStart(now); showCreate = false; refresh++
+                withContext(Dispatchers.IO) { store.save(LuoTask(UUID.randomUUID().toString(), clean, detail.trim(), due, priority, false, now, repeatRule)) }
+                title = ""; detail = ""; priority = 1; repeatRule = 0; due = dayStart(now) + 9 * 60 * 60 * 1000L; showCreate = false; refresh++
             } else Toast.makeText(context, "Add a task title first", Toast.LENGTH_SHORT).show()
         }) { Text("Save task") }
     }, dismissButton = { TextButton(onClick = { showCreate = false }) { Text("Cancel") } })
