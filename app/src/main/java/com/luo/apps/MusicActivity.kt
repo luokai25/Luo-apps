@@ -71,6 +71,11 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
     var duration by remember { mutableIntStateOf(0) }
     var position by remember { mutableIntStateOf(0) }
     var search by remember { mutableStateOf("") }
+    var favoritesOnly by remember { mutableStateOf(false) }
+    val musicPrefs = remember { context.getSharedPreferences("luo_music", android.content.Context.MODE_PRIVATE) }
+    var favoriteUris by remember {
+        mutableStateOf(musicPrefs.getStringSet("favorite_uris", emptySet())?.toSet() ?: emptySet())
+    }
     var error by remember { mutableStateOf<String?>(null) }
     var repeatTrack by remember { mutableStateOf(false) }
     var permissionGranted by remember { mutableStateOf(hasAudioPermission(context)) }
@@ -91,6 +96,13 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         permissionGranted = hasAudioPermission(context)
+    }
+
+    fun toggleFavorite(track: MusicTrack) {
+        val key = track.uri.toString()
+        val updated = if (key in favoriteUris) favoriteUris - key else favoriteUris + key
+        favoriteUris = updated
+        musicPrefs.edit().putStringSet("favorite_uris", updated.toSet()).apply()
     }
 
     fun playTrack(track: MusicTrack) {
@@ -173,8 +185,9 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
         }
     }
 
-    val visibleTracks = tracks.filter {
-        search.isBlank() || it.title.contains(search, true) || it.artist.contains(search, true) || it.album.contains(search, true)
+    val visibleTracks = tracks.filter { track ->
+        (!favoritesOnly || track.uri.toString() in favoriteUris) &&
+            (search.isBlank() || track.title.contains(search, true) || track.artist.contains(search, true) || track.album.contains(search, true))
     }
     val currentIndex = tracks.indexOfFirst { it.uri == currentTrack?.uri }
 
@@ -200,6 +213,14 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                     focusedBorderColor = Color(0x66FFFFFF), unfocusedBorderColor = Color(0x22FFFFFF), cursorColor = MusicSilver)
             )
 
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(selected = !favoritesOnly, onClick = { favoritesOnly = false }, label = { Text("ALL MUSIC") })
+                FilterChip(selected = favoritesOnly, onClick = { favoritesOnly = true }, label = { Text("FAVOURITES · ${favoriteUris.size}") })
+            }
+
             when {
                 !permissionGranted -> {
                     Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -214,7 +235,15 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                 visibleTracks.isEmpty() -> {
                     Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         Icon(Icons.Rounded.MusicOff, null, tint = MusicMuted, modifier = Modifier.size(48.dp))
-                        Text(if (tracks.isEmpty()) "No music found on this device" else "No matching tracks", color = MusicSilver, fontSize = 16.sp, modifier = Modifier.padding(top = 12.dp))
+                        Text(
+                            when {
+                                favoritesOnly && favoriteUris.isEmpty() -> "No favourites yet"
+                                favoritesOnly -> "No favourite tracks match"
+                                tracks.isEmpty() -> "No music found on this device"
+                                else -> "No matching tracks"
+                            },
+                            color = MusicSilver, fontSize = 16.sp, modifier = Modifier.padding(top = 12.dp)
+                        )
                         Text("Import audio files to add them to your library.", color = MusicMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
                         TextButton(onClick = { picker.launch(arrayOf("audio/*")) }) { Text("Import music", color = MusicSilver) }
                     }
@@ -240,6 +269,13 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                                     Text(item.artist + " · " + item.album, color = MusicMuted, fontSize = 10.sp, maxLines = 1)
                                 }
                                 Text(timeLabel(item.durationMs), color = MusicMuted, fontSize = 10.sp)
+                                IconButton(onClick = { toggleFavorite(item) }) {
+                                    Icon(
+                                        if (item.uri.toString() in favoriteUris) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                        contentDescription = if (item.uri.toString() in favoriteUris) "Remove favourite" else "Add favourite",
+                                        tint = if (item.uri.toString() in favoriteUris) Color(0xFFFFD66B) else MusicMuted
+                                    )
+                                }
                             }
                         }
                     }
@@ -256,6 +292,15 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                         Column(Modifier.weight(1f).padding(start = 11.dp)) {
                             Text(currentTrack?.title ?: "Nothing playing", color = MusicSilver, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                             Text(currentTrack?.artist ?: "Choose a track from your library", color = MusicMuted, fontSize = 10.sp, maxLines = 1)
+                        }
+                        currentTrack?.let { track ->
+                            IconButton(onClick = { toggleFavorite(track) }) {
+                                Icon(
+                                    if (track.uri.toString() in favoriteUris) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                    contentDescription = "Toggle favourite",
+                                    tint = if (track.uri.toString() in favoriteUris) Color(0xFFFFD66B) else MusicMuted
+                                )
+                            }
                         }
                         IconButton(onClick = { repeatTrack = !repeatTrack }) {
                             Icon(Icons.Rounded.RepeatOne, null, tint = if (repeatTrack) MusicSilver else MusicMuted)
