@@ -406,8 +406,8 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                     IconButton(onClick = { importFiles.launch(arrayOf("*/*")) }) { Icon(Icons.Rounded.FileDownload, "Import files", tint = FilesSilver) }
                 }
                 if (selected.isNotEmpty()) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(selected.size.toString() + " selected", color = FilesMuted, modifier = Modifier.weight(1f))
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                        Text(selected.size.toString() + " selected", color = FilesMuted, modifier = Modifier.padding(end = 8.dp))
                         IconButton(onClick = { visible.firstOrNull { it.file.uri.toString() in selected }?.let { renameTarget = it.file; renameValue = it.name } }) { Icon(Icons.Rounded.Edit, "Rename", tint = FilesSilver) }
                         IconButton(onClick = {
                             val chosen = visible.filter { it.file.uri.toString() in selected }
@@ -763,6 +763,8 @@ private fun transferDocuments(
             copyDocumentTree(context, source, destination, 0, mutableSetOf())
             if (move && !source.delete()) error("Copied, but couldn't remove the original item")
             completed++
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             failed++
         }
