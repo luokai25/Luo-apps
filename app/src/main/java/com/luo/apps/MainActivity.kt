@@ -130,9 +130,7 @@ class MainActivity : ComponentActivity() {
 
     private fun openApp(app: LuoApp) {
         when (app) {
-            LuoApp.Gallery -> {
-                if (selectedMedia == null) picker.launch(arrayOf("image/*", "video/*"))
-            }
+            LuoApp.Gallery -> startActivity(Intent(this, GalleryActivity::class.java))
             LuoApp.Editor -> {
                 val media = selectedMedia
                 if (media == null) picker.launch(arrayOf("image/*"))
