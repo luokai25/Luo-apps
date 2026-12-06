@@ -246,6 +246,8 @@ private fun createRecoveryBackup(context: Context, destination: Uri, passphrase:
     val passwordArray = JSONArray()
     passwords.forEach { passwordArray.put(JSONObject().put("id", it.id).put("title", it.title)) }
     manifest.put("files", fileArray).put("passwords", passwordArray)
+    val manifestBytes = manifest.toString().toByteArray(Charsets.UTF_8)
+    require(manifestBytes.size <= 2 * 1024 * 1024) { "Recovery manifest exceeds the 2 MB safety limit." }
 
     var estimatedBytes = 0L
     files.forEach { entry ->
@@ -275,7 +277,7 @@ private fun createRecoveryBackup(context: Context, destination: Uri, passphrase:
             val encrypted = CipherOutputStream(raw, cipher)
             ZipOutputStream(BufferedOutputStream(encrypted)).use { zip ->
                 zip.putNextEntry(ZipEntry("manifest.json"))
-                zip.write(manifest.toString().toByteArray(Charsets.UTF_8))
+                zip.write(manifestBytes)
                 zip.closeEntry()
                 files.forEach { entry ->
                     val source = File(File(context.noBackupFilesDir, "luo-vault"), "${entry.id}.lvault")
