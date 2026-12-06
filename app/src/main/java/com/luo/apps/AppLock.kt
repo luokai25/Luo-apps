@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.security.MessageDigest
 import java.security.SecureRandom
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 
 object AppLockPrefs {
     private const val PREFS = "luo_app_lock"
@@ -50,8 +52,10 @@ object AppLockPrefs {
         return MessageDigest.isEqual(expected.toByteArray(), hash(salt, pin).toByteArray())
     }
     private fun hash(salt: ByteArray, pin: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(salt + pin.toByteArray(Charsets.UTF_8))
-        return Base64.encodeToString(digest, Base64.NO_WRAP)
+        val spec = PBEKeySpec(pin.toCharArray(), salt, 120_000, 256)
+        val derived = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        spec.clearPassword()
+        return Base64.encodeToString(derived, Base64.NO_WRAP)
     }
 }
 

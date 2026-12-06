@@ -89,7 +89,9 @@ private fun LuoAiScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
 }
 
 @Composable
-private fun LuoAiAvatar(modifier: Modifier = Modifier) {
+fun LuoAiAvatar(modifier: Modifier = Modifier) {
+    val motion = androidx.compose.animation.core.rememberInfiniteTransition(label = "luoAiMotion")
+    val eyePulse by motion.animateFloat(initialValue = 1f, targetValue = 0.68f, animationSpec = androidx.compose.animation.core.infiniteRepeatable(animation = androidx.compose.animation.core.tween(2200), repeatMode = androidx.compose.animation.core.RepeatMode.Reverse), label = "eyePulse")
     androidx.compose.foundation.Canvas(modifier) {
         val w = size.width; val h = size.height
         drawCircle(Color(0xFF1B2430), radius = w * .48f)
@@ -97,8 +99,8 @@ private fun LuoAiAvatar(modifier: Modifier = Modifier) {
         val stroke = w * .075f
         drawLine(Color(0xFFE9EDF4), androidx.compose.ui.geometry.Offset(w*.27f,h*.18f), androidx.compose.ui.geometry.Offset(w*.27f,h*.78f), stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
         drawLine(Color(0xFFE9EDF4), androidx.compose.ui.geometry.Offset(w*.27f,h*.78f), androidx.compose.ui.geometry.Offset(w*.78f,h*.78f), stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
-        drawCircle(Color(0xFFE9EDF4), radius = w*.12f, center = androidx.compose.ui.geometry.Offset(w*.64f,h*.30f))
-        drawCircle(Color(0xFF1B2430), radius = w*.065f, center = androidx.compose.ui.geometry.Offset(w*.64f,h*.30f))
+        drawCircle(Color(0xFFE9EDF4), radius = w*.12f * eyePulse, center = androidx.compose.ui.geometry.Offset(w*.64f,h*.30f))
+        drawCircle(Color(0xFF1B2430), radius = w*.065f * eyePulse, center = androidx.compose.ui.geometry.Offset(w*.64f,h*.30f))
         val mouth = androidx.compose.ui.graphics.Path().apply {
             moveTo(w*.43f,h*.49f); lineTo(w*.43f,h*.57f)
             quadraticTo(w*.55f,h*.72f,w*.68f,h*.57f); lineTo(w*.68f,h*.49f)

@@ -259,12 +259,8 @@ private fun AppOrb(
             Modifier.background(Brush.linearGradient(listOf(Color(0x66FFFFFF), Color(0x10000000)))),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                app.icon,
-                contentDescription = app.title,
-                tint = Silver,
-                modifier = Modifier.size(size * 0.40f)
-            )
+            if (app == LuoApp.Ai) LuoAiAvatar(Modifier.size(size * 0.52f))
+            else Icon(app.icon, contentDescription = app.title, tint = Silver, modifier = Modifier.size(size * 0.40f))
         }
     }
 }
