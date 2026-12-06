@@ -101,6 +101,7 @@ private fun LuoVaultScreen(
     var message by remember { mutableStateOf("Files are encrypted on this device.") }
     var pendingExport by remember { mutableStateOf<VaultEntry?>(null) }
     var retryPrivateFilePath by remember { mutableStateOf<String?>(null) }
+    var secureToolsExpanded by remember { mutableStateOf(false) }
 
     fun startImport(uris: List<Uri>, textTitle: String? = null, textBody: String? = null, privateFilePath: String? = null) {
         if (busy || (uris.isEmpty() && textTitle == null && privateFilePath == null)) return
@@ -148,11 +149,25 @@ private fun LuoVaultScreen(
                     Text("LUO VAULT", color = VaultText, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.4.sp)
                     Text("Private by design", color = VaultMuted, fontSize = 11.sp)
                 }
-                IconButton(onClick = { context.startActivity(Intent(context, VaultRecoveryActivity::class.java)) }, enabled = !busy) {
-                    Icon(Icons.Rounded.Backup, "Recovery and restore", tint = VaultText)
-                }
-                IconButton(onClick = { context.startActivity(Intent(context, PasswordVaultActivity::class.java)) }, enabled = !busy) {
-                    Icon(Icons.Rounded.Key, "Open password vault", tint = VaultText)
+                Box {
+                    IconButton(onClick = { secureToolsExpanded = true }, enabled = !busy) { Icon(Icons.Rounded.MoreVert, "Vault tools", tint = VaultText) }
+                    DropdownMenu(expanded = secureToolsExpanded, onDismissRequest = { secureToolsExpanded = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Private browser") },
+                            leadingIcon = { Icon(Icons.Rounded.Language, null) },
+                            onClick = { secureToolsExpanded = false; context.startActivity(Intent(context, VaultBrowserActivity::class.java)) }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Password vault") },
+                            leadingIcon = { Icon(Icons.Rounded.Key, null) },
+                            onClick = { secureToolsExpanded = false; context.startActivity(Intent(context, PasswordVaultActivity::class.java)) }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Recovery and restore") },
+                            leadingIcon = { Icon(Icons.Rounded.Backup, null) },
+                            onClick = { secureToolsExpanded = false; context.startActivity(Intent(context, VaultRecoveryActivity::class.java)) }
+                        )
+                    }
                 }
                 IconButton(onClick = { vaultActivity?.setSystemPickerPending(true); importPicker.launch(arrayOf("*/*")) }, enabled = !busy) { Icon(Icons.Rounded.Add, "Encrypt files", tint = VaultText) }
             }
