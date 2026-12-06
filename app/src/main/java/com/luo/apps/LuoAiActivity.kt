@@ -44,6 +44,35 @@ class LuoAiActivity : ComponentActivity() {
     }
 }
 
+
+@Composable
+fun LuoAiAvatar(modifier: Modifier = Modifier) {
+    val motion = rememberInfiniteTransition(label = "luoEye")
+    val eyeScale by motion.animateFloat(
+        initialValue = 1f, targetValue = 0.82f,
+        animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "eyeScale"
+    )
+    androidx.compose.foundation.Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val white = Color(0xFFF4F8FF)
+        val stroke = w * 0.075f
+        // The L is Luo's body and silhouette.
+        drawLine(white, androidx.compose.ui.geometry.Offset(w * .27f, h * .17f), androidx.compose.ui.geometry.Offset(w * .27f, h * .79f), stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        drawLine(white, androidx.compose.ui.geometry.Offset(w * .27f, h * .79f), androidx.compose.ui.geometry.Offset(w * .78f, h * .79f), stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        // The smaller U sits on the lower stroke as a friendly mouth.
+        drawArc(white, 0f, 180f, false,
+            topLeft = androidx.compose.ui.geometry.Offset(w * .40f, h * .43f),
+            size = androidx.compose.ui.geometry.Size(w * .39f, h * .34f),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke * .72f, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        // O is the eye, with a soft breathing pupil.
+        val center = androidx.compose.ui.geometry.Offset(w * .65f, h * .29f)
+        drawCircle(white, radius = w * .115f, center = center, style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke * .72f))
+        drawCircle(Color(0xFF9CC8F5), radius = w * .045f * eyeScale, center = center)
+    }
+}
+
 private data class LuoAiAction(val title: String, val subtitle: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val target: String)
 
 @Composable
