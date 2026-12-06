@@ -202,6 +202,12 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     val currentFolder = remember(rootUri, currentUri) { resolveCurrentFolder(context, rootUri, currentUri) }
 
     fun preview(row: LuoFileRow) {
+        // Never leave the previous preview's decoder/audio session running when switching files.
+        runCatching { audioPlayer?.release() }
+        audioPlayer = null
+        audioPlaying = false
+        audioPreparing = false
+        audioError = null
         val uriKey = row.file.uri.toString()
         recentFiles = (listOf(uriKey) + recentFiles.filterNot { it == uriKey }).take(100)
         prefs.edit().putStringSet("recent_files", recentFiles.toSet()).apply()
