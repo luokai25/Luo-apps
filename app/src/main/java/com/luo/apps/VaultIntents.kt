@@ -25,7 +25,7 @@ object VaultIntents {
     }
 
     private fun openProtected(context: Context, payload: Intent) {
-        if (AppLockPrefs.isEnabled(context)) {
+        if (AppLockPrefs.isEnabled(context) || AppLockPrefs.hasPin(context)) {
             val lock = Intent(context, AppLockActivity::class.java)
                 .putExtra(AppLockActivity.EXTRA_TARGET, VaultActivity::class.java.simpleName)
                 .putExtras(payload)
