@@ -61,7 +61,85 @@ impl Node {
             Self::Document { .. } | Self::Text(_) => None,
         }
     }
+
+    pub fn append_child(&mut self, child: Node) -> Result<(), DomMutationError> {
+        match self {
+            Self::Document { children } | Self::Element { children, .. } => {
+                children.push(child);
+                Ok(())
+            }
+            Self::Text(_) => Err(DomMutationError::CannotHaveChildren),
+        }
+    }
+
+    pub fn remove_child(&mut self, index: usize) -> Option<Node> {
+        match self {
+            Self::Document { children } | Self::Element { children, .. }
+                if index < children.len() =>
+            {
+                Some(children.remove(index))
+            }
+            Self::Document { .. } | Self::Element { .. } | Self::Text(_) => None,
+        }
+    }
+
+    pub fn set_attribute(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> Result<(), DomMutationError> {
+        match self {
+            Self::Element { attributes, .. } => {
+                let name = name.into().to_ascii_lowercase();
+                let value = value.into();
+                if let Some((_, existing_value)) = attributes
+                    .iter_mut()
+                    .find(|(attribute_name, _)| attribute_name == &name)
+                {
+                    *existing_value = value;
+                } else {
+                    attributes.push((name, value));
+                }
+                Ok(())
+            }
+            Self::Document { .. } | Self::Text(_) => Err(DomMutationError::NotElement),
+        }
+    }
+
+    pub fn remove_attribute(&mut self, name: &str) -> Result<bool, DomMutationError> {
+        match self {
+            Self::Element { attributes, .. } => {
+                if let Some(index) = attributes
+                    .iter()
+                    .position(|(attribute_name, _)| attribute_name == name)
+                {
+                    attributes.remove(index);
+                    Ok(true)
+                } else {
+                    Ok(false)
+                }
+            }
+            Self::Document { .. } | Self::Text(_) => Err(DomMutationError::NotElement),
+        }
+    }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DomMutationError {
+    CannotHaveChildren,
+    NotElement,
+}
+
+impl fmt::Display for DomMutationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::CannotHaveChildren => write!(f, "text nodes cannot have children"),
+            Self::NotElement => write!(f, "operation requires an element node"),
+        }
+    }
+}
+
+impl std::error::Error for DomMutationError {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ParseError {
@@ -236,5 +314,46 @@ mod tests {
             parse_fragment("<!-- unfinished"),
             Err(ParseError::Tokenize(TokenizeError::UnterminatedComment))
         ));
+    }
+
+    #[test]
+    fn supports_dom_child_mutation() {
+        let mut root = Node::Document { children: Vec::new() };
+        root.append_child(Node::Element {
+            tag: "main".into(),
+            attributes: Vec::new(),
+            children: Vec::new(),
+        })
+        .unwrap();
+        assert_eq!(root.children().len(), 1);
+        assert!(matches!(root.remove_child(0), Some(Node::Element { .. })));
+        assert!(root.children().is_empty());
+    }
+
+    #[test]
+    fn supports_element_attribute_mutation() {
+        let mut element = Node::Element {
+            tag: "div".into(),
+            attributes: Vec::new(),
+            children: Vec::new(),
+        };
+        element.set_attribute("CLASS", "first").unwrap();
+        element.set_attribute("class", "updated").unwrap();
+        assert_eq!(element.attribute("class"), Some("updated"));
+        assert!(element.remove_attribute("class").unwrap());
+        assert_eq!(element.attribute("class"), None);
+    }
+
+    #[test]
+    fn rejects_invalid_dom_mutations() {
+        let mut text = Node::Text("hello".into());
+        assert_eq!(
+            text.append_child(Node::Text("child".into())),
+            Err(DomMutationError::CannotHaveChildren)
+        );
+        assert_eq!(
+            text.set_attribute("id", "x"),
+            Err(DomMutationError::NotElement)
+        );
     }
 }

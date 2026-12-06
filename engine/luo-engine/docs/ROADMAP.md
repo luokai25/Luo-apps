@@ -5,12 +5,12 @@
 - [x] Define independent engine/browser boundaries.
 - [x] Create third-party source and license intake policy.
 - [x] Add initial DOM/parser crate and tests.
-- [ ] Confirm Rust CI passes on GitHub.
+- [x] Confirm Rust CI passes on GitHub.
 
 ## Phase 1 — HTML and DOM
 - [x] Initial explicit-state HTML-like tokenizer (limited subset; not HTML Living Standard complete).
-- [ ] Standards-aligned tree construction and error recovery.
-- [ ] DOM node types, attributes, mutation, traversal.
+- [ ] Standards-aligned tree construction and error recovery (current parser uses strict matching).
+- [x] Initial DOM node types, attributes, mutation, traversal (limited subset).
 - [ ] Events and document lifecycle.
 - [ ] Web Platform Tests harness.
 
