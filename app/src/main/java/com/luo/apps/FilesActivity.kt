@@ -854,9 +854,9 @@ private fun copyDocumentTree(
         do { targetName = "$base ($suffix)$extension"; suffix++ } while (targetName in existingNames && suffix < 10000)
         require(targetName !in existingNames) { "Couldn't create a unique destination name" }
     }
-    val target = if (source.isDirectory) destination.createDirectory(targetName)
-        else destination.createFile(source.type ?: "application/octet-stream", targetName)
-    ?: error("Couldn't create $targetName")
+    val target = (if (source.isDirectory) destination.createDirectory(targetName)
+        else destination.createFile(source.type ?: "application/octet-stream", targetName))
+        ?: error("Couldn't create $targetName")
     try {
         if (source.isDirectory) {
             source.listFiles().forEach { child ->
