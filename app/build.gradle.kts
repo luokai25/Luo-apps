@@ -5,6 +5,22 @@ plugins {
 }
 
 android {
+    val releaseStorePath = System.getenv("LUO_KEYSTORE_PATH")
+    val releaseStorePassword = System.getenv("LUO_KEYSTORE_PASSWORD")
+    val releaseKeyAlias = System.getenv("LUO_KEY_ALIAS")
+    val releaseKeyPassword = System.getenv("LUO_KEY_PASSWORD")
+
+    signingConfigs {
+        if (!releaseStorePath.isNullOrBlank() && !releaseStorePassword.isNullOrBlank() &&
+            !releaseKeyAlias.isNullOrBlank() && !releaseKeyPassword.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(releaseStorePath)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
     namespace = "com.luo.apps"
     compileSdk = 35
     defaultConfig {
@@ -15,6 +31,15 @@ android {
         versionName = "1.0.0"
     }
     buildFeatures { compose = true }
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            if (!releaseStorePath.isNullOrBlank() && !releaseStorePassword.isNullOrBlank() &&
+                !releaseKeyAlias.isNullOrBlank() && !releaseKeyPassword.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
