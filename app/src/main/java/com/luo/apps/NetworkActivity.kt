@@ -202,11 +202,11 @@ private fun LuoNetworkScreen(onBack: () -> Unit, snapshot: () -> DeviceSnapshot)
             item { Text("DEVICE HEALTH", color = NetworkText, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp, modifier = Modifier.padding(top = 25.dp, bottom = 12.dp)) }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    MetricTile("BATTERY", if (data.battery >= 0) "${data.battery}%" else "—", if (data.charging) "Charging" else "On battery", Icons.Rounded.BatteryChargingFull, Modifier.weight(1f))
+                    MetricTile("BATTERY", if (data.battery >= 0) "${data.battery}%" else "—", if (data.battery < 0) "Status unavailable" else if (data.charging) "Charging" else "On battery", Icons.Rounded.BatteryChargingFull, Modifier.weight(1f))
                     MetricTile("TEMPERATURE", if (data.batteryTemp > 0) String.format(Locale.getDefault(), "%.1f°C", data.batteryTemp) else "—", "Battery sensor", Icons.Rounded.DeviceThermostat, Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 10.dp)) {
-                    MetricTile("MEMORY", formatBytes(data.ramUsed), "$ramPercent% of " + formatBytes(data.ramTotal), Icons.Rounded.Memory, Modifier.weight(1f))
+                    MetricTile("MEMORY", if (data.ramTotal > 0L) formatBytes(data.ramUsed) else "—", if (data.ramTotal > 0L) "$ramPercent% of " + formatBytes(data.ramTotal) else "Unavailable on this device", Icons.Rounded.Memory, Modifier.weight(1f))
                     MetricTile("THERMAL", data.thermal, "Android thermal status", Icons.Rounded.Thermostat, Modifier.weight(1f))
                 }
             }
