@@ -94,7 +94,7 @@ private fun LuoVaultScreen(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("luo_vault_index", Context.MODE_PRIVATE) }
-    val vaultActivity = context as? VaultActivity
+    val vaultActivity = remember(context) { VaultIntents.findActivity(context) as? VaultActivity }
     var entries by remember { mutableStateOf(loadVaultIndex(prefs)) }
     var search by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
