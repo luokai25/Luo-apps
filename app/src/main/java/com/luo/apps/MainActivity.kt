@@ -74,6 +74,10 @@ class MainActivity : ComponentActivity() {
         if (uri != null) {
             selectedMedia = uri
             runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            editorLauncher.launch(Intent(this, EditorActivity::class.java).apply {
+                data = uri
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            })
         }
     }
     private val musicPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
