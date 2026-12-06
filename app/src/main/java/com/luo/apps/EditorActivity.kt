@@ -9,6 +9,10 @@ import android.graphics.ColorMatrix as AndroidColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.content.ContentValues
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
@@ -87,7 +91,7 @@ class EditorActivity : ComponentActivity() {
                     onSave = { bitmap, state ->
                         val output = withContext(Dispatchers.IO) { exportEditedImage(bitmap, state) }
                         val result = android.content.Intent().apply {
-                            data = FileProvider.getUriForFile(this@EditorActivity, "$packageName.provider", output)
+                            data = output
                             addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         setResult(RESULT_OK, result)
@@ -98,19 +102,54 @@ class EditorActivity : ComponentActivity() {
         }
     }
 
-    private fun exportEditedImage(source: Bitmap, state: EditState): File {
+    private fun exportEditedImage(source: Bitmap, state: EditState): Uri {
         val rotationMatrix = Matrix().apply { postRotate(state.rotation) }
         val rotated = Bitmap.createBitmap(source, 0, 0, source.width, source.height, rotationMatrix, true)
-        val output = Bitmap.createBitmap(rotated.width, rotated.height, Bitmap.Config.ARGB_8888)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        val values = adjustmentMatrix(state)
-        paint.colorFilter = ColorMatrixColorFilter(AndroidColorMatrix(values))
-        Canvas(output).drawBitmap(rotated, 0f, 0f, paint)
-        if (rotated !== source) rotated.recycle()
-        val folder = File(cacheDir, "updates").apply { mkdirs() }
-        val file = File(folder, "Luo-Edited-${System.currentTimeMillis()}.jpg")
-        file.outputStream().use { output.compress(Bitmap.CompressFormat.JPEG, 95, it) }
-        return file
+        paint.colorFilter = ColorMatrixColorFilter(AndroidColorMatrix(adjustmentMatrix(state)))
+
+        val outputUri: Uri
+        val outputStream: java.io.OutputStream
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, "Luo-Edited-${System.currentTimeMillis()}.jpg")
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Luo Apps")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            outputUri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("Could not create the edited image")
+            outputStream = contentResolver.openOutputStream(outputUri)
+                ?: throw IllegalStateException("Could not open the edited image")
+        } else {
+            val folder = File(getExternalFilesDir(Environment.DIRECTORY_PICTURES), "Luo Apps").apply { mkdirs() }
+            val file = File(folder, "Luo-Edited-${System.currentTimeMillis()}.jpg")
+            outputUri = FileProvider.getUriForFile(this, "$packageName.provider", file)
+            outputStream = file.outputStream()
+        }
+
+        try {
+            val rendered = Bitmap.createBitmap(rotated.width, rotated.height, Bitmap.Config.ARGB_8888)
+            Canvas(rendered).drawBitmap(rotated, 0f, 0f, paint)
+            outputStream.use {
+                if (!rendered.compress(Bitmap.CompressFormat.JPEG, 95, it)) {
+                    throw IllegalStateException("Image compression failed")
+                }
+            }
+            rendered.recycle()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                contentResolver.update(outputUri, ContentValues().apply {
+                    put(MediaStore.Images.Media.IS_PENDING, 0)
+                }, null, null)
+            }
+        } catch (failure: Throwable) {
+            runCatching { outputStream.close() }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) contentResolver.delete(outputUri, null, null)
+            throw failure
+        } finally {
+            if (rotated !== source) rotated.recycle()
+        }
+        return outputUri
     }
 }
 
