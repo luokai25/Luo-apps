@@ -620,6 +620,7 @@ private fun NoteCard(
     onRestore: () -> Unit,
     inTrash: Boolean
 ) {
+    var confirmPermanentDelete by remember { mutableStateOf(false) }
     Surface(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable(onClick = onOpen),
         color = Color(note.tint),
@@ -643,10 +644,10 @@ private fun NoteCard(
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         if (inTrash) {
                             DropdownMenuItem(text = { Text("Restore") }, onClick = { menuOpen = false; onRestore() })
-                            DropdownMenuItem(text = { Text("Delete permanently") }, onClick = { menuOpen = false; onDelete() })
+                            DropdownMenuItem(text = { Text("Delete permanently") }, onClick = { menuOpen = false; confirmPermanentDelete = true })
                         } else {
                             DropdownMenuItem(text = { Text(if (note.pinned) "Unpin" else "Pin") }, onClick = { menuOpen = false; onPin() })
-                            DropdownMenuItem(text = { Text("Archive") }, onClick = { menuOpen = false; onArchive() })
+                            DropdownMenuItem(text = { Text(if (note.archived) "Unarchive" else "Archive") }, onClick = { menuOpen = false; onArchive() })
                             DropdownMenuItem(text = { Text("Move to trash") }, onClick = { menuOpen = false; onDelete() })
                         }
                     }
@@ -666,6 +667,22 @@ private fun NoteCard(
                 color = NotesMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 9.dp)
             )
         }
+    }
+    if (confirmPermanentDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmPermanentDelete = false },
+            containerColor = Color(0xFF1A1F27),
+            title = { Text("Delete this note permanently?", color = NotesText) },
+            text = { Text("This action cannot be undone. The note and its checklist content will be erased from this device.", color = NotesMuted) },
+            confirmButton = {
+                TextButton(onClick = { confirmPermanentDelete = false; onDelete() }) {
+                    Text("Delete permanently", color = Color(0xFFFFA2A2))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmPermanentDelete = false }) { Text("Cancel", color = NotesMuted) }
+            }
+        )
     }
 }
 
