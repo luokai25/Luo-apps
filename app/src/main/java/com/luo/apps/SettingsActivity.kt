@@ -108,22 +108,22 @@ class SettingsActivity : ComponentActivity() {
         super.onResume()
         permissionSummary = buildPermissionSummary()
         val prefs = getSharedPreferences("luo_updater", MODE_PRIVATE)
-        val pending = prefs.getString("pending_apk", null)
+        val pendingApk = resolvePendingApk(prefs)
         val expectedVersion = prefs.getString("pending_version", null)
         val installedVersion = runCatching { packageManager.getPackageInfo(packageName, 0).versionName.orEmpty() }.getOrDefault("")
         if (!expectedVersion.isNullOrBlank() && installedVersion == expectedVersion) {
             prefs.edit().remove("pending_apk").remove("pending_version").apply()
-            pending?.let { File(it).delete() }
+            pendingApk?.delete()
             pendingUpdateAvailable = false
             status = "Luo Apps version $installedVersion installed successfully."
-        } else if (!pending.isNullOrBlank() && File(pending).isFile && awaitingPermissionReturn) {
+        } else if (pendingApk?.isFile == true && awaitingPermissionReturn) {
             awaitingPermissionReturn = false
-            if (packageManager.canRequestPackageInstalls()) installPending(File(pending))
+            if (packageManager.canRequestPackageInstalls()) installPending(pendingApk)
             else {
                 pendingUpdateAvailable = true
                 status = "Install permission wasn't granted. Your downloaded update is saved."
             }
-        } else if (!pending.isNullOrBlank() && File(pending).isFile && !installerLaunched) {
+        } else if (pendingApk?.isFile == true && !installerLaunched) {
             pendingUpdateAvailable = true
             status = "Luo Apps update is downloaded and ready to install."
         }
@@ -199,10 +199,40 @@ class SettingsActivity : ComponentActivity() {
         }
     }
 
+    private fun resolvePendingApk(prefs: android.content.SharedPreferences): File? {
+        val path = prefs.getString("pending_apk", null) ?: return null
+        val source = File(path)
+        if (!source.isFile) return source
+        val noBackupRoot = runCatching { noBackupFilesDir.canonicalPath + File.separator }.getOrNull() ?: return source
+        val sourcePath = runCatching { source.canonicalPath }.getOrNull() ?: return source
+        if (!sourcePath.startsWith(noBackupRoot)) return source
+
+        val folder = File(filesDir, "updates")
+        if (!folder.exists() && !folder.mkdirs()) {
+            status = "Couldn't prepare the saved update. Please download it again."
+            return null
+        }
+        val target = File(folder, source.name)
+        return runCatching {
+            val expectedLength = source.length()
+            source.copyTo(target, overwrite = true)
+            if (!target.isFile || target.length() != expectedLength || target.length() < 100_000L) {
+                error("The saved update could not be copied completely")
+            }
+            prefs.edit().putString("pending_apk", target.absolutePath).apply()
+            source.delete()
+            target
+        }.getOrElse {
+            target.delete()
+            status = "Couldn't prepare the saved update for Android's installer. Please download it again."
+            null
+        }
+    }
+
     private fun continueInstall() {
-        val path = getSharedPreferences("luo_updater", MODE_PRIVATE).getString("pending_apk", null) ?: return
-        val apk = File(path)
-        if (!apk.exists() || apk.length() < 1024L) {
+        val prefs = getSharedPreferences("luo_updater", MODE_PRIVATE)
+        val apk = resolvePendingApk(prefs)
+        if (apk == null || !apk.exists() || apk.length() < 1024L) {
             getSharedPreferences("luo_updater", MODE_PRIVATE).edit().remove("pending_apk").remove("pending_version").apply()
             pendingUpdateAvailable = false
             status = "The update file is missing or incomplete. Please download it again."
