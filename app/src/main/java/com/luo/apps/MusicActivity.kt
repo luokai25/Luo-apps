@@ -514,7 +514,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { if (queueIndex > 0) playTrack(queueTracks[queueIndex - 1]) }, enabled = queueIndex > 0) {
-                            Icon(Icons.Rounded.SkipPrevious, "Previous track", tint = if (currentIndex > 0) MusicSilver else MusicMuted)
+                            Icon(Icons.Rounded.SkipPrevious, "Previous track", tint = if (queueIndex > 0) MusicSilver else MusicMuted)
                         }
                         MusicIcon(Icons.Rounded.Replay10, "Back ten seconds") {
                             if (prepared) {
@@ -550,7 +550,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                             }
                         }
                         IconButton(onClick = { if (queueIndex >= 0 && queueIndex < queueTracks.lastIndex) playTrack(queueTracks[queueIndex + 1]) }, enabled = queueIndex >= 0 && queueIndex < queueTracks.lastIndex) {
-                            Icon(Icons.Rounded.SkipNext, "Next track", tint = if (currentIndex >= 0 && currentIndex < tracks.lastIndex) MusicSilver else MusicMuted)
+                            Icon(Icons.Rounded.SkipNext, "Next track", tint = if (queueIndex >= 0 && queueIndex < queueTracks.lastIndex) MusicSilver else MusicMuted)
                         }
                     }
                 }
