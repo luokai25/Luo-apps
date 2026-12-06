@@ -1,71 +1,32 @@
 # Luo Apps
 
-Luo Apps is a modular Android app hub by Luo's Creations.
+Luo Apps by Luo's Creations is a collection of five purpose-built Android applications inside one app—not a row of shortcuts to external apps.
 
-## First release
-- Luo Gallery
-- Luo Editor
-- Luo Camera
-- Luo Music
-- Luo Settings
+## The five apps
+- **Luo Gallery** — device photo and video library with album browsing, search, full-screen viewing and in-app video playback.
+- **Luo Editor** — image looks, light and color adjustments, rotation, adjustable crop framing, undo/redo and high-quality export.
+- **Luo Camera** — native CameraX photo and video capture, tap-to-focus, device-supported zoom and exposure, flash/torch, timer and composition grid.
+- **Luo Music** — searchable local music library with native playback, seek, repeat and file import.
+- **Luo Settings** — app information and a consent-based signed update system.
 
-## Experience
-A cinematic startup animation assembles app symbols into a compact circular launcher. The interface uses a dark, silver Liquid Glass visual language with touch-friendly navigation.
+## Launcher and app experience
+Opening Luo Apps shows only the five app icons. Tapping an icon opens its own full-screen app interface directly. The apps share a dark silver Liquid Glass visual language.
 
-## Updates
-The app checks the GitHub Releases endpoint for a newer signed APK. It only downloads after explicit user approval and hands installation to Android's package installer. Users can always choose No thanks.
-
-## Build
-Open this repository in Android Studio with JDK 17 and Android SDK installed, then run the app configuration.
-
+## Platform
 - Application ID: com.luo.apps
 - Minimum Android: API 26
 - Target Android: API 35
+- Build JDK: 17
 
-The release APK must be signed with the same signing key for in-place updates to work.
-
-
-## The Luo Apps collection
-
-Luo Apps brings five purpose-built experiences together in one Android app:
-
-- **Luo Gallery** — device media library, photo/video filters, full-screen previews, video playback and shared media handoff.
-- **Luo Editor** — image looks, light/color controls, rotation, aspect-ratio crop presets, undo/redo and high-quality export.
-- **Luo Camera** — native CameraX photo and video capture, tap-to-focus, flash/torch, zoom, exposure, timer and composition grid.
-- **Luo Music** — in-app local audio playback with seek, pause/resume and skip controls.
-- **Luo Settings** — app information and consent-based update controls.
-
-Opening an app enters its own full-screen workspace. A shared app dock connects the collection; the launcher is only the entry point, not the app experience.
+## Updates
+The updater displays Luo Apps and the available version number instead of raw GitHub links. After approval, it downloads the matching release APK, validates the completed download and checksum, checks package identity/version/signature, then hands the APK to Android's package installer. If Android requests permission to install apps from Luo Apps, the pending download is retained and installation resumes when the user returns.
 
 ## Automatic GitHub Releases
+Every push to main starts the Build and Publish Luo Apps Release workflow. It builds a signed release APK and publishes the versioned APK plus SHA-256 checksum to GitHub Releases. Release versions are generated as 1.0.<GitHub workflow run number>. Pull requests build debug APKs only.
 
-Every push to `main` starts the **Build and Publish Luo Apps Release** workflow. It builds a release APK signed with the persistent Luo Apps upload key, then publishes a versioned APK and SHA-256 checksum to GitHub Releases. Release versions are generated automatically as `1.0.<GitHub workflow run number>`. Pull requests run a separate debug build and do not publish releases.
+The release workflow uses a persistent signing key stored in repository Actions secrets. The signing key must never be regenerated for future updates. Back it up securely. The first signed install may require uninstalling a debug-signed test build; subsequent signed releases update in place.
 
-### One-time signing setup
+## Build and status
+Open the repository in Android Studio with JDK 17 and Android SDK 35 installed, then run the app configuration.
 
-Android requires every update of the installed app to be signed by the same certificate. Keep the release keystore backed up securely and never regenerate it for later builds.
-
-Create the keystore once on a trusted computer with JDK 17:
-
-```bash
-keytool -genkeypair -v -keystore luo-release.jks -keyalg RSA -keysize 4096 -validity 10000 -alias luo-release
-```
-
-Add these four values under **GitHub repository → Settings → Secrets and variables → Actions → New repository secret**:
-
-| Secret name | Value |
-|---|---|
-| `LUO_KEYSTORE_BASE64` | Base64 encoding of the complete `luo-release.jks` file |
-| `LUO_KEYSTORE_PASSWORD` | Keystore password chosen when creating it |
-| `LUO_KEY_ALIAS` | `luo-release` (or the alias you chose) |
-| `LUO_KEY_PASSWORD` | Password for that key |
-
-On Windows PowerShell, copy the Base64 value without printing it to the terminal:
-
-```powershell
-[Convert]::ToBase64String([IO.File]::ReadAllBytes(".\luo-release.jks")) | Set-Clipboard
-```
-
-Paste that clipboard value directly into the `LUO_KEYSTORE_BASE64` secret. Do not commit or share the keystore or its passwords. Back up the keystore offline: losing it prevents signing compatible updates for this app ID.
-
-**Important:** the automatic release workflow intentionally fails rather than publishing an unsigned or inconsistently signed APK until all four secrets exist. The existing debug APK is for testing only and is not a substitute for the permanent release signing key. Because earlier debug builds use a different signing certificate, uninstall any previously installed debug build before installing the first signed GitHub Release. After that first signed install, future releases will update in place.
+See docs/APP_STATUS.md for the current feature inventory, verification checklist and remaining development work.
