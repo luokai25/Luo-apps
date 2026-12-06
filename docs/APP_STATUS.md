@@ -250,3 +250,14 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - Temporary plaintext staging files are kept in app-private cache and deleted in a finally path; stale recovery workspaces older than one hour are cleaned when the Recovery screen starts.
 - Recovery screens block screenshots and require re-authentication after background return when a Luo password is configured. System document-picker round trips are explicitly exempted so the result is not lost.
 - **Verification gate:** CI compilation, archive round-trip tests, wrong-passphrase tests, corrupted/truncated archive tests, large-backup stress tests, cross-device restore tests and physical-device validation are still required. Source implementation is not yet a verified recovery workflow.
+
+
+### Luo Vault — private browser
+
+- Added an isolated WebView browser reachable from Vault tools; it is not a separate launcher icon.
+- JavaScript is disabled by default and can be enabled for the current session only.
+- Third-party cookies are disabled; cookies, WebView cache, browsing history, form data and website storage are cleared when the browser leaves the foreground or closes.
+- DOM storage, database storage, file/content access, mixed content and multiple windows are disabled. Only HTTP/HTTPS navigation is allowed; unsupported URI schemes are blocked.
+- Downloads are deliberately disabled in this first browser iteration rather than writing unencrypted downloads outside Vault.
+- FLAG_SECURE blocks screenshots and recent-task previews; background return requires re-authentication when a Luo password is configured.
+- This is a privacy-hardened session browser, not an anonymity network. Websites and network operators can still observe connections and IP metadata; HTTP pages are not encrypted.
