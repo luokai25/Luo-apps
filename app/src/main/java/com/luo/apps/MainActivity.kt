@@ -131,12 +131,7 @@ class MainActivity : ComponentActivity() {
     private fun openApp(app: LuoApp) {
         when (app) {
             LuoApp.Gallery -> {
-                val media = selectedMedia
-                if (media == null) picker.launch(arrayOf("image/*", "video/*"))
-                else runCatching { startActivity(Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(media, contentResolver.getType(media) ?: "image/*")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }) }
+                if (selectedMedia == null) picker.launch(arrayOf("image/*", "video/*"))
             }
             LuoApp.Editor -> {
                 val media = selectedMedia
@@ -146,26 +141,7 @@ class MainActivity : ComponentActivity() {
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 })
             }
-            LuoApp.Camera -> {
-                runCatching {
-                    val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        val values = ContentValues().apply {
-                            put(MediaStore.Images.Media.DISPLAY_NAME, "Luo-${System.currentTimeMillis()}.jpg")
-                            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Luo Apps")
-                            put(MediaStore.Images.Media.IS_PENDING, 1)
-                        }
-                        contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                            ?: error("Could not create a photo in your gallery")
-                    } else {
-                        val folder = File(getExternalFilesDir(Environment.DIRECTORY_PICTURES), "Luo Apps").apply { mkdirs() }
-                        val photo = File(folder, "Luo-${System.currentTimeMillis()}.jpg")
-                        FileProvider.getUriForFile(this, "$packageName.provider", photo)
-                    }
-                    pendingCameraUri = uri
-                    cameraCapture.launch(uri)
-                }
-            }
+            LuoApp.Camera -> startActivity(Intent(this, CameraActivity::class.java))
             LuoApp.Music -> {
                 runCatching {
                     musicPicker.launch(arrayOf("audio/*"))
@@ -394,37 +370,166 @@ private fun AppOrb(app: LuoApp, size: androidx.compose.ui.unit.Dp, onClick: () -
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AppDetailSheet(app: LuoApp, updateMessage: String?, onClose: () -> Unit, onLaunch: () -> Unit, selectedMedia: Uri?, onCheckUpdates: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onClose, containerColor = Color(0xFF171B22), scrimColor = Color(0x99000000), dragHandle = { BottomSheetDefaults.DragHandle(color = Muted) }) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            AppOrb(app, 82.dp) { onLaunch() }
-            Spacer(Modifier.height(18.dp))
-            Text(app.title, color = Silver, fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
-            Text(app.subtitle, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp))
-            Spacer(Modifier.height(22.dp))
-            when (app) {
-                LuoApp.Gallery -> Text("Choose an image to open your gallery preview.", color = Muted)
-                LuoApp.Editor -> Text("Select a photo to begin editing. More creative tools will arrive in future updates.", color = Muted, textAlign = TextAlign.Center)
-                LuoApp.Camera -> Text("Open your device camera from Luo's unified launcher.", color = Muted)
-                LuoApp.Music -> Text("Choose audio from your device to start listening.", color = Muted)
-                LuoApp.Settings -> Column(horizontalAlignment = Alignment.CenterHorizontally) { Text("Luo Apps · GitHub release updates", color = Muted, fontSize = 12.sp); if (updateMessage != null) Text(updateMessage, color = Silver, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 10.dp)) }
+private fun AppDetailSheet(
+    app: LuoApp,
+    updateMessage: String?,
+    onClose: () -> Unit,
+    onLaunch: () -> Unit,
+    selectedMedia: Uri?,
+    onCheckUpdates: () -> Unit
+) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            shape = RoundedCornerShape(0.dp),
+            color = Color(0xFF090B10)
+        ) {
+            Column(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(listOf(Color(0xFF202630), Color(0xFF0B0D12), Color(0xFF08090C)))
+                ).statusBarsPadding().navigationBarsPadding().padding(horizontal = 22.dp)
+            ) {
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        modifier = Modifier.size(44.dp).clickable(onClick = onClose),
+                        shape = CircleShape,
+                        color = Glass,
+                        border = BorderStroke(1.dp, Line)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.ArrowBack, contentDescription = "Back to Luo Apps", tint = Silver)
+                        }
+                    }
+                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                        Text("LUO WORKSPACE", color = Muted, fontSize = 9.sp, letterSpacing = 2.5.sp)
+                        Text(app.title, color = Silver, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Surface(shape = CircleShape, color = Glass, border = BorderStroke(1.dp, Line), modifier = Modifier.size(42.dp)) {
+                        Box(contentAlignment = Alignment.Center) { Icon(app.icon, contentDescription = null, tint = Silver, modifier = Modifier.size(19.dp)) }
+                    }
+                }
+
+                when (app) {
+                    LuoApp.Gallery -> {
+                        Text("YOUR MOMENTS", color = Muted, fontSize = 10.sp, letterSpacing = 2.5.sp)
+                        Text("A home for every frame.", color = Silver, fontSize = 27.sp, fontWeight = FontWeight.Light, modifier = Modifier.padding(top = 6.dp))
+                        Text("Browse and bring your photos and videos into Luo Gallery.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                        Spacer(Modifier.height(22.dp))
+                        Surface(Modifier.fillMaxWidth().weight(1f), shape = RoundedCornerShape(28.dp), color = Color(0xFF171B22), border = BorderStroke(1.dp, Line)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                if (selectedMedia != null) {
+                                    AsyncImage(model = selectedMedia, contentDescription = "Selected media", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(10.dp))
+                                } else {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Icon(Icons.Rounded.PhotoLibrary, null, tint = Muted, modifier = Modifier.size(54.dp))
+                                        Text("Your gallery starts here", color = Silver, fontSize = 16.sp, modifier = Modifier.padding(top = 14.dp))
+                                        Text("Import a photo or video to preview it here.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(18.dp))
+                        WorkspaceButton(if (selectedMedia == null) "Import photos & videos" else "Import another item", Icons.Rounded.AddPhotoAlternate, onLaunch)
+                        if (selectedMedia != null) Text("Selected media is displayed inside Luo Gallery.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
+                    }
+                    LuoApp.Editor -> {
+                        Text("CREATIVE STUDIO", color = Muted, fontSize = 10.sp, letterSpacing = 2.5.sp)
+                        Text("Make the image yours.", color = Silver, fontSize = 27.sp, fontWeight = FontWeight.Light, modifier = Modifier.padding(top = 6.dp))
+                        Text("Adjust light and color, apply looks, rotate, then save your finished image.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                        Spacer(Modifier.height(22.dp))
+                        Surface(Modifier.fillMaxWidth().weight(1f), shape = RoundedCornerShape(28.dp), color = Color(0xFF171B22), border = BorderStroke(1.dp, Line)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                if (selectedMedia != null) AsyncImage(model = selectedMedia, contentDescription = "Image ready to edit", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(12.dp))
+                                else Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(Icons.Rounded.AutoFixHigh, null, tint = Muted, modifier = Modifier.size(54.dp))
+                                    Text("Your next creation", color = Silver, fontSize = 16.sp, modifier = Modifier.padding(top = 14.dp))
+                                    Text("Choose an image and open the editing studio.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(18.dp))
+                        WorkspaceButton(if (selectedMedia == null) "Choose an image" else "Open editing studio", Icons.Rounded.AutoFixHigh, onLaunch)
+                    }
+                    LuoApp.Camera -> {
+                        Text("CAPTURE STUDIO", color = Muted, fontSize = 10.sp, letterSpacing = 2.5.sp)
+                        Text("See it. Frame it. Keep it.", color = Silver, fontSize = 27.sp, fontWeight = FontWeight.Light, modifier = Modifier.padding(top = 6.dp))
+                        Text("A dedicated camera with live preview, lens switching, flash, zoom, exposure and timed capture.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                        Spacer(Modifier.height(22.dp))
+                        Surface(Modifier.fillMaxWidth().weight(1f), shape = RoundedCornerShape(28.dp), color = Color(0xFF171B22), border = BorderStroke(1.dp, Line)) {
+                            Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.Center) {
+                                listOf("Live camera preview", "0.6× · 1× · 2× · 4× zoom presets", "Auto / On / Off flash", "Front and rear cameras", "Exposure compensation", "3-second and 10-second timer", "Rule-of-thirds composition grid").forEach { feature ->
+                                    Row(Modifier.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Rounded.CheckCircle, null, tint = Silver, modifier = Modifier.size(18.dp))
+                                        Text(feature, color = Silver, fontSize = 13.sp, modifier = Modifier.padding(start = 12.dp))
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(18.dp))
+                        WorkspaceButton("Enter Luo Camera", Icons.Rounded.CameraAlt, onLaunch)
+                    }
+                    LuoApp.Music -> {
+                        Text("LISTENING SPACE", color = Muted, fontSize = 10.sp, letterSpacing = 2.5.sp)
+                        Text("Your sound. Your atmosphere.", color = Silver, fontSize = 27.sp, fontWeight = FontWeight.Light, modifier = Modifier.padding(top = 6.dp))
+                        Text("Bring a track into Luo Music to start building your personal listening library.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                        Spacer(Modifier.height(22.dp))
+                        Surface(Modifier.fillMaxWidth().weight(1f), shape = RoundedCornerShape(28.dp), color = Color(0xFF171B22), border = BorderStroke(1.dp, Line)) {
+                            Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(Icons.Rounded.GraphicEq, null, tint = Silver, modifier = Modifier.size(58.dp))
+                                Text("The sound room", color = Silver, fontSize = 18.sp, modifier = Modifier.padding(top = 16.dp))
+                                Text("Your music experience belongs inside Luo, not in a launcher shortcut.", color = Muted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+                            }
+                        }
+                        Spacer(Modifier.height(18.dp))
+                        WorkspaceButton("Choose music", Icons.Rounded.LibraryMusic, onLaunch)
+                    }
+                    LuoApp.Settings -> {
+                        Text("CONTROL CENTER", color = Muted, fontSize = 10.sp, letterSpacing = 2.5.sp)
+                        Text("Make Luo yours.", color = Silver, fontSize = 27.sp, fontWeight = FontWeight.Light, modifier = Modifier.padding(top = 6.dp))
+                        Text("Manage your Luo Apps experience and keep the collection up to date.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                        Spacer(Modifier.height(22.dp))
+                        Surface(Modifier.fillMaxWidth().weight(1f), shape = RoundedCornerShape(28.dp), color = Color(0xFF171B22), border = BorderStroke(1.dp, Line)) {
+                            Column(Modifier.padding(20.dp)) {
+                                SettingsRow("Software updates", "Check for the latest Luo Apps release", Icons.Rounded.SystemUpdateAlt, onCheckUpdates)
+                                Divider(color = Line, modifier = Modifier.padding(vertical = 14.dp))
+                                SettingsRow("App collection", "Gallery · Editor · Camera · Music", Icons.Rounded.Apps) {}
+                                Divider(color = Line, modifier = Modifier.padding(vertical = 14.dp))
+                                SettingsRow("Privacy", "Your media stays on your device unless you share it", Icons.Rounded.Security) {}
+                                if (updateMessage != null) Text(updateMessage, color = Silver, fontSize = 12.sp, modifier = Modifier.padding(top = 18.dp))
+                            }
+                        }
+                        Spacer(Modifier.height(18.dp))
+                        WorkspaceButton("Check for updates", Icons.Rounded.SystemUpdateAlt, onCheckUpdates)
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+                Text("LUO'S CREATIONS", color = Muted, fontSize = 9.sp, letterSpacing = 3.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp))
             }
-            if (selectedMedia != null && app in listOf(LuoApp.Gallery, LuoApp.Editor)) {
-                AsyncImage(
-                    model = selectedMedia,
-                    contentDescription = "Selected media preview",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).clip(RoundedCornerShape(20.dp))
-                )
-                Text("Selected from your device", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
-            }
-            Spacer(Modifier.height(20.dp))
-            Button(onClick = { if (app == LuoApp.Settings) onCheckUpdates() else onLaunch() }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE3E8EF), contentColor = Ink), shape = RoundedCornerShape(18.dp)) {
-                Text(if (app == LuoApp.Settings) "Check for updates" else if (app == LuoApp.Camera) "Open camera" else if (app == LuoApp.Music) "Choose music" else "Open", fontWeight = FontWeight.SemiBold)
-            }
-            TextButton(onClick = onClose) { Text("Close", color = Muted) }
         }
+    }
+}
+
+@Composable
+private fun WorkspaceButton(label: String, icon: ImageVector, onClick: () -> Unit) {
+    Button(onClick = onClick, modifier = Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(18.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = Silver, contentColor = Ink)) {
+        Icon(icon, contentDescription = null)
+        Spacer(Modifier.width(10.dp))
+        Text(label, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun SettingsRow(title: String, description: String, icon: ImageVector, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Surface(shape = RoundedCornerShape(13.dp), color = Glass, modifier = Modifier.size(42.dp)) {
+            Box(contentAlignment = Alignment.Center) { Icon(icon, null, tint = Silver) }
+        }
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(title, color = Silver, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(description, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp))
+        }
+        Icon(Icons.Rounded.ChevronRight, null, tint = Muted)
     }
 }
