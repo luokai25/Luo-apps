@@ -264,10 +264,17 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     fun work(action: suspend () -> Unit) {
         scope.launch {
             busy = true
-            runCatching { withContext(Dispatchers.IO) { action() } }.onFailure {
-                Toast.makeText(context, it.localizedMessage ?: "File operation failed", Toast.LENGTH_LONG).show()
+            try {
+                withContext(Dispatchers.IO) { action() }
+                selected = emptySet()
+                refresh++
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Toast.makeText(context, error.localizedMessage ?: "File operation failed", Toast.LENGTH_LONG).show()
+            } finally {
+                busy = false
             }
-            busy = false; selected = emptySet(); refresh++
         }
     }
 
