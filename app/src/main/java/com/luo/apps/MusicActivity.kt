@@ -118,6 +118,10 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
     val latestQueueUris by rememberUpdatedState(queueUris)
     val latestQueueCustomized by rememberUpdatedState(queueCustomized)
     val latestShuffle by rememberUpdatedState(shuffleEnabled)
+    val latestActivePlaylist by rememberUpdatedState(activePlaylist)
+    val latestPlaylists by rememberUpdatedState(playlists)
+    val latestFavoritesOnly by rememberUpdatedState(favoritesOnly)
+    val latestFavoriteUris by rememberUpdatedState(favoriteUris)
     val focusListener = remember {
         AudioManager.OnAudioFocusChangeListener { change ->
             when (change) {
@@ -242,7 +246,13 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                 } else {
                     val available = latestTracks.associateBy { it.uri.toString() }
                     val orderedUris = latestQueueUris.filter { available.containsKey(it) }
-                    val queue = if (latestQueueCustomized) orderedUris.mapNotNull { available[it] } else latestTracks
+                    val scopedUris = when {
+                        latestActivePlaylist != null -> latestPlaylists[latestActivePlaylist].orEmpty()
+                        latestFavoritesOnly -> latestTracks.filter { it.uri.toString() in latestFavoriteUris }.map { it.uri.toString() }
+                        latestQueueCustomized -> orderedUris
+                        else -> latestTracks.map { it.uri.toString() }
+                    }
+                    val queue = scopedUris.distinct().mapNotNull { available[it] }
                     val index = queue.indexOfFirst { it.uri == track.uri }
                     val nextIndex = when {
                         index < 0 -> -1
@@ -367,8 +377,13 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
             (playlistUris == null || track.uri.toString() in playlistUris) &&
             (search.isBlank() || track.title.contains(search, true) || track.artist.contains(search, true) || track.album.contains(search, true))
     }
-    val queueTracks = if (queueCustomized) queueUris.distinct().mapNotNull { uri -> tracks.firstOrNull { it.uri.toString() == uri } }
-        else tracks
+    val scopedQueueUris = when {
+        activePlaylist != null -> playlists[activePlaylist].orEmpty()
+        favoritesOnly -> tracks.filter { it.uri.toString() in favoriteUris }.map { it.uri.toString() }
+        queueCustomized -> queueUris
+        else -> tracks.map { it.uri.toString() }
+    }
+    val queueTracks = scopedQueueUris.distinct().mapNotNull { uri -> tracks.firstOrNull { it.uri.toString() == uri } }
     val queueIndex = queueTracks.indexOfFirst { it.uri == currentTrack?.uri }
 
     LuoGlassBackdrop {
