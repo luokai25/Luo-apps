@@ -125,10 +125,8 @@ private fun LuoVaultScreen(
             entries = merged
             busy = false
             message = "Secured ${importedCount} item(s); ${failed} failed."
-            retryPrivateFilePath = if (failed > 0 && privateFilePath != null) privateFilePath
-                else context.cacheDir.listFiles()?.firstOrNull {
-                    it.isFile && it.name.startsWith("luo-private-capture-")
-                }?.absolutePath
+            // Retry only the exact private capture that failed; never guess from unrelated cache files.
+            retryPrivateFilePath = privateFilePath?.takeIf { failed > 0 }
         }
     }
 
