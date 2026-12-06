@@ -37,7 +37,11 @@ class LuoAiActivity : ComponentActivity() {
                         "Notes" -> NotesActivity::class.java
                         else -> SettingsActivity::class.java
                     }
-                    startActivity(Intent(this, activity))
+                    if (target != "Settings" && AppLockPrefs.isEnabled(this)) {
+                        startActivity(Intent(this, AppLockActivity::class.java).putExtra(AppLockActivity.EXTRA_TARGET, activity.simpleName))
+                    } else {
+                        startActivity(Intent(this, activity))
+                    }
                 })
             }
         }
