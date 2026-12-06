@@ -92,10 +92,15 @@ class PasswordVaultActivity : ComponentActivity() {
 private fun PasswordVaultScreen(onBack: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val prefs = remember { context.getSharedPreferences("luo_vault_password_index", Context.MODE_PRIVATE) }
-    var records by remember { mutableStateOf(loadPasswordMeta(prefs)) }
+    val initialIndex = remember { runCatching { loadPasswordMeta(prefs) } }
+    var records by remember { mutableStateOf(initialIndex.getOrDefault(emptyList())) }
     var search by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("Credentials are encrypted at rest on this device.") }
+    var message by remember {
+        mutableStateOf(initialIndex.exceptionOrNull()?.let {
+            "Password index couldn't be read. No records were deleted; restore from a recovery backup if needed."
+        } ?: "Credentials are encrypted at rest on this device.")
+    }
     var editing by remember { mutableStateOf<PasswordRecord?>(null) }
     var showEditor by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<PasswordRecord?>(null) }
@@ -353,13 +358,18 @@ private fun decryptPasswordRecord(context: Context, id: String): PasswordRecord 
     }
 }
 
-private fun loadPasswordMeta(prefs: android.content.SharedPreferences): List<PasswordMeta> = runCatching {
+private fun loadPasswordMeta(prefs: android.content.SharedPreferences): List<PasswordMeta> {
     val array = JSONArray(prefs.getString("entries", "[]"))
-    (0 until array.length()).map { index ->
+    val seen = mutableSetOf<String>()
+    return (0 until array.length()).map { index ->
         val item = array.getJSONObject(index)
-        PasswordMeta(item.getString("id"), item.getString("title"))
+        val id = item.getString("id")
+        val title = item.getString("title")
+        require(id.matches(Regex("[A-Za-z0-9-]{1,80}")) && seen.add(id)) { "Password index contains an invalid or duplicate ID." }
+        require(title.isNotBlank() && title.length <= 80) { "Password index contains an invalid title." }
+        PasswordMeta(id, title)
     }
-}.getOrDefault(emptyList())
+}
 
 private fun savePasswordMeta(prefs: android.content.SharedPreferences, entries: List<PasswordMeta>): Boolean {
     val array = JSONArray()
@@ -370,10 +380,11 @@ private fun savePasswordMeta(prefs: android.content.SharedPreferences, entries: 
 private fun copySensitiveText(context: Context, value: String) {
     if (value.isBlank()) return
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    clipboard.setPrimaryClip(ClipData.newPlainText("Luo Vault", value))
+    val token = java.util.UUID.randomUUID().toString()
+    clipboard.setPrimaryClip(ClipData.newPlainText("Luo Vault $token", value))
     Handler(Looper.getMainLooper()).postDelayed({
-        val current = runCatching { clipboard.primaryClip?.getItemAt(0)?.text?.toString() }.getOrNull()
-        if (current == value) {
+        val currentLabel = runCatching { clipboard.primaryClipDescription?.label?.toString() }.getOrNull()
+        if (currentLabel == "Luo Vault $token") {
             if (android.os.Build.VERSION.SDK_INT >= 28) clipboard.clearPrimaryClip()
             else clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
         }
