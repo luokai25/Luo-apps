@@ -115,11 +115,12 @@ object UpdateManager {
             }
 
             val expectedDigest = release.expectedDigest ?: release.checksumUrl?.let(::downloadChecksum)
-            if (!expectedDigest.isNullOrBlank()) {
-                val actual = sha256(temporary)
-                if (!actual.equals(expectedDigest.trim(), ignoreCase = true)) {
-                    error("APK integrity verification failed. The incomplete download was rejected.")
-                }
+            if (expectedDigest.isNullOrBlank() || !expectedDigest.matches(Regex("(?i)^[a-f0-9]{64}$"))) {
+                error("A valid SHA-256 checksum could not be retrieved. The update was rejected.")
+            }
+            val actual = sha256(temporary)
+            if (!actual.equals(expectedDigest.trim(), ignoreCase = true)) {
+                error("APK integrity verification failed. The incomplete download was rejected.")
             }
 
             verifyPackage(context, temporary, release.version)
@@ -159,7 +160,7 @@ object UpdateManager {
         val info = context.packageManager.getPackageArchiveInfo(apk.absolutePath, archiveFlags)
             ?: error("The downloaded file is not a valid Android package")
         if (info.packageName != context.packageName) error("This update belongs to a different application")
-        if (compareVersions(info.versionName.orEmpty(), expectedVersion) < 0) {
+        if (compareVersions(info.versionName.orEmpty(), expectedVersion) != 0) {
             error("The downloaded APK version does not match the release version")
         }
         val installed = context.packageManager.getPackageInfo(context.packageName, archiveFlags)
