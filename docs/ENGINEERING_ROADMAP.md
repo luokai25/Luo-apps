@@ -68,3 +68,14 @@ Do not add native binaries merely to claim Rust support. The goal is a faster, s
 ## Verification policy
 
 A successful signed APK build proves compilation and packaging only. It does not prove camera hardware behavior, media permissions, playback in the background, installer recovery or layout quality on every device. Keep CI builds mandatory and maintain a real-device matrix before declaring a feature fully validated.
+
+
+## Luo Notes product roadmap
+- [x] Offline-first SQLite storage and autosave
+- [x] Notes and checklists
+- [x] Tags, pinning, archive and trash recovery
+- [x] Editable folders and folder-aware search with backward-compatible migration
+- [ ] Rich text formatting and inline checklist controls
+- [ ] Attachments and drawing canvas
+- [ ] Reminders, widgets and calendar integration
+- [ ] Encrypted export/import backup and optional cross-device sync

@@ -39,10 +39,11 @@ All work stays on the main branch. Luo Apps is a collection of five dedicated An
 - Native offline-first notes database using SQLite; notes persist across app restarts without an account or network connection
 - Fast search across titles, note content and tags
 - Note and checklist modes, with quick checklist item insertion
-- Tags, colour labels, pinning, archive, trash, restore and permanent deletion
+- Editable folders with horizontal folder filters, folder-aware search, tags, colour labels, pinning, archive, trash, restore and permanent deletion
+- SQLite schema migration preserves existing notes and assigns legacy notes to the Personal folder
 - Automatic local saving while writing and manual save on leaving the editor
 - Share notes through Android's share sheet
-- Future quality passes: folders, richer formatting, attachments, reminders, widgets, export/backup and optional sync
+- Future quality passes: richer formatting, attachments, reminders, widgets, export/backup and optional sync
 
 ## Luo Settings and updater
 - Dedicated Settings activity
