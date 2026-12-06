@@ -3,6 +3,10 @@ package com.luo.apps
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
+import java.io.File
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -61,6 +65,40 @@ private fun formatFileSize(bytes: Long): String {
 private fun LuoFilesScreen(onClose: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("luo_files", 0) }
+    fun hasBroadStorageAccess(): Boolean = if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
+        else context.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            (Build.VERSION.SDK_INT > 28 || context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+    var broadAccess by remember { mutableStateOf(hasBroadStorageAccess()) }
+    val storageSettings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        broadAccess = hasBroadStorageAccess()
+        if (broadAccess) {
+            val uri = Uri.fromFile(Environment.getExternalStorageDirectory())
+            rootUri = uri; currentUri = uri; folderStack = emptyList(); selected = emptySet()
+            prefs.edit().putString("root_uri", uri.toString()).apply()
+            refresh++
+        }
+    }
+    val legacyPermissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        broadAccess = hasBroadStorageAccess()
+        if (broadAccess) {
+            val uri = Uri.fromFile(Environment.getExternalStorageDirectory())
+            rootUri = uri; currentUri = uri; folderStack = emptyList()
+            prefs.edit().putString("root_uri", uri.toString()).apply()
+            refresh++
+        }
+    }
+    fun requestBroadAccess() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + context.packageName))
+            runCatching { storageSettings.launch(intent) }.onFailure {
+                storageSettings.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }
+        } else {
+            val permissions = if (Build.VERSION.SDK_INT <= 28) arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE, android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                else arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+            legacyPermissionRequest.launch(permissions)
+        }
+    }
     var rootUri by remember { mutableStateOf(prefs.getString("root_uri", null)?.let(Uri::parse)) }
     var currentUri by remember { mutableStateOf(rootUri) }
     var folderStack by remember { mutableStateOf<List<Uri>>(emptyList()) }
@@ -77,6 +115,14 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     var refresh by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
+    LaunchedEffect(broadAccess) {
+        if (broadAccess && rootUri?.scheme != "file") {
+            val uri = Uri.fromFile(Environment.getExternalStorageDirectory())
+            rootUri = uri; currentUri = uri; folderStack = emptyList()
+            prefs.edit().putString("root_uri", uri.toString()).apply()
+        }
+    }
+
     val chooseFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
@@ -86,7 +132,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
         }
     }
     val importFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        val folder = rootUri?.let { DocumentFile.fromTreeUri(context, it) }?.let { findFolder(it, currentUri) }
+        val folder = rootUri?.let { documentFolder(context, it) }?.let { findFolder(it, currentUri) }
         if (folder != null && uris.isNotEmpty()) scope.launch {
             busy = true
             val count = withContext(Dispatchers.IO) { uris.count { uri -> importInto(context, uri, folder) } }
@@ -100,7 +146,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
         if (root != null) {
             busy = true
             rows = withContext(Dispatchers.IO) {
-                val base = DocumentFile.fromTreeUri(context, root)
+                val base = documentFolder(context, root)
                 val folder = base?.let { findFolder(it, currentUri) ?: it }
                 folder?.listFiles()?.map { LuoFileRow(it, it.name ?: "Unnamed", it.isDirectory, it.length()) }
                     ?.sortedWith(compareBy<LuoFileRow> { !it.folder }.thenBy { it.name.lowercase() }).orEmpty()
@@ -132,6 +178,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                     Text("LUO FILES", color = FilesSilver, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.4.sp)
                     Text(if (rootUri == null) "Your files, under your control" else visible.size.toString() + " items · " + formatFileSize(rows.filter { !it.folder }.sumOf { it.size }), color = FilesMuted, fontSize = 11.sp)
                 }
+                IconButton(onClick = { requestBroadAccess() }) { Icon(Icons.Rounded.LockOpen, "Storage access", tint = if (broadAccess) Color(0xFF8DDBB0) else FilesSilver) }
                 IconButton(onClick = { chooseFolder.launch(rootUri) }) { Icon(Icons.Rounded.FolderOpen, "Choose folder", tint = FilesSilver) }
             }
             if (rootUri == null) {
@@ -140,8 +187,9 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                     Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Rounded.FolderSpecial, null, tint = FilesSilver, modifier = Modifier.size(54.dp))
                         Text("A better home for every file", color = FilesSilver, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp))
-                        Text("Choose Downloads, Documents, or another folder. Luo Files only accesses locations you explicitly grant.", color = FilesMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
-                        Button(onClick = { chooseFolder.launch(null) }, modifier = Modifier.fillMaxWidth().padding(top = 20.dp), colors = ButtonDefaults.buttonColors(containerColor = FilesSilver, contentColor = FilesBg)) { Icon(Icons.Rounded.FolderOpen, null); Spacer(Modifier.width(8.dp)); Text("Choose a folder") }
+                        Text("Manage your shared storage directly, including Downloads, Documents, media and other folders. Android requires your approval for broad file access.", color = FilesMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                        Button(onClick = { requestBroadAccess() }, modifier = Modifier.fillMaxWidth().padding(top = 20.dp), colors = ButtonDefaults.buttonColors(containerColor = FilesSilver, contentColor = FilesBg)) { Icon(Icons.Rounded.LockOpen, null); Spacer(Modifier.width(8.dp)); Text(if (Build.VERSION.SDK_INT >= 30) "Allow full file access" else "Allow storage access") }
+                        OutlinedButton(onClick = { chooseFolder.launch(null) }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.FolderOpen, null); Spacer(Modifier.width(8.dp)); Text("Choose one folder instead") }
                     }
                 }
             } else {
@@ -232,6 +280,11 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     renameTarget?.let { target -> AlertDialog(onDismissRequest = { renameTarget = null }, title = { Text("Rename item") }, text = { OutlinedTextField(renameValue, { renameValue = it }, singleLine = true) }, confirmButton = {
         TextButton(onClick = { val name = renameValue.trim(); if (name.isNotEmpty()) work { if (!target.renameTo(name)) error("Rename isn't supported by this provider") }; renameTarget = null }) { Text("Rename") }
     }, dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Cancel") } }) }
+}
+
+private fun documentFolder(context: android.content.Context, uri: Uri): DocumentFile? {
+    return if (uri.scheme == "file") uri.path?.let { DocumentFile.fromFile(File(it)) }
+    else DocumentFile.fromTreeUri(context, uri)
 }
 
 private fun findFolder(root: DocumentFile, target: Uri?): DocumentFile? {
