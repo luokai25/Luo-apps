@@ -131,7 +131,8 @@ private fun LuoVaultScreen(
         importVaultItems(context.applicationContext, prefs, uris, textTitle, textBody, privateFilePath) { merged, importedCount, failed ->
             entries = merged
             busy = false
-            message = "Secured ${importedCount} item(s); ${failed} failed."
+            message = if (initialIndex.isFailure) "Vault index couldn't be read. Import was stopped to protect existing encrypted files."
+                else "Secured ${importedCount} item(s); ${failed} failed."
             // Retry only the exact private capture that failed; never guess from unrelated cache files.
             retryPrivateFilePath = privateFilePath?.takeIf { failed > 0 }
         }
