@@ -678,7 +678,7 @@ private fun findFolder(root: DocumentFile, target: Uri?): DocumentFile? {
 }
 
 private fun importInto(context: android.content.Context, uri: Uri, folder: DocumentFile): Boolean {
-    return runCatching {
+    return try {
         val name = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
             ?.takeIf { it.isNotBlank() } ?: "Imported-" + System.currentTimeMillis()
@@ -690,11 +690,18 @@ private fun importInto(context: android.content.Context, uri: Uri, folder: Docum
                     ?: error("Cannot write destination")
             } ?: error("Cannot read source")
             true
-        } catch (error: Throwable) {
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
             target.delete()
-            throw error
+            throw cancelled
+        } catch (error: Exception) {
+            target.delete()
+            false
         }
-    }.getOrDefault(false)
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        false
+    }
 }
 
 private fun readZipEntryLimited(zip: java.util.zip.ZipInputStream, maxBytes: Int): ByteArray {
