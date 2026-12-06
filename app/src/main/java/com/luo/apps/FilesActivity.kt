@@ -16,6 +16,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -121,6 +123,9 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
             val uri = Uri.fromFile(Environment.getExternalStorageDirectory())
             rootUri = uri; currentUri = uri; folderStack = emptyList()
             prefs.edit().putString("root_uri", uri.toString()).apply()
+        } else if (!broadAccess && rootUri?.scheme == "file") {
+            rootUri = null; currentUri = null; folderStack = emptyList()
+            prefs.edit().remove("root_uri").apply()
         }
     }
 
@@ -200,6 +205,15 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                     Text(currentFolder?.name ?: "Selected folder", color = FilesMuted, fontSize = 12.sp, maxLines = 1)
                 }
                 OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Search this folder") }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, shape = RoundedCornerShape(16.dp))
+                if (currentUri == rootUri) {
+                    val quickNames = listOf("Download", "Documents", "Pictures", "DCIM", "Movies", "Music")
+                    val quickFolders = rows.filter { it.folder && quickNames.any { name -> it.name.equals(name, true) } }
+                    if (quickFolders.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        quickFolders.forEach { shortcut ->
+                            AssistChip(onClick = { folderStack = folderStack + (currentUri ?: rootUri!!); currentUri = shortcut.file.uri; selected = emptySet(); query = "" }, label = { Text(shortcut.name) }, leadingIcon = { Icon(Icons.Rounded.Folder, null) })
+                        }
+                    }
+                }
                 Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     listOf("NAME", "RECENT", "SIZE").forEach { mode -> FilterChip(selected = sort == mode, onClick = { sort = mode }, label = { Text(mode.lowercase().replaceFirstChar { it.uppercase() }) }) }
                     Spacer(Modifier.weight(1f))
