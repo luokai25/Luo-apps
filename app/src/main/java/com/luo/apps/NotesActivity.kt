@@ -200,7 +200,7 @@ private fun noteExportText(note: LuoNote): List<String> {
             lines += (if (done) "☑ " else "☐ ") + label
         }
     } else {
-        lines += note.body
+        lines += note.body.lines()
     }
     return lines
 }
@@ -267,8 +267,16 @@ private fun writeNotePdf(output: OutputStream, note: LuoNote) {
     }
 }
 
-private fun xmlEscape(value: String): String = value
-    .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+private fun xmlEscape(value: String): String {
+    val xmlSafe = value.codePoints().toArray()
+        .filter { codePoint ->
+            codePoint == 0x9 || codePoint == 0xA || codePoint == 0xD ||
+                codePoint in 0x20..0xD7FF || codePoint in 0xE000..0xFFFD ||
+                codePoint in 0x10000..0x10FFFF
+        }
+        .joinToString("") { String(Character.toChars(it)) }
+    return xmlSafe.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+}
 
 private fun writeNoteDocx(output: OutputStream, note: LuoNote) {
     val paragraphs = noteExportText(note).flatMap { it.split('\n') }.mapIndexed { index, line ->
