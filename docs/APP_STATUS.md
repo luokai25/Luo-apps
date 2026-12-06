@@ -13,6 +13,8 @@ All work stays on the main branch. Luo Apps is a collection of five separate And
 - Queries the aggregate external media volume on Android 10+ so removable/external volumes are included
 - All / Photos / Videos filters
 - Album filters and search by file or album name
+- Date-grouped timeline with Today / Yesterday / calendar-date sections
+- Video duration displayed directly on video thumbnails
 - Three-column thumbnail grid with video indicators
 - Full-screen image preview and in-app video playback
 - Refreshes the media index and permission state whenever the Gallery returns to the foreground
@@ -76,7 +78,7 @@ All work stays on the main branch. Luo Apps is a collection of five separate And
 7. Check memory use with large photos, long videos and repeated app switching
 
 ## Remaining product work
-- Gallery: date timeline, favourites, multi-select, share/delete actions, richer video controls and album artwork
+- Gallery: favourites, multi-select, share/delete actions, richer video controls and album artwork
 - Editor: interactive crop overlay, text, markup, curves, selective edits and export sizing
 - Camera: capture review thumbnail, aspect ratio controls, stabilization capability checks, manual focus and more device-specific controls
 - Music: foreground playback service, notification/lock-screen controls, persistent queue, playlists, album art and audio effects
