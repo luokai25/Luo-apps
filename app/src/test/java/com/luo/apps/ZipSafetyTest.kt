@@ -37,4 +37,33 @@ class ZipSafetyTest {
     @Test fun rejectsOversizedSegment() {
         assertThrows(IllegalArgumentException::class.java) { normalizeZipEntryPath("a".repeat(256) + ".txt") }
     }
+
+    @Test fun previewStopsOnOversizedExpandedEntry() {
+        val bytes = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(bytes).use { zip ->
+            zip.putNextEntry(java.util.zip.ZipEntry("large.txt"))
+            zip.write(ByteArray(1024 * 1024 + 1) { 65 })
+            zip.closeEntry()
+            zip.putNextEntry(java.util.zip.ZipEntry("must-not-be-read.txt"))
+            zip.write("later".toByteArray())
+            zip.closeEntry()
+        }
+        val preview = readZipEntryPreview(java.io.ByteArrayInputStream(bytes.toByteArray()))
+        org.junit.Assert.assertTrue(preview.contains("large.txt"))
+        org.junit.Assert.assertTrue(preview.contains("Preview stopped"))
+        org.junit.Assert.assertFalse(preview.contains("must-not-be-read.txt"))
+    }
+
+    @Test fun previewLabelsUnsafeEntryNamesWithoutDisplayingThem() {
+        val bytes = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(bytes).use { zip ->
+            zip.putNextEntry(java.util.zip.ZipEntry("../private.txt"))
+            zip.write("x".toByteArray())
+            zip.closeEntry()
+        }
+        val preview = readZipEntryPreview(java.io.ByteArrayInputStream(bytes.toByteArray()))
+        org.junit.Assert.assertTrue(preview.contains("[Unsafe path]"))
+        org.junit.Assert.assertFalse(preview.contains("../private.txt"))
+    }
+
 }
