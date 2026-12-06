@@ -66,6 +66,7 @@ All development work stays on the `main` branch. Luo Apps currently contains ele
 - Previews for common image, video, audio, text and PDF formats where Android support is available.
 - Basic text extraction from common Office Open XML documents; this is not a full-fidelity Office editor or renderer.
 - ZIP browsing and guarded extraction with path traversal checks, duplicate/destination collision rejection, entry/file/total size limits, and rollback of every item created by a failed or canceled extraction; pre-existing destination content is left untouched.
+- Large imports, recursive copy/move and ZIP extraction stream data in bounded buffers and check coroutine cancellation between chunks; failed imports and canceled/failed tree copies clean up their partial destination where the storage provider permits it. A failed move also attempts to roll back its copied destination instead of leaving an unexpected duplicate.
 - Android-compatible apps are used for formats that are better handled externally.
 - Android cannot execute Windows/macOS desktop applications; unsupported formats require a compatible Android viewer, conversion or remote-computing workflow.
 - Global recent/favourites behavior and robust paging for very large folders remain quality targets.
