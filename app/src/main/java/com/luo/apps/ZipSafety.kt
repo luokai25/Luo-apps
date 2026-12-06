@@ -22,3 +22,50 @@ internal fun normalizeZipEntryPath(entryName: String): List<String> {
     }
     return segments
 }
+
+
+/**
+ * Reads a bounded, display-only ZIP listing. Stop decompression immediately
+ * when a byte budget is exceeded; never advance to another entry afterward.
+ */
+internal fun readZipEntryPreview(source: java.io.InputStream): String {
+    val maxTotalBytes = 2L * 1024 * 1024
+    val maxEntryBytes = 1024L * 1024
+    val maxEntries = 300
+    val result = StringBuilder("Archive contents\\n\\n")
+    var count = 0
+    var totalBytes = 0L
+    var stoppedForSize = false
+    java.util.zip.ZipInputStream(source).use { zip ->
+        var entry = zip.nextEntry
+        while (entry != null && count < maxEntries) {
+            count++
+            val safeName = runCatching { normalizeZipEntryPath(entry.name).joinToString("/") }
+                .getOrNull()?.takeIf { it.isNotEmpty() } ?: "[Unsafe path]"
+            result.append(if (entry.isDirectory) "[Folder] " else "[File] ")
+                .append(safeName.take(160)).append("\\n")
+            val buffer = ByteArray(8192)
+            var entryBytes = 0L
+            while (true) {
+                val read = zip.read(buffer)
+                if (read < 0) break
+                if (read == 0) continue
+                entryBytes += read
+                totalBytes += read
+                if (entryBytes > maxEntryBytes || totalBytes > maxTotalBytes) {
+                    stoppedForSize = true
+                    break
+                }
+            }
+            if (stoppedForSize) break
+            zip.closeEntry()
+            entry = zip.nextEntry
+        }
+        if (stoppedForSize) {
+            result.append("\\n[Preview stopped: archive expands beyond the 1 MB per-entry or 2 MB total preview limit]")
+        } else if (entry != null && count >= maxEntries) {
+            result.append("\\n[Showing first 300 entries]")
+        }
+    }
+    return if (count == 0) "This archive is empty." else result.toString()
+}
