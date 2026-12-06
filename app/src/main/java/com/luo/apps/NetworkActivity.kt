@@ -1,5 +1,6 @@
 package com.luo.apps
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -10,7 +11,6 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
-import android.app.ActivityManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
@@ -24,7 +24,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -32,38 +31,48 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import java.util.Locale
 
-private val NetworkBg = Color(0xFF090B10)
-private val NetworkText = Color(0xFFE9EDF4)
-private val NetworkMuted = Color(0xFFA3ADBA)
-private data class DeviceSnapshot(val connected: Boolean, val transport: String, val validated: Boolean, val metered: Boolean, val down: Long, val up: Long, val battery: Int, val batteryTemp: Float, val charging: Boolean, val ramUsed: Long, val ramTotal: Long, val thermal: String)
+private val NetworkBg = Color(0xFF080B12)
+private val NetworkText = Color(0xFFF2F6FC)
+private val NetworkMuted = Color(0xFFA8B6C8)
+private data class DeviceSnapshot(
+    val connected: Boolean = false, val transport: String = "Unavailable", val validated: Boolean = false,
+    val metered: Boolean = false, val down: Long = -1, val up: Long = -1, val battery: Int = -1,
+    val batteryTemp: Float = 0f, val charging: Boolean = false, val ramUsed: Long = 0,
+    val ramTotal: Long = 0, val thermal: String = "Unavailable"
+)
 
 class NetworkActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme(colorScheme = darkColorScheme(background = NetworkBg, surface = Color(0xFF171B22), primary = NetworkText)) { LuoNetworkScreen(onBack = { finish() }, snapshot = ::readSnapshot) } }
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme(background = NetworkBg, surface = Color(0xFF172231), primary = NetworkText)) {
+                LuoNetworkScreen(onBack = { finish() }, snapshot = ::readSnapshot)
+            }
+        }
     }
 
     private fun readSnapshot(): DeviceSnapshot {
-        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val network = cm.activeNetwork
-        val caps = network?.let { cm.getNetworkCapabilities(it) }
+        // Every Android service is isolated: an unavailable sensor must never crash the whole screen.
+        val connectivity = runCatching { getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager }.getOrNull()
+        val network = runCatching { connectivity?.activeNetwork }.getOrNull()
+        val caps = runCatching { if (network != null) connectivity?.getNetworkCapabilities(network) else null }.getOrNull()
         val transport = when {
-            caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "Wi-Fi"
-            caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> "Mobile data"
-            caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> "Ethernet"
-            caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true -> "VPN"
+            runCatching { caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }.getOrDefault(false) -> "Wi-Fi"
+            runCatching { caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true }.getOrDefault(false) -> "Mobile data"
+            runCatching { caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true }.getOrDefault(false) -> "Ethernet"
+            runCatching { caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }.getOrDefault(false) -> "VPN"
             else -> "Offline"
         }
-        val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val battery = runCatching { registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) }.getOrNull()
         val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
         val temp = (battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10f
         val status = battery?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
         val memory = ActivityManager.MemoryInfo()
-        (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memory)
-        val thermal = if (Build.VERSION.SDK_INT >= 29) {
-            val power = getSystemService(Context.POWER_SERVICE) as PowerManager
-            when (power.currentThermalStatus) {
+        runCatching { (getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.getMemoryInfo(memory) }
+        val thermal = if (Build.VERSION.SDK_INT >= 29) runCatching {
+            val power = getSystemService(Context.POWER_SERVICE) as? PowerManager
+            when (power?.currentThermalStatus) {
                 PowerManager.THERMAL_STATUS_NONE -> "Normal"
                 PowerManager.THERMAL_STATUS_LIGHT -> "Light"
                 PowerManager.THERMAL_STATUS_MODERATE -> "Moderate"
@@ -71,69 +80,92 @@ class NetworkActivity : ComponentActivity() {
                 PowerManager.THERMAL_STATUS_CRITICAL -> "Critical"
                 PowerManager.THERMAL_STATUS_EMERGENCY -> "Emergency"
                 PowerManager.THERMAL_STATUS_SHUTDOWN -> "Shutdown risk"
-                else -> "Unknown"
+                else -> "Unavailable"
             }
-        } else "Not exposed by Android"
-        val used = (memory.totalMem - memory.availMem).coerceAtLeast(0)
-        return DeviceSnapshot(network != null, transport, caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true,
-            cm.isActiveNetworkMetered, TrafficStats.getTotalRxBytes(), TrafficStats.getTotalTxBytes(),
-            if (level >= 0 && scale > 0) level * 100 / scale else -1, temp,
-            status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL,
-            used, memory.totalMem, thermal)
+        }.getOrDefault("Unavailable") else "Not exposed"
+        val total = memory.totalMem.coerceAtLeast(0)
+        val used = (total - memory.availMem).coerceAtLeast(0)
+        return DeviceSnapshot(
+            connected = network != null, transport = transport,
+            validated = runCatching { caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true }.getOrDefault(false),
+            metered = runCatching { connectivity?.isActiveNetworkMetered == true }.getOrDefault(false),
+            down = runCatching { TrafficStats.getTotalRxBytes() }.getOrDefault(-1),
+            up = runCatching { TrafficStats.getTotalTxBytes() }.getOrDefault(-1),
+            battery = if (level >= 0 && scale > 0) (level * 100 / scale).coerceIn(0, 100) else -1,
+            batteryTemp = temp, charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL,
+            ramUsed = used, ramTotal = total, thermal = thermal
+        )
     }
 }
 
 @Composable
 private fun LuoNetworkScreen(onBack: () -> Unit, snapshot: () -> DeviceSnapshot) {
-    var data by remember { mutableStateOf(snapshot()) }
+    var data by remember { mutableStateOf(runCatching(snapshot).getOrDefault(DeviceSnapshot())) }
     var previousRx by remember { mutableLongStateOf(data.down) }
     var previousTx by remember { mutableLongStateOf(data.up) }
     var downSpeed by remember { mutableLongStateOf(0L) }
     var upSpeed by remember { mutableLongStateOf(0L) }
+    var refreshing by remember { mutableStateOf(false) }
+    var lastUpdated by remember { mutableStateOf("Live device readings") }
+
+    fun refresh() {
+        refreshing = true
+        val next = runCatching(snapshot).getOrDefault(DeviceSnapshot())
+        downSpeed = if (previousRx >= 0 && next.down >= previousRx) next.down - previousRx else 0
+        upSpeed = if (previousTx >= 0 && next.up >= previousTx) next.up - previousTx else 0
+        previousRx = next.down
+        previousTx = next.up
+        data = next
+        lastUpdated = "Updated just now"
+        refreshing = false
+    }
+
     LaunchedEffect(Unit) {
         while (true) {
-            delay(1000)
-            val next = snapshot()
-            downSpeed = if (previousRx >= 0 && next.down >= previousRx) next.down - previousRx else 0
-            upSpeed = if (previousTx >= 0 && next.up >= previousTx) next.up - previousTx else 0
-            previousRx = next.down; previousTx = next.up; data = next
+            delay(2000)
+            refresh()
         }
     }
-    val ramPercent = if (data.ramTotal > 0) (data.ramUsed * 100 / data.ramTotal).toInt() else 0
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF273243), NetworkBg, Color(0xFF08090C))))) {
-        LazyColumn(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp), contentPadding = PaddingValues(bottom = 26.dp)) {
+    val ramPercent = if (data.ramTotal > 0) (data.ramUsed * 100 / data.ramTotal).toInt().coerceIn(0, 100) else 0
+    LuoGlassBackdrop {
+        LazyColumn(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 19.dp), contentPadding = PaddingValues(bottom = 30.dp)) {
             item {
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Back", tint = NetworkText) }
-                    Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+                    LuoGlassIconButton(onClick = onBack, icon = { Icon(Icons.Rounded.ArrowBack, "Back", tint = NetworkText) })
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Text("LUO NETWORK", color = NetworkText, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                        Text("Connectivity & device intelligence", color = NetworkMuted, fontSize = 11.sp)
+                        Text("Your device, at a glance", color = NetworkMuted, fontSize = 11.sp)
                     }
-                    Icon(Icons.Rounded.Refresh, null, tint = NetworkMuted)
+                    LuoGlassIconButton(onClick = ::refresh, icon = {
+                        if (refreshing) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp, color = NetworkText)
+                        else Icon(Icons.Rounded.Refresh, "Refresh", tint = NetworkText)
+                    })
                 }
-                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(26.dp), color = Color(0xAA171B22), border = BorderStroke(1.dp, Color(0x22FFFFFF))) {
-                    Column(Modifier.padding(20.dp)) {
+                LuoGlassPanel(Modifier.fillMaxWidth(), radius = 28.dp) {
+                    Column(Modifier.padding(19.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(if (data.connected) Icons.Rounded.Wifi else Icons.Rounded.WifiOff, null, tint = if (data.validated) Color(0xFF8CE0B1) else NetworkMuted, modifier = Modifier.size(32.dp))
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(if (data.validated) "Internet connected" else if (data.connected) "Connected · Limited" else "You're offline", color = NetworkText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                            Box(Modifier.size(48.dp).background(Color(0x1FFFFFFF), RoundedCornerShape(17.dp)), contentAlignment = Alignment.Center) {
+                                Icon(if (data.connected) Icons.Rounded.Wifi else Icons.Rounded.WifiOff, null, tint = if (data.validated) Color(0xFF8FE7BD) else NetworkMuted, modifier = Modifier.size(25.dp))
+                            }
+                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                Text(if (data.validated) "Internet connected" else if (data.connected) "Connected · Limited" else "You're offline", color = NetworkText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                                 Text(data.transport + if (data.metered) " · Metered" else " · Unmetered", color = NetworkMuted, fontSize = 11.sp)
                             }
-                            Text(if (data.validated) "ONLINE" else "OFFLINE", color = if (data.validated) Color(0xFF8CE0B1) else NetworkMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            Text(if (data.validated) "ONLINE" else "OFFLINE", color = if (data.validated) Color(0xFF8FE7BD) else NetworkMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                         }
-                        Spacer(Modifier.height(22.dp))
+                        Spacer(Modifier.height(20.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             SpeedTile("DOWNLOAD", downSpeed, Icons.Rounded.Download, Modifier.weight(1f))
                             SpeedTile("UPLOAD", upSpeed, Icons.Rounded.Upload, Modifier.weight(1f))
                         }
+                        Text(lastUpdated, color = NetworkMuted.copy(alpha = .75f), fontSize = 9.sp, modifier = Modifier.padding(top = 12.dp))
                     }
                 }
             }
-            item { Text("DEVICE HEALTH", color = NetworkText, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 25.dp, bottom = 12.dp)) }
+            item { Text("DEVICE HEALTH", color = NetworkText, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp, modifier = Modifier.padding(top = 25.dp, bottom = 12.dp)) }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    MetricTile("BATTERY", if (data.battery >= 0) data.battery.toString() + "%" else "—", if (data.charging) "Charging" else "On battery", Icons.Rounded.BatteryChargingFull, Modifier.weight(1f))
+                    MetricTile("BATTERY", if (data.battery >= 0) "${data.battery}%" else "—", if (data.charging) "Charging" else "On battery", Icons.Rounded.BatteryChargingFull, Modifier.weight(1f))
                     MetricTile("TEMPERATURE", if (data.batteryTemp > 0) String.format(Locale.getDefault(), "%.1f°C", data.batteryTemp) else "—", "Battery sensor", Icons.Rounded.DeviceThermostat, Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 10.dp)) {
@@ -142,9 +174,9 @@ private fun LuoNetworkScreen(onBack: () -> Unit, snapshot: () -> DeviceSnapshot)
                 }
             }
             item {
-                Surface(Modifier.fillMaxWidth().padding(top = 18.dp), shape = RoundedCornerShape(20.dp), color = Color(0x99171B22), border = BorderStroke(1.dp, Color(0x20FFFFFF))) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("NETWORK DIAGNOSTICS", color = NetworkText, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+                LuoGlassPanel(Modifier.fillMaxWidth().padding(top = 19.dp), radius = 23.dp) {
+                    Column(Modifier.padding(17.dp)) {
+                        Text("NETWORK DIAGNOSTICS", color = NetworkText, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
                         DiagnosticRow("Transport", data.transport)
                         DiagnosticRow("Internet validation", if (data.validated) "Validated by Android" else "Not validated")
                         DiagnosticRow("Connection billing", if (data.metered) "Metered network" else "Unmetered network")
@@ -152,14 +184,14 @@ private fun LuoNetworkScreen(onBack: () -> Unit, snapshot: () -> DeviceSnapshot)
                         DiagnosticRow("Total sent", formatBytes(data.up))
                     }
                 }
-                Text("Live counters are device-wide estimates supplied by Android. Battery temperature is not CPU temperature; some devices do not expose thermal details.", color = NetworkMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp))
+                Text("Readings are supplied by Android. Battery temperature is not CPU temperature; some devices hide thermal details.", color = NetworkMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 11.dp, start = 4.dp, end = 4.dp))
             }
         }
     }
 }
 
 @Composable private fun SpeedTile(title: String, bytes: Long, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier) {
-    Surface(modifier, shape = RoundedCornerShape(17.dp), color = Color(0x1FFFFFFF)) {
+    LuoGlassPanel(modifier, radius = 17.dp, subtle = true) {
         Column(Modifier.padding(13.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) { Icon(icon, null, tint = NetworkMuted, modifier = Modifier.size(16.dp)); Text(title, color = NetworkMuted, fontSize = 9.sp, modifier = Modifier.padding(start = 6.dp)) }
             Text(formatBytes(bytes) + "/s", color = NetworkText, fontSize = 18.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 7.dp))
@@ -167,10 +199,10 @@ private fun LuoNetworkScreen(onBack: () -> Unit, snapshot: () -> DeviceSnapshot)
     }
 }
 @Composable private fun MetricTile(title: String, value: String, detail: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier) {
-    Surface(modifier, shape = RoundedCornerShape(17.dp), color = Color(0x99171B22), border = BorderStroke(1.dp, Color(0x20FFFFFF))) {
+    LuoGlassPanel(modifier, radius = 18.dp, subtle = true) {
         Column(Modifier.padding(13.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) { Icon(icon, null, tint = NetworkMuted, modifier = Modifier.size(16.dp)); Text(title, color = NetworkMuted, fontSize = 9.sp, modifier = Modifier.padding(start = 6.dp)) }
-            Text(value, color = NetworkText, fontSize = 18.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 8.dp), maxLines = 1)
+            Text(value, color = NetworkText, fontSize = 17.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 8.dp), maxLines = 1)
             Text(detail, color = NetworkMuted, fontSize = 9.sp, modifier = Modifier.padding(top = 3.dp), maxLines = 1)
         }
     }

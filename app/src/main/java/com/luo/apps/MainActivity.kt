@@ -163,6 +163,8 @@ private fun LuoHome(onOpen: (LuoApp) -> Unit) {
         val orbSize = (minSide * if (apps.size > 8) 0.16f else 0.205f).coerceIn(54f, 88f).dp
         val orbitScale = animatedZoom * ambient
 
+        Box(Modifier.size(210.dp).offset(x = (-110).dp, y = (-maxHeight.value * 0.22f).dp).blur(65.dp).background(Color(0x227FB7F0), CircleShape))
+        Box(Modifier.size(240.dp).offset(x = (maxWidth.value * 0.30f).dp, y = (maxHeight.value * 0.30f).dp).blur(75.dp).background(Color(0x2256B8C9), CircleShape))
         Box(
             Modifier.size((minSide * 0.78f).dp)
                 .graphicsLayer {

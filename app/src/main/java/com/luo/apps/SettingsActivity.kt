@@ -400,12 +400,7 @@ private fun SettingsInfoCard(
     subtitle: String,
     detail: String
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        color = Color(0xAA171B22),
-        border = BorderStroke(1.dp, Color(0x24FFFFFF))
-    ) {
+    LuoGlassPanel(Modifier.fillMaxWidth(), radius = 22.dp) {
         Row(Modifier.padding(17.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, tint = SettingsSilver, modifier = Modifier.size(25.dp))
             Column(Modifier.weight(1f).padding(start = 14.dp)) {
