@@ -41,8 +41,11 @@ All development work stays on the `main` branch. Luo Apps currently contains ele
 - Device music library, search and document-picker import; imported document URIs are remembered across launches.
 - Persistent favourites with All Music/Favourites filtering and star controls in the library and now-playing panel.
 - Native playback, seek, repeat-one and track navigation.
-- Playback completion reads the latest queue and repeat setting; local library refreshes when the app resumes.
-- Background service, notification/lock-screen controls and persistent queue remain planned.
+- Playback completion and previous/next controls follow a persisted queue of track URIs.
+- Playlist creation and playlist filtering; playlist contents persist locally.
+- Shuffle order persists across launches; repeat modes cycle through Off, Repeat All and Repeat One.
+- Queue, playlists, shuffle and repeat state are stored locally; missing/unavailable tracks are skipped when rebuilding the active queue.
+- Background service, notification/lock-screen controls and uninterrupted playback after leaving the activity remain planned.
 
 ## Luo Notes
 
