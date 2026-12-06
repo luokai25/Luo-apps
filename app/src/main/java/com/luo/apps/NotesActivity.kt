@@ -11,6 +11,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,6 +53,7 @@ private data class LuoNote(
     val title: String,
     val body: String,
     val tags: String,
+    val folder: String,
     val tint: Int,
     val pinned: Boolean,
     val archived: Boolean,
@@ -59,7 +62,7 @@ private data class LuoNote(
     val updatedAt: Long
 )
 
-private class NotesStore(context: Context) : SQLiteOpenHelper(context, "luo_notes.db", null, 1) {
+private class NotesStore(context: Context) : SQLiteOpenHelper(context, "luo_notes.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """CREATE TABLE notes (
@@ -67,6 +70,7 @@ private class NotesStore(context: Context) : SQLiteOpenHelper(context, "luo_note
                 title TEXT NOT NULL,
                 body TEXT NOT NULL,
                 tags TEXT NOT NULL,
+                folder TEXT NOT NULL DEFAULT 'Personal',
                 tint INTEGER NOT NULL,
                 pinned INTEGER NOT NULL,
                 archived INTEGER NOT NULL,
@@ -79,7 +83,9 @@ private class NotesStore(context: Context) : SQLiteOpenHelper(context, "luo_note
         db.execSQL("CREATE INDEX notes_flags_idx ON notes(deleted, archived, pinned)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) db.execSQL("ALTER TABLE notes ADD COLUMN folder TEXT NOT NULL DEFAULT 'Personal'")
+    }
 
     fun save(note: LuoNote) {
         val values = ContentValues().apply {
@@ -87,6 +93,7 @@ private class NotesStore(context: Context) : SQLiteOpenHelper(context, "luo_note
             put("title", note.title)
             put("body", note.body)
             put("tags", note.tags)
+            put("folder", note.folder.ifBlank { "Personal" })
             put("tint", note.tint)
             put("pinned", if (note.pinned) 1 else 0)
             put("archived", if (note.archived) 1 else 0)
@@ -97,13 +104,13 @@ private class NotesStore(context: Context) : SQLiteOpenHelper(context, "luo_note
         writableDatabase.insertWithOnConflict("notes", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
-    fun create(kind: String): LuoNote {
-        val note = LuoNote(UUID.randomUUID().toString(), "", "", "", NoteTints.first(), false, false, false, kind, System.currentTimeMillis())
+    fun create(kind: String, folder: String): LuoNote {
+        val note = LuoNote(UUID.randomUUID().toString(), "", "", "", folder.ifBlank { "Personal" }, NoteTints.first(), false, false, false, kind, System.currentTimeMillis())
         save(note)
         return note
     }
 
-    fun list(filter: String, search: String): List<LuoNote> {
+    fun list(filter: String, search: String, folder: String): List<LuoNote> {
         val clauses = mutableListOf<String>()
         val args = mutableListOf<String>()
         when (filter) {
@@ -113,9 +120,13 @@ private class NotesStore(context: Context) : SQLiteOpenHelper(context, "luo_note
             else -> clauses += "deleted=0 AND archived=0"
         }
         if (search.isNotBlank()) {
-            clauses += "(title LIKE ? OR body LIKE ? OR tags LIKE ?)"
+            clauses += "(title LIKE ? OR body LIKE ? OR tags LIKE ? OR folder LIKE ?)"
             val query = "%$search%"
-            args += query; args += query; args += query
+            args += query; args += query; args += query; args += query
+        }
+        if (folder != "All folders") {
+            clauses += "folder=?"
+            args += folder
         }
         val cursor = readableDatabase.query(
             "notes", null, clauses.joinToString(" AND "), args.toTypedArray(),
@@ -129,6 +140,7 @@ private class NotesStore(context: Context) : SQLiteOpenHelper(context, "luo_note
                     title = it.getString(it.getColumnIndexOrThrow("title")),
                     body = it.getString(it.getColumnIndexOrThrow("body")),
                     tags = it.getString(it.getColumnIndexOrThrow("tags")),
+                    folder = it.getString(it.getColumnIndexOrThrow("folder")),
                     tint = it.getInt(it.getColumnIndexOrThrow("tint")),
                     pinned = it.getInt(it.getColumnIndexOrThrow("pinned")) == 1,
                     archived = it.getInt(it.getColumnIndexOrThrow("archived")) == 1,
@@ -139,6 +151,14 @@ private class NotesStore(context: Context) : SQLiteOpenHelper(context, "luo_note
             }
         }
         return result
+    }
+
+    fun listFolders(): List<String> {
+        val folders = mutableListOf<String>()
+        readableDatabase.rawQuery("SELECT DISTINCT folder FROM notes WHERE deleted=0 AND archived=0 ORDER BY folder COLLATE NOCASE", null).use { cursor ->
+            while (cursor.moveToNext()) folders += cursor.getString(0)
+        }
+        return folders
     }
 
     fun permanentlyDelete(id: String) {
@@ -172,14 +192,19 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     var notes by remember { mutableStateOf<List<LuoNote>>(emptyList()) }
     var filter by remember { mutableStateOf("ALL") }
+    var selectedFolder by remember { mutableStateOf("All folders") }
+    var folderNames by remember { mutableStateOf(listOf("Personal")) }
     var search by remember { mutableStateOf("") }
     var draft by remember { mutableStateOf<LuoNote?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
 
     DisposableEffect(store) { onDispose { store.close() } }
 
-    LaunchedEffect(filter, search, refresh) {
-        notes = withContext(Dispatchers.IO) { store.list(filter, search.trim()) }
+    LaunchedEffect(filter, search, selectedFolder, refresh) {
+        val loaded = withContext(Dispatchers.IO) { store.list(filter, search.trim(), selectedFolder) to store.listFolders() }
+        notes = loaded.first
+        folderNames = loaded.second.ifEmpty { listOf("Personal") }
+        if (selectedFolder != "All folders" && selectedFolder !in folderNames) selectedFolder = "All folders"
     }
 
     LaunchedEffect(draft) {
@@ -204,7 +229,7 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
 
     fun createNote(kind: String) {
         scope.launch {
-            val created = withContext(Dispatchers.IO) { store.create(kind) }
+            val created = withContext(Dispatchers.IO) { store.create(kind, selectedFolder.takeUnless { it == "All folders" } ?: "Personal") }
             draft = created
         }
     }
@@ -267,7 +292,7 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
                     )
                 )
                 Row(
-                    Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     listOf("ALL", "PINNED", "ARCHIVED", "TRASH").forEach { tab ->
@@ -276,6 +301,15 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
                             onClick = { filter = tab },
                             label = { Text(tab) }
                         )
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    FilterChip(selected = selectedFolder == "All folders", onClick = { selectedFolder = "All folders" }, label = { Text("All folders") })
+                    folderNames.forEach { folderName ->
+                        FilterChip(selected = selectedFolder == folderName, onClick = { selectedFolder = folderName }, label = { Text(folderName) })
                     }
                 }
                 if (notes.isEmpty()) {
@@ -437,6 +471,7 @@ private fun NoteCard(
             if (note.tags.isNotBlank()) {
                 Text(note.tags.split(",").joinToString("  ·  ") { it.trim() }, color = NotesMuted, fontSize = 10.sp, maxLines = 1, modifier = Modifier.padding(top = 9.dp))
             }
+            Text(note.folder, color = NotesMuted, fontSize = 10.sp, maxLines = 1, modifier = Modifier.padding(top = 5.dp))
             Text(
                 SimpleDateFormat("MMM d · h:mm a", Locale.getDefault()).format(Date(note.updatedAt)),
                 color = NotesMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 9.dp)
@@ -523,6 +558,19 @@ private fun NoteEditor(
                 Text("Add checklist item")
             }
         }
+        OutlinedTextField(
+            value = note.folder,
+            onValueChange = { value -> onChange { it.copy(folder = value.trimStart()) } },
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            singleLine = true,
+            placeholder = { Text("Folder · e.g. Work, Ideas, Personal", color = NotesMuted) },
+            leadingIcon = { Icon(Icons.Rounded.Folder, null, tint = NotesMuted) },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = NotesText, unfocusedTextColor = NotesText,
+                focusedBorderColor = Color(0x33FFFFFF), unfocusedBorderColor = Color(0x22FFFFFF),
+                cursorColor = NotesText
+            )
+        )
         OutlinedTextField(
             value = note.tags,
             onValueChange = { value -> onChange { it.copy(tags = value) } },
