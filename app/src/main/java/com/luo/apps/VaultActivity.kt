@@ -130,7 +130,9 @@ private fun LuoVaultScreen(
         importVaultItems(context.applicationContext, prefs, uris, textTitle, textBody, privateFilePath) { merged, importedCount, failed ->
             entries = merged
             busy = false
+            val plaintextCleanupPending = privateFilePath?.let { runCatching { File(it).exists() }.getOrDefault(false) } == true
             message = if (initialIndex.isFailure) "Vault index couldn't be read. Import was stopped to protect existing encrypted files."
+                else if (plaintextCleanupPending && failed == 0) "Secured ${importedCount} item(s), but the original private capture couldn't be deleted. It remains available in Camera for cleanup retry."
                 else "Secured ${importedCount} item(s); ${failed} failed."
             // Retry only the exact private capture that failed; never guess from unrelated cache files.
             retryPrivateFilePath = privateFilePath?.takeIf { failed > 0 }
@@ -378,16 +380,20 @@ private fun importVaultItems(
         ContextCompat.getMainExecutor(context).execute {
             if (saved) {
                 privateFileToDelete?.let { privateFile ->
-                    runCatching { privateFile.delete() }
-                    val cameraPrefs = context.getSharedPreferences(CAMERA_PRIVATE_PREFS, Context.MODE_PRIVATE)
-                    val edit = cameraPrefs.edit()
-                    if (cameraPrefs.getString(PENDING_PRIVATE_PHOTO, null) == privateFile.absolutePath) {
-                        edit.remove(PENDING_PRIVATE_PHOTO)
+                    // Keep the durable Camera recovery marker until plaintext cleanup really succeeds.
+                    // A failed delete must remain visible in Camera so the user can retry cleanup.
+                    runCatching { if (privateFile.exists()) privateFile.delete() }
+                    if (!privateFile.exists()) {
+                        val cameraPrefs = context.getSharedPreferences(CAMERA_PRIVATE_PREFS, Context.MODE_PRIVATE)
+                        val edit = cameraPrefs.edit()
+                        if (cameraPrefs.getString(PENDING_PRIVATE_PHOTO, null) == privateFile.absolutePath) {
+                            edit.remove(PENDING_PRIVATE_PHOTO)
+                        }
+                        if (cameraPrefs.getString(PENDING_PRIVATE_VIDEO, null) == privateFile.absolutePath) {
+                            edit.remove(PENDING_PRIVATE_VIDEO)
+                        }
+                        edit.commit()
                     }
-                    if (cameraPrefs.getString(PENDING_PRIVATE_VIDEO, null) == privateFile.absolutePath) {
-                        edit.remove(PENDING_PRIVATE_VIDEO)
-                    }
-                    edit.apply()
                 }
                 onComplete(merged, imported.size, failed)
             } else {
