@@ -65,7 +65,7 @@ All development work stays on the `main` branch. Luo Apps currently contains ele
 - Folder navigation, folder creation, import, search, sorting, multi-select, rename, delete, share and ZIP creation.
 - Previews for common image, video, audio, text and PDF formats where Android support is available.
 - Basic text extraction from common Office Open XML documents; this is not a full-fidelity Office editor or renderer.
-- ZIP browsing and guarded extraction with path traversal checks, entry/file/total size limits and partial-output cleanup.
+- ZIP browsing and guarded extraction with path traversal checks, duplicate/destination collision rejection, entry/file/total size limits, and rollback of every item created by a failed or canceled extraction; pre-existing destination content is left untouched.
 - Android-compatible apps are used for formats that are better handled externally.
 - Android cannot execute Windows/macOS desktop applications; unsupported formats require a compatible Android viewer, conversion or remote-computing workflow.
 - Global recent/favourites behavior and robust paging for very large folders remain quality targets.
