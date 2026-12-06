@@ -272,6 +272,30 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
                     Icon(Icons.Rounded.Add, "Import media", tint = GallerySilver)
                 }
             }
+            if (hasLimitedGalleryAccess(context)) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                    color = Color(0x332F3A49),
+                    shape = RoundedCornerShape(14.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x335D7898))
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.Info, null, tint = GallerySilver, modifier = Modifier.size(18.dp))
+                        Text(
+                            "Some photos or videos are hidden by limited access.",
+                            color = GalleryMuted,
+                            fontSize = 10.sp,
+                            modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+                        )
+                        TextButton(onClick = { permissionRequest.launch(galleryPermissions()) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                            Text("Manage", color = GallerySilver, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
             if (multiSelectMode) {
                 Row(
                     Modifier.fillMaxWidth().padding(bottom = 12.dp),
@@ -646,6 +670,14 @@ private fun hasGalleryPermission(context: android.content.Context): Boolean = wh
     }
     Build.VERSION.SDK_INT >= 33 -> ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
     else -> ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+}
+
+private fun hasLimitedGalleryAccess(context: android.content.Context): Boolean {
+    if (Build.VERSION.SDK_INT < 34) return false
+    val selected = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED
+    val images = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED
+    val videos = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
+    return selected && (!images || !videos)
 }
 
 private fun galleryPermissions(): Array<String> = when {
