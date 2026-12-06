@@ -17,7 +17,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.*
 import androidx.camera.video.MediaStoreOutputOptions
 import androidx.camera.video.FileOutputOptions
-import androidx.camera.video.OutputOptions
 import androidx.camera.video.Quality
 import androidx.camera.video.QualitySelector
 import androidx.camera.video.Recorder
@@ -318,8 +317,8 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                 return
             }
         } else null
-        val output: OutputOptions = if (privateFile != null) {
-            FileOutputOptions.Builder(privateFile).build()
+        val pending = if (privateFile != null) {
+            useVideo.output.prepareRecording(context, FileOutputOptions.Builder(privateFile).build())
         } else {
             val values = ContentValues().apply {
                 put(MediaStore.Video.Media.DISPLAY_NAME, "Luo-Video-" + System.currentTimeMillis() + ".mp4")
@@ -329,13 +328,14 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                     put(MediaStore.Video.Media.IS_PENDING, 1)
                 }
             }
-            MediaStoreOutputOptions.Builder(context.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+            val output = MediaStoreOutputOptions.Builder(context.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
                 .setContentValues(values)
                 .build()
+            useVideo.output.prepareRecording(context, output)
         }
-        var pending = useVideo.output.prepareRecording(context, output)
-        if (audioGranted) pending = pending.withAudioEnabled()
-        recording = pending.start(ContextCompat.getMainExecutor(context)) { event ->
+        var recordingRequest = pending
+        if (audioGranted) recordingRequest = recordingRequest.withAudioEnabled()
+        recording = recordingRequest.start(ContextCompat.getMainExecutor(context)) { event ->
             when (event) {
                 is VideoRecordEvent.Start -> status = if (audioGranted) "RECORDING · MIC ON" else "RECORDING · SILENT"
                 is VideoRecordEvent.Finalize -> {
