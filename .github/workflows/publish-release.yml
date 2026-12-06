@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: luo-apps-release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
   LUO_VERSION_NAME: 1.0.${{ github.run_number }}
