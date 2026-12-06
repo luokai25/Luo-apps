@@ -45,6 +45,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -104,6 +105,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var lastPhotoUri by remember { mutableStateOf<Uri?>(null) }
     var showPhotoReview by remember { mutableStateOf(false) }
+    var focusPoint by remember { mutableStateOf<Offset?>(null) }
 
     DisposableEffect(Unit) { onDispose { recording?.stop(); executor.shutdown() } }
 
@@ -230,6 +232,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         val view = preview
                         val activeCamera = camera
                         if (view != null && activeCamera != null) {
+                            focusPoint = point
                             val meteringPoint = view.meteringPointFactory.createPoint(point.x, point.y)
                             val action = FocusMeteringAction.Builder(meteringPoint)
                                 .setAutoCancelDuration(3, TimeUnit.SECONDS)
@@ -246,6 +249,16 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                 for (i in 1..2) {
                     drawLine(Color.White.copy(alpha = .28f), Offset(w * i, 0f), Offset(w * i, size.height), 1.dp.toPx())
                     drawLine(Color.White.copy(alpha = .28f), Offset(0f, h * i), Offset(size.width, h * i), 1.dp.toPx())
+                }
+            }
+            focusPoint?.let { point ->
+                Canvas(Modifier.fillMaxSize()) {
+                    val radius = 27.dp.toPx()
+                    drawCircle(Color.White.copy(alpha = 0.92f), radius, point, style = Stroke(2.dp.toPx()))
+                    drawLine(Color.White.copy(alpha = 0.92f), Offset(point.x - radius - 7.dp.toPx(), point.y), Offset(point.x - radius + 7.dp.toPx(), point.y), 2.dp.toPx())
+                    drawLine(Color.White.copy(alpha = 0.92f), Offset(point.x + radius - 7.dp.toPx(), point.y), Offset(point.x + radius + 7.dp.toPx(), point.y), 2.dp.toPx())
+                    drawLine(Color.White.copy(alpha = 0.92f), Offset(point.x, point.y - radius - 7.dp.toPx()), Offset(point.x, point.y - radius + 7.dp.toPx()), 2.dp.toPx())
+                    drawLine(Color.White.copy(alpha = 0.92f), Offset(point.x, point.y + radius - 7.dp.toPx()), Offset(point.x, point.y + radius + 7.dp.toPx()), 2.dp.toPx())
                 }
             }
         } else {
@@ -368,6 +381,13 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                     CamControl(Icons.Rounded.Close, "Close photo review") { showPhotoReview = false }
                 }
             }
+        }
+    }
+
+    LaunchedEffect(focusPoint) {
+        if (focusPoint != null) {
+            delay(1800)
+            focusPoint = null
         }
     }
 
