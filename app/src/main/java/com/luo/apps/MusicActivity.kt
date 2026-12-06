@@ -87,14 +87,22 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
         mutableStateOf(musicPrefs.getStringSet("favorite_uris", emptySet())?.toSet() ?: emptySet())
     }
     var error by remember { mutableStateOf<String?>(null) }
-    var repeatTrack by remember { mutableStateOf(musicPrefs.getBoolean("repeat_track", false)) }
+    var repeatMode by remember { mutableIntStateOf(musicPrefs.getInt("repeat_mode", if (musicPrefs.getBoolean("repeat_track", false)) 2 else 0).coerceIn(0, 2)) }
+    var shuffleEnabled by remember { mutableStateOf(musicPrefs.getBoolean("shuffle_enabled", false)) }
+    var queueUris by remember { mutableStateOf(loadMusicStringList(musicPrefs.getString("queue_uris", null))) }
+    var playlists by remember { mutableStateOf(loadMusicPlaylists(musicPrefs.getString("playlists_json", null))) }
+    var activePlaylist by remember { mutableStateOf<String?>(null) }
+    var showCreatePlaylist by remember { mutableStateOf(false) }
+    var newPlaylistName by remember { mutableStateOf("") }
     var savedTrackUri by remember { mutableStateOf(musicPrefs.getString("last_track_uri", null)) }
     var savedPositionMs by remember { mutableIntStateOf(musicPrefs.getInt("last_position_ms", 0).coerceAtLeast(0)) }
     var lastPersistedPositionMs by remember { mutableIntStateOf(savedPositionMs) }
     var permissionGranted by remember { mutableStateOf(hasAudioPermission(context)) }
     var refreshTick by remember { mutableIntStateOf(0) }
     val latestTracks by rememberUpdatedState(tracks)
-    val latestRepeat by rememberUpdatedState(repeatTrack)
+    val latestRepeatMode by rememberUpdatedState(repeatMode)
+    val latestQueueUris by rememberUpdatedState(queueUris)
+    val latestShuffle by rememberUpdatedState(shuffleEnabled)
     val focusListener = remember {
         AudioManager.OnAudioFocusChangeListener { change ->
             when (change) {
@@ -211,15 +219,23 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                 playing = true
             }
             next.setOnCompletionListener { media ->
-                if (latestRepeat) {
+                if (latestRepeatMode == 2) {
                     media.seekTo(0)
                     media.start()
                     playing = true
                     position = 0
                 } else {
-                    val queue = latestTracks
+                    val available = latestTracks.associateBy { it.uri.toString() }
+                    val orderedUris = latestQueueUris.filter { available.containsKey(it) }
+                    val queue = if (orderedUris.isEmpty()) latestTracks else orderedUris.mapNotNull { available[it] }
                     val index = queue.indexOfFirst { it.uri == track.uri }
-                    if (index >= 0 && index < queue.lastIndex) playTrack(queue[index + 1])
+                    val nextIndex = when {
+                        index < 0 -> -1
+                        index < queue.lastIndex -> index + 1
+                        latestRepeatMode == 1 && queue.isNotEmpty() -> 0
+                        else -> -1
+                    }
+                    if (nextIndex >= 0) playTrack(queue[nextIndex])
                     else {
                         playing = false
                         position = duration
@@ -330,8 +346,10 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
         }
     }
 
+    val playlistUris = activePlaylist?.let { playlists[it] }
     val visibleTracks = tracks.filter { track ->
         (!favoritesOnly || track.uri.toString() in favoriteUris) &&
+            (playlistUris == null || track.uri.toString() in playlistUris) &&
             (search.isBlank() || track.title.contains(search, true) || track.artist.contains(search, true) || track.album.contains(search, true))
     }
     val currentIndex = tracks.indexOfFirst { it.uri == currentTrack?.uri }
@@ -358,12 +376,13 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                     focusedBorderColor = Color(0x66FFFFFF), unfocusedBorderColor = Color(0x35FFFFFF), cursorColor = MusicSilver)
             )
 
-            Row(
-                Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(selected = !favoritesOnly, onClick = { favoritesOnly = false }, label = { Text("ALL MUSIC") })
-                FilterChip(selected = favoritesOnly, onClick = { favoritesOnly = true }, label = { Text("FAVOURITES · ${tracks.count { it.uri.toString() in favoriteUris }}") })
+            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                FilterChip(selected = !favoritesOnly && activePlaylist == null, onClick = { favoritesOnly = false; activePlaylist = null }, label = { Text("ALL") })
+                FilterChip(selected = favoritesOnly, onClick = { favoritesOnly = true; activePlaylist = null }, label = { Text("FAVOURITES") })
+                playlists.keys.forEach { name ->
+                    FilterChip(selected = activePlaylist == name, onClick = { activePlaylist = if (activePlaylist == name) null else name; favoritesOnly = false }, label = { Text(name, maxLines = 1) })
+                }
+                AssistChip(onClick = { newPlaylistName = ""; showCreatePlaylist = true }, label = { Text("+ Playlist") })
             }
 
             when {
@@ -415,7 +434,12 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                             Row(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                                     .background(if (currentTrack?.uri == item.uri) Color(0x332F3A49) else Color(0x00171B22))
-                                    .clickable { playTrack(item) }.padding(horizontal = 12.dp, vertical = 11.dp),
+                                    .clickable {
+                                        val chosen = visibleTracks.map { it.uri.toString() }
+                                        queueUris = if (shuffleEnabled) chosen.shuffled() else chosen
+                                        musicPrefs.edit().putString("queue_uris", musicStringListJson(queueUris)).apply()
+                                        playTrack(item)
+                                    }.padding(horizontal = 12.dp, vertical = 11.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x332D3948)), contentAlignment = Alignment.Center) {
@@ -459,10 +483,21 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                             }
                         }
                         IconButton(onClick = {
-                            repeatTrack = !repeatTrack
-                            musicPrefs.edit().putBoolean("repeat_track", repeatTrack).apply()
+                            shuffleEnabled = !shuffleEnabled
+                            val ordered = queueUris.ifEmpty { tracks.map { it.uri.toString() } }
+                            queueUris = if (shuffleEnabled) ordered.shuffled() else tracks.map { it.uri.toString() }
+                            musicPrefs.edit().putBoolean("shuffle_enabled", shuffleEnabled)
+                                .putString("queue_uris", musicStringListJson(queueUris)).apply()
                         }) {
-                            Icon(Icons.Rounded.RepeatOne, null, tint = if (repeatTrack) MusicSilver else MusicMuted)
+                            Icon(Icons.Rounded.Shuffle, "Toggle shuffle", tint = if (shuffleEnabled) MusicSilver else MusicMuted)
+                        }
+                        IconButton(onClick = {
+                            repeatMode = (repeatMode + 1) % 3
+                            musicPrefs.edit().putInt("repeat_mode", repeatMode).putBoolean("repeat_track", repeatMode == 2).apply()
+                        }) {
+                            Icon(if (repeatMode == 2) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                                "Repeat mode: ${listOf("Off", "All", "One")[repeatMode]}",
+                                tint = if (repeatMode == 0) MusicMuted else MusicSilver)
                         }
                     }
                     Slider(value = if (duration > 0) position.coerceIn(0, duration).toFloat() else 0f,
@@ -516,6 +551,28 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                 }
             }
             if (error != null) Text(error!!, color = Color(0xFFFFB4AB), fontSize = 11.sp, modifier = Modifier.padding(bottom = 8.dp))
+            if (showCreatePlaylist) {
+                AlertDialog(
+                    onDismissRequest = { showCreatePlaylist = false },
+                    title = { Text("Create playlist") },
+                    text = { OutlinedTextField(value = newPlaylistName, onValueChange = { newPlaylistName = it.take(32) }, singleLine = true, label = { Text("Playlist name") }) },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            val name = newPlaylistName.trim()
+                            if (name.isNotEmpty() && tracks.isNotEmpty()) {
+                                playlists = playlists + (name to tracks.map { it.uri.toString() })
+                                val root = org.json.JSONObject()
+                                playlists.forEach { (playlistName, uris) -> root.put(playlistName, org.json.JSONArray().apply { uris.forEach { put(it) } }) }
+                                musicPrefs.edit().putString("playlists_json", root.toString()).apply()
+                                activePlaylist = name
+                                favoritesOnly = false
+                            }
+                            showCreatePlaylist = false
+                        }) { Text("Create") }
+                    },
+                    dismissButton = { TextButton(onClick = { showCreatePlaylist = false }) { Text("Cancel") } }
+                )
+            }
         }
     }
 }
@@ -574,6 +631,23 @@ private fun loadAudioTracks(resolver: android.content.ContentResolver): List<Mus
     }
     return tracks
 }
+
+
+private fun loadMusicStringList(raw: String?): List<String> = runCatching {
+    val array = org.json.JSONArray(raw ?: "[]")
+    (0 until array.length()).map { array.getString(it) }
+}.getOrDefault(emptyList())
+
+private fun musicStringListJson(values: List<String>): String =
+    org.json.JSONArray().apply { values.forEach { put(it) } }.toString()
+
+private fun loadMusicPlaylists(raw: String?): Map<String, List<String>> = runCatching {
+    val root = org.json.JSONObject(raw ?: "{}")
+    root.keys().asSequence().associateWith { name ->
+        val array = root.getJSONArray(name)
+        (0 until array.length()).map { array.getString(it) }
+    }
+}.getOrDefault(emptyMap())
 
 private fun timeLabel(milliseconds: Long): String {
     val seconds = (milliseconds / 1000).coerceAtLeast(0)
