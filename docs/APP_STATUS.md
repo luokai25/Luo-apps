@@ -1,36 +1,27 @@
 # Luo Apps — Application Status
 
-All work stays on the main branch. Luo Apps is a collection of dedicated Android app experiences inside one application.
+All work stays on the main branch. Luo Apps is a collection of five dedicated Android app experiences inside one application.
 
 ## Luo Motion Launcher
 - Opens on an icon-only, watch-inspired kinetic app field
 - Drag horizontally to rotate the app constellation
 - Drag vertically to change the field's viewing tilt
 - Pinch to zoom the app field in and out
-- Icons respond with depth, scale, soft ambient motion and haptic feedback
-- App positions are generated from the app collection rather than fixed row layouts; up to eight icons occupy each concentric orbit, allowing future collections to expand across multiple rings
-- Safe drawing insets keep the icon field clear of status bars, navigation areas and display cutouts
-- Pressing an app icon produces a spring-based compression/rebound response
+- Icons respond with depth, scale, soft ambient motion, spring feedback and haptics
+- Safe drawing insets keep the icon field clear of system bars and display cutouts
 - No visible title, captions, page indicators, search field or extra launcher controls
-- Tapping an icon opens its dedicated full-screen app interface
+- Five app icons: Gallery, Camera, Music, Notes and Settings
 
-## Luo Gallery
+## Luo Gallery + Photo Studio
 - Reads device photos and videos through MediaStore after permission is granted
-- Aggregate external media volume query on Android 10+; all/Photos/Videos filters
-- Album filters and search, date-grouped timeline and video duration labels
+- All/Photos/Videos/Favourites filters, albums, search, date-grouped timeline and video duration labels
 - Three-column thumbnail grid, full-screen image preview and in-app video playback
-- Persistent favourites, favourites filter, and newest/oldest/name sorting
-- Refreshes media index and permission state on return to foreground
-- Android 14+ selected-media access support; visible items reflect granted access
-- Document-picker import and image handoff to Luo Editor
-
-## Luo Editor
-- Dedicated image editing studio with Original, monochrome and warm looks
-- Exposure, contrast and saturation adjustments
-- Rotation, crop presets and adjustable crop framing
-- Undo/redo and reset controls
-- High-quality JPEG export to Pictures/Luo Apps
-- Downsampled image decoding to reduce memory pressure
+- Persistent favourites and newest/oldest/name sorting
+- Android 14+ selected-media access support and refreshes permissions on return to foreground
+- Import media through Android's document picker
+- Photo Studio opens directly from an image inside Gallery; there is no standalone Editor app or launcher icon
+- Integrated editing: Original/Mono/Warm looks, exposure, contrast, saturation, rotation, crop presets, draggable crop framing, undo/redo and JPEG export
+- Edited photos are saved into Pictures/Luo Apps and returned to the Gallery view
 
 ## Luo Camera
 - CameraX live viewfinder, photo and video capture
@@ -41,8 +32,17 @@ All work stays on the main branch. Luo Apps is a collection of dedicated Android
 ## Luo Music
 - Device music library, search and document-picker import
 - Native playback, seek, repeat-one and track navigation
-- Playback completion now reads the latest queue and repeat setting; the local library refreshes when the app resumes
+- Playback completion reads the latest queue and repeat setting; local library refreshes when the app resumes
 - Background service, notification/lock-screen controls and persistent queue remain planned
+
+## Luo Notes
+- Native offline-first notes database using SQLite; notes persist across app restarts without an account or network connection
+- Fast search across titles, note content and tags
+- Note and checklist modes, with quick checklist item insertion
+- Tags, colour labels, pinning, archive, trash, restore and permanent deletion
+- Automatic local saving while writing and manual save on leaving the editor
+- Share notes through Android's share sheet
+- Future quality passes: folders, richer formatting, attachments, reminders, widgets, export/backup and optional sync
 
 ## Luo Settings and updater
 - Dedicated Settings activity
@@ -51,14 +51,6 @@ All work stays on the main branch. Luo Apps is a collection of dedicated Android
 - Retains the verified APK until the installed package version is confirmed
 - Preserves pending update state if the installer is canceled or cannot open, with a resume-install action
 
-## Next quality passes
-- Launcher: dynamic app registry, multi-ring navigation for large collections, velocity-based inertial motion, focus magnification, accessibility semantics and reduced-motion support
-- Gallery: favourites, multi-select, share/delete, richer video controls and robust permission recovery
-- Editor: non-destructive edit model, interactive crop overlay, text/markup, curves and export sizing
-- Camera: manual-control capability detection, aspect ratios, stabilization and capture settings
-- Music: foreground playback service, notification/lock-screen controls, queue, playlists and album art
-- Settings: storage overview, privacy shortcuts, preferences and resilient update recovery
-
 ## Engineering direction
 - Kotlin/Jetpack Compose remains the Android UI and platform-integration layer
 - Rust is being evaluated for isolated performance-critical image/media processing, gated by benchmarks and a Kotlin fallback
@@ -66,4 +58,4 @@ All work stays on the main branch. Luo Apps is a collection of dedicated Android
 - See docs/ENGINEERING_ROADMAP.md for the Rust adoption gates and product-wide quality strategy
 
 ## Verification
-Every main-branch push must pass the signed release build. Physical-device validation is still required for camera hardware, media permission states and Android package installation.
+Every main-branch push must pass the signed release build. Physical-device validation is still required for camera hardware, media permission states, photo editing/export and Android package installation.

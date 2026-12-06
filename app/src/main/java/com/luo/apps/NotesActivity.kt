@@ -1,0 +1,551 @@
+package com.luo.apps
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+
+private val NotesBg = Color(0xFF090B10)
+private val NotesText = Color(0xFFE9EDF4)
+private val NotesMuted = Color(0xFFA3ADBA)
+private val NoteTints = listOf(
+    0xFF202A38.toInt(), 0xFF303044.toInt(), 0xFF3B302A.toInt(),
+    0xFF243A35.toInt(), 0xFF3A2934.toInt(), 0xFF30383D.toInt()
+)
+
+private data class LuoNote(
+    val id: String,
+    val title: String,
+    val body: String,
+    val tags: String,
+    val tint: Int,
+    val pinned: Boolean,
+    val archived: Boolean,
+    val deleted: Boolean,
+    val kind: String,
+    val updatedAt: Long
+)
+
+private class NotesStore(context: Context) : SQLiteOpenHelper(context, "luo_notes.db", null, 1) {
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE notes (
+                id TEXT PRIMARY KEY NOT NULL,
+                title TEXT NOT NULL,
+                body TEXT NOT NULL,
+                tags TEXT NOT NULL,
+                tint INTEGER NOT NULL,
+                pinned INTEGER NOT NULL,
+                archived INTEGER NOT NULL,
+                deleted INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            )""".trimIndent()
+        )
+        db.execSQL("CREATE INDEX notes_updated_idx ON notes(updated_at DESC)")
+        db.execSQL("CREATE INDEX notes_flags_idx ON notes(deleted, archived, pinned)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+
+    fun save(note: LuoNote) {
+        val values = ContentValues().apply {
+            put("id", note.id)
+            put("title", note.title)
+            put("body", note.body)
+            put("tags", note.tags)
+            put("tint", note.tint)
+            put("pinned", if (note.pinned) 1 else 0)
+            put("archived", if (note.archived) 1 else 0)
+            put("deleted", if (note.deleted) 1 else 0)
+            put("kind", note.kind)
+            put("updated_at", note.updatedAt)
+        }
+        writableDatabase.insertWithOnConflict("notes", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun create(kind: String): LuoNote {
+        val note = LuoNote(UUID.randomUUID().toString(), "", "", "", NoteTints.first(), false, false, false, kind, System.currentTimeMillis())
+        save(note)
+        return note
+    }
+
+    fun list(filter: String, search: String): List<LuoNote> {
+        val clauses = mutableListOf<String>()
+        val args = mutableListOf<String>()
+        when (filter) {
+            "PINNED" -> clauses += "deleted=0 AND archived=0 AND pinned=1"
+            "ARCHIVED" -> clauses += "deleted=0 AND archived=1"
+            "TRASH" -> clauses += "deleted=1"
+            else -> clauses += "deleted=0 AND archived=0"
+        }
+        if (search.isNotBlank()) {
+            clauses += "(title LIKE ? OR body LIKE ? OR tags LIKE ?)"
+            val query = "%$search%"
+            args += query; args += query; args += query
+        }
+        val cursor = readableDatabase.query(
+            "notes", null, clauses.joinToString(" AND "), args.toTypedArray(),
+            null, null, "pinned DESC, updated_at DESC"
+        )
+        val result = mutableListOf<LuoNote>()
+        cursor.use {
+            while (it.moveToNext()) {
+                result += LuoNote(
+                    id = it.getString(it.getColumnIndexOrThrow("id")),
+                    title = it.getString(it.getColumnIndexOrThrow("title")),
+                    body = it.getString(it.getColumnIndexOrThrow("body")),
+                    tags = it.getString(it.getColumnIndexOrThrow("tags")),
+                    tint = it.getInt(it.getColumnIndexOrThrow("tint")),
+                    pinned = it.getInt(it.getColumnIndexOrThrow("pinned")) == 1,
+                    archived = it.getInt(it.getColumnIndexOrThrow("archived")) == 1,
+                    deleted = it.getInt(it.getColumnIndexOrThrow("deleted")) == 1,
+                    kind = it.getString(it.getColumnIndexOrThrow("kind")),
+                    updatedAt = it.getLong(it.getColumnIndexOrThrow("updated_at"))
+                )
+            }
+        }
+        return result
+    }
+
+    fun permanentlyDelete(id: String) {
+        writableDatabase.delete("notes", "id=?", arrayOf(id))
+    }
+}
+
+class NotesActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    background = NotesBg,
+                    surface = Color(0xFF171B22),
+                    primary = NotesText,
+                    onBackground = NotesText,
+                    onSurface = NotesText
+                )
+            ) {
+                LuoNotesScreen(onClose = { finish() })
+            }
+        }
+    }
+}
+
+@Composable
+private fun LuoNotesScreen(onClose: () -> Unit) {
+    val context = LocalContext.current
+    val store = remember { NotesStore(context.applicationContext) }
+    val scope = rememberCoroutineScope()
+    var notes by remember { mutableStateOf<List<LuoNote>>(emptyList()) }
+    var filter by remember { mutableStateOf("ALL") }
+    var search by remember { mutableStateOf("") }
+    var draft by remember { mutableStateOf<LuoNote?>(null) }
+    var refresh by remember { mutableIntStateOf(0) }
+
+    DisposableEffect(store) { onDispose { store.close() } }
+
+    LaunchedEffect(filter, search, refresh) {
+        notes = withContext(Dispatchers.IO) { store.list(filter, search.trim()) }
+    }
+
+    LaunchedEffect(draft) {
+        val current = draft ?: return@LaunchedEffect
+        delay(500)
+        val saved = current.copy(updatedAt = System.currentTimeMillis())
+        withContext(Dispatchers.IO) { store.save(saved) }
+        draft = draft?.takeIf { it.id == saved.id }?.copy(updatedAt = saved.updatedAt)
+        refresh++
+    }
+
+    fun openNote(note: LuoNote) { draft = note }
+
+    fun closeNote() {
+        val current = draft ?: return
+        scope.launch {
+            val saved = current.copy(updatedAt = System.currentTimeMillis())
+            withContext(Dispatchers.IO) { store.save(saved) }
+            draft = null
+            refresh++
+        }
+    }
+
+    fun createNote(kind: String) {
+        scope.launch {
+            val created = withContext(Dispatchers.IO) { store.create(kind) }
+            draft = created
+        }
+    }
+
+    fun updateDraft(change: (LuoNote) -> LuoNote) {
+        draft = draft?.let { change(it).copy(updatedAt = System.currentTimeMillis()) }
+    }
+
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(Color(0xFF242D3A), NotesBg, Color(0xFF08090C)))
+        )
+    ) {
+        val current = draft
+        if (current == null) {
+            Column(
+                Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                    .padding(horizontal = 18.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        Modifier.size(42.dp).clip(RoundedCornerShape(15.dp)).clickable(onClick = onClose),
+                        color = Color(0x22FFFFFF)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.ArrowBack, "Back", tint = NotesText)
+                        }
+                    }
+                    Column(Modifier.weight(1f).padding(start = 13.dp)) {
+                        Text("LUO NOTES", color = NotesText, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.5.sp)
+                        Text("A home for every thought", color = NotesMuted, fontSize = 11.sp)
+                    }
+                    IconButton(onClick = { createNote("CHECKLIST") }) {
+                        Icon(Icons.Rounded.Checklist, "New checklist", tint = NotesText)
+                    }
+                }
+                Text("YOUR THOUGHTS", color = NotesMuted, fontSize = 10.sp, letterSpacing = 2.5.sp)
+                Text("Capture it. Find it. Build on it.", color = NotesText, fontSize = 25.sp, fontWeight = FontWeight.Light, modifier = Modifier.padding(top = 5.dp, bottom = 14.dp))
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    placeholder = { Text("Search notes, ideas and tags", color = NotesMuted) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, null, tint = NotesMuted) },
+                    trailingIcon = {
+                        if (search.isNotEmpty()) IconButton(onClick = { search = "" }) {
+                            Icon(Icons.Rounded.Close, "Clear search", tint = NotesMuted)
+                        }
+                    },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = NotesText,
+                        unfocusedTextColor = NotesText,
+                        focusedBorderColor = Color(0x77FFFFFF),
+                        unfocusedBorderColor = Color(0x22FFFFFF),
+                        cursorColor = NotesText
+                    )
+                )
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    listOf("ALL", "PINNED", "ARCHIVED", "TRASH").forEach { tab ->
+                        FilterChip(
+                            selected = filter == tab,
+                            onClick = { filter = tab },
+                            label = { Text(tab) }
+                        )
+                    }
+                }
+                if (notes.isEmpty()) {
+                    Column(
+                        Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Icons.Rounded.StickyNote2, null, tint = NotesMuted, modifier = Modifier.size(54.dp))
+                        Text(
+                            if (search.isNotBlank()) "No matching notes" else if (filter == "TRASH") "Trash is empty" else "Your next idea starts here",
+                            color = NotesText, fontSize = 18.sp, modifier = Modifier.padding(top = 14.dp)
+                        )
+                        Text(
+                            if (search.isNotBlank()) "Try another search." else "Create a note or checklist. Your notes stay on this device.",
+                            color = NotesMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 7.dp)
+                        )
+                        if (filter != "TRASH") {
+                            Button(onClick = { createNote("NOTE") }, modifier = Modifier.padding(top = 18.dp)) {
+                                Icon(Icons.Rounded.Add, null)
+                                Spacer(Modifier.width(7.dp))
+                                Text("Create note")
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(top = 2.dp, bottom = 96.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(notes, key = { it.id }) { note ->
+                            NoteCard(
+                                note = note,
+                                onOpen = { openNote(note) },
+                                onPin = {
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) { store.save(note.copy(pinned = !note.pinned, updatedAt = System.currentTimeMillis())) }
+                                        refresh++
+                                    }
+                                },
+                                onArchive = {
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) { store.save(note.copy(archived = !note.archived, updatedAt = System.currentTimeMillis())) }
+                                        refresh++
+                                    }
+                                },
+                                onDelete = {
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            if (filter == "TRASH") store.permanentlyDelete(note.id)
+                                            else store.save(note.copy(deleted = true, updatedAt = System.currentTimeMillis()))
+                                        }
+                                        refresh++
+                                    }
+                                },
+                                onRestore = {
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) { store.save(note.copy(deleted = false, archived = false, updatedAt = System.currentTimeMillis())) }
+                                        refresh++
+                                    }
+                                },
+                                inTrash = filter == "TRASH"
+                            )
+                        }
+                    }
+                }
+            }
+            if (filter != "TRASH") {
+                FloatingActionButton(
+                    onClick = { createNote("NOTE") },
+                    modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(20.dp),
+                    containerColor = NotesText,
+                    contentColor = NotesBg
+                ) { Icon(Icons.Rounded.Add, "New note") }
+            }
+        } else {
+            NoteEditor(
+                note = current,
+                onChange = ::updateDraft,
+                onBack = ::closeNote,
+                onShare = {
+                    val text = listOf(current.title, current.body).filter { it.isNotBlank() }.joinToString("\n\n")
+                    val share = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, text)
+                        putExtra(Intent.EXTRA_SUBJECT, current.title.ifBlank { "Luo note" })
+                    }
+                    context.startActivity(Intent.createChooser(share, "Share note"))
+                },
+                onArchive = {
+                    updateDraft { it.copy(archived = !it.archived) }
+                    closeNote()
+                },
+                onDelete = {
+                    updateDraft { it.copy(deleted = true) }
+                    closeNote()
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun NoteCard(
+    note: LuoNote,
+    onOpen: () -> Unit,
+    onPin: () -> Unit,
+    onArchive: () -> Unit,
+    onDelete: () -> Unit,
+    onRestore: () -> Unit,
+    inTrash: Boolean
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable(onClick = onOpen),
+        color = Color(note.tint),
+        shape = RoundedCornerShape(20.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x22FFFFFF))
+    ) {
+        Column(Modifier.padding(15.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    note.title.ifBlank { "Untitled note" },
+                    color = NotesText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f), maxLines = 1
+                )
+                if (note.pinned && !inTrash) Icon(Icons.Rounded.PushPin, null, tint = Color(0xFFFFD66B), modifier = Modifier.size(16.dp))
+                if (note.kind == "CHECKLIST") Icon(Icons.Rounded.Checklist, null, tint = NotesMuted, modifier = Modifier.padding(start = 5.dp).size(17.dp))
+                Box {
+                    var menuOpen by remember { mutableStateOf(false) }
+                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Rounded.MoreVert, "Note actions", tint = NotesMuted)
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        if (inTrash) {
+                            DropdownMenuItem(text = { Text("Restore") }, onClick = { menuOpen = false; onRestore() })
+                            DropdownMenuItem(text = { Text("Delete permanently") }, onClick = { menuOpen = false; onDelete() })
+                        } else {
+                            DropdownMenuItem(text = { Text(if (note.pinned) "Unpin" else "Pin") }, onClick = { menuOpen = false; onPin() })
+                            DropdownMenuItem(text = { Text("Archive") }, onClick = { menuOpen = false; onArchive() })
+                            DropdownMenuItem(text = { Text("Move to trash") }, onClick = { menuOpen = false; onDelete() })
+                        }
+                    }
+                }
+            }
+            if (note.body.isNotBlank()) {
+                Text(note.body, color = NotesText.copy(alpha = 0.82f), fontSize = 13.sp, maxLines = 3, modifier = Modifier.padding(top = 6.dp))
+            } else {
+                Text("No additional text", color = NotesMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+            if (note.tags.isNotBlank()) {
+                Text(note.tags.split(",").joinToString("  ·  ") { it.trim() }, color = NotesMuted, fontSize = 10.sp, maxLines = 1, modifier = Modifier.padding(top = 9.dp))
+            }
+            Text(
+                SimpleDateFormat("MMM d · h:mm a", Locale.getDefault()).format(Date(note.updatedAt)),
+                color = NotesMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 9.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun NoteEditor(
+    note: LuoNote,
+    onChange: ((LuoNote) -> LuoNote) -> Unit,
+    onBack: () -> Unit,
+    onShare: () -> Unit,
+    onArchive: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Column(
+        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+            .background(NotesBg).padding(horizontal = 18.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Back", tint = NotesText) }
+            Column(Modifier.weight(1f)) {
+                Text("LUO NOTES", color = NotesText, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                Text("Auto-saved on this device", color = NotesMuted, fontSize = 10.sp)
+            }
+            IconButton(onClick = onShare) { Icon(Icons.Rounded.Share, "Share note", tint = NotesText) }
+            IconButton(onClick = { onChange { it.copy(pinned = !it.pinned) } }) {
+                Icon(Icons.Rounded.PushPin, "Pin note", tint = if (note.pinned) Color(0xFFFFD66B) else NotesMuted)
+            }
+            Box {
+                var menuOpen by remember { mutableStateOf(false) }
+                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Rounded.MoreVert, "More actions", tint = NotesText) }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(text = { Text(if (note.archived) "Unarchive" else "Archive") }, onClick = { menuOpen = false; onArchive() })
+                    DropdownMenuItem(text = { Text("Move to trash") }, onClick = { menuOpen = false; onDelete() })
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 12.dp)) {
+            FilterChip(selected = note.kind == "NOTE", onClick = { onChange { it.copy(kind = "NOTE") } }, label = { Text("Note") })
+            FilterChip(selected = note.kind == "CHECKLIST", onClick = { onChange { it.copy(kind = "CHECKLIST") } }, label = { Text("Checklist") })
+            Spacer(Modifier.weight(1f))
+            Text(if (note.kind == "CHECKLIST") "TASK LIST" else "QUICK NOTE", color = NotesMuted, fontSize = 9.sp, modifier = Modifier.align(Alignment.CenterVertically))
+        }
+        OutlinedTextField(
+            value = note.title,
+            onValueChange = { value -> onChange { it.copy(title = value) } },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Title", color = NotesMuted) },
+            textStyle = androidx.compose.ui.text.TextStyle(color = NotesText, fontSize = 24.sp, fontWeight = FontWeight.SemiBold),
+            singleLine = false,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = NotesText, unfocusedTextColor = NotesText,
+                focusedBorderColor = Color.Transparent, unfocusedBorderColor = Color.Transparent,
+                cursorColor = NotesText
+            )
+        )
+        OutlinedTextField(
+            value = note.body,
+            onValueChange = { value -> onChange { it.copy(body = value) } },
+            modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 4.dp),
+            placeholder = { Text(if (note.kind == "CHECKLIST") "Add tasks… Use [ ] and [x] to track them." else "Start writing…", color = NotesMuted) },
+            textStyle = androidx.compose.ui.text.TextStyle(color = NotesText, fontSize = 16.sp, lineHeight = 25.sp),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = NotesText, unfocusedTextColor = NotesText,
+                focusedBorderColor = Color.Transparent, unfocusedBorderColor = Color.Transparent,
+                cursorColor = NotesText
+            )
+        )
+        if (note.kind == "CHECKLIST") {
+            TextButton(
+                onClick = { onChange { it.copy(body = it.body + if (it.body.isBlank()) "[ ] " else "\n[ ] ") } },
+                modifier = Modifier.align(Alignment.Start)
+            ) {
+                Icon(Icons.Rounded.Add, null)
+                Spacer(Modifier.width(5.dp))
+                Text("Add checklist item")
+            }
+        }
+        OutlinedTextField(
+            value = note.tags,
+            onValueChange = { value -> onChange { it.copy(tags = value) } },
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            singleLine = true,
+            placeholder = { Text("Tags · comma separated", color = NotesMuted) },
+            leadingIcon = { Icon(Icons.Rounded.Label, null, tint = NotesMuted) },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = NotesText, unfocusedTextColor = NotesText,
+                focusedBorderColor = Color(0x33FFFFFF), unfocusedBorderColor = Color(0x22FFFFFF),
+                cursorColor = NotesText
+            )
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("COLOR", color = NotesMuted, fontSize = 9.sp, letterSpacing = 1.5.sp)
+            NoteTints.forEach { tint ->
+                Surface(
+                    modifier = Modifier.size(27.dp).clip(RoundedCornerShape(50)).clickable { onChange { it.copy(tint = tint) } },
+                    color = Color(tint),
+                    shape = RoundedCornerShape(50),
+                    border = androidx.compose.foundation.BorderStroke(
+                        if (note.tint == tint) 2.dp else 1.dp,
+                        if (note.tint == tint) NotesText else Color(0x55FFFFFF)
+                    )
+                ) {}
+            }
+        }
+    }
+}

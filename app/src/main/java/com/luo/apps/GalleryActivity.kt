@@ -113,6 +113,16 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
         }
     }
 
+    val photoEditorLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            result.data?.data?.let { editedUri ->
+                runCatching { context.contentResolver.takePersistableUriPermission(editedUri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                selected = GalleryEntry(editedUri, editedUri.lastPathSegment?.substringAfterLast('/') ?: "Edited photo", false, System.currentTimeMillis(), "Luo Apps", 0L)
+                refreshTick++
+            }
+        }
+    }
+
     LaunchedEffect(permissionGranted, refreshTick) {
         if (permissionGranted) {
             loading = true
@@ -278,21 +288,40 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
                             AsyncImage(model = item.uri, contentDescription = item.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
                         }
                     }
-                    Button(
-                        onClick = {
-                            (context as? Activity)?.setResult(Activity.RESULT_OK, Intent().apply {
-                                data = item.uri
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            })
-                            (context as? Activity)?.finish()
-                        },
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
-                        shape = RoundedCornerShape(18.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = GallerySilver, contentColor = GalleryBg)
-                    ) {
-                        Icon(Icons.Rounded.Check, null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Use this in Luo Apps")
+                    if (item.video) {
+                        OutlinedButton(
+                            onClick = {
+                                val share = Intent(Intent.ACTION_SEND).apply {
+                                    type = "video/*"
+                                    putExtra(Intent.EXTRA_STREAM, item.uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(share, "Share video"))
+                            },
+                            modifier = Modifier.fillMaxWidth().height(52.dp),
+                            shape = RoundedCornerShape(18.dp)
+                        ) {
+                            Icon(Icons.Rounded.Share, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Share video")
+                        }
+                    } else {
+                        Button(
+                            onClick = {
+                                selected = null
+                                photoEditorLauncher.launch(Intent(context, GalleryPhotoEditorActivity::class.java).apply {
+                                    data = item.uri
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                })
+                            },
+                            modifier = Modifier.fillMaxWidth().height(52.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = GallerySilver, contentColor = GalleryBg)
+                        ) {
+                            Icon(Icons.Rounded.AutoFixHigh, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Edit photo")
+                        }
                     }
                 }
             }

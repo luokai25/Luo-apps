@@ -24,7 +24,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.StickyNote2
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -54,37 +54,13 @@ private val Silver = Color(0xFFE8EDF5)
 
 private enum class LuoApp(val title: String, val icon: ImageVector) {
     Gallery("Luo Gallery", Icons.Rounded.PhotoLibrary),
-    Editor("Luo Editor", Icons.Rounded.AutoFixHigh),
     Camera("Luo Camera", Icons.Rounded.CameraAlt),
     Music("Luo Music", Icons.Rounded.GraphicEq),
+    Notes("Luo Notes", Icons.Rounded.StickyNote2),
     Settings("Luo Settings", Icons.Rounded.Tune)
 }
 
 class MainActivity : ComponentActivity() {
-    private var selectedMedia by mutableStateOf<Uri?>(null)
-
-    private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) {
-            selectedMedia = uri
-            runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            editorLauncher.launch(Intent(this, EditorActivity::class.java).apply {
-                data = uri
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            })
-        }
-    }
-
-    private val galleryLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        result.data?.data?.let { chosen ->
-            selectedMedia = chosen
-            runCatching { contentResolver.takePersistableUriPermission(chosen, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-        }
-    }
-
-    private val editorLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        result.data?.data?.let { edited -> selectedMedia = edited }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -95,23 +71,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openApp(app: LuoApp) {
-        when (app) {
-            LuoApp.Gallery -> galleryLauncher.launch(Intent(this, GalleryActivity::class.java))
-            LuoApp.Editor -> {
-                val media = selectedMedia
-                if (media == null || contentResolver.getType(media)?.startsWith("image/") != true) {
-                    picker.launch(arrayOf("image/*"))
-                } else {
-                    editorLauncher.launch(Intent(this, EditorActivity::class.java).apply {
-                        data = media
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    })
-                }
-            }
-            LuoApp.Camera -> startActivity(Intent(this, CameraActivity::class.java))
-            LuoApp.Music -> startActivity(Intent(this, MusicActivity::class.java))
-            LuoApp.Settings -> startActivity(Intent(this, SettingsActivity::class.java))
+        val target = when (app) {
+            LuoApp.Gallery -> GalleryActivity::class.java
+            LuoApp.Camera -> CameraActivity::class.java
+            LuoApp.Music -> MusicActivity::class.java
+            LuoApp.Notes -> NotesActivity::class.java
+            LuoApp.Settings -> SettingsActivity::class.java
         }
+        startActivity(Intent(this, target))
     }
 }
 

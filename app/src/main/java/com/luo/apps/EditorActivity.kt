@@ -106,7 +106,7 @@ private fun adjustmentMatrix(state: EditState): FloatArray {
     )
 }
 
-class EditorActivity : ComponentActivity() {
+class GalleryPhotoEditorActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val source = intent.data
@@ -231,8 +231,8 @@ private fun LuoEditorScreen(
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = EditorSilver) }
             Column(Modifier.weight(1f)) {
-                Text("LUO EDITOR", color = EditorSilver, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-                Text("Creative image studio", color = EditorMuted, fontSize = 11.sp)
+                Text("PHOTO STUDIO", color = EditorSilver, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                Text("Edit your moment", color = EditorMuted, fontSize = 11.sp)
             }
             IconButton(onClick = { if (historyIndex > 0) { historyIndex--; edit = history[historyIndex] } }, enabled = historyIndex > 0) {
                 Icon(Icons.Rounded.Undo, contentDescription = "Undo", tint = if (historyIndex > 0) EditorSilver else EditorMuted)
