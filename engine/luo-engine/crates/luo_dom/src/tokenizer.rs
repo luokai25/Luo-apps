@@ -90,12 +90,11 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, TokenizeError> {
             && rest.get(1).is_some_and(u8::is_ascii_alphabetic)
         {
             let end = find_tag_end(bytes, cursor + 1)?;
-            let (name, attributes, self_closing) =
-                parse_start_tag(&input[cursor + 1..end])?;
+            let parsed = parse_start_tag(&input[cursor + 1..end])?;
             tokens.push(Token::StartTag {
-                name,
-                attributes,
-                self_closing,
+                name: parsed.name,
+                attributes: parsed.attributes,
+                self_closing: parsed.self_closing,
             });
             cursor = end + 1;
             continue;
@@ -134,7 +133,13 @@ fn find_tag_end(bytes: &[u8], mut cursor: usize) -> Result<usize, TokenizeError>
     Err(TokenizeError::UnterminatedTag)
 }
 
-fn parse_start_tag(raw: &str) -> Result<(String, Vec<(String, String)>, bool), TokenizeError> {
+struct ParsedStartTag {
+    name: String,
+    attributes: Vec<(String, String)>,
+    self_closing: bool,
+}
+
+fn parse_start_tag(raw: &str) -> Result<ParsedStartTag, TokenizeError> {
     let bytes = raw.as_bytes();
     let mut cursor = 0;
 
@@ -217,7 +222,11 @@ fn parse_start_tag(raw: &str) -> Result<(String, Vec<(String, String)>, bool), T
         attributes.push((attr_name, value));
     }
 
-    Ok((name, attributes, self_closing))
+    Ok(ParsedStartTag {
+        name,
+        attributes,
+        self_closing,
+    })
 }
 
 fn skip_spaces(bytes: &[u8], cursor: &mut usize) {
