@@ -164,7 +164,10 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, "Luo-" + System.currentTimeMillis() + ".jpg")
             put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Luo Apps")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Luo Apps")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
         }
         val output = ImageCapture.OutputFileOptions.Builder(context.contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values).build()
         useCapture.takePicture(output, executor, object : ImageCapture.OnImageSavedCallback {
@@ -183,7 +186,25 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                 }
             }
             override fun onError(exception: ImageCaptureException) {
-                activity.runOnUiThread { busy = false; status = "CAPTURE FAILED" }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    runCatching {
+                        val cursor = context.contentResolver.query(
+                            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                            arrayOf(MediaStore.Images.Media._ID),
+                            MediaStore.Images.Media.DISPLAY_NAME + " = ? AND " + MediaStore.Images.Media.IS_PENDING + " = 1",
+                            arrayOf(values.getAsString(MediaStore.Images.Media.DISPLAY_NAME)),
+                            null
+                        )
+                        cursor?.use {
+                            val idColumn = it.getColumnIndex(MediaStore.Images.Media._ID)
+                            if (idColumn >= 0) while (it.moveToNext()) {
+                                val failedUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, it.getLong(idColumn))
+                                context.contentResolver.delete(failedUri, null, null)
+                            }
+                        }
+                    }
+                }
+                activity.runOnUiThread { busy = false; status = "CAPTURE FAILED · TRY AGAIN" }
             }
         })
     }
@@ -193,7 +214,10 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, "Luo-Video-" + System.currentTimeMillis() + ".mp4")
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Luo Apps")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Luo Apps")
+                put(MediaStore.Video.Media.IS_PENDING, 1)
+            }
         }
         val output = MediaStoreOutputOptions.Builder(context.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
             .setContentValues(values)
@@ -205,7 +229,19 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                 is VideoRecordEvent.Start -> status = "RECORDING"
                 is VideoRecordEvent.Finalize -> {
                     recording = null
-                    status = if (event.hasError()) "VIDEO FAILED" else "VIDEO SAVED"
+                    val savedUri = event.outputResults.outputUri
+                    if (savedUri != Uri.EMPTY) {
+                        if (event.hasError()) {
+                            runCatching { context.contentResolver.delete(savedUri, null, null) }
+                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            runCatching {
+                                context.contentResolver.update(savedUri, ContentValues().apply {
+                                    put(MediaStore.Video.Media.IS_PENDING, 0)
+                                }, null, null)
+                            }
+                        }
+                    }
+                    status = if (event.hasError()) "VIDEO FAILED · TRY AGAIN" else "VIDEO SAVED"
                 }
             }
         }
