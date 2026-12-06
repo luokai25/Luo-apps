@@ -95,7 +95,8 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
 
     LaunchedEffect(refresh) { tasks = withContext(Dispatchers.IO) { store.all() } }
     val today = dayStart(System.currentTimeMillis())
-    val tomorrow = today + 86_400_000L
+    // Advance by a calendar day, not a fixed 24 hours, so DST transitions don't shift task boundaries.
+    val tomorrow = Calendar.getInstance().apply { timeInMillis = today; add(Calendar.DAY_OF_YEAR, 1) }.timeInMillis
     val monthCalendar = Calendar.getInstance().apply { set(Calendar.DAY_OF_MONTH, 1); add(Calendar.MONTH, monthOffset) }
     val monthYear = monthCalendar.get(Calendar.YEAR)
     val monthNumber = monthCalendar.get(Calendar.MONTH)
