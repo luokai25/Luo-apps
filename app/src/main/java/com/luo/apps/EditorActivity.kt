@@ -15,8 +15,10 @@ import android.provider.MediaStore
 import android.content.ContentValues
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,6 +38,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -237,7 +243,32 @@ private fun LuoEditorScreen(
         }
 
         Box(
-            Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(26.dp)).background(Color(0xFF171B22)),
+            Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(26.dp)).background(Color(0xFF171B22))
+                .pointerInput(edit.cropRatio, bitmap) {
+                    if (edit.cropRatio != null && bitmap != null) {
+                        detectDragGestures(
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                val ratio = edit.cropRatio ?: return@detectDragGestures
+                                val sourceAspect = if (edit.rotation % 180f != 0f) {
+                                    bitmap!!.height.toFloat() / bitmap!!.width
+                                } else {
+                                    bitmap!!.width.toFloat() / bitmap!!.height
+                                }
+                                if (sourceAspect > ratio) {
+                                    val cropFraction = ratio / sourceAspect
+                                    val travel = (size.width * (1f - cropFraction)).coerceAtLeast(1f)
+                                    edit = edit.copy(cropX = (edit.cropX + dragAmount.x / travel).coerceIn(0f, 1f))
+                                } else {
+                                    val cropFraction = sourceAspect / ratio
+                                    val travel = (size.height * (1f - cropFraction)).coerceAtLeast(1f)
+                                    edit = edit.copy(cropY = (edit.cropY + dragAmount.y / travel).coerceIn(0f, 1f))
+                                }
+                            },
+                            onDragEnd = { pushEdit(edit) }
+                        )
+                    }
+                },
             contentAlignment = Alignment.Center
         ) {
             val image = bitmap
@@ -250,6 +281,47 @@ private fun LuoEditorScreen(
                     colorFilter = ColorFilter.colorMatrix(matrix),
                     modifier = Modifier.fillMaxSize().padding(12.dp).graphicsLayer(rotationZ = edit.rotation)
                 )
+                edit.cropRatio?.let { ratio ->
+                    Canvas(Modifier.fillMaxSize().padding(12.dp)) {
+                        val imageAspect = if (edit.rotation % 180f != 0f) {
+                            image.height.toFloat() / image.width
+                        } else image.width.toFloat() / image.height
+                        val displayedWidth: Float
+                        val displayedHeight: Float
+                        if (imageAspect > size.width / size.height) {
+                            displayedWidth = size.width
+                            displayedHeight = size.width / imageAspect
+                        } else {
+                            displayedHeight = size.height
+                            displayedWidth = size.height * imageAspect
+                        }
+                        val imageLeft = (size.width - displayedWidth) / 2f
+                        val imageTop = (size.height - displayedHeight) / 2f
+                        val cropWidth: Float
+                        val cropHeight: Float
+                        val cropLeft: Float
+                        val cropTop: Float
+                        if (imageAspect > ratio) {
+                            cropHeight = displayedHeight
+                            cropWidth = cropHeight * ratio
+                            cropLeft = imageLeft + (displayedWidth - cropWidth) * edit.cropX
+                            cropTop = imageTop
+                        } else {
+                            cropWidth = displayedWidth
+                            cropHeight = cropWidth / ratio
+                            cropLeft = imageLeft
+                            cropTop = imageTop + (displayedHeight - cropHeight) * edit.cropY
+                        }
+                        val cropRight = cropLeft + cropWidth
+                        val cropBottom = cropTop + cropHeight
+                        val shade = Color.Black.copy(alpha = 0.52f)
+                        drawRect(shade, Offset(0f, 0f), Size(size.width, cropTop))
+                        drawRect(shade, Offset(0f, cropBottom), Size(size.width, size.height - cropBottom))
+                        drawRect(shade, Offset(0f, cropTop), Size(cropLeft, cropHeight))
+                        drawRect(shade, Offset(cropRight, cropTop), Size(size.width - cropRight, cropHeight))
+                        drawRect(Color.White, Offset(cropLeft, cropTop), Size(cropWidth, cropHeight), style = Stroke(2.dp.toPx()))
+                    }
+                }
             } else if (error != null) Text(error!!, color = EditorMuted)
             else CircularProgressIndicator(color = EditorSilver)
         }
