@@ -786,11 +786,7 @@ private suspend fun extractZipSafely(context: android.content.Context, archive: 
                 currentCoroutineContext().ensureActive()
                 entries++
                 require(entries <= 2000) { "Archive contains too many entries" }
-                val raw = entry.name.replace('\\', '/')
-                val parts = raw.split('/').filter { it.isNotBlank() && it != "." }
-                require(!raw.startsWith("/") && parts.none { it == ".." || it.contains(":") || it.contains('\u0000') }) {
-                    "Unsafe archive path rejected"
-                }
+                val parts = normalizeZipEntryPath(entry.name)
                 if (parts.isNotEmpty()) {
                     var parent = destination
                     parts.dropLast(1).forEach { segment ->
