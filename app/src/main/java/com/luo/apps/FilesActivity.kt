@@ -902,7 +902,10 @@ private suspend fun transferDocuments(
     var failed = 0
     for (source in sources) {
         currentCoroutineContext().ensureActive()
-        var copied: DocumentFile? = null
+        // Track every created node, not just the root. SAF providers do not all
+        // recursively delete non-empty directories, so root-only rollback can leak
+        // partially copied folders after an error or cancellation.
+        val createdItems = mutableListOf<DocumentFile>()
         try {
             val sourceId = runCatching { DocumentsContract.getDocumentId(source.uri) }.getOrNull()
             val destinationId = runCatching { DocumentsContract.getTreeDocumentId(destination.uri) }.getOrNull()
@@ -910,20 +913,19 @@ private suspend fun transferDocuments(
                 (destinationId == sourceId || destinationId.startsWith(sourceId.trimEnd('/') + "/"))) {
                 error("A folder cannot be copied or moved into itself or one of its subfolders")
             }
-            copied = copyDocumentTree(context, source, destination, 0, mutableSetOf())
+            copyDocumentTree(context, source, destination, 0, mutableSetOf(), createdItems)
             currentCoroutineContext().ensureActive()
             if (move && !source.delete()) {
-                runCatching { copied?.delete() }
-                copied = null
                 error("Couldn't remove the original item; the copied destination was rolled back")
             }
             completed++
-            copied = null
+            // Keep the new copy only after the entire transfer (and source deletion for MOVE) succeeds.
+            createdItems.clear()
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            runCatching { copied?.delete() }
+            createdItems.asReversed().forEach { item -> runCatching { item.delete() } }
             throw cancelled
         } catch (error: Exception) {
-            runCatching { copied?.delete() }
+            createdItems.asReversed().forEach { item -> runCatching { item.delete() } }
             failed++
         }
     }
@@ -935,7 +937,8 @@ private suspend fun copyDocumentTree(
     source: DocumentFile,
     destination: DocumentFile,
     depth: Int,
-    visited: MutableSet<String>
+    visited: MutableSet<String>,
+    createdItems: MutableList<DocumentFile>
 ): DocumentFile {
     require(depth <= 64) { "Folder nesting is too deep to copy safely" }
     require(visited.add(source.uri.toString())) { "A folder loop was detected" }
@@ -953,11 +956,12 @@ private suspend fun copyDocumentTree(
     val target = (if (source.isDirectory) destination.createDirectory(targetName)
         else destination.createFile(source.type ?: "application/octet-stream", targetName))
         ?: error("Couldn't create $targetName")
+    createdItems += target
     try {
         if (source.isDirectory) {
             for (child in source.listFiles()) {
                 currentCoroutineContext().ensureActive()
-                copyDocumentTree(context, child, target, depth + 1, visited)
+                copyDocumentTree(context, child, target, depth + 1, visited, createdItems)
             }
         } else {
             context.contentResolver.openInputStream(source.uri)?.use { input ->
