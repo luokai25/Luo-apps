@@ -69,6 +69,22 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
         else context.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED &&
             (Build.VERSION.SDK_INT > 28 || context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED)
     var broadAccess by remember { mutableStateOf(hasBroadStorageAccess()) }
+    var rootUri by remember { mutableStateOf(prefs.getString("root_uri", null)?.let(Uri::parse)) }
+    var currentUri by remember { mutableStateOf(rootUri) }
+    var folderStack by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var rows by remember { mutableStateOf<List<LuoFileRow>>(emptyList()) }
+    var query by remember { mutableStateOf("") }
+    var sort by remember { mutableStateOf("NAME") }
+    var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var folderDialog by remember { mutableStateOf(false) }
+    var folderName by remember { mutableStateOf("") }
+    var renameTarget by remember { mutableStateOf<DocumentFile?>(null) }
+    var renameValue by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var refresh by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+
     val storageSettings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         broadAccess = hasBroadStorageAccess()
         if (broadAccess) {
@@ -99,21 +115,6 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
             legacyPermissionRequest.launch(permissions)
         }
     }
-    var rootUri by remember { mutableStateOf(prefs.getString("root_uri", null)?.let(Uri::parse)) }
-    var currentUri by remember { mutableStateOf(rootUri) }
-    var folderStack by remember { mutableStateOf<List<Uri>>(emptyList()) }
-    var rows by remember { mutableStateOf<List<LuoFileRow>>(emptyList()) }
-    var query by remember { mutableStateOf("") }
-    var sort by remember { mutableStateOf("NAME") }
-    var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var confirmDelete by remember { mutableStateOf(false) }
-    var folderDialog by remember { mutableStateOf(false) }
-    var folderName by remember { mutableStateOf("") }
-    var renameTarget by remember { mutableStateOf<DocumentFile?>(null) }
-    var renameValue by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var refresh by remember { mutableIntStateOf(0) }
-    val scope = rememberCoroutineScope()
 
     LaunchedEffect(broadAccess) {
         if (broadAccess && rootUri?.scheme != "file") {
