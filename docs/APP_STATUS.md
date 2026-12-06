@@ -172,3 +172,6 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - **Gallery:** Android 14+ limited photo/video access is surfaced with a Manage action; permission state is refreshed when returning to the app.
 - **Network:** unavailable system readings remain unavailable; sampling is lifecycle-aware and runs off the UI thread.
 - **Verification:** CI compilation is not a substitute for emulator/physical-device testing. Maintain a device/API test matrix and record the exact model, Android API, permission state and reproduction steps for every hardware-specific defect.
+
+
+- **Updater storage:** verified APKs are now staged in app-private no-backup storage rather than the reclaimable cache directory. This protects a pending update while the user visits Android's unknown-app installation permission screen or returns to the installer later.
