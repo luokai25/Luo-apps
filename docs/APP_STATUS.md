@@ -1,6 +1,6 @@
 # Luo Apps — Application Status
 
-All work stays on the main branch. Luo Apps is a collection of five dedicated Android app experiences inside one application.
+All work stays on the main branch. Luo Apps is a collection of seven dedicated Android app experiences inside one application.
 
 ## Luo Motion Launcher
 - Opens on an icon-only, watch-inspired kinetic app field
@@ -10,7 +10,7 @@ All work stays on the main branch. Luo Apps is a collection of five dedicated An
 - Icons respond with depth, scale, soft ambient motion, spring feedback and haptics
 - Safe drawing insets keep the icon field clear of system bars and display cutouts
 - No visible title, captions, page indicators, search field or extra launcher controls
-- Five app icons: Gallery, Camera, Music, Notes and Settings
+- Seven app icons: Gallery, Camera, Music, Notes, Files, Planner and Settings
 
 ## Luo Gallery + Photo Studio
 - Reads device photos and videos through MediaStore after permission is granted
@@ -47,6 +47,17 @@ All work stays on the main branch. Luo Apps is a collection of five dedicated An
 - Share notes through Android's share sheet
 - Export individual notes and checklists as paginated PDF or editable Word (.docx) files through Android's document picker
 - Future quality passes: richer formatting, attachments, reminders, widgets, encrypted backup/import and optional sync
+
+## Luo Files
+- Scoped Storage Access Framework folder access; users explicitly choose the root folder and grant read/write access
+- Folder navigation, folder creation, import, search, name/recent/size sorting, multi-select, rename, delete, sharing and ZIP creation
+- Opens files through Android's compatible apps; does not request broad all-files access
+
+## Luo Planner
+- Offline-first SQLite task storage
+- Today, Upcoming, All and Done views; task completion, due dates, optional notes and priority levels
+- Daily progress overview and local date selection
+- Reminders, recurring tasks, calendar views and backup remain planned
 
 ## Luo Settings and updater
 - Dedicated Settings activity with a scrollable small-screen layout and accurate five-app inventory
