@@ -270,7 +270,14 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
                 Column(Modifier.fillMaxSize().background(Color(0xF5090B10)).statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { selected = null }) { Icon(Icons.Rounded.ArrowBack, "Back", tint = GallerySilver) }
-                        Text(item.name, color = GallerySilver, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                        Text(item.name, color = GallerySilver, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                        IconButton(onClick = { toggleFavorite(item.uri) }) {
+                            Icon(
+                                if (item.uri.toString() in favoriteUris) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                contentDescription = if (item.uri.toString() in favoriteUris) "Remove favourite" else "Add favourite",
+                                tint = if (item.uri.toString() in favoriteUris) Color(0xFFFFD66B) else GallerySilver
+                            )
+                        }
                     }
                     Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
                         if (item.video) {
@@ -286,6 +293,27 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
                             )
                         } else {
                             AsyncImage(model = item.uri, contentDescription = item.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                        color = Color(0x221FFFFFFF),
+                        shape = RoundedCornerShape(14.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x22FFFFFF))
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("ALBUM", color = GalleryMuted, fontSize = 9.sp, letterSpacing = 1.2.sp)
+                                Text(item.album, color = GallerySilver, fontSize = 12.sp, maxLines = 1)
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(if (item.video) "DURATION" else "ADDED", color = GalleryMuted, fontSize = 9.sp, letterSpacing = 1.2.sp)
+                                Text(if (item.video) galleryDuration(item.durationMs) else galleryDateLabel(item.date), color = GallerySilver, fontSize = 12.sp)
+                            }
                         }
                     }
                     if (item.video) {
@@ -306,21 +334,39 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
                             Text("Share video")
                         }
                     } else {
-                        Button(
-                            onClick = {
-                                selected = null
-                                photoEditorLauncher.launch(Intent(context, GalleryPhotoEditorActivity::class.java).apply {
-                                    data = item.uri
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                })
-                            },
-                            modifier = Modifier.fillMaxWidth().height(52.dp),
-                            shape = RoundedCornerShape(18.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = GallerySilver, contentColor = GalleryBg)
-                        ) {
-                            Icon(Icons.Rounded.AutoFixHigh, null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Edit photo")
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = {
+                                    val share = Intent(Intent.ACTION_SEND).apply {
+                                        type = "image/*"
+                                        putExtra(Intent.EXTRA_STREAM, item.uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(share, "Share photo"))
+                                },
+                                modifier = Modifier.weight(1f).height(52.dp),
+                                shape = RoundedCornerShape(18.dp)
+                            ) {
+                                Icon(Icons.Rounded.Share, null)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Share")
+                            }
+                            Button(
+                                onClick = {
+                                    selected = null
+                                    photoEditorLauncher.launch(Intent(context, GalleryPhotoEditorActivity::class.java).apply {
+                                        data = item.uri
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    })
+                                },
+                                modifier = Modifier.weight(1.35f).height(52.dp),
+                                shape = RoundedCornerShape(18.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = GallerySilver, contentColor = GalleryBg)
+                            ) {
+                                Icon(Icons.Rounded.AutoFixHigh, null)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Edit photo")
+                            }
                         }
                     }
                 }
