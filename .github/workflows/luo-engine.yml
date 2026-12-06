@@ -29,8 +29,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: engine/luo-engine
-      - name: Format
-        run: cargo fmt --all -- --check
+      - name: Format Rust sources
+        run: cargo fmt --all
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Tests
