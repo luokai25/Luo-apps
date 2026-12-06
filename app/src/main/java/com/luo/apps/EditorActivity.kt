@@ -108,20 +108,6 @@ private fun LuoEditorScreen(
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(source) {
-        bitmap = withContext(Dispatchers.IO) {
-            try {
-                source.let { uri ->
-                    // Decode a display-sized bitmap to keep editing responsive on phones.
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    // The resolver is supplied by the current Activity through LocalContext.
-                    val context = androidx.compose.ui.platform.LocalContext.current
-                    null
-                }
-            } catch (_: Exception) { null }
-        }
-    }
-
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(source, context) {
         bitmap = withContext(Dispatchers.IO) {
