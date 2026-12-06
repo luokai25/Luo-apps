@@ -56,8 +56,31 @@ private data class EditState(
     val filter: Int = 0,
     val exposure: Float = 0f,
     val contrast: Float = 1f,
-    val saturation: Float = 1f
+    val saturation: Float = 1f,
+    val cropRatio: Float? = null
 )
+
+private fun cropToRatio(source: Bitmap, ratio: Float?): Bitmap {
+    if (ratio == null || ratio <= 0f) return source
+    val sourceRatio = source.width.toFloat() / source.height.toFloat()
+    val left: Int
+    val top: Int
+    val width: Int
+    val height: Int
+    if (sourceRatio > ratio) {
+        height = source.height
+        width = (height * ratio).toInt().coerceIn(1, source.width)
+        left = (source.width - width) / 2
+        top = 0
+    } else {
+        width = source.width
+        height = (width / ratio).toInt().coerceIn(1, source.height)
+        left = 0
+        top = (source.height - height) / 2
+    }
+    if (width == source.width && height == source.height) return source
+    return Bitmap.createBitmap(source, left, top, width, height)
+}
 
 private fun adjustmentMatrix(state: EditState): FloatArray {
     val saturation = if (state.filter == 1) 0f else state.saturation
@@ -105,6 +128,7 @@ class EditorActivity : ComponentActivity() {
     private fun exportEditedImage(source: Bitmap, state: EditState): Uri {
         val rotationMatrix = Matrix().apply { postRotate(state.rotation) }
         val rotated = Bitmap.createBitmap(source, 0, 0, source.width, source.height, rotationMatrix, true)
+        val cropped = cropToRatio(rotated, state.cropRatio)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         paint.colorFilter = ColorMatrixColorFilter(AndroidColorMatrix(adjustmentMatrix(state)))
 
@@ -129,8 +153,8 @@ class EditorActivity : ComponentActivity() {
         }
 
         try {
-            val rendered = Bitmap.createBitmap(rotated.width, rotated.height, Bitmap.Config.ARGB_8888)
-            Canvas(rendered).drawBitmap(rotated, 0f, 0f, paint)
+            val rendered = Bitmap.createBitmap(cropped.width, cropped.height, Bitmap.Config.ARGB_8888)
+            Canvas(rendered).drawBitmap(cropped, 0f, 0f, paint)
             outputStream.use {
                 if (!rendered.compress(Bitmap.CompressFormat.JPEG, 95, it)) {
                     throw IllegalStateException("Image compression failed")
@@ -147,6 +171,7 @@ class EditorActivity : ComponentActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) contentResolver.delete(outputUri, null, null)
             throw failure
         } finally {
+            if (cropped !== rotated) cropped.recycle()
             if (rotated !== source) rotated.recycle()
         }
         return outputUri
@@ -242,6 +267,19 @@ private fun LuoEditorScreen(
                 Icon(Icons.Rounded.RotateRight, contentDescription = "Rotate image", tint = EditorSilver)
             }
         }
+
+        Spacer(Modifier.height(16.dp))
+        Text("CROP & FRAME", color = EditorMuted, fontSize = 10.sp, letterSpacing = 2.sp)
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            listOf<Pair<String, Float?>>("Original" to null, "1:1" to 1f, "4:5" to 0.8f, "16:9" to (16f / 9f)).forEach { (label, ratio) ->
+                FilterChip(
+                    selected = edit.cropRatio == ratio,
+                    onClick = { pushEdit(edit.copy(cropRatio = ratio)) },
+                    label = { Text(label) }
+                )
+            }
+        }
+        Text("Center crop · applied on export", color = EditorMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
 
         Spacer(Modifier.height(12.dp))
         Text("LIGHT & COLOR", color = EditorMuted, fontSize = 10.sp, letterSpacing = 2.sp)
