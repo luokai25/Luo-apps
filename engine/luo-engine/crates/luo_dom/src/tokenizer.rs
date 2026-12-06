@@ -141,9 +141,12 @@ struct ParsedStartTag {
 
 fn parse_start_tag(raw: &str) -> Result<ParsedStartTag, TokenizeError> {
     let raw = raw.trim();
-    let (raw, self_closing) = if raw.ends_with('/')
-        && (raw.len() == 1 || raw.as_bytes()[raw.len() - 2].is_ascii_whitespace())
-    {
+    let trailing_slash = raw.ends_with('/')
+        && (raw.len() == 1
+            || raw.as_bytes()[raw.len() - 2].is_ascii_whitespace()
+            || matches!(raw.as_bytes()[raw.len() - 2], b'\\'' | b'"')
+            || !raw[..raw.len() - 1].contains(char::is_whitespace));
+    let (raw, self_closing) = if trailing_slash {
         (&raw[..raw.len() - 1], true)
     } else {
         (raw, false)
@@ -311,6 +314,30 @@ mod tests {
                 attributes: vec![("src".into(), "x".into())],
                 self_closing: true,
             }]
+        );
+    }
+
+    #[test]
+    fn recognizes_self_closing_tag_after_quoted_attribute() {
+        assert_eq!(
+            tokenize(r#"<widget data-kind="demo"/>"#).unwrap(),
+            vec![Token::StartTag {
+                name: "widget".into(),
+                attributes: vec![("data-kind".into(), "demo".into())],
+                self_closing: true,
+            }]
+        );
+    }
+
+    #[test]
+    fn does_not_treat_unquoted_value_slash_as_self_closing() {
+        assert_eq!(
+            tokenize("<a href=folder/>").unwrap()[0],
+            Token::StartTag {
+                name: "a".into(),
+                attributes: vec![("href".into(), "folder/".into())],
+                self_closing: false,
+            }
         );
     }
 
