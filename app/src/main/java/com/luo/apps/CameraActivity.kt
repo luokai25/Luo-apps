@@ -16,6 +16,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.*
 import androidx.camera.video.MediaStoreOutputOptions
+import androidx.camera.video.FileOutputOptions
+import androidx.camera.video.OutputOptions
 import androidx.camera.video.Quality
 import androidx.camera.video.QualitySelector
 import androidx.camera.video.Recorder
@@ -113,6 +115,8 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var lastPhotoUri by remember { mutableStateOf<Uri?>(null) }
     var privatePhotoCapture by remember { mutableStateOf(false) }
+    var privateVideoCapture by remember { mutableStateOf(false) }
+    var pendingPrivateVideoFile by remember { mutableStateOf<File?>(null) }
     var lastVideoUri by remember { mutableStateOf<Uri?>(null) }
     var showPhotoReview by remember { mutableStateOf(false) }
     var focusPoint by remember { mutableStateOf<Offset?>(null) }
@@ -300,17 +304,24 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
 
     fun startVideoRecording() {
         val useVideo = videoCapture ?: return
-        val values = ContentValues().apply {
-            put(MediaStore.Video.Media.DISPLAY_NAME, "Luo-Video-" + System.currentTimeMillis() + ".mp4")
-            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Luo Apps")
-                put(MediaStore.Video.Media.IS_PENDING, 1)
+        val privateFile = if (privateVideoCapture) {
+            File.createTempFile("luo-private-capture-video-", ".mp4", context.cacheDir)
+        } else null
+        val output: OutputOptions = if (privateFile != null) {
+            FileOutputOptions.Builder(privateFile).build()
+        } else {
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, "Luo-Video-" + System.currentTimeMillis() + ".mp4")
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Luo Apps")
+                    put(MediaStore.Video.Media.IS_PENDING, 1)
+                }
             }
+            MediaStoreOutputOptions.Builder(context.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+                .setContentValues(values)
+                .build()
         }
-        val output = MediaStoreOutputOptions.Builder(context.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
-            .setContentValues(values)
-            .build()
         var pending = useVideo.output.prepareRecording(context, output)
         if (audioGranted) pending = pending.withAudioEnabled()
         recording = pending.start(ContextCompat.getMainExecutor(context)) { event ->
@@ -319,19 +330,29 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                 is VideoRecordEvent.Finalize -> {
                     recording = null
                     val savedUri = event.outputResults.outputUri
-                    if (savedUri != Uri.EMPTY) {
+                    if (privateFile != null) {
                         if (event.hasError()) {
-                            runCatching { context.contentResolver.delete(savedUri, null, null) }
-                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            runCatching {
-                                context.contentResolver.update(savedUri, ContentValues().apply {
-                                    put(MediaStore.Video.Media.IS_PENDING, 0)
-                                }, null, null)
+                            privateFile.delete()
+                            status = "PRIVATE VIDEO FAILED · TRY AGAIN"
+                        } else {
+                            pendingPrivateVideoFile = privateFile
+                            status = "PRIVATE VIDEO READY · TAP LOCK TO SECURE"
+                        }
+                    } else {
+                        if (savedUri != Uri.EMPTY) {
+                            if (event.hasError()) {
+                                runCatching { context.contentResolver.delete(savedUri, null, null) }
+                            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                runCatching {
+                                    context.contentResolver.update(savedUri, ContentValues().apply {
+                                        put(MediaStore.Video.Media.IS_PENDING, 0)
+                                    }, null, null)
+                                }
                             }
                         }
+                        if (!event.hasError() && savedUri != Uri.EMPTY) lastVideoUri = savedUri
+                        status = if (event.hasError()) "VIDEO FAILED · TRY AGAIN" else if (audioGranted) "VIDEO SAVED" else "VIDEO SAVED · SILENT"
                     }
-                    if (!event.hasError() && savedUri != Uri.EMPTY) lastVideoUri = savedUri
-                    status = if (event.hasError()) "VIDEO FAILED · TRY AGAIN" else if (audioGranted) "VIDEO SAVED" else "VIDEO SAVED · SILENT"
                 }
             }
         }
@@ -512,6 +533,15 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         leadingIcon = { Icon(Icons.Rounded.Lock, null) }
                     )
                 }
+            } else {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center) {
+                    FilterChip(
+                        selected = privateVideoCapture,
+                        onClick = { privateVideoCapture = !privateVideoCapture },
+                        label = { Text(if (privateVideoCapture) "PRIVATE VIDEO · VAULT ONLY" else "PRIVATE VIDEO MODE") },
+                        leadingIcon = { Icon(Icons.Rounded.Lock, null) }
+                    )
+                }
             }
             Spacer(Modifier.weight(1f))
             LuoGlassPanel(
@@ -597,8 +627,15 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         else if (mode == "VIDEO") Text(if (recording == null) "●" else "■", color = if (recording == null) Color(0xFFFF5D62) else Color.White, fontSize = 26.sp)
                     }
                     Spacer(Modifier.weight(1f))
+                    val privateVideo = pendingPrivateVideoFile
                     val savedVideo = lastVideoUri
-                    if (savedVideo != null) {
+                    if (privateVideo != null) {
+                        CamControl(Icons.Rounded.Lock, "Encrypt private video in Luo Vault") {
+                            VaultIntents.openPrivateFile(context, privateVideo)
+                            pendingPrivateVideoFile = null
+                            status = "PRIVATE VIDEO SENT TO VAULT"
+                        }
+                    } else if (savedVideo != null) {
                         CamControl(Icons.Rounded.Lock, "Encrypt last video in Luo Vault") {
                             VaultIntents.openUris(context, listOf(savedVideo))
                             status = "VIDEO SENT TO VAULT"
