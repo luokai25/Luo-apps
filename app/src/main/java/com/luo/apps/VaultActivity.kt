@@ -304,6 +304,7 @@ private fun importVaultItems(
 ) {
     Thread {
         val imported = mutableListOf<VaultEntry>()
+        var privateFileToDelete: File? = null
         var failed = 0
         uris.forEach { uri ->
             runCatching {
@@ -343,15 +344,17 @@ private fun importVaultItems(
                     VaultEntry(id, privateFile.name.removePrefix("luo-private-capture-"), destination.length())
                 }.onSuccess {
                     imported += it
-                    privateFile.delete()
+                    privateFileToDelete = privateFile
                 }.onFailure { failed++ }
             }
         }
         val merged = loadVaultIndex(prefs) + imported
         val saved = saveVaultIndex(prefs, merged)
         ContextCompat.getMainExecutor(context).execute {
-            if (saved) onComplete(merged, imported.size, failed)
-            else {
+            if (saved) {
+                privateFileToDelete?.delete()
+                onComplete(merged, imported.size, failed)
+            } else {
                 imported.forEach { File(vaultDir(context), "${it.id}.lvault").delete() }
                 onComplete(loadVaultIndex(prefs), 0, failed + imported.size)
             }
