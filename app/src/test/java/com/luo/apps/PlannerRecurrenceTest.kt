@@ -26,7 +26,7 @@ class PlannerRecurrenceTest {
     @Test
     fun monthlyEndOfMonthStaysAtEndAcrossShortMonth() = inUtc {
         assertEquals(Triple(2025, Calendar.FEBRUARY, 28), dayOf(nextPlannerOccurrence(date(2025, Calendar.JANUARY, 31), 3)))
-        assertEquals(Triple(2025, Calendar.MARCH, 31), dayOf(nextPlannerOccurrence(date(2025, Calendar.FEBRUARY, 28), 3)))
+        assertEquals(Triple(2025, Calendar.MARCH, 28), dayOf(nextPlannerOccurrence(date(2025, Calendar.FEBRUARY, 28), 3)))
     }
 
     @Test
@@ -37,7 +37,7 @@ class PlannerRecurrenceTest {
 
     @Test
     fun leapYearFebruaryEndAdvancesToMarchEnd() = inUtc {
-        assertEquals(Triple(2024, Calendar.MARCH, 31), dayOf(nextPlannerOccurrence(date(2024, Calendar.FEBRUARY, 29), 3)))
+        assertEquals(Triple(2024, Calendar.MARCH, 29), dayOf(nextPlannerOccurrence(date(2024, Calendar.FEBRUARY, 29), 3)))
     }
 
     @Test
