@@ -252,9 +252,11 @@ private fun LuoVaultScreen(
                                 IconButton(onClick = {
                                     val file = File(vaultDir(context), "${entry.id}.lvault")
                                     if (file.delete() || !file.exists()) {
-                                        entries = entries.filterNot { it.id == entry.id }
-                                        saveVaultIndex(prefs, entries)
-                                        message = "Encrypted file permanently deleted."
+                                        val updated = entries.filterNot { it.id == entry.id }
+                                        if (saveVaultIndex(prefs, updated)) {
+                                            entries = updated
+                                            message = "Encrypted file permanently deleted."
+                                        } else message = "Couldn't update the Vault index; please retry."
                                     } else message = "Could not delete this file."
                                 }, enabled = !busy) { Icon(Icons.Rounded.Delete, "Delete permanently", tint = Color(0xFFFFA7A7)) }
                             }
@@ -330,8 +332,11 @@ private fun importVaultItems(
             }
         }
         val merged = loadVaultIndex(prefs) + imported
-        saveVaultIndex(prefs, merged)
-        ContextCompat.getMainExecutor(context).execute { onComplete(merged, imported.size, failed) }
+        val saved = saveVaultIndex(prefs, merged)
+        ContextCompat.getMainExecutor(context).execute {
+            if (saved) onComplete(merged, imported.size, failed)
+            else onComplete(loadVaultIndex(prefs), 0, failed + imported.size)
+        }
     }.start()
 }
 
@@ -433,10 +438,10 @@ private fun loadVaultIndex(prefs: android.content.SharedPreferences): List<Vault
     }
 }.getOrDefault(emptyList())
 
-private fun saveVaultIndex(prefs: android.content.SharedPreferences, entries: List<VaultEntry>) {
+private fun saveVaultIndex(prefs: android.content.SharedPreferences, entries: List<VaultEntry>): Boolean {
     val array = JSONArray()
     entries.forEach { array.put(JSONObject().put("id", it.id).put("name", it.name).put("size", it.size)) }
-    prefs.edit().putString("entries", array.toString()).apply()
+    return prefs.edit().putString("entries", array.toString()).commit()
 }
 
 private fun formatVaultSize(bytes: Long) = when {
