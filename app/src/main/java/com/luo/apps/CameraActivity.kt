@@ -52,6 +52,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
 import java.util.concurrent.Executors
 
@@ -107,7 +109,23 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     var showPhotoReview by remember { mutableStateOf(false) }
     var focusPoint by remember { mutableStateOf<Offset?>(null) }
 
-    DisposableEffect(Unit) { onDispose { recording?.stop(); executor.shutdown() } }
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                countdown = 0
+                if (recording != null) {
+                    status = "SAVING VIDEO"
+                    recording?.stop()
+                }
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose {
+            owner.lifecycle.removeObserver(observer)
+            recording?.stop()
+            executor.shutdown()
+        }
+    }
 
     LaunchedEffect(permitted, facing, preview) {
         val view = preview
