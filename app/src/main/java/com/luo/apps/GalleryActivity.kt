@@ -774,7 +774,7 @@ private fun loadGalleryEntries(resolver: android.content.ContentResolver): List<
 
     read(imageCollection, false)
     read(videoCollection, true)
-    if (successfulQueries == 0 && lastQueryFailure != null) throw lastQueryFailure
+    if (successfulQueries == 0) lastQueryFailure?.let { throw it }
     return result.distinctBy { it.uri }.sortedByDescending { it.date }
 }
 
