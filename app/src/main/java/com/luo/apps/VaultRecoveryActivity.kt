@@ -379,12 +379,25 @@ private fun restoreRecoveryBackup(context: Context, sourceUri: Uri, passphrase: 
 
         // The backup is now authenticated and structurally validated. Only at this
         // explicit recovery boundary may an unusable device key be replaced.
-        VaultKeyStore.getOrCreateForRecoveryRestore()
-
+        // Existing device-encrypted records cannot survive key replacement; never leave
+        // their stale index entries visible as if they were still decryptable.
         val vaultPrefs = context.getSharedPreferences("luo_vault_index", Context.MODE_PRIVATE)
         val passwordPrefs = context.getSharedPreferences("luo_vault_password_index", Context.MODE_PRIVATE)
-        val currentFiles = loadRecoveryFiles(vaultPrefs).toMutableList()
-        val currentPasswords = loadRecoveryPasswords(passwordPrefs).toMutableList()
+        val canKeepExistingRecords = VaultKeyStore.hasUsableKeyForRecoveryRestore()
+        VaultKeyStore.getOrCreateForRecoveryRestore()
+        if (!canKeepExistingRecords) {
+            val filesCleared = vaultPrefs.edit().putString("entries", "[]").commit()
+            val passwordsCleared = passwordPrefs.edit().putString("entries", "[]").commit()
+            if (!filesCleared || !passwordsCleared) {
+                // Best-effort fail-closed cleanup: an index tied to the replaced key
+                // must not be presented as valid Vault content.
+                vaultPrefs.edit().putString("entries", "[]").commit()
+                passwordPrefs.edit().putString("entries", "[]").commit()
+                error("The old Vault key was unavailable. The old index could not be safely reset; retry recovery.")
+            }
+        }
+        val currentFiles = if (canKeepExistingRecords) loadRecoveryFiles(vaultPrefs).toMutableList() else mutableListOf()
+        val currentPasswords = if (canKeepExistingRecords) loadRecoveryPasswords(passwordPrefs).toMutableList() else mutableListOf()
         val usedFileIds = currentFiles.map { it.id }.toMutableSet()
         val usedPasswordIds = currentPasswords.map { it.id }.toMutableSet()
         val created = mutableListOf<File>()
