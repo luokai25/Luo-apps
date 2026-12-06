@@ -11,17 +11,21 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Redo
 import androidx.compose.material.icons.rounded.RotateRight
+import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +48,30 @@ private val EditorBackground = Color(0xFF090B0F)
 private val EditorSilver = Color(0xFFE8EDF5)
 private val EditorMuted = Color(0xFF9AA3B1)
 
+private data class EditState(
+    val rotation: Float = 0f,
+    val filter: Int = 0,
+    val exposure: Float = 0f,
+    val contrast: Float = 1f,
+    val saturation: Float = 1f
+)
+
+private fun adjustmentMatrix(state: EditState): FloatArray {
+    val saturation = state.saturation
+    val red = 0.213f * (1f - saturation)
+    val green = 0.715f * (1f - saturation)
+    val blue = 0.072f * (1f - saturation)
+    val contrast = state.contrast
+    val offset = 128f * (1f - contrast) + state.exposure * 255f
+    val warmth = if (state.filter == 2) 1f else 0f
+    return floatArrayOf(
+        (red + saturation) * contrast, green * contrast, blue * contrast, 0f, offset + 8f * warmth,
+        red * contrast, (green + saturation) * contrast, blue * contrast, 0f, offset + 3f * warmth,
+        red * contrast, green * contrast, (blue + saturation) * contrast, 0f, offset - 4f * warmth,
+        0f, 0f, 0f, 1f, 0f
+    )
+}
+
 class EditorActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,10 +85,8 @@ class EditorActivity : ComponentActivity() {
                 LuoEditorScreen(
                     source = source,
                     onBack = { finish() },
-                    onSave = { bitmap, rotation, filter ->
-                        val output = withContext(Dispatchers.IO) {
-                            exportEditedImage(bitmap, rotation, filter)
-                        }
+                    onSave = { bitmap, state ->
+                        val output = withContext(Dispatchers.IO) { exportEditedImage(bitmap, state) }
                         val result = android.content.Intent().apply {
                             data = FileProvider.getUriForFile(this@EditorActivity, "$packageName.provider", output)
                             addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -73,25 +99,23 @@ class EditorActivity : ComponentActivity() {
         }
     }
 
-    private fun exportEditedImage(source: Bitmap, rotation: Float, filter: Int): File {
-        val matrix = Matrix().apply { postRotate(rotation) }
-        val rotated = Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
+    private fun exportEditedImage(source: Bitmap, state: EditState): File {
+        val rotationMatrix = Matrix().apply { postRotate(state.rotation) }
+        val rotated = Bitmap.createBitmap(source, 0, 0, source.width, source.height, rotationMatrix, true)
         val output = Bitmap.createBitmap(rotated.width, rotated.height, Bitmap.Config.ARGB_8888)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        when (filter) {
-            1 -> paint.colorFilter = ColorMatrixColorFilter(AndroidColorMatrix().apply { setSaturation(0f) })
-            2 -> paint.colorFilter = ColorMatrixColorFilter(AndroidColorMatrix(floatArrayOf(
-                1.08f, 0.08f, 0.02f, 0f, 8f,
-                0.04f, 1.00f, 0.02f, 0f, 3f,
-                0.00f, 0.06f, 0.86f, 0f, -4f,
-                0f, 0f, 0f, 1f, 0f
-            )))
+        val values = adjustmentMatrix(state)
+        if (state.filter == 1) {
+            val mono = AndroidColorMatrix().apply { setSaturation(0f) }
+            paint.colorFilter = ColorMatrixColorFilter(mono)
+        } else {
+            paint.colorFilter = ColorMatrixColorFilter(AndroidColorMatrix(values))
         }
         Canvas(output).drawBitmap(rotated, 0f, 0f, paint)
-        if (rotated !== source && rotated !== output) rotated.recycle()
+        if (rotated !== source) rotated.recycle()
         val folder = File(cacheDir, "updates").apply { mkdirs() }
         val file = File(folder, "Luo-Edited-${System.currentTimeMillis()}.jpg")
-        file.outputStream().use { output.compress(Bitmap.CompressFormat.JPEG, 94, it) }
+        file.outputStream().use { output.compress(Bitmap.CompressFormat.JPEG, 95, it) }
         return file
     }
 }
@@ -100,23 +124,33 @@ class EditorActivity : ComponentActivity() {
 private fun LuoEditorScreen(
     source: Uri,
     onBack: () -> Unit,
-    onSave: suspend (Bitmap, Float, Int) -> Unit
+    onSave: suspend (Bitmap, EditState) -> Unit
 ) {
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var rotation by remember { mutableFloatStateOf(0f) }
-    var filter by remember { mutableIntStateOf(0) }
+    var edit by remember { mutableStateOf(EditState()) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val history = remember { mutableStateListOf(EditState(EditState())) }
+    var historyIndex by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
-
     val context = androidx.compose.ui.platform.LocalContext.current
+
+    fun pushEdit(next: EditState) {
+        edit = next
+        while (history.lastIndex > historyIndex) history.removeAt(history.lastIndex)
+        if (history.lastOrNull() != next) history.add(next)
+        historyIndex = history.lastIndex
+    }
+
     LaunchedEffect(source, context) {
         bitmap = withContext(Dispatchers.IO) {
             runCatching {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 context.contentResolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) error("Invalid image")
                 val longestSide = maxOf(bounds.outWidth, bounds.outHeight)
-                val sample = if (longestSide > 2048) (longestSide / 2048).coerceAtLeast(1) else 1
+                var sample = 1
+                while (longestSide / sample > 2048) sample *= 2
                 val options = BitmapFactory.Options().apply { inSampleSize = sample }
                 context.contentResolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, options) }
             }.getOrNull()
@@ -124,60 +158,77 @@ private fun LuoEditorScreen(
         if (bitmap == null) error = "This image could not be opened."
     }
 
-    Column(Modifier.fillMaxSize().background(EditorBackground).statusBarsPadding().navigationBarsPadding().padding(horizontal = 18.dp)) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(
+        Modifier.fillMaxSize().background(EditorBackground).statusBarsPadding().navigationBarsPadding()
+            .verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)
+    ) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = EditorSilver) }
             Column(Modifier.weight(1f)) {
                 Text("LUO EDITOR", color = EditorSilver, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-                Text("Make it yours.", color = EditorMuted, fontSize = 11.sp)
+                Text("Creative image studio", color = EditorMuted, fontSize = 11.sp)
             }
-            TextButton(onClick = { rotation = 0f; filter = 0 }) { Text("Reset", color = EditorMuted) }
+            IconButton(onClick = { if (historyIndex > 0) { historyIndex--; edit = history[historyIndex] } }, enabled = historyIndex > 0) {
+                Icon(Icons.Rounded.Undo, contentDescription = "Undo", tint = if (historyIndex > 0) EditorSilver else EditorMuted)
+            }
+            IconButton(onClick = { if (historyIndex < history.lastIndex) { historyIndex++; edit = history[historyIndex] } }, enabled = historyIndex < history.lastIndex) {
+                Icon(Icons.Rounded.Redo, contentDescription = "Redo", tint = if (historyIndex < history.lastIndex) EditorSilver else EditorMuted)
+            }
         }
-        Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Color(0xFF171B22)), contentAlignment = Alignment.Center) {
+
+        Box(
+            Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(26.dp)).background(Color(0xFF171B22)),
+            contentAlignment = Alignment.Center
+        ) {
             val image = bitmap
             if (image != null) {
-                val matrix = when (filter) {
-                    1 -> ColorMatrix().apply { setToSaturation(0f) }
-                    2 -> ColorMatrix(floatArrayOf(
-                        1.08f, 0.08f, 0.02f, 0f, 8f,
-                        0.04f, 1.00f, 0.02f, 0f, 3f,
-                        0.00f, 0.06f, 0.86f, 0f, -4f,
-                        0f, 0f, 0f, 1f, 0f
-                    ))
-                    else -> null
-                }
-                androidx.compose.foundation.Image(
+                val matrix = if (edit.filter == 1) ColorMatrix().apply { setToSaturation(0f) }
+                    else ColorMatrix(adjustmentMatrix(edit))
+                Image(
                     bitmap = image.asImageBitmap(),
                     contentDescription = "Image being edited",
                     contentScale = ContentScale.Fit,
-                    colorFilter = matrix?.let { ColorFilter.colorMatrix(it) },
-                    modifier = Modifier.fillMaxSize().padding(12.dp).graphicsLayer(rotationZ = rotation)
+                    colorFilter = ColorFilter.colorMatrix(matrix),
+                    modifier = Modifier.fillMaxSize().padding(12.dp).graphicsLayer(rotationZ = edit.rotation)
                 )
-            } else if (error != null) {
-                Text(error!!, color = EditorMuted)
-            } else {
-                CircularProgressIndicator(color = EditorSilver)
-            }
+            } else if (error != null) Text(error!!, color = EditorMuted)
+            else CircularProgressIndicator(color = EditorSilver)
         }
+
         Spacer(Modifier.height(18.dp))
-        Text("FILTERS", color = EditorMuted, fontSize = 10.sp, letterSpacing = 2.sp)
-        Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        Text("LOOKS", color = EditorMuted, fontSize = 10.sp, letterSpacing = 2.sp)
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Original", "Mono", "Warm").forEachIndexed { index, name ->
-                FilterChip(selected = filter == index, onClick = { filter = index }, label = { Text(name) })
+                FilterChip(
+                    selected = edit.filter == index,
+                    onClick = { pushEdit(edit.copy(filter = index)) },
+                    label = { Text(name) }
+                )
             }
             Spacer(Modifier.weight(1f))
-            IconButton(onClick = { rotation = (rotation + 90f) % 360f }) {
+            IconButton(onClick = { pushEdit(edit.copy(rotation = (edit.rotation + 90f) % 360f)) }) {
                 Icon(Icons.Rounded.RotateRight, contentDescription = "Rotate image", tint = EditorSilver)
             }
         }
+
         Spacer(Modifier.height(12.dp))
+        Text("LIGHT & COLOR", color = EditorMuted, fontSize = 10.sp, letterSpacing = 2.sp)
+        AdjustmentSlider("Exposure", edit.exposure, -1f, 1f, "0.00", { edit = edit.copy(exposure = it) }, { pushEdit(edit) })
+        AdjustmentSlider("Contrast", edit.contrast, 0.5f, 1.8f, "1.00", { edit = edit.copy(contrast = it) }, { pushEdit(edit) })
+        AdjustmentSlider("Saturation", edit.saturation, 0f, 2f, "1.00", { edit = edit.copy(saturation = it) }, { pushEdit(edit) })
+
+        TextButton(
+            onClick = { pushEdit(EditState()) },
+            modifier = Modifier.align(Alignment.End)
+        ) { Text("Reset all adjustments", color = EditorMuted) }
+
         Button(
             onClick = {
                 val image = bitmap ?: return@Button
                 saving = true
                 error = null
                 scope.launch {
-                    runCatching { onSave(image, rotation, filter) }
+                    runCatching { onSave(image, edit) }
                         .onFailure { error = "Could not save this edit. Please try again." }
                     saving = false
                 }
@@ -195,6 +246,30 @@ private fun LuoEditorScreen(
             }
         }
         if (error != null) Text(error!!, color = Color(0xFFFFB4AB), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(18.dp))
+    }
+}
+
+@Composable
+private fun AdjustmentSlider(
+    label: String,
+    value: Float,
+    minimum: Float,
+    maximum: Float,
+    defaultLabel: String,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit
+) {
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = EditorSilver, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text(if (kotlin.math.abs(value - defaultLabel.toFloat()) < 0.005f) defaultLabel else "%.2f".format(value), color = EditorMuted, fontSize = 11.sp)
+        }
+        Slider(
+            value = value.coerceIn(minimum, maximum),
+            onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
+            valueRange = minimum..maximum
+        )
     }
 }
