@@ -68,9 +68,9 @@ private val CamBg = Color(0xFF080A0E)
 private val CamText = Color(0xFFF0F3F8)
 private val CamMuted = Color(0xFFADB6C3)
 
-private const val CAMERA_PRIVATE_PREFS = "camera_private_captures"
-private const val PENDING_PRIVATE_PHOTO = "pending_private_photo"
-private const val PENDING_PRIVATE_VIDEO = "pending_private_video"
+internal const val CAMERA_PRIVATE_PREFS = "camera_private_captures"
+internal const val PENDING_PRIVATE_PHOTO = "pending_private_photo"
+internal const val PENDING_PRIVATE_VIDEO = "pending_private_video"
 
 private fun privateCaptureDirectory(context: Context): File {
     val directory = File(context.filesDir, "private-captures")
@@ -93,10 +93,6 @@ private fun restorePendingPrivateCapture(context: Context, key: String): File? {
         ?.takeIf { it.isFile && directory != null && it.parentFile == directory }
     if (file == null) prefs.edit().remove(key).apply()
     return file
-}
-
-private fun clearPendingPrivateCapture(context: Context, key: String) {
-    context.getSharedPreferences(CAMERA_PRIVATE_PREFS, Context.MODE_PRIVATE).edit().remove(key).apply()
 }
 
 class CameraActivity : ComponentActivity() {
@@ -720,7 +716,6 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                             CamControl(Icons.Rounded.Lock, "Encrypt private photo in Luo Vault") {
                                 runCatching { VaultIntents.openPrivateFile(context, privatePhoto) }
                                     .onSuccess {
-                                        clearPendingPrivateCapture(context, PENDING_PRIVATE_PHOTO)
                                         pendingPrivatePhotoFile = null
                                         status = "PRIVATE PHOTO SENT TO VAULT"
                                     }
@@ -731,7 +726,6 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                             CamControl(Icons.Rounded.Lock, "Encrypt private video in Luo Vault") {
                                 runCatching { VaultIntents.openPrivateFile(context, privateVideo) }
                                     .onSuccess {
-                                        clearPendingPrivateCapture(context, PENDING_PRIVATE_VIDEO)
                                         pendingPrivateVideoFile = null
                                         status = "PRIVATE VIDEO SENT TO VAULT"
                                     }
