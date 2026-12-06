@@ -348,12 +348,38 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
             }
         }
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                CamControl(Icons.Rounded.ArrowBack, "Close") { onClose() }
-                Spacer(Modifier.weight(1f))
-                Text("LUO CAMERA", color = CamText, fontSize = 12.sp, letterSpacing = 3.sp)
-                Spacer(Modifier.weight(1f))
-                CamControl(Icons.Rounded.GridOn, "Composition grid") { grid = !grid }
+            LuoGlassPanel(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                radius = 24.dp,
+                subtle = true
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CamControl(Icons.Rounded.ArrowBack, "Close") { onClose() }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("LUO CAMERA", color = CamText, fontSize = 12.sp, letterSpacing = 2.8.sp)
+                        Text("CAPTURE THE MOMENT", color = CamMuted, fontSize = 8.sp, letterSpacing = 1.5.sp)
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(30.dp),
+                        color = Color(0x22FFFFFF),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x44FFFFFF))
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(Modifier.size(6.dp).background(if (recording != null) Color(0xFFFF6268) else Color(0xFF8FE2C0), CircleShape))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (recording != null) "REC" else "LIVE", color = CamText, fontSize = 9.sp, letterSpacing = 1.sp)
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    CamControl(Icons.Rounded.GridOn, "Composition grid") { grid = !grid }
+                }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 CamControl(
@@ -377,23 +403,50 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.Center) {
-                FilterChip(selected = mode == "PHOTO", onClick = {
-                    if (recording == null) {
-                        countdown = 0
-                        mode = "PHOTO"
+            Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.Center) {
+                Surface(
+                    shape = RoundedCornerShape(30.dp),
+                    color = Color(0x77080A0E),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x44FFFFFF))
+                ) {
+                    Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        listOf("PHOTO", "VIDEO").forEach { option ->
+                            val selected = mode == option
+                            Surface(
+                                onClick = {
+                                    if (recording == null) {
+                                        countdown = 0
+                                        mode = option
+                                    }
+                                },
+                                enabled = recording == null,
+                                shape = RoundedCornerShape(24.dp),
+                                color = if (selected) Color(0xFFEAF2FF) else Color.Transparent
+                            ) {
+                                Row(
+                                    Modifier.padding(horizontal = 19.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (option == "VIDEO") {
+                                        Icon(Icons.Rounded.Videocam, null, tint = if (selected) CamBg else CamMuted, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                    } else {
+                                        Icon(Icons.Rounded.PhotoCamera, null, tint = if (selected) CamBg else CamMuted, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                    }
+                                    Text(option, color = if (selected) CamBg else CamText, fontSize = 10.sp, letterSpacing = 1.2.sp)
+                                }
+                            }
+                        }
                     }
-                }, label = { Text("PHOTO") })
-                Spacer(Modifier.width(10.dp))
-                FilterChip(selected = mode == "VIDEO", onClick = {
-                    if (recording == null) {
-                        countdown = 0
-                        mode = "VIDEO"
-                    }
-                }, label = { Text("VIDEO") })
+                }
             }
             Spacer(Modifier.weight(1f))
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)).background(Color(0xE8090B0F)).padding(horizontal = 22.dp, vertical = 16.dp)) {
+            LuoGlassPanel(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                radius = 30.dp
+            ) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     zoomOptions.forEach { factor ->
                         Surface(
@@ -458,6 +511,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                     Spacer(Modifier.weight(1f))
                     Spacer(Modifier.size(44.dp))
                 }
+            }
             }
         }
     }
