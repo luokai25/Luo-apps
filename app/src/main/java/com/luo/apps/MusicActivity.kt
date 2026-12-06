@@ -223,7 +223,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FilterChip(selected = !favoritesOnly, onClick = { favoritesOnly = false }, label = { Text("ALL MUSIC") })
-                FilterChip(selected = favoritesOnly, onClick = { favoritesOnly = true }, label = { Text("FAVOURITES · ${favoriteUris.size}") })
+                FilterChip(selected = favoritesOnly, onClick = { favoritesOnly = true }, label = { Text("FAVOURITES · ${tracks.count { it.uri.toString() in favoriteUris }}") })
             }
 
             when {
@@ -249,8 +249,20 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                             },
                             color = MusicSilver, fontSize = 16.sp, modifier = Modifier.padding(top = 12.dp)
                         )
-                        Text("Import audio files to add them to your library.", color = MusicMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
-                        TextButton(onClick = { picker.launch(arrayOf("audio/*")) }) { Text("Import music", color = MusicSilver) }
+                        Text(
+                            when {
+                                favoritesOnly && favoriteUris.isEmpty() -> "Star a track to build your favourites."
+                                favoritesOnly -> "Try another search or browse your full library."
+                                else -> "Import audio files to add them to your library."
+                            },
+                            color = MusicMuted, fontSize = 12.sp, textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                        if (favoritesOnly) {
+                            TextButton(onClick = { favoritesOnly = false }) { Text("Browse all music", color = MusicSilver) }
+                        } else {
+                            TextButton(onClick = { picker.launch(arrayOf("audio/*")) }) { Text("Import music", color = MusicSilver) }
+                        }
                     }
                 }
                 else -> {
