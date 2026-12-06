@@ -29,11 +29,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
+import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -83,6 +85,9 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     var folderName by remember { mutableStateOf("") }
     var renameTarget by remember { mutableStateOf<DocumentFile?>(null) }
     var renameValue by remember { mutableStateOf("") }
+    var previewTarget by remember { mutableStateOf<DocumentFile?>(null) }
+    var previewText by remember { mutableStateOf<String?>(null) }
+    var previewLoading by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
@@ -165,6 +170,25 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
         when (sort) { "SIZE" -> list.sortedByDescending { it.size }; "RECENT" -> list.sortedByDescending { it.file.lastModified() }; else -> list }
     }
     val currentFolder = remember(rootUri, currentUri) { rootUri?.let { DocumentFile.fromTreeUri(context, it) }?.let { findFolder(it, currentUri) } }
+
+    fun preview(row: LuoFileRow) {
+        val extension = row.name.substringAfterLast('.', "").lowercase()
+        val image = extension in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp")
+        val textFile = extension in setOf("txt", "md", "csv", "json", "xml", "html", "htm", "log", "ini", "yaml", "yml", "properties", "rtf", "kt", "java", "js", "css", "py", "sh")
+        if (image) {
+            previewText = null
+            previewLoading = false
+            previewTarget = row.file
+        } else if (textFile) {
+            previewTarget = row.file
+            previewText = null
+            previewLoading = true
+            scope.launch {
+                previewText = withContext(Dispatchers.IO) { readTextPreview(context, row.file) }
+                previewLoading = false
+            }
+        } else openFile(context, row.file)
+    }
 
     fun work(action: suspend () -> Unit) {
         scope.launch {
@@ -256,7 +280,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                         Surface(Modifier.fillMaxWidth().clickable {
                             if (selected.isNotEmpty()) selected = if (chosen) selected - key else selected + key
                             else if (row.folder) { folderStack = folderStack + (currentUri ?: rootUri!!); currentUri = row.file.uri; selected = emptySet() }
-                            else openFile(context, row.file)
+                            else preview(row)
                         }, shape = RoundedCornerShape(17.dp), color = if (chosen) Color(0x553F526B) else Color(0x99171B22), border = BorderStroke(1.dp, Color(0x1FFFFFFF))) {
                             Row(Modifier.padding(horizontal = 13.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(if (row.folder) Icons.Rounded.Folder else fileIcon(row.name), null, tint = FilesSilver, modifier = Modifier.size(25.dp))
@@ -272,6 +296,23 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                 }
             }
         }
+    }
+    previewTarget?.let { target ->
+        val imagePreview = (target.type ?: "").startsWith("image/") || target.name?.substringAfterLast('.', "")?.lowercase() in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp")
+        AlertDialog(
+            onDismissRequest = { previewTarget = null; previewText = null },
+            title = { Text(target.name ?: "Preview", maxLines = 1) },
+            text = {
+                if (imagePreview) {
+                    AsyncImage(model = target.uri, contentDescription = target.name, modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp), contentScale = ContentScale.Fit)
+                } else if (previewLoading) {
+                    Column { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Loading preview…", color = FilesMuted, modifier = Modifier.padding(top = 10.dp)) }
+                } else {
+                    Text(previewText ?: "This file could not be previewed.", color = FilesSilver, fontSize = 12.sp, maxLines = 30)
+                }
+            },
+            confirmButton = { TextButton(onClick = { previewTarget = null; previewText = null }) { Text("Close") } }
+        )
     }
     if (folderDialog) AlertDialog(onDismissRequest = { folderDialog = false }, title = { Text("New folder") }, text = { OutlinedTextField(folderName, { folderName = it }, singleLine = true, label = { Text("Folder name") }) }, confirmButton = {
         TextButton(onClick = { val name = folderName.trim(); if (name.isNotEmpty()) work { currentFolder?.createDirectory(name) ?: error("Could not create folder") }; folderName = ""; folderDialog = false }) { Text("Create") }
@@ -318,6 +359,24 @@ private fun importInto(context: android.content.Context, uri: Uri, folder: Docum
         context.contentResolver.openInputStream(uri)?.use { input -> context.contentResolver.openOutputStream(target.uri)?.use { output -> input.copyTo(output) } ?: error("Cannot write destination") } ?: error("Cannot read source")
         true
     }.getOrElse { target.delete(); false }
+}
+
+private fun readTextPreview(context: android.content.Context, file: DocumentFile): String {
+    return runCatching {
+        context.contentResolver.openInputStream(file.uri)?.use { input ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            var total = 0
+            while (total < 512 * 1024) {
+                val read = input.read(buffer, 0, minOf(buffer.size, 512 * 1024 - total))
+                if (read <= 0) break
+                output.write(buffer, 0, read)
+                total += read
+            }
+            val suffix = if (total >= 512 * 1024) "\n\n[Preview limited to 512 KB]" else ""
+            output.toString(Charsets.UTF_8.name()) + suffix
+        } ?: "Unable to read this file."
+    }.getOrElse { "Preview unavailable: " + (it.localizedMessage ?: "read error") }
 }
 
 private fun openFile(context: android.content.Context, file: DocumentFile) {
