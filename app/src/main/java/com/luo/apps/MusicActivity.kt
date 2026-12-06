@@ -459,7 +459,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                                         queueCustomized = true
                                         musicPrefs.edit().putString("queue_uris", musicStringListJson(queueUris))
                                             .putBoolean("queue_customized", true).apply()
-                                        playTrack(item, preferredQueueUris = chosen)
+                                        playTrack(item, preferredQueueUris = queueUris)
                                     }.padding(horizontal = 12.dp, vertical = 11.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
