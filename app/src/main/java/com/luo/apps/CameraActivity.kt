@@ -317,11 +317,12 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                 Text(status + " · TAP TO FOCUS", color = CamMuted, fontSize = 8.sp, letterSpacing = 1.sp,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x332FFFFFF)).clickable(enabled = lastPhotoUri != null) {
+                    val thumbnailUri = lastPhotoUri
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x332A2F38)).clickable(enabled = thumbnailUri != null) {
                         showPhotoReview = true
                     }, contentAlignment = Alignment.Center) {
-                        if (lastPhotoUri != null) {
-                            AsyncImage(model = lastPhotoUri, contentDescription = "Review last photo", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)))
+                        if (thumbnailUri != null) {
+                            AsyncImage(model = thumbnailUri, contentDescription = "Review last photo", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)))
                         } else {
                             Icon(Icons.Rounded.Photo, null, tint = CamMuted, modifier = Modifier.size(19.dp))
                         }
@@ -345,11 +346,14 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
             }
         }
     }
-    if (showPhotoReview && lastPhotoUri != null) {
+    val reviewPhotoUri = lastPhotoUri
+    if (showPhotoReview && reviewPhotoUri != null) {
         Dialog(onDismissRequest = { showPhotoReview = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Box(Modifier.fillMaxSize().background(Color.Black)) {
-                AsyncImage(model = lastPhotoUri, contentDescription = "Captured photo", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-                CamControl(Icons.Rounded.Close, "Close photo review") { showPhotoReview = false }
+                AsyncImage(model = reviewPhotoUri, contentDescription = "Captured photo", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                Box(Modifier.align(Alignment.TopEnd).padding(20.dp)) {
+                    CamControl(Icons.Rounded.Close, "Close photo review") { showPhotoReview = false }
+                }
             }
         }
     }
