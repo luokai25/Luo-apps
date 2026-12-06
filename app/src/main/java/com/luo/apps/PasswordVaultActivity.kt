@@ -80,6 +80,7 @@ class PasswordVaultActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        recoverPasswordFileTransactions(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = PasswordBg, surface = Color(0xFF171B22), primary = PasswordText)) {
                 PasswordVaultScreen(onBack = { finish() })
@@ -339,6 +340,27 @@ private fun PasswordEditorDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
+}
+
+private fun recoverPasswordFileTransactions(context: Context) {
+    val directory = passwordVaultDir(context)
+    val prefs = context.getSharedPreferences("luo_vault_password_index", Context.MODE_PRIVATE)
+    val indexed = runCatching { loadPasswordMeta(prefs).map { it.id }.toSet() }.getOrNull() ?: return
+    directory.listFiles()?.forEach { file ->
+        when {
+            file.name.endsWith(".deleting") -> {
+                val id = file.name.removeSuffix(".deleting")
+                val original = File(directory, "$id.lvpwd")
+                if (id in indexed && !original.exists()) file.renameTo(original) else file.delete()
+            }
+            file.name.endsWith(".previous") -> {
+                val id = file.name.removeSuffix(".previous")
+                val original = File(directory, "$id.lvpwd")
+                if (!original.exists()) file.renameTo(original) else file.delete()
+            }
+            file.name.endsWith(".stage") -> file.delete()
+        }
+    }
 }
 
 private fun passwordVaultDir(context: Context) = File(context.noBackupFilesDir, "luo-vault/passwords").apply { mkdirs() }
