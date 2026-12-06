@@ -35,6 +35,7 @@ import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.*
+import java.security.SecureRandom
 import java.security.KeyStore
 import java.util.UUID
 import javax.crypto.Cipher
@@ -287,6 +288,11 @@ private fun PasswordEditorDialog(
                     visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = { IconButton(onClick = { showPassword = !showPassword }) { Icon(if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, "Toggle password visibility") } }
                 )
+                TextButton(onClick = { password = generateVaultPassword(); showPassword = true }) {
+                    Icon(Icons.Rounded.AutoAwesome, null)
+                    Spacer(Modifier.width(5.dp))
+                    Text("Generate strong password")
+                }
                 OutlinedTextField(notes, { notes = it.take(2000) }, label = { Text("Private notes") }, minLines = 2, maxLines = 4)
             }
         },
@@ -371,4 +377,25 @@ private fun copySensitiveText(context: Context, value: String) {
             else clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
         }
     }, 30_000)
+}
+
+private fun generateVaultPassword(length: Int = 24): String {
+    val random = SecureRandom()
+    val groups = listOf(
+        "ABCDEFGHJKLMNPQRSTUVWXYZ",
+        "abcdefghijkmnopqrstuvwxyz",
+        "23456789",
+        "!@#$%&*()-_=+[]{}?"
+    )
+    val all = groups.joinToString("")
+    val chars = ArrayList<Char>(length)
+    groups.forEach { group -> chars += group[random.nextInt(group.length)] }
+    while (chars.size < length) chars += all[random.nextInt(all.length)]
+    for (index in chars.lastIndex downTo 1) {
+        val swap = random.nextInt(index + 1)
+        val current = chars[index]
+        chars[index] = chars[swap]
+        chars[swap] = current
+    }
+    return chars.joinToString("")
 }
