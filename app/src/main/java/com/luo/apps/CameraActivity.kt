@@ -397,66 +397,76 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
             status = "COULDN'T SAVE PRIVATE CAPTURE STATE"
             return
         }
-        val pending = if (privateFile != null) {
-            useVideo.output.prepareRecording(context, FileOutputOptions.Builder(privateFile).build())
-        } else {
-            val values = ContentValues().apply {
-                put(MediaStore.Video.Media.DISPLAY_NAME, "Luo-Video-" + System.currentTimeMillis() + ".mp4")
-                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Luo Apps")
-                    put(MediaStore.Video.Media.IS_PENDING, 1)
+        try {
+            val pending = if (privateFile != null) {
+                useVideo.output.prepareRecording(context, FileOutputOptions.Builder(privateFile).build())
+            } else {
+                val values = ContentValues().apply {
+                    put(MediaStore.Video.Media.DISPLAY_NAME, "Luo-Video-" + System.currentTimeMillis() + ".mp4")
+                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Luo Apps")
+                        put(MediaStore.Video.Media.IS_PENDING, 1)
+                    }
                 }
+                val output = MediaStoreOutputOptions.Builder(context.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+                    .setContentValues(values)
+                    .build()
+                useVideo.output.prepareRecording(context, output)
             }
-            val output = MediaStoreOutputOptions.Builder(context.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
-                .setContentValues(values)
-                .build()
-            useVideo.output.prepareRecording(context, output)
-        }
-        var recordingRequest = pending
-        if (audioGranted) recordingRequest = recordingRequest.withAudioEnabled()
-        recording = recordingRequest.start(ContextCompat.getMainExecutor(context)) { event ->
-            when (event) {
-                is VideoRecordEvent.Start -> status = if (audioGranted) "RECORDING · MIC ON" else "RECORDING · SILENT"
-                is VideoRecordEvent.Finalize -> {
-                    recording = null
-                    val savedUri = event.outputResults.outputUri
-                    if (privateFile != null) {
-                        if (event.hasError()) {
-                            privateFile.delete()
-                            clearPendingPrivateCapture(context, PENDING_PRIVATE_VIDEO, privateFile)
-                            status = "PRIVATE VIDEO FAILED · TRY AGAIN"
-                        } else {
-                            if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                                status = "PRIVATE VIDEO · OPENING VAULT"
-                                runCatching { VaultIntents.openPrivateFile(context, privateFile) }
-                                    .onFailure {
-                                        pendingPrivateVideoFile = privateFile
-                                        status = "PRIVATE VIDEO READY · TAP LOCK TO SECURE"
-                                    }
+            var recordingRequest = pending
+            if (audioGranted) recordingRequest = recordingRequest.withAudioEnabled()
+            recording = recordingRequest.start(ContextCompat.getMainExecutor(context)) { event ->
+                when (event) {
+                    is VideoRecordEvent.Start -> status = if (audioGranted) "RECORDING · MIC ON" else "RECORDING · SILENT"
+                    is VideoRecordEvent.Finalize -> {
+                        recording = null
+                        val savedUri = event.outputResults.outputUri
+                        if (privateFile != null) {
+                            if (event.hasError()) {
+                                privateFile.delete()
+                                clearPendingPrivateCapture(context, PENDING_PRIVATE_VIDEO, privateFile)
+                                status = "PRIVATE VIDEO FAILED · TRY AGAIN"
                             } else {
-                                pendingPrivateVideoFile = privateFile
-                                status = "PRIVATE VIDEO READY · TAP LOCK TO SECURE"
+                                if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                    status = "PRIVATE VIDEO · OPENING VAULT"
+                                    runCatching { VaultIntents.openPrivateFile(context, privateFile) }
+                                        .onFailure {
+                                            pendingPrivateVideoFile = privateFile
+                                            status = "PRIVATE VIDEO READY · TAP LOCK TO SECURE"
+                                        }
+                                } else {
+                                    pendingPrivateVideoFile = privateFile
+                                    status = "PRIVATE VIDEO READY · TAP LOCK TO SECURE"
+                                }
                             }
+                        } else {
+                            var savedSuccessfully = !event.hasError() && savedUri != Uri.EMPTY
+                            if (savedSuccessfully && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                savedSuccessfully = runCatching {
+                                    context.contentResolver.update(savedUri, ContentValues().apply {
+                                        put(MediaStore.Video.Media.IS_PENDING, 0)
+                                    }, null, null) > 0
+                                }.getOrDefault(false)
+                            }
+                            if (!savedSuccessfully && savedUri != Uri.EMPTY) {
+                                runCatching { context.contentResolver.delete(savedUri, null, null) }
+                            }
+                            if (savedSuccessfully) lastVideoUri = savedUri
+                            status = if (!savedSuccessfully) "VIDEO SAVE FAILED · TRY AGAIN"
+                                else if (audioGranted) "VIDEO SAVED" else "VIDEO SAVED · SILENT"
                         }
-                    } else {
-                        var savedSuccessfully = !event.hasError() && savedUri != Uri.EMPTY
-                        if (savedSuccessfully && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            savedSuccessfully = runCatching {
-                                context.contentResolver.update(savedUri, ContentValues().apply {
-                                    put(MediaStore.Video.Media.IS_PENDING, 0)
-                                }, null, null) > 0
-                            }.getOrDefault(false)
-                        }
-                        if (!savedSuccessfully && savedUri != Uri.EMPTY) {
-                            runCatching { context.contentResolver.delete(savedUri, null, null) }
-                        }
-                        if (savedSuccessfully) lastVideoUri = savedUri
-                        status = if (!savedSuccessfully) "VIDEO SAVE FAILED · TRY AGAIN"
-                            else if (audioGranted) "VIDEO SAVED" else "VIDEO SAVED · SILENT"
                     }
                 }
             }
+        } catch (_: Exception) {
+            recording = null
+            if (privateFile != null) {
+                runCatching { privateFile.delete() }
+                clearPendingPrivateCapture(context, PENDING_PRIVATE_VIDEO, privateFile)
+            }
+            status = if (privateFile != null) "PRIVATE VIDEO COULD NOT START · TRY AGAIN"
+                else "VIDEO COULD NOT START · TRY AGAIN"
         }
     }
 
