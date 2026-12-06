@@ -489,8 +489,13 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                         IconButton(onClick = {
                             val enabled = !shuffleEnabled
                             shuffleEnabled = enabled
-                            val ordered = queueUris.ifEmpty { tracks.map { it.uri.toString() } }
-                            queueUris = if (enabled) ordered.shuffled() else tracks.map { it.uri.toString() }
+                            val currentUri = currentTrack?.uri?.toString()
+                            val existing = (queueUris.ifEmpty { tracks.map { it.uri.toString() } })
+                                .filter { uri -> tracks.any { it.uri.toString() == uri } }.distinct()
+                            val currentFirst = currentUri?.takeIf { it in existing }
+                            val remaining = existing.filterNot { it == currentFirst }
+                            queueUris = if (enabled) listOfNotNull(currentFirst) + remaining.shuffled()
+                                else listOfNotNull(currentFirst) + tracks.map { it.uri.toString() }.filter { it in remaining }
                             musicPrefs.edit().putBoolean("shuffle_enabled", enabled)
                                 .putString("queue_uris", musicStringListJson(queueUris)).apply()
                         }) {
@@ -513,8 +518,16 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                         Text(timeLabel(duration.toLong()), color = MusicMuted, fontSize = 9.sp)
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { if (queueIndex > 0) playTrack(queueTracks[queueIndex - 1]) }, enabled = queueIndex > 0) {
-                            Icon(Icons.Rounded.SkipPrevious, "Previous track", tint = if (queueIndex > 0) MusicSilver else MusicMuted)
+                        val canGoPrevious = queueIndex > 0 || (repeatMode == 1 && queueTracks.size > 1 && queueIndex == 0)
+                        IconButton(onClick = {
+                            val target = when {
+                                queueIndex > 0 -> queueIndex - 1
+                                repeatMode == 1 && queueTracks.isNotEmpty() -> queueTracks.lastIndex
+                                else -> -1
+                            }
+                            if (target >= 0) playTrack(queueTracks[target])
+                        }, enabled = canGoPrevious) {
+                            Icon(Icons.Rounded.SkipPrevious, "Previous track", tint = if (canGoPrevious) MusicSilver else MusicMuted)
                         }
                         MusicIcon(Icons.Rounded.Replay10, "Back ten seconds") {
                             if (prepared) {
@@ -549,8 +562,16 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                                 persistPlaybackPosition(target)
                             }
                         }
-                        IconButton(onClick = { if (queueIndex >= 0 && queueIndex < queueTracks.lastIndex) playTrack(queueTracks[queueIndex + 1]) }, enabled = queueIndex >= 0 && queueIndex < queueTracks.lastIndex) {
-                            Icon(Icons.Rounded.SkipNext, "Next track", tint = if (queueIndex >= 0 && queueIndex < queueTracks.lastIndex) MusicSilver else MusicMuted)
+                        val canGoNext = queueIndex >= 0 && (queueIndex < queueTracks.lastIndex || (repeatMode == 1 && queueTracks.size > 1))
+                        IconButton(onClick = {
+                            val target = when {
+                                queueIndex < queueTracks.lastIndex -> queueIndex + 1
+                                repeatMode == 1 && queueTracks.isNotEmpty() -> 0
+                                else -> -1
+                            }
+                            if (target >= 0) playTrack(queueTracks[target])
+                        }, enabled = canGoNext) {
+                            Icon(Icons.Rounded.SkipNext, "Next track", tint = if (canGoNext) MusicSilver else MusicMuted)
                         }
                     }
                 }
