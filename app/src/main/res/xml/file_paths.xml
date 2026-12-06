@@ -1,4 +1,5 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="updates" path="updates/" />
-    <cache-path name="camera" path="camera/" />
+    <cache-path name="cameraCache" path="camera/" />
+    <external-files-path name="cameraLegacy" path="Pictures/Luo Apps/" />
 </paths>
