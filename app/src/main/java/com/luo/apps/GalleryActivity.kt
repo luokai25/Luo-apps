@@ -79,6 +79,8 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
     var selectedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
     var deleteConfirmation by remember { mutableStateOf<GalleryEntry?>(null) }
     var pendingDelete by remember { mutableStateOf<GalleryEntry?>(null) }
+    var bulkDeleteConfirmation by remember { mutableStateOf(false) }
+    var pendingBulkDeleteUris by remember { mutableStateOf<List<String>>(emptyList()) }
     var filter by remember { mutableStateOf("ALL") }
     var selectedAlbum by remember { mutableStateOf("ALL") }
     var searchText by remember { mutableStateOf("") }
@@ -116,10 +118,22 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
     }
     val deleteIntentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            selected = null
+            val deletedKeys = pendingBulkDeleteUris.toSet()
+            if (deletedKeys.isNotEmpty()) {
+                val updatedFavorites = favoriteUris - deletedKeys
+                favoriteUris = updatedFavorites
+                context.getSharedPreferences("luo_gallery", android.content.Context.MODE_PRIVATE)
+                    .edit().putStringSet("favorites", updatedFavorites).apply()
+                selectedUris = emptySet()
+                multiSelectMode = false
+                Toast.makeText(context, "${deletedKeys.size} items deleted", Toast.LENGTH_SHORT).show()
+            } else {
+                selected = null
+                Toast.makeText(context, "Media deleted", Toast.LENGTH_SHORT).show()
+            }
             refreshTick++
-            Toast.makeText(context, "Media deleted", Toast.LENGTH_SHORT).show()
         }
+        pendingBulkDeleteUris = emptyList()
         pendingDelete = null
     }
     val legacyWritePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -265,11 +279,12 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     OutlinedButton(onClick = {
-                        selectedUris = if (selectedUris.size == visible.size) emptySet() else visible.map { it.uri.toString() }.toSet()
+                        val visibleKeys = visible.map { it.uri.toString() }.toSet()
+                        selectedUris = if (visibleKeys.isNotEmpty() && selectedUris.containsAll(visibleKeys)) selectedUris - visibleKeys else selectedUris + visibleKeys
                     }, modifier = Modifier.weight(1f)) {
                         Icon(Icons.Rounded.SelectAll, null)
                         Spacer(Modifier.width(5.dp))
-                        Text(if (visible.isNotEmpty() && selectedUris.size == visible.size) "Clear" else "Select all")
+                        Text(if (visible.isNotEmpty() && selectedUris.containsAll(visible.map { it.uri.toString() })) "Clear" else "Select all")
                     }
                     OutlinedButton(
                         enabled = selectedUris.isNotEmpty(),
@@ -309,6 +324,15 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
                         Spacer(Modifier.width(5.dp))
                         Text("Favourite")
                     }
+                }
+                OutlinedButton(
+                    onClick = { bulkDeleteConfirmation = true },
+                    enabled = selectedUris.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.DeleteOutline, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Delete ${selectedUris.size} selected")
                 }
             }
             Text("MOMENTS", color = GalleryMuted, fontSize = 10.sp, letterSpacing = 2.5.sp)
@@ -551,7 +575,48 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
                 }
             }
         }
-        if (deleteConfirmation != null) {
+        if (bulkDeleteConfirmation) {
+        AlertDialog(
+            onDismissRequest = { bulkDeleteConfirmation = false },
+            containerColor = Color(0xFF1A1F27),
+            title = { Text("Delete selected media?", color = GallerySilver) },
+            text = {
+                Text(
+                    "You are about to delete ${selectedUris.size} items. Android will ask you to confirm this action. This cannot be undone from Luo Gallery.",
+                    color = GalleryMuted
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    bulkDeleteConfirmation = false
+                    val chosen = entries.filter { it.uri.toString() in selectedUris }
+                    if (chosen.isEmpty()) return@TextButton
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && chosen.all { it.uri.authority == "media" }) {
+                        val uris = chosen.map { it.uri }
+                        runCatching { MediaStore.createDeleteRequest(context.contentResolver, uris) }
+                            .onSuccess { request ->
+                                pendingBulkDeleteUris = chosen.map { it.uri.toString() }
+                                deleteIntentLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
+                            }
+                            .onFailure {
+                                Toast.makeText(context, "Android couldn't open the bulk delete confirmation.", Toast.LENGTH_LONG).show()
+                            }
+                    } else {
+                        Toast.makeText(
+                            context,
+                            "Bulk delete requires Android 11 or newer for these items. You can still delete them individually.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }) { Text("Continue", color = Color(0xFFFFB4AB)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { bulkDeleteConfirmation = false }) { Text("Cancel", color = GalleryMuted) }
+            }
+        )
+    }
+
+    if (deleteConfirmation != null) {
             val itemToDelete = deleteConfirmation!!
             AlertDialog(
                 onDismissRequest = { deleteConfirmation = null },
