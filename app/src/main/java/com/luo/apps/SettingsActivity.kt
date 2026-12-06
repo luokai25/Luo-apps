@@ -41,10 +41,27 @@ class SettingsActivity : ComponentActivity() {
     private var status by mutableStateOf("Your Luo Apps collection is up to date.")
     private var checking by mutableStateOf(false)
     private var downloading by mutableStateOf(false)
+    private var pendingUpdateAvailable by mutableStateOf(false)
+    private var installerLaunched = false
+    private var awaitingPermissionReturn = false
 
-    private val installResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        status = if (result.resultCode == RESULT_OK) "Luo Apps update installed."
-        else "The installer was closed. Your current version is unchanged."
+    private val installResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        installerLaunched = false
+        val prefs = getSharedPreferences("luo_updater", MODE_PRIVATE)
+        val apkPath = prefs.getString("pending_apk", null)
+        val expectedVersion = prefs.getString("pending_version", null)
+        val installedVersion = runCatching {
+            packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+        }.getOrDefault("")
+        if (!expectedVersion.isNullOrBlank() && installedVersion == expectedVersion) {
+            prefs.edit().remove("pending_apk").remove("pending_version").apply()
+            apkPath?.let { File(it).delete() }
+            pendingUpdateAvailable = false
+            status = "Luo Apps version $installedVersion installed successfully."
+        } else {
+            pendingUpdateAvailable = !apkPath.isNullOrBlank() && File(apkPath).isFile
+            status = "Installation wasn't completed. Your update is saved; resume installation when ready."
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,6 +77,8 @@ class SettingsActivity : ComponentActivity() {
                     onBack = { finish() },
                     onCheck = ::checkForUpdates,
                     onUpdate = ::downloadAndInstall,
+                    onResumeInstall = ::continueInstall,
+                    canResumeInstall = pendingUpdateAvailable,
                     onDismissUpdate = { updateInfo = null }
                 )
             }
@@ -69,11 +88,25 @@ class SettingsActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        val pending = getSharedPreferences("luo_updater", MODE_PRIVATE).getString("pending_apk", null)
-        if (!pending.isNullOrBlank() && packageManager.canRequestPackageInstalls()) {
-            installPending(File(pending))
-        } else if (!pending.isNullOrBlank()) {
-            status = "Allow Luo Apps to install updates, then return here to continue."
+        val prefs = getSharedPreferences("luo_updater", MODE_PRIVATE)
+        val pending = prefs.getString("pending_apk", null)
+        val expectedVersion = prefs.getString("pending_version", null)
+        val installedVersion = runCatching { packageManager.getPackageInfo(packageName, 0).versionName.orEmpty() }.getOrDefault("")
+        if (!expectedVersion.isNullOrBlank() && installedVersion == expectedVersion) {
+            prefs.edit().remove("pending_apk").remove("pending_version").apply()
+            pending?.let { File(it).delete() }
+            pendingUpdateAvailable = false
+            status = "Luo Apps version $installedVersion installed successfully."
+        } else if (!pending.isNullOrBlank() && File(pending).isFile && awaitingPermissionReturn) {
+            awaitingPermissionReturn = false
+            if (packageManager.canRequestPackageInstalls()) installPending(File(pending))
+            else {
+                pendingUpdateAvailable = true
+                status = "Install permission wasn't granted. Your downloaded update is saved."
+            }
+        } else if (!pending.isNullOrBlank() && File(pending).isFile && !installerLaunched) {
+            pendingUpdateAvailable = true
+            status = "Luo Apps update is downloaded and ready to install."
         }
     }
 
@@ -105,7 +138,9 @@ class SettingsActivity : ComponentActivity() {
                 downloading = false
                 result.onSuccess { apk ->
                     getSharedPreferences("luo_updater", MODE_PRIVATE).edit()
-                        .putString("pending_apk", apk.absolutePath).apply()
+                        .putString("pending_apk", apk.absolutePath)
+                        .putString("pending_version", release.version).apply()
+                    pendingUpdateAvailable = true
                     status = "Luo Apps " + release.version + " downloaded and verified."
                     continueInstall()
                 }.onFailure { error ->
@@ -119,12 +154,14 @@ class SettingsActivity : ComponentActivity() {
         val path = getSharedPreferences("luo_updater", MODE_PRIVATE).getString("pending_apk", null) ?: return
         val apk = File(path)
         if (!apk.exists() || apk.length() < 1024L) {
-            getSharedPreferences("luo_updater", MODE_PRIVATE).edit().remove("pending_apk").apply()
+            getSharedPreferences("luo_updater", MODE_PRIVATE).edit().remove("pending_apk").remove("pending_version").apply()
+            pendingUpdateAvailable = false
             status = "The update file is missing or incomplete. Please download it again."
             return
         }
         if (!packageManager.canRequestPackageInstalls()) {
             status = "Allow installs from Luo Apps. Your downloaded update is saved."
+            awaitingPermissionReturn = true
             startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
                 data = Uri.parse("package:" + packageName)
             })
@@ -136,13 +173,15 @@ class SettingsActivity : ComponentActivity() {
     private fun installPending(apk: File) {
         if (!apk.exists()) return
         val uri = FileProvider.getUriForFile(this, packageName + ".provider", apk)
-        getSharedPreferences("luo_updater", MODE_PRIVATE).edit().remove("pending_apk").apply()
         val intent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
             data = uri
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             putExtra(Intent.EXTRA_RETURN_RESULT, true)
         }
+        installerLaunched = true
         runCatching { installResult.launch(intent) }.onFailure {
+            installerLaunched = false
+            pendingUpdateAvailable = true
             status = "Android couldn't open the package installer: " + (it.localizedMessage ?: "Please try again.")
         }
     }
@@ -160,9 +199,11 @@ private fun LuoSettingsScreen(
     checking: Boolean,
     downloading: Boolean,
     update: ReleaseInfo?,
+    canResumeInstall: Boolean,
     onBack: () -> Unit,
     onCheck: () -> Unit,
     onUpdate: (ReleaseInfo) -> Unit,
+    onResumeInstall: () -> Unit,
     onDismissUpdate: () -> Unit
 ) {
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF242D3A), SettingsBg, Color(0xFF08090C))))) {
@@ -196,6 +237,18 @@ private fun LuoSettingsScreen(
                 else Icon(Icons.Rounded.SystemUpdateAlt, null)
                 Spacer(Modifier.width(9.dp))
                 Text(if (checking) "Checking…" else "Check for updates", fontWeight = FontWeight.SemiBold)
+            }
+            if (canResumeInstall && !downloading) {
+                OutlinedButton(
+                    onClick = onResumeInstall,
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(52.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, Color(0x66FFFFFF))
+                ) {
+                    Icon(Icons.Rounded.SystemUpdateAlt, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Resume installation", color = SettingsSilver)
+                }
             }
             if (downloading) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 18.dp), color = SettingsSilver, trackColor = Color(0x33FFFFFF))
