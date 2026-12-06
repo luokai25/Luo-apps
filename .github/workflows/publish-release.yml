@@ -18,6 +18,8 @@ env:
 jobs:
   release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -87,6 +89,7 @@ jobs:
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
+          token: ${{ secrets.GITHUB_TOKEN }}
           tag_name: v${{ env.LUO_VERSION_NAME }}
           name: Luo Apps v${{ env.LUO_VERSION_NAME }}
           target_commitish: ${{ github.sha }}
