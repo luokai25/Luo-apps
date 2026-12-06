@@ -26,7 +26,8 @@ internal fun normalizeZipEntryPath(entryName: String): List<String> {
 
 /**
  * Reads a bounded, display-only ZIP listing. Stop decompression immediately
- * when a byte budget is exceeded; never advance to another entry afterward.
+ * when a byte budget is exceeded; reads at most one overflow byte and never
+ * advances to another entry after the budget is exceeded.
  */
 internal fun readZipEntryPreview(source: java.io.InputStream): String {
     val maxTotalBytes = 2L * 1024 * 1024
