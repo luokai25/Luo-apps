@@ -57,6 +57,24 @@ private data class PasswordRecord(
 )
 
 class PasswordVaultActivity : ComponentActivity() {
+    private var needsReauthentication = false
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) needsReauthentication = true
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (needsReauthentication) {
+            needsReauthentication = false
+            if (AppLockPrefs.hasPin(this) || AppLockPrefs.isEnabled(this)) {
+                startActivity(Intent(this, AppLockActivity::class.java).putExtra(AppLockActivity.EXTRA_TARGET, PasswordVaultActivity::class.java.simpleName))
+                finish()
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
