@@ -264,9 +264,9 @@ private fun LuoSettingsScreen(
                 }
             }
             Text("Your Luo.", color = SettingsSilver, fontSize = 30.sp, fontWeight = FontWeight.Light)
-            Text("One home for five dedicated apps.", color = SettingsMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+            Text("One home for seven dedicated apps.", color = SettingsMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
             Spacer(Modifier.height(24.dp))
-            SettingsInfoCard(Icons.Rounded.Apps, "Luo Apps", "Version " + version, "Gallery · Camera · Music · Notes · Settings")
+            SettingsInfoCard(Icons.Rounded.Apps, "Luo Apps", "Version " + version, "Gallery · Camera · Music · Notes · Files · Planner · Settings")
             Spacer(Modifier.height(12.dp))
             SettingsInfoCard(Icons.Rounded.Security, "Your privacy", "Your local media stays on your device", "Luo Apps only reads media after you grant access.")
             Spacer(Modifier.height(12.dp))
