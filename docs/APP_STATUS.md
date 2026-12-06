@@ -70,6 +70,7 @@ All development work stays on the `main` branch. Luo Apps currently contains ten
 ## Luo Planner (Planner + Calendar)
 
 - Offline-first SQLite task storage.
+- Today boundaries advance by calendar day rather than fixed 24-hour intervals, avoiding daylight-saving transition errors.
 - Today, Upcoming, All and Done views; task completion, due dates, optional notes and priority levels.
 - Daily progress overview and local date selection.
 - Month/week calendar surfaces, reliable reminders, recurring tasks, habits, goals, subtasks and backup remain planned.
@@ -129,6 +130,8 @@ This is an ongoing engineering audit, not a claim that every device-specific beh
 
 - **Fixed in source:** Luo Network diagnostic sampling moved off the UI thread; lifecycle-aware polling remains active only while the screen is started.
 - **Fixed in source:** Luo Files long-running file operations now restore the busy state in a `finally` path and rethrow coroutine cancellation instead of swallowing it.
+- **Fixed in source:** Luo Planner calculates the next day using calendar arithmetic, avoiding fixed-24-hour boundary errors around daylight-saving changes.
+- **Fixed in source:** Luo Network displays unavailable traffic counters as unavailable rather than incorrectly presenting a zero-speed reading.
 - **Build gate:** the signed release workflow must complete successfully for the changes above before they are considered part of a distributable APK.
 - **Device gate:** validate Network open/refresh/background/return and file import/rename/delete/archive flows on Android 12 hardware; no physical-device test is implied by a CI build.
 - **Next audit targets:** media permission edge cases, MediaPlayer lifecycle/audio focus, large-folder responsiveness, updater interruption/recovery, app-lock lifecycle, and compact-screen accessibility.
