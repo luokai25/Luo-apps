@@ -250,25 +250,29 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
         }
     }
 
-    val albums = entries.map { it.album }.filter { it.isNotBlank() }.distinct().sorted()
-    val visible = entries.filter { item ->
-        val typeMatches = when (filter) {
-            "PHOTOS" -> !item.video
-            "VIDEOS" -> item.video
-            "FAVOURITES" -> item.uri.toString() in favoriteUris
-            else -> true
-        }
-        val albumMatches = selectedAlbum == "ALL" || item.album == selectedAlbum
-        val searchMatches = searchText.isBlank() || item.name.contains(searchText, ignoreCase = true) || item.album.contains(searchText, ignoreCase = true)
-        typeMatches && albumMatches && searchMatches
-    }.let { media ->
-        when (sortOrder) {
-            "OLDEST" -> media.sortedBy { it.date }
-            "NAME" -> media.sortedBy { it.name.lowercase() }
-            else -> media.sortedByDescending { it.date }
+    val albums = remember(entries) { entries.map { it.album }.filter { it.isNotBlank() }.distinct().sorted() }
+    val visible = remember(entries, favoriteUris, filter, selectedAlbum, searchText, sortOrder) {
+        entries.filter { item ->
+            val typeMatches = when (filter) {
+                "PHOTOS" -> !item.video
+                "VIDEOS" -> item.video
+                "FAVOURITES" -> item.uri.toString() in favoriteUris
+                else -> true
+            }
+            val albumMatches = selectedAlbum == "ALL" || item.album == selectedAlbum
+            val searchMatches = searchText.isBlank() || item.name.contains(searchText, ignoreCase = true) || item.album.contains(searchText, ignoreCase = true)
+            typeMatches && albumMatches && searchMatches
+        }.let { media ->
+            when (sortOrder) {
+                "OLDEST" -> media.sortedBy { it.date }
+                "NAME" -> media.sortedBy { it.name.lowercase() }
+                else -> media.sortedByDescending { it.date }
+            }
         }
     }
-    val timeline = if (sortOrder == "NAME") mapOf("All media" to visible) else visible.groupBy { galleryDateLabel(it.date) }
+    val timeline = remember(visible, sortOrder) {
+        if (sortOrder == "NAME") mapOf("All media" to visible) else visible.groupBy { galleryDateLabel(it.date) }
+    }
     LuoGlassBackdrop {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 18.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
