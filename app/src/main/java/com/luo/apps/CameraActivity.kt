@@ -24,6 +24,7 @@ import androidx.camera.video.VideoRecordEvent
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import java.util.concurrent.TimeUnit
 import androidx.compose.foundation.Canvas
@@ -90,6 +91,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     var torch by remember { mutableStateOf(false) }
     var flash by remember { mutableIntStateOf(ImageCapture.FLASH_MODE_AUTO) }
     var grid by remember { mutableStateOf(true) }
+    var proControls by remember { mutableStateOf(false) }
     var timer by remember { mutableIntStateOf(0) }
     var countdown by remember { mutableIntStateOf(0) }
     var exposure by remember { mutableIntStateOf(0) }
@@ -306,21 +308,34 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
         if (permitted) {
             AndroidView(
                 factory = { ctx -> PreviewView(ctx).also { it.scaleType = PreviewView.ScaleType.FILL_CENTER; preview = it } },
-                modifier = Modifier.fillMaxSize().pointerInput(camera) {
-                    detectTapGestures { point ->
-                        val view = preview
-                        val activeCamera = camera
-                        if (view != null && activeCamera != null) {
-                            focusPoint = point
-                            val meteringPoint = view.meteringPointFactory.createPoint(point.x, point.y)
-                            val action = FocusMeteringAction.Builder(meteringPoint)
-                                .setAutoCancelDuration(3, TimeUnit.SECONDS)
-                                .build()
-                            activeCamera.cameraControl.startFocusAndMetering(action)
-                            status = "FOCUSING"
+                modifier = Modifier.fillMaxSize()
+                    .pointerInput(camera) {
+                        detectTransformGestures { _, _, zoomChange, _ ->
+                            val activeCamera = camera
+                            val limits = activeCamera?.cameraInfo?.zoomState?.value
+                            if (activeCamera != null && limits != null && zoomChange != 1f) {
+                                zoom = (limits.zoomRatio * zoomChange).coerceIn(limits.minZoomRatio, limits.maxZoomRatio)
+                            }
                         }
                     }
-                }
+                    .pointerInput(camera) {
+                        detectTapGestures(
+                            onDoubleTap = { zoom = 1f },
+                            onTap = { point ->
+                                val view = preview
+                                val activeCamera = camera
+                                if (view != null && activeCamera != null) {
+                                    focusPoint = point
+                                    val meteringPoint = view.meteringPointFactory.createPoint(point.x, point.y)
+                                    val action = FocusMeteringAction.Builder(meteringPoint)
+                                        .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                                        .build()
+                                    activeCamera.cameraControl.startFocusAndMetering(action)
+                                    status = "FOCUSING"
+                                }
+                            }
+                        )
+                    }
             )
             if (grid) Canvas(Modifier.fillMaxSize()) {
                 val w = size.width / 3f
@@ -469,18 +484,34 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                     )
                     Text("%.1f×".format(zoom), color = CamText, fontSize = 11.sp)
                 }
-                val supportedExposure = camera?.cameraInfo?.exposureState?.exposureCompensationRange
-                val evMinimum = supportedExposure?.lower?.toFloat() ?: -3f
-                val evMaximum = supportedExposure?.upper?.toFloat() ?: 3f
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("EV", color = CamMuted, fontSize = 10.sp)
-                    Slider(
-                        value = exposure.toFloat().coerceIn(evMinimum, evMaximum),
-                        onValueChange = { exposure = it.toInt() },
-                        valueRange = evMinimum..evMaximum,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(if (exposure > 0) "+" + exposure else exposure.toString(), color = CamText, fontSize = 11.sp)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("PRO CONTROLS", color = CamMuted, fontSize = 9.sp, letterSpacing = 1.5.sp)
+                    Spacer(Modifier.weight(1f))
+                    Text(if (proControls) "LESS" else "EXPOSURE & MORE", color = CamText, fontSize = 9.sp)
+                    Spacer(Modifier.width(8.dp))
+                    CamControl(
+                        if (proControls) Icons.Rounded.ExpandLess else Icons.Rounded.Tune,
+                        "Toggle advanced camera controls"
+                    ) { proControls = !proControls }
+                }
+                if (proControls) {
+                    val supportedExposure = camera?.cameraInfo?.exposureState?.exposureCompensationRange
+                    val evMinimum = supportedExposure?.lower?.toFloat() ?: -3f
+                    val evMaximum = supportedExposure?.upper?.toFloat() ?: 3f
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("EV", color = CamMuted, fontSize = 10.sp)
+                        Slider(
+                            value = exposure.toFloat().coerceIn(evMinimum, evMaximum),
+                            onValueChange = { exposure = it.toInt() },
+                            valueRange = evMinimum..evMaximum,
+                            enabled = supportedExposure != null,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(if (exposure > 0) "+" + exposure else exposure.toString(), color = CamText, fontSize = 11.sp)
+                    }
                 }
                 Text(status + " · TAP TO FOCUS", color = CamMuted, fontSize = 8.sp, letterSpacing = 1.sp,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp))
