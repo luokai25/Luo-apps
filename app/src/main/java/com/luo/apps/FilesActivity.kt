@@ -913,7 +913,13 @@ private suspend fun copyDocumentTree(
         } else {
             context.contentResolver.openInputStream(source.uri)?.use { input ->
                 context.contentResolver.openOutputStream(target.uri, "w")?.use { output ->
-                    input.copyTo(output, 64 * 1024)
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        if (read > 0) output.write(buffer, 0, read)
+                    }
                 } ?: error("Couldn't write $targetName")
             } ?: error("Couldn't read $sourceName")
         }
