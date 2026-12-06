@@ -159,7 +159,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
                     }
                     Button(
                         onClick = {
-                            (context as? Activity)?.setResult(RESULT_OK, Intent().apply {
+                            (context as? Activity)?.setResult(Activity.RESULT_OK, Intent().apply {
                                 data = item.uri
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             })
