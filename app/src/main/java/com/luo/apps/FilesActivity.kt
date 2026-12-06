@@ -5,6 +5,9 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Build
 import android.os.Environment
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
 import android.provider.Settings
 import java.io.File
 import android.widget.Toast
@@ -30,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -55,6 +59,7 @@ class FilesActivity : ComponentActivity() {
 }
 
 private data class LuoFileRow(val file: DocumentFile, val name: String, val folder: Boolean, val size: Long)
+private data class PdfPreviewState(val bitmap: Bitmap, val page: Int, val pageCount: Int)
 
 private fun formatFileSize(bytes: Long): String {
     if (bytes < 1024L) return bytes.toString() + " B"
@@ -88,6 +93,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     var previewTarget by remember { mutableStateOf<DocumentFile?>(null) }
     var previewText by remember { mutableStateOf<String?>(null) }
     var previewLoading by remember { mutableStateOf(false) }
+    var pdfPreview by remember { mutableStateOf<PdfPreviewState?>(null) }
     var busy by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
@@ -143,7 +149,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
         }
     }
     val importFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        val folder = rootUri?.let { documentFolder(context, it) }?.let { findFolder(it, currentUri) }
+        val folder = resolveCurrentFolder(context, rootUri, currentUri)
         if (folder != null && uris.isNotEmpty()) scope.launch {
             busy = true
             val count = withContext(Dispatchers.IO) { uris.count { uri -> importInto(context, uri, folder) } }
@@ -157,8 +163,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
         if (root != null) {
             busy = true
             rows = withContext(Dispatchers.IO) {
-                val base = documentFolder(context, root)
-                val folder = base?.let { findFolder(it, currentUri) ?: it }
+                val folder = resolveCurrentFolder(context, root, currentUri)
                 folder?.listFiles()?.map { LuoFileRow(it, it.name ?: "Unnamed", it.isDirectory, it.length()) }
                     ?.sortedWith(compareBy<LuoFileRow> { !it.folder }.thenBy { it.name.lowercase() }).orEmpty()
             }
@@ -169,17 +174,30 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     val visible = rows.filter { it.name.contains(query, true) }.let { list ->
         when (sort) { "SIZE" -> list.sortedByDescending { it.size }; "RECENT" -> list.sortedByDescending { it.file.lastModified() }; else -> list }
     }
-    val currentFolder = remember(rootUri, currentUri) { rootUri?.let { DocumentFile.fromTreeUri(context, it) }?.let { findFolder(it, currentUri) } }
+    val currentFolder = remember(rootUri, currentUri) { resolveCurrentFolder(context, rootUri, currentUri) }
 
     fun preview(row: LuoFileRow) {
         val extension = row.name.substringAfterLast('.', "").lowercase()
         val image = extension in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp")
         val textFile = extension in setOf("txt", "md", "csv", "json", "xml", "html", "htm", "log", "ini", "yaml", "yml", "properties", "rtf", "kt", "java", "js", "css", "py", "sh")
         if (image) {
+            pdfPreview = null
             previewText = null
             previewLoading = false
             previewTarget = row.file
+        } else if (extension == "pdf") {
+            previewTarget = row.file
+            previewText = null
+            pdfPreview = null
+            previewLoading = true
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { renderPdfPage(context, row.file, 0) }
+                pdfPreview = result
+                previewLoading = false
+                if (result == null) previewText = "Luo Files couldn't render this PDF. The file may be encrypted, damaged, or unsupported."
+            }
         } else if (textFile) {
+            pdfPreview = null
             previewTarget = row.file
             previewText = null
             previewLoading = true
@@ -305,13 +323,30 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
             text = {
                 if (imagePreview) {
                     AsyncImage(model = target.uri, contentDescription = target.name, modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp), contentScale = ContentScale.Fit)
+                } else if (target.name?.substringAfterLast('.', "")?.equals("pdf", true) == true && pdfPreview != null) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        androidx.compose.foundation.Image(bitmap = pdfPreview!!.bitmap.asImageBitmap(), contentDescription = "PDF page " + (pdfPreview!!.page + 1), modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp), contentScale = ContentScale.Fit)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(enabled = pdfPreview!!.page > 0, onClick = {
+                                val nextPage = pdfPreview!!.page - 1
+                                previewLoading = true
+                                scope.launch { pdfPreview = withContext(Dispatchers.IO) { renderPdfPage(context, target, nextPage) }; previewLoading = false }
+                            }) { Text("Previous") }
+                            Text("Page ${pdfPreview!!.page + 1} / ${pdfPreview!!.pageCount}", color = FilesMuted, fontSize = 11.sp)
+                            TextButton(enabled = pdfPreview!!.page + 1 < pdfPreview!!.pageCount, onClick = {
+                                val nextPage = pdfPreview!!.page + 1
+                                previewLoading = true
+                                scope.launch { pdfPreview = withContext(Dispatchers.IO) { renderPdfPage(context, target, nextPage) }; previewLoading = false }
+                            }) { Text("Next") }
+                        }
+                    }
                 } else if (previewLoading) {
                     Column { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Loading preview…", color = FilesMuted, modifier = Modifier.padding(top = 10.dp)) }
                 } else {
                     Text(previewText ?: "This file could not be previewed.", color = FilesSilver, fontSize = 12.sp, maxLines = 30)
                 }
             },
-            confirmButton = { TextButton(onClick = { previewTarget = null; previewText = null }) { Text("Close") } }
+            confirmButton = { TextButton(onClick = { previewTarget = null; previewText = null; pdfPreview = null }) { Text("Close") } }
         )
     }
     if (folderDialog) AlertDialog(onDismissRequest = { folderDialog = false }, title = { Text("New folder") }, text = { OutlinedTextField(folderName, { folderName = it }, singleLine = true, label = { Text("Folder name") }) }, confirmButton = {
@@ -336,6 +371,35 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     renameTarget?.let { target -> AlertDialog(onDismissRequest = { renameTarget = null }, title = { Text("Rename item") }, text = { OutlinedTextField(renameValue, { renameValue = it }, singleLine = true) }, confirmButton = {
         TextButton(onClick = { val name = renameValue.trim(); if (name.isNotEmpty()) work { if (!target.renameTo(name)) error("Rename isn't supported by this provider") }; renameTarget = null }) { Text("Rename") }
     }, dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Cancel") } }) }
+}
+
+private fun resolveCurrentFolder(context: android.content.Context, rootUri: Uri?, currentUri: Uri?): DocumentFile? {
+    if (currentUri?.scheme == "file") return documentFolder(context, currentUri)
+    val root = rootUri?.let { documentFolder(context, it) } ?: return null
+    return findFolder(root, currentUri) ?: root
+}
+
+private fun renderPdfPage(context: android.content.Context, file: DocumentFile, pageIndex: Int): PdfPreviewState? {
+    return runCatching {
+        val descriptor = if (file.uri.scheme == "file") {
+            ParcelFileDescriptor.open(File(file.uri.path ?: error("Missing file path")), ParcelFileDescriptor.MODE_READ_ONLY)
+        } else {
+            context.contentResolver.openFileDescriptor(file.uri, "r") ?: error("Unable to open PDF")
+        }
+        descriptor.use { pfd ->
+            PdfRenderer(pfd).use { renderer ->
+                require(renderer.pageCount > 0) { "PDF has no pages" }
+                val index = pageIndex.coerceIn(0, renderer.pageCount - 1)
+                renderer.openPage(index).use { page ->
+                    val scale = minOf(1.6f, 1500f / maxOf(page.width, page.height).toFloat())
+                    val bitmap = Bitmap.createBitmap((page.width * scale).toInt().coerceAtLeast(1), (page.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                    bitmap.eraseColor(android.graphics.Color.WHITE)
+                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    PdfPreviewState(bitmap, index, renderer.pageCount)
+                }
+            }
+        }
+    }.getOrNull()
 }
 
 private fun documentFolder(context: android.content.Context, uri: Uri): DocumentFile? {
