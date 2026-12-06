@@ -192,5 +192,22 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - Authenticated decryption detects modified or corrupted ciphertext.
 - Includes search, per-file decrypt-and-export through Android's save picker, and permanent deletion of encrypted copies.
 - **Security boundary:** this first implementation is device-local encryption, not cloud backup or portable recovery. Clearing app data, uninstalling, some device resets, or loss/invalidation of the Android Keystore key can make stored ciphertext unrecoverable. Do not promise recovery until a separately designed, user-controlled recovery-key/export format is implemented and tested.
-- The current screen does not yet add per-session biometric re-authentication or direct in-app Camera/Gallery/Files/Notes handoff actions. Existing Luo Apps app lock can protect Vault access when enabled.
+- Vault imports are now integrated into Luo Camera (captured photo and video), Gallery (multi-select media), Files (selected documents) and Notes (encrypt a private text copy).
+- Handoffs preserve the source item: the Vault stores an encrypted copy and never silently deletes the original.
+- When an app password is configured, direct Vault launches and cross-app handoffs route through the existing password/biometric lock even if the global all-app lock switch is off.
+- The AppLock target router explicitly recognizes VaultActivity and forwards the approved import payload after successful authentication.
+- The current Vault still does not provide portable recovery-key export, independent biometric-per-session controls, or encrypted note editing in place.
 - Large-file stress testing, key invalidation recovery UX, security review and Android-version/device matrix validation remain required.
+
+
+### Luo Vault ecosystem integration — source pushed
+
+- Shared `VaultIntents` handoff API routes app-originated file URIs or private note text into Vault.
+- Camera: encrypt the most recently captured photo from photo review and the most recently completed video from the capture controls.
+- Gallery: multi-select photos/videos and encrypt them in one handoff.
+- Files: encrypt selected non-folder files; folders are deliberately excluded because a folder URI is not a readable file stream.
+- Notes: encrypt a private text copy containing title, tags and body without changing or deleting the original note.
+- Security routing: configured app PIN/biometric gate is applied to Vault even when the optional global lock toggle is disabled; AppLock forwards the handoff payload only after successful authentication.
+- Crash recovery: stale plaintext verification temp files are cleaned when Vault starts. Decryption authenticates AES-GCM completely before exporting any plaintext.
+- All these actions create encrypted copies. They do not remove or alter the original media, documents or notes.
+- Required verification: test photo/video and multi-file imports, file-provider URI access, large files, interrupted imports, PIN and biometric flows, corrupted ciphertext, and key loss across supported Android API levels. A successful CI build is not physical-device validation.
