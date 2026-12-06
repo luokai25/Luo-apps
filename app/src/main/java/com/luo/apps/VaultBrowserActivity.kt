@@ -170,7 +170,7 @@ private fun VaultBrowserScreen(
                 Spacer(Modifier.weight(1f))
                 Text(if (javaScriptEnabled) "JS ON" else "JS OFF", color = BrowserMuted, fontSize = 9.sp, letterSpacing = 1.sp)
             }
-            if (loading) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth(), color = BrowserText)
+            if (loading) LinearProgressIndicator(progress = progress / 100f, modifier = Modifier.fillMaxWidth(), color = BrowserText)
             AndroidView(
                 factory = { viewContext ->
                     WebView(viewContext).apply {
@@ -181,7 +181,7 @@ private fun VaultBrowserScreen(
                             cacheMode = WebSettings.LOAD_NO_CACHE
                             saveFormData = false
                             @Suppress("DEPRECATION")
-                            savePassword = false
+                            setSavePassword(false)
                             allowFileAccess = false
                             allowContentAccess = false
                             allowFileAccessFromFileURLs = false
