@@ -299,9 +299,19 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                 }
             }
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.Center) {
-                FilterChip(selected = mode == "PHOTO", onClick = { if (recording == null) mode = "PHOTO" }, label = { Text("PHOTO") })
+                FilterChip(selected = mode == "PHOTO", onClick = {
+                    if (recording == null) {
+                        countdown = 0
+                        mode = "PHOTO"
+                    }
+                }, label = { Text("PHOTO") })
                 Spacer(Modifier.width(10.dp))
-                FilterChip(selected = mode == "VIDEO", onClick = { if (recording == null) mode = "VIDEO" }, label = { Text("VIDEO") })
+                FilterChip(selected = mode == "VIDEO", onClick = {
+                    if (recording == null) {
+                        countdown = 0
+                        mode = "VIDEO"
+                    }
+                }, label = { Text("VIDEO") })
             }
             Spacer(Modifier.weight(1f))
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)).background(Color(0xE8090B0F)).padding(horizontal = 22.dp, vertical = 16.dp)) {
