@@ -197,22 +197,31 @@ private fun encryptUri(context: Context, uri: Uri, destination: File) {
 
 private fun decryptToUri(context: Context, entry: VaultEntry, destination: Uri) {
     val source = File(vaultDir(context), "${entry.id}.lvault")
-    FileInputStream(source).use { raw ->
-        val ivSize = raw.read()
-        require(ivSize in 12..16) { "Encrypted file header is invalid." }
-        val iv = ByteArray(ivSize)
-        var offset = 0
-        while (offset < ivSize) {
-            val count = raw.read(iv, offset, ivSize - offset)
-            require(count > 0) { "Encrypted file is incomplete." }
-            offset += count
+    val verifiedPlaintext = File.createTempFile("vault-verified-", ".tmp", context.cacheDir)
+    try {
+        FileInputStream(source).use { raw ->
+            val ivSize = raw.read()
+            require(ivSize in 12..16) { "Encrypted file header is invalid." }
+            val iv = ByteArray(ivSize)
+            var offset = 0
+            while (offset < ivSize) {
+                val count = raw.read(iv, offset, ivSize - offset)
+                require(count > 0) { "Encrypted file is incomplete." }
+                offset += count
+            }
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, vaultKey(), GCMParameterSpec(128, iv))
+            FileOutputStream(verifiedPlaintext).use { plainOut ->
+                CipherInputStream(BufferedInputStream(raw), cipher).use { decrypted ->
+                    decrypted.copyTo(plainOut, 64 * 1024)
+                }
+            }
         }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, vaultKey(), GCMParameterSpec(128, iv))
+        // GCM authentication is verified only at end-of-stream. Never expose plaintext before it succeeds.
         val output = context.contentResolver.openOutputStream(destination, "wt") ?: error("Destination is not writable.")
-        output.use { out ->
-            CipherInputStream(BufferedInputStream(raw), cipher).use { decrypted -> decrypted.copyTo(out, 64 * 1024) }
-        }
+        output.use { out -> FileInputStream(verifiedPlaintext).use { it.copyTo(out, 64 * 1024) } }
+    } finally {
+        verifiedPlaintext.delete()
     }
 }
 
