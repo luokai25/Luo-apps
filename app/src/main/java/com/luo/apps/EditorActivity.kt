@@ -25,7 +25,6 @@ import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,7 +56,7 @@ private data class EditState(
 )
 
 private fun adjustmentMatrix(state: EditState): FloatArray {
-    val saturation = state.saturation
+    val saturation = if (state.filter == 1) 0f else state.saturation
     val red = 0.213f * (1f - saturation)
     val green = 0.715f * (1f - saturation)
     val blue = 0.072f * (1f - saturation)
@@ -105,12 +104,7 @@ class EditorActivity : ComponentActivity() {
         val output = Bitmap.createBitmap(rotated.width, rotated.height, Bitmap.Config.ARGB_8888)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         val values = adjustmentMatrix(state)
-        if (state.filter == 1) {
-            val mono = AndroidColorMatrix().apply { setSaturation(0f) }
-            paint.colorFilter = ColorMatrixColorFilter(mono)
-        } else {
-            paint.colorFilter = ColorMatrixColorFilter(AndroidColorMatrix(values))
-        }
+        paint.colorFilter = ColorMatrixColorFilter(AndroidColorMatrix(values))
         Canvas(output).drawBitmap(rotated, 0f, 0f, paint)
         if (rotated !== source) rotated.recycle()
         val folder = File(cacheDir, "updates").apply { mkdirs() }
@@ -130,7 +124,7 @@ private fun LuoEditorScreen(
     var edit by remember { mutableStateOf(EditState()) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val history = remember { mutableStateListOf(EditState(EditState())) }
+    val history = remember { mutableStateListOf(EditState()) }
     var historyIndex by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -182,8 +176,7 @@ private fun LuoEditorScreen(
         ) {
             val image = bitmap
             if (image != null) {
-                val matrix = if (edit.filter == 1) ColorMatrix().apply { setToSaturation(0f) }
-                    else ColorMatrix(adjustmentMatrix(edit))
+                val matrix = ColorMatrix(adjustmentMatrix(edit))
                 Image(
                     bitmap = image.asImageBitmap(),
                     contentDescription = "Image being edited",
