@@ -2,7 +2,10 @@ package com.luo.apps
 
 import android.Manifest
 import android.app.Activity
+import android.app.RecoverableSecurityException
 import android.content.Intent
+import android.provider.DocumentsContract
+import android.widget.Toast
 import android.widget.MediaController
 import android.widget.VideoView
 import android.content.pm.PackageManager
@@ -13,6 +16,7 @@ import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.background
@@ -71,6 +75,8 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var entries by remember { mutableStateOf<List<GalleryEntry>>(emptyList()) }
     var selected by remember { mutableStateOf<GalleryEntry?>(null) }
+    var deleteConfirmation by remember { mutableStateOf<GalleryEntry?>(null) }
+    var pendingDelete by remember { mutableStateOf<GalleryEntry?>(null) }
     var filter by remember { mutableStateOf("ALL") }
     var selectedAlbum by remember { mutableStateOf("ALL") }
     var searchText by remember { mutableStateOf("") }
@@ -106,6 +112,86 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
     val permissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         permissionGranted = hasGalleryPermission(context)
     }
+    val deleteIntentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            selected = null
+            refreshTick++
+            Toast.makeText(context, "Media deleted", Toast.LENGTH_SHORT).show()
+        }
+        pendingDelete = null
+    }
+    val legacyWritePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val item = pendingDelete
+        if (granted && item != null) {
+            runCatching { context.contentResolver.delete(item.uri, null, null) > 0 }
+                .onSuccess { deleted ->
+                    if (deleted) {
+                        selected = null
+                        refreshTick++
+                        Toast.makeText(context, "Media deleted", Toast.LENGTH_SHORT).show()
+                    } else Toast.makeText(context, "Couldn't delete this item.", Toast.LENGTH_SHORT).show()
+                }
+                .onFailure { Toast.makeText(context, "Couldn't delete this item.", Toast.LENGTH_SHORT).show() }
+        } else if (!granted) {
+            Toast.makeText(context, "Storage permission is needed to delete this item.", Toast.LENGTH_LONG).show()
+        }
+        pendingDelete = null
+    }
+
+    fun requestDelete(item: GalleryEntry) {
+        pendingDelete = item
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && item.uri.authority == "media") {
+            runCatching {
+                MediaStore.createDeleteRequest(context.contentResolver, listOf(item.uri))
+            }.onSuccess { request ->
+                deleteIntentLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
+            }.onFailure {
+                pendingDelete = null
+                Toast.makeText(context, "Couldn't open Android's delete confirmation.", Toast.LENGTH_LONG).show()
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && item.uri.authority == "media") {
+            runCatching { context.contentResolver.delete(item.uri, null, null) }
+                .onSuccess { count ->
+                    if (count > 0) {
+                        selected = null
+                        refreshTick++
+                        Toast.makeText(context, "Media deleted", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "Nothing was deleted.", Toast.LENGTH_SHORT).show()
+                    }
+                    pendingDelete = null
+                }
+                .onFailure { error ->
+                    if (error is RecoverableSecurityException) {
+                        deleteIntentLauncher.launch(IntentSenderRequest.Builder(error.userAction.actionIntent.intentSender).build())
+                    } else {
+                        pendingDelete = null
+                        Toast.makeText(context, "Couldn't delete this item.", Toast.LENGTH_LONG).show()
+                    }
+                }
+        } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && item.uri.authority == "media") {
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) {
+                runCatching { context.contentResolver.delete(item.uri, null, null) > 0 }
+                    .onSuccess { deleted ->
+                        if (deleted) { selected = null; refreshTick++ }
+                        else Toast.makeText(context, "Couldn't delete this item.", Toast.LENGTH_SHORT).show()
+                    }
+                    .onFailure { Toast.makeText(context, "Couldn't delete this item.", Toast.LENGTH_SHORT).show() }
+                pendingDelete = null
+            } else {
+                legacyWritePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            }
+        } else {
+            runCatching { DocumentsContract.deleteDocument(context.contentResolver, item.uri) }
+                .onSuccess { deleted ->
+                    if (deleted) { selected = null; refreshTick++ }
+                    else Toast.makeText(context, "This provider couldn't delete the item.", Toast.LENGTH_SHORT).show()
+                }
+                .onFailure { Toast.makeText(context, "This provider couldn't delete the item.", Toast.LENGTH_LONG).show() }
+            pendingDelete = null
+        }
+    }
+
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -369,8 +455,37 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
                             }
                         }
                     }
+                    OutlinedButton(
+                        onClick = { deleteConfirmation = item },
+                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(50.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x66FF7B7B)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFFA2A2))
+                    ) {
+                        Icon(Icons.Rounded.DeleteOutline, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Delete media")
+                    }
                 }
             }
+        }
+        if (deleteConfirmation != null) {
+            val itemToDelete = deleteConfirmation!!
+            AlertDialog(
+                onDismissRequest = { deleteConfirmation = null },
+                containerColor = Color(0xFF1A1F27),
+                title = { Text("Delete this media?", color = GallerySilver) },
+                text = { Text("Android may ask you to confirm deletion. This removes the item from your media library.", color = GalleryMuted) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        deleteConfirmation = null
+                        requestDelete(itemToDelete)
+                    }) { Text("Delete", color = Color(0xFFFFA2A2)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { deleteConfirmation = null }) { Text("Cancel", color = GalleryMuted) }
+                }
+            )
         }
     }
 }
