@@ -318,3 +318,9 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - Main Vault will not delete or roll back deletion tombstones when its index cannot be parsed; this avoids destroying encrypted content after an interrupted deletion plus metadata corruption.
 - New imports are stopped and staged encrypted files are removed if the existing Vault index is unreadable. The app does not overwrite the damaged index with a misleading empty list.
 - Recovery remains the manual recovery route. A corrupt index without a recovery backup may require a dedicated index-repair/reconciliation tool; automatic file discovery is intentionally not used to silently rebuild trusted metadata.
+
+
+### Activity recreation and in-flight Vault operations
+
+- Vault no longer deletes every verified-export temporary file on each Activity creation. It only cleans stale abandoned exports, so a configuration change cannot interrupt a currently running export.
+- Password Vault serializes save, delete and startup-recovery file transactions under one process lock. Recreating the Activity while an encrypted credential is being staged can no longer mistake that in-flight transaction for a crash and delete its temporary/previous file.
