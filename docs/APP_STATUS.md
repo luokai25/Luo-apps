@@ -237,3 +237,16 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - Secure file sharing decrypts to an app-private temporary cache file only after GCM authentication succeeds, shares it with a read-granted FileProvider URI, and schedules local cleanup after 15 minutes. Recipients can still copy or retain the shared content; this is not end-to-end encrypted messaging or a remote wipe.
 - Temporary shared plaintext is cleaned on next Vault start when older than one hour if the scheduled cleanup did not run.
 - Portable recovery is still not implemented. The Android Keystore key is device-bound; key loss can make the encrypted file and password stores unrecoverable.
+
+
+### Luo Vault — portable recovery milestone (source implementation)
+
+- Added a dedicated Recovery screen from the main Vault.
+- Exports all indexed Vault file contents and encrypted Password Vault records into one portable `.lvr` archive.
+- The complete archive is encrypted with AES-256-GCM using a key derived from a user-chosen passphrase via PBKDF2-HMAC-SHA256 (250,000 iterations, random salt and IV).
+- The passphrase is never stored by Luo. Users must keep it separately; a lost passphrase cannot be recovered.
+- Restore decrypts and authenticates the complete archive before staging or importing any record. It validates archive paths, record IDs, duplicate entries, manifest size and a 512 MB uncompressed payload ceiling.
+- Restored records are re-encrypted under the destination device's Android Keystore key. Existing records are retained; colliding IDs are reassigned, including rewriting the encrypted password-record ID.
+- Temporary plaintext staging files are kept in app-private cache and deleted in a finally path; stale recovery workspaces older than one hour are cleaned when the Recovery screen starts.
+- Recovery screens block screenshots and require re-authentication after background return when a Luo password is configured. System document-picker round trips are explicitly exempted so the result is not lost.
+- **Verification gate:** CI compilation, archive round-trip tests, wrong-passphrase tests, corrupted/truncated archive tests, large-backup stress tests, cross-device restore tests and physical-device validation are still required. Source implementation is not yet a verified recovery workflow.
