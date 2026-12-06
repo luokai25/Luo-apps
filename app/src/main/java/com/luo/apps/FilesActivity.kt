@@ -116,6 +116,10 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     var folderLoadError by remember { mutableStateOf<String?>(null) }
     var transferMode by remember { mutableStateOf<String?>(null) }
     var transferItems by remember { mutableStateOf<List<DocumentFile>>(emptyList()) }
+    var editorTarget by remember { mutableStateOf<DocumentFile?>(null) }
+    var editorContent by remember { mutableStateOf("") }
+    var editorOpen by remember { mutableStateOf(false) }
+    var editorSaving by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     DisposableEffect(Unit) {
@@ -576,10 +580,63 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                         if (destination != null) work { extractZipSafely(context, target, destination) }
                         previewTarget = null; previewText = null
                     }) { Text("Extract here") }
+                    if (target.name?.substringAfterLast('.', "")?.lowercase() in textExtensions &&
+                        previewText != null && !previewText.orEmpty().contains("[Preview limited")) {
+                        TextButton(onClick = {
+                            editorTarget = target
+                            editorContent = previewText.orEmpty()
+                            editorOpen = true
+                        }) { Text("Edit text") }
+                    }
                     if (externalOpenAvailable) TextButton(onClick = { launchExternalFile(context, target) }) { Text("Open with another app") }
                     TextButton(onClick = { audioPlayer?.release(); audioPlayer = null; audioPlaying = false; previewTarget = null; previewText = null; pdfPreview = null; externalOpenAvailable = false }) { Text("Close") }
                 }
             }
+        )
+    }
+    if (editorOpen && editorTarget != null) {
+        val target = editorTarget!!
+        AlertDialog(
+            onDismissRequest = { if (!editorSaving) editorOpen = false },
+            title = { Text("Edit · " + (target.name ?: "Text file"), maxLines = 1) },
+            text = {
+                OutlinedTextField(
+                    value = editorContent,
+                    onValueChange = { value ->
+                        if (value.toByteArray(Charsets.UTF_8).size <= 512 * 1024) editorContent = value
+                        else Toast.makeText(context, "Text editor limit is 512 KB.", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 260.dp, max = 480.dp),
+                    minLines = 12,
+                    maxLines = 20,
+                    textStyle = MaterialTheme.typography.bodySmall
+                )
+            },
+            confirmButton = {
+                TextButton(enabled = !editorSaving, onClick = {
+                    scope.launch {
+                        editorSaving = true
+                        val result = runCatching {
+                            withContext(Dispatchers.IO) {
+                                val bytes = editorContent.toByteArray(Charsets.UTF_8)
+                                require(bytes.size <= 512 * 1024) { "Text editor limit is 512 KB." }
+                                context.contentResolver.openOutputStream(target.uri, "wt")?.use { it.write(bytes) }
+                                    ?: error("Couldn't open this file for writing")
+                            }
+                        }
+                        editorSaving = false
+                        if (result.isSuccess) {
+                            previewText = editorContent
+                            editorOpen = false
+                            Toast.makeText(context, "File saved", Toast.LENGTH_SHORT).show()
+                            refresh++
+                        } else {
+                            Toast.makeText(context, "Couldn't save file: " + (result.exceptionOrNull()?.localizedMessage ?: "write error"), Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }) { Text(if (editorSaving) "Saving…" else "Save changes") }
+            },
+            dismissButton = { TextButton(enabled = !editorSaving, onClick = { editorOpen = false }) { Text("Cancel") } }
         )
     }
     if (folderDialog) AlertDialog(onDismissRequest = { folderDialog = false }, title = { Text("New folder") }, text = { OutlinedTextField(folderName, { folderName = it }, singleLine = true, label = { Text("Folder name") }) }, confirmButton = {
