@@ -189,6 +189,7 @@ private fun VaultBrowserScreen(
                             javaScriptCanOpenWindowsAutomatically = false
                             setSupportMultipleWindows(false)
                             mediaPlaybackRequiresUserGesture = true
+                            setGeolocationEnabled(false)
                             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                             if (android.os.Build.VERSION.SDK_INT >= 26) safeBrowsingEnabled = true
                         }
