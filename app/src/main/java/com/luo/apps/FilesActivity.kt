@@ -746,23 +746,14 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
 
 private fun listZipEntries(context: android.content.Context, file: DocumentFile): String {
     return runCatching {
-        val input = if (file.uri.scheme == "file") File(file.uri.path!!).inputStream() else context.contentResolver.openInputStream(file.uri) ?: error("Cannot read archive")
-        input.use { source -> ZipInputStream(source).use { zip ->
-            val result = StringBuilder("Archive contents\n\n")
-            var count = 0
-            var entry = zip.nextEntry
-            while (entry != null && count < 300) {
-                result.append(if (entry.isDirectory) "[Folder] " else "[File] ").append(entry.name.take(240)).append("\n")
-                count++
-                zip.closeEntry()
-                entry = zip.nextEntry
-            }
-            if (entry != null) result.append("\n[Showing first 300 entries]")
-            if (count == 0) "This archive is empty." else result.toString()
-        } }
+        val input = if (file.uri.scheme == "file") {
+            File(file.uri.path ?: error("Missing archive path")).inputStream()
+        } else {
+            context.contentResolver.openInputStream(file.uri) ?: error("Cannot read archive")
+        }
+        readZipEntryPreview(input)
     }.getOrElse { "Unable to read ZIP archive: " + (it.localizedMessage ?: "invalid archive") }
 }
-
 private fun mimeTypeForFileName(name: String): String {
     val extension = name.substringAfterLast('.', "").lowercase()
     return if (extension.isBlank()) "application/octet-stream"
