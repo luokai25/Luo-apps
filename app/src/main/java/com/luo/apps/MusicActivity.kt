@@ -102,7 +102,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
         val key = track.uri.toString()
         val updated = if (key in favoriteUris) favoriteUris - key else favoriteUris + key
         favoriteUris = updated
-        musicPrefs.edit().putStringSet("favorite_uris", updated.toSet()).apply()
+        musicPrefs.edit().putStringSet("favorite_uris", updated.toMutableSet()).apply()
     }
 
     fun playTrack(track: MusicTrack) {
