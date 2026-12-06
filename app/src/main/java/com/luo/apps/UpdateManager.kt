@@ -3,6 +3,7 @@ package com.luo.apps
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.StatFs
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -83,7 +84,9 @@ object UpdateManager {
         }
         val target = File(folder, "Luo-Apps-${release.version}.apk")
         val temporary = File(folder, "Luo-Apps-${release.version}.apk.part")
-        temporary.delete()
+        if (temporary.exists() && !temporary.delete()) {
+            error("Cannot clear an incomplete previous download")
+        }
 
         val connection = (URL(release.downloadUrl).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
@@ -98,6 +101,13 @@ object UpdateManager {
             val response = connection.responseCode
             if (response != HttpURLConnection.HTTP_OK) error("APK server returned HTTP $response")
             val expectedLength = connection.contentLengthLong
+            if (expectedLength > 0L) {
+                val availableBytes = StatFs(folder.absolutePath).availableBytes
+                val requiredBytes = expectedLength + 8L * 1024L * 1024L
+                if (availableBytes < requiredBytes) {
+                    error("Not enough free storage to download this update. Free up space and try again.")
+                }
+            }
             connection.inputStream.use { input ->
                 temporary.outputStream().buffered().use { output ->
                     val buffer = ByteArray(64 * 1024)
