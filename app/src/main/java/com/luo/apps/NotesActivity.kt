@@ -187,7 +187,6 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
         delay(500)
         val saved = current.copy(updatedAt = System.currentTimeMillis())
         withContext(Dispatchers.IO) { store.save(saved) }
-        draft = draft?.takeIf { it.id == saved.id }?.copy(updatedAt = saved.updatedAt)
         refresh++
     }
 
@@ -368,12 +367,20 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
                     context.startActivity(Intent.createChooser(share, "Share note"))
                 },
                 onArchive = {
-                    updateDraft { it.copy(archived = !it.archived) }
-                    closeNote()
+                    val changed = current.copy(archived = !current.archived, updatedAt = System.currentTimeMillis())
+                    scope.launch {
+                        withContext(Dispatchers.IO) { store.save(changed) }
+                        draft = null
+                        refresh++
+                    }
                 },
                 onDelete = {
-                    updateDraft { it.copy(deleted = true) }
-                    closeNote()
+                    val changed = current.copy(deleted = true, updatedAt = System.currentTimeMillis())
+                    scope.launch {
+                        withContext(Dispatchers.IO) { store.save(changed) }
+                        draft = null
+                        refresh++
+                    }
                 }
             )
         }
