@@ -310,3 +310,11 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - Tracks can be added to existing playlists or used to create a new playlist. Duplicate playlist names are rejected rather than replacing existing content.
 - Playlist management supports rename, delete (playlist only; source audio remains untouched), and removing a track from the selected playlist.
 - Verification still required: full release build of the newest commit, playback tests across API 26–35, missing media permission/removed URI tests, audio-focus interruptions, process death, Bluetooth/headset routing, and background playback lifecycle. The current player is still activity-owned; a proper media playback service with notification and lock-screen controls remains a separate milestone.
+
+
+### Vault metadata-corruption safety
+
+- Main Vault and Password Vault metadata indexes now validate entry IDs and display names instead of treating malformed metadata as a genuinely empty vault.
+- Main Vault will not delete or roll back deletion tombstones when its index cannot be parsed; this avoids destroying encrypted content after an interrupted deletion plus metadata corruption.
+- New imports are stopped and staged encrypted files are removed if the existing Vault index is unreadable. The app does not overwrite the damaged index with a misleading empty list.
+- Recovery remains the manual recovery route. A corrupt index without a recovery backup may require a dedicated index-repair/reconciliation tool; automatic file discovery is intentionally not used to silently rebuild trusted metadata.
