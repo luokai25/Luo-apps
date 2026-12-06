@@ -113,10 +113,30 @@ private fun PasswordVaultScreen(onBack: () -> Unit) {
             val result = runCatching {
                 val directory = passwordVaultDir(context)
                 val file = File(directory, "${record.id}.lvpwd")
-                encryptPasswordRecord(record, file)
-                val current = loadPasswordMeta(prefs).filterNot { it.id == record.id } + PasswordMeta(record.id, record.title)
-                check(savePasswordMeta(prefs, current)) { "Couldn't save the password index." }
-                current
+                val staged = File.createTempFile("password-", ".stage", directory)
+                val previous = File(directory, "${record.id}.previous")
+                var movedPrevious = false
+                try {
+                    encryptPasswordRecord(record, staged)
+                    val current = loadPasswordMeta(prefs).filterNot { it.id == record.id } + PasswordMeta(record.id, record.title)
+                    if (file.exists()) {
+                        check(file.renameTo(previous)) { "Couldn't stage the previous credential safely." }
+                        movedPrevious = true
+                    }
+                    check(staged.renameTo(file)) { "Couldn't install the encrypted credential." }
+                    try {
+                        check(savePasswordMeta(prefs, current)) { "Couldn't save the password index." }
+                    } catch (error: Throwable) {
+                        file.delete()
+                        if (movedPrevious) previous.renameTo(file)
+                        throw error
+                    }
+                    previous.delete()
+                    current
+                } finally {
+                    staged.delete()
+                    if (movedPrevious && previous.exists() && !file.exists()) previous.renameTo(file)
+                }
             }
             ContextCompat.getMainExecutor(context).execute {
                 busy = false
@@ -146,14 +166,24 @@ private fun PasswordVaultScreen(onBack: () -> Unit) {
     }
 
     fun deleteRecord(record: PasswordRecord) {
-        val file = File(passwordVaultDir(context), "${record.id}.lvpwd")
+        val directory = passwordVaultDir(context)
+        val file = File(directory, "${record.id}.lvpwd")
+        val tombstone = File(directory, "${record.id}.deleting")
         val updated = records.filterNot { it.id == record.id }
+        val staged = !file.exists() || file.renameTo(tombstone)
+        if (!staged) {
+            message = "Couldn't safely stage this credential for deletion."
+            return
+        }
         if (savePasswordMeta(prefs, updated)) {
             records = updated
-            if (file.exists()) file.delete()
+            tombstone.delete()
             detail = null
             message = "Credential permanently deleted."
-        } else message = "Couldn't update the password index; please retry."
+        } else {
+            if (tombstone.exists()) tombstone.renameTo(file)
+            message = "Couldn't update the password index; credential was restored."
+        }
     }
 
     val visible = records.filter { it.title.contains(search, true) }
