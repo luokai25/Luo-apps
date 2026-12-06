@@ -27,6 +27,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.input.pointer.pointerInput
@@ -339,7 +342,13 @@ private fun AppDetailSheet(app: LuoApp, updateMessage: String?, onClose: () -> U
                 LuoApp.Settings -> Column(horizontalAlignment = Alignment.CenterHorizontally) { Text("Luo Apps · GitHub release updates", color = Muted, fontSize = 12.sp); if (updateMessage != null) Text(updateMessage, color = Silver, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 10.dp)) }
             }
             if (selectedMedia != null && app in listOf(LuoApp.Gallery, LuoApp.Editor)) {
-                Text("A file has been selected.", color = Silver, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
+                AsyncImage(
+                    model = selectedMedia,
+                    contentDescription = "Selected media preview",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).clip(RoundedCornerShape(20.dp))
+                )
+                Text("Selected from your device", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
             }
             Spacer(Modifier.height(20.dp))
             Button(onClick = { if (app == LuoApp.Settings) onCheckUpdates() else onLaunch() }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE3E8EF), contentColor = Ink), shape = RoundedCornerShape(18.dp)) {
