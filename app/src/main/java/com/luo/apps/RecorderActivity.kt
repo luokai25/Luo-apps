@@ -53,6 +53,7 @@ class RecorderActivity : ComponentActivity() {
     private var elapsed by mutableLongStateOf(0L)
     private var recordings by mutableStateOf<List<RecordingItem>>(emptyList())
     private var playingUri by mutableStateOf<android.net.Uri?>(null)
+    private var preparingUri by mutableStateOf<android.net.Uri?>(null)
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startRecording() else Toast.makeText(this, "Microphone permission is required to record.", Toast.LENGTH_LONG).show()
     }
@@ -62,7 +63,7 @@ class RecorderActivity : ComponentActivity() {
         loadRecordings()
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = RecorderBg, surface = Color(0xFF171B22), primary = RecorderText)) {
-                LuoRecorderScreen(recording, elapsed, recordings, playingUri,
+                LuoRecorderScreen(recording, elapsed, recordings, playingUri, preparingUri,
                     onBack = { finish() },
                     onTick = { elapsed += 250L },
                     onRecord = {
@@ -177,6 +178,7 @@ class RecorderActivity : ComponentActivity() {
     }
 
     private fun playRecording(item: RecordingItem) {
+        if (preparingUri == item.uri) return
         if (playingUri == item.uri) {
             val active = player ?: return
             runCatching {
@@ -199,11 +201,13 @@ class RecorderActivity : ComponentActivity() {
             player?.release()
             player = null
             playingUri = null
+            preparingUri = item.uri
             val next = MediaPlayer()
             player = next
             next.setDataSource(this, item.uri)
             next.setOnPreparedListener { media ->
                 if (player === media) {
+                    preparingUri = null
                     runCatching {
                         media.start()
                         playingUri = item.uri
@@ -213,11 +217,14 @@ class RecorderActivity : ComponentActivity() {
                         if (player === media) player = null
                         Toast.makeText(this, "Couldn't play this recording.", Toast.LENGTH_SHORT).show()
                     }
+                } else {
+                    runCatching { media.release() }
                 }
             }
             next.setOnCompletionListener { media ->
                 if (player === media) {
                     playingUri = null
+                    preparingUri = null
                     player = null
                 }
                 runCatching { media.release() }
@@ -225,6 +232,7 @@ class RecorderActivity : ComponentActivity() {
             next.setOnErrorListener { media, _, _ ->
                 if (player === media) {
                     playingUri = null
+                    preparingUri = null
                     player = null
                 }
                 runCatching { media.release() }
@@ -236,12 +244,13 @@ class RecorderActivity : ComponentActivity() {
             runCatching { player?.release() }
             player = null
             playingUri = null
+            preparingUri = null
             Toast.makeText(this, "Couldn't play this recording.", Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun deleteRecording(item: RecordingItem) {
-        if (playingUri == item.uri) { player?.release(); player = null; playingUri = null }
+        if (playingUri == item.uri || preparingUri == item.uri) { player?.release(); player = null; playingUri = null; preparingUri = null }
         contentResolver.delete(item.uri, null, null)
         loadRecordings()
     }
@@ -260,7 +269,7 @@ class RecorderActivity : ComponentActivity() {
 }
 
 @Composable
-private fun LuoRecorderScreen(recording: Boolean, elapsed: Long, recordings: List<RecordingItem>, playing: android.net.Uri?,
+private fun LuoRecorderScreen(recording: Boolean, elapsed: Long, recordings: List<RecordingItem>, playing: android.net.Uri?, preparing: android.net.Uri?,
     onBack: () -> Unit, onTick: () -> Unit, onRecord: () -> Unit, onPlay: (RecordingItem) -> Unit, onDelete: (RecordingItem) -> Unit, onRename: (RecordingItem, String) -> Unit) {
     var renameItem by remember { mutableStateOf<RecordingItem?>(null) }
     var renameText by remember { mutableStateOf("") }
@@ -300,7 +309,8 @@ private fun LuoRecorderScreen(recording: Boolean, elapsed: Long, recordings: Lis
                 items(recordings, key = { it.uri.toString() }) { item ->
                     LuoGlassPanel(Modifier.fillMaxWidth(), radius = 17.dp, subtle = true) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { onPlay(item) }) { Icon(if (playing == item.uri) Icons.Rounded.PauseCircle else Icons.Rounded.PlayCircle, "Play", tint = RecorderText, modifier = Modifier.size(30.dp)) }
+                            IconButton(onClick = { onPlay(item) }) { if (preparing == item.uri) CircularProgressIndicator(Modifier.size(25.dp), strokeWidth = 2.dp, color = RecorderText)
+                                else Icon(if (playing == item.uri) Icons.Rounded.PauseCircle else Icons.Rounded.PlayCircle, "Play", tint = RecorderText, modifier = Modifier.size(30.dp)) }
                             Column(Modifier.weight(1f).padding(start = 5.dp)) {
                                 Text(item.title, color = RecorderText, fontWeight = FontWeight.Medium, maxLines = 1)
                                 Text(SimpleDateFormat("d MMM · HH:mm", Locale.getDefault()).format(Date(item.date)) + " · " + formatRecordingTime(item.duration), color = RecorderMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
