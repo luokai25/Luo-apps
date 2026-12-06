@@ -176,6 +176,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
     val visibleTracks = tracks.filter {
         search.isBlank() || it.title.contains(search, true) || it.artist.contains(search, true) || it.album.contains(search, true)
     }
+    val currentIndex = tracks.indexOfFirst { it.uri == currentTrack?.uri }
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF252D3A), MusicBg, Color(0xFF08090C))))) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
@@ -267,9 +268,11 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                         Text(timeLabel(position.toLong()), color = MusicMuted, fontSize = 9.sp)
                         Text(timeLabel(duration.toLong()), color = MusicMuted, fontSize = 9.sp)
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { if (currentIndex > 0) playTrack(tracks[currentIndex - 1]) }, enabled = currentIndex > 0) {
+                            Icon(Icons.Rounded.SkipPrevious, "Previous track", tint = if (currentIndex > 0) MusicSilver else MusicMuted)
+                        }
                         MusicIcon(Icons.Rounded.Replay10, "Back ten seconds") { if (prepared) player?.seekTo((position - 10000).coerceAtLeast(0)) }
-                        Spacer(Modifier.width(26.dp))
                         Surface(Modifier.size(58.dp).clickable(enabled = prepared) {
                             val active = player ?: return@clickable
                             if (active.isPlaying) { active.pause(); playing = false } else { active.start(); playing = true }
@@ -278,8 +281,10 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                                 Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = MusicBg, modifier = Modifier.size(32.dp))
                             }
                         }
-                        Spacer(Modifier.width(26.dp))
                         MusicIcon(Icons.Rounded.Forward10, "Forward ten seconds") { if (prepared) player?.seekTo((position + 10000).coerceAtMost(duration)) }
+                        IconButton(onClick = { if (currentIndex >= 0 && currentIndex < tracks.lastIndex) playTrack(tracks[currentIndex + 1]) }, enabled = currentIndex >= 0 && currentIndex < tracks.lastIndex) {
+                            Icon(Icons.Rounded.SkipNext, "Next track", tint = if (currentIndex >= 0 && currentIndex < tracks.lastIndex) MusicSilver else MusicMuted)
+                        }
                     }
                 }
             }
