@@ -98,6 +98,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
     var showCreatePlaylist by remember { mutableStateOf(false) }
     var showQueueDialog by remember { mutableStateOf(false) }
     var pendingPlaylistTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var playlistSeedTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var newPlaylistName by remember { mutableStateOf("") }
     var savedTrackUri by remember { mutableStateOf(musicPrefs.getString("last_track_uri", null)) }
     var savedPositionMs by remember { mutableIntStateOf(musicPrefs.getInt("last_position_ms", 0).coerceAtLeast(0)) }
@@ -619,6 +620,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                     dismissButton = {
                         TextButton(onClick = {
                             newPlaylistName = ""
+                            playlistSeedTrack = pendingPlaylistTrack
                             pendingPlaylistTrack = null
                             showCreatePlaylist = true
                         }) { Text("New playlist") }
@@ -689,12 +691,12 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                     confirmButton = {
                         TextButton(onClick = {
                             val name = newPlaylistName.trim()
-                            if (name.isNotEmpty() && (tracks.isNotEmpty() || pendingPlaylistTrack != null)) {
-                                val selectedTrack = pendingPlaylistTrack
+                            if (name.isNotEmpty() && (tracks.isNotEmpty() || playlistSeedTrack != null)) {
+                                val selectedTrack = playlistSeedTrack
                                 val initialUris = if (selectedTrack != null) listOf(selectedTrack.uri.toString())
                                     else tracks.map { it.uri.toString() }
                                 playlists = playlists + (name to initialUris)
-                                pendingPlaylistTrack = null
+                                playlistSeedTrack = null
                                 val root = org.json.JSONObject()
                                 playlists.forEach { (playlistName, uris) -> root.put(playlistName, org.json.JSONArray().apply { uris.forEach { put(it) } }) }
                                 musicPrefs.edit().putString("playlists_json", root.toString()).apply()
