@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
@@ -109,6 +110,17 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     var previewText by remember { mutableStateOf<String?>(null) }
     var previewLoading by remember { mutableStateOf(false) }
     var pdfPreview by remember { mutableStateOf<PdfPreviewState?>(null) }
+    var previewJob by remember { mutableStateOf<Job?>(null) }
+    fun clearPdfPreview() {
+        val old = pdfPreview
+        pdfPreview = null
+        if (old?.bitmap?.isRecycled == false) old.bitmap.recycle()
+    }
+    fun replacePdfPreview(next: PdfPreviewState?) {
+        val old = pdfPreview
+        pdfPreview = next
+        if (old?.bitmap !== next?.bitmap && old?.bitmap?.isRecycled == false) old.bitmap.recycle()
+    }
     var audioPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
     var audioPlaying by remember { mutableStateOf(false) }
     var audioPreparing by remember { mutableStateOf(false) }
@@ -130,6 +142,9 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
             audioPlayer = null
             audioPlaying = false
             audioPreparing = false
+            previewJob?.cancel()
+            pdfPreview?.bitmap?.let { if (!it.isRecycled) it.recycle() }
+            pdfPreview = null
         }
     }
 
@@ -271,6 +286,9 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     val currentFolder = remember(rootUri, currentUri) { resolveCurrentFolder(context, rootUri, currentUri) }
 
     fun preview(row: LuoFileRow) {
+        previewJob?.cancel()
+        previewJob = null
+        clearPdfPreview()
         // Never leave the previous preview's decoder/audio session running when switching files.
         runCatching { audioPlayer?.release() }
         audioPlayer = null
@@ -297,11 +315,10 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
         } else if (extension == "pdf") {
             previewTarget = row.file
             previewText = null
-            pdfPreview = null
             previewLoading = true
-            scope.launch {
+            previewJob = scope.launch {
                 val result = withContext(Dispatchers.IO) { renderPdfPage(context, row.file, 0) }
-                pdfPreview = result
+                replacePdfPreview(result)
                 previewLoading = false
                 if (result == null) previewText = "Luo Files couldn't render this PDF. The file may be encrypted, damaged, or unsupported."
             }
@@ -310,7 +327,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
             previewTarget = row.file
             previewText = null
             previewLoading = true
-            scope.launch {
+            previewJob = scope.launch {
                 previewText = withContext(Dispatchers.IO) { listZipEntries(context, row.file) }
                 previewLoading = false
             }
@@ -319,7 +336,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
             previewTarget = row.file
             previewText = null
             previewLoading = true
-            scope.launch {
+            previewJob = scope.launch {
                 previewText = withContext(Dispatchers.IO) { readOfficePreview(context, row.file, extension) }
                 previewLoading = false
             }
@@ -333,7 +350,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
             previewTarget = row.file
             previewText = null
             previewLoading = true
-            scope.launch {
+            previewJob = scope.launch {
                 previewText = withContext(Dispatchers.IO) { readTextPreview(context, row.file) }
                 previewLoading = false
             }
@@ -495,7 +512,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     previewTarget?.let { target ->
         val imagePreview = (target.type ?: "").startsWith("image/") || target.name?.substringAfterLast('.', "")?.lowercase() in imageExtensions
         AlertDialog(
-            onDismissRequest = { runCatching { audioPlayer?.release() }; audioPlayer = null; audioPlaying = false; audioPreparing = false; previewTarget = null; previewText = null; pdfPreview = null },
+            onDismissRequest = { previewJob?.cancel(); previewJob = null; runCatching { audioPlayer?.release() }; audioPlayer = null; audioPlaying = false; audioPreparing = false; previewTarget = null; previewText = null; clearPdfPreview() },
             title = { Text(target.name ?: "Preview", maxLines = 1) },
             text = {
                 if (imagePreview) {
@@ -563,14 +580,24 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             TextButton(enabled = pdfPreview!!.page > 0, onClick = {
                                 val nextPage = pdfPreview!!.page - 1
+                                previewJob?.cancel()
                                 previewLoading = true
-                                scope.launch { pdfPreview = withContext(Dispatchers.IO) { renderPdfPage(context, target, nextPage) }; previewLoading = false }
+                                previewJob = scope.launch {
+                                    val next = withContext(Dispatchers.IO) { renderPdfPage(context, target, nextPage) }
+                                    if (next != null) replacePdfPreview(next) else previewText = "Couldn't render this PDF page."
+                                    previewLoading = false
+                                }
                             }) { Text("Previous") }
                             Text("Page ${pdfPreview!!.page + 1} / ${pdfPreview!!.pageCount}", color = FilesMuted, fontSize = 11.sp)
                             TextButton(enabled = pdfPreview!!.page + 1 < pdfPreview!!.pageCount, onClick = {
                                 val nextPage = pdfPreview!!.page + 1
+                                previewJob?.cancel()
                                 previewLoading = true
-                                scope.launch { pdfPreview = withContext(Dispatchers.IO) { renderPdfPage(context, target, nextPage) }; previewLoading = false }
+                                previewJob = scope.launch {
+                                    val next = withContext(Dispatchers.IO) { renderPdfPage(context, target, nextPage) }
+                                    if (next != null) replacePdfPreview(next) else previewText = "Couldn't render this PDF page."
+                                    previewLoading = false
+                                }
                             }) { Text("Next") }
                         }
                     }
@@ -596,7 +623,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                         }) { Text("Edit text") }
                     }
                     if (externalOpenAvailable) TextButton(onClick = { launchExternalFile(context, target) }) { Text("Open with another app") }
-                    TextButton(onClick = { audioPlayer?.release(); audioPlayer = null; audioPlaying = false; previewTarget = null; previewText = null; pdfPreview = null; externalOpenAvailable = false }) { Text("Close") }
+                    TextButton(onClick = { previewJob?.cancel(); previewJob = null; audioPlayer?.release(); audioPlayer = null; audioPlaying = false; previewTarget = null; previewText = null; clearPdfPreview(); externalOpenAvailable = false }) { Text("Close") }
                 }
             }
         )
