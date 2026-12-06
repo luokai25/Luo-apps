@@ -17,6 +17,7 @@ All work stays on the main branch. Luo Apps is a collection of five dedicated An
 - All/Photos/Videos/Favourites filters, albums, search, date-grouped timeline and video duration labels
 - Three-column thumbnail grid, full-screen image preview and in-app video playback
 - Persistent favourites and newest/oldest/name sorting
+- Multi-select mode with select-all, bulk sharing across photos/videos, and bulk add/remove from Favourites
 - Android 14+ selected-media access support and refreshes permissions on return to foreground
 - Import media through Android's document picker
 - Photo Studio opens directly from an image inside Gallery; there is no standalone Editor app or launcher icon
