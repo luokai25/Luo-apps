@@ -1,8 +1,15 @@
 package com.luo.apps
 
+import android.Manifest
+import android.content.ContentUris
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
+import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -11,6 +18,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -22,14 +31,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 private val MusicBg = Color(0xFF090B10)
 private val MusicSilver = Color(0xFFE9EDF4)
 private val MusicMuted = Color(0xFFA3ADBA)
+private data class MusicTrack(val uri: Uri, val title: String, val artist: String, val album: String, val durationMs: Long)
 
 class MusicActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,51 +59,93 @@ class MusicActivity : ComponentActivity() {
 @Composable
 private fun LuoMusicScreen(onClose: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var track by remember { mutableStateOf<Uri?>(null) }
+    var tracks by remember { mutableStateOf<List<MusicTrack>>(emptyList()) }
+    var currentTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
     var playing by remember { mutableStateOf(false) }
     var prepared by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
     var duration by remember { mutableIntStateOf(0) }
     var position by remember { mutableIntStateOf(0) }
+    var search by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    var repeatTrack by remember { mutableStateOf(false) }
+    var permissionGranted by remember { mutableStateOf(hasAudioPermission(context)) }
+
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        permissionGranted = hasAudioPermission(context)
+    }
+
+    fun playTrack(track: MusicTrack) {
+        runCatching {
             player?.release()
             player = null
-            track = uri
+            currentTrack = track
             playing = false
             prepared = false
             position = 0
             duration = 0
             error = null
-            runCatching {
-                val next = MediaPlayer()
-                player = next
-                next.setDataSource(context, uri)
-                next.setOnPreparedListener {
-                    prepared = true
-                    duration = it.duration.coerceAtLeast(0)
-                    it.start()
+            val next = MediaPlayer()
+            player = next
+            next.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            next.setDataSource(context, track.uri)
+            next.setOnPreparedListener { media ->
+                prepared = true
+                duration = media.duration.coerceAtLeast(0)
+                media.start()
+                playing = true
+            }
+            next.setOnCompletionListener { media ->
+                if (repeatTrack) {
+                    media.seekTo(0)
+                    media.start()
                     playing = true
+                    position = 0
+                } else {
+                    val index = tracks.indexOfFirst { it.uri == track.uri }
+                    if (index >= 0 && index < tracks.lastIndex) playTrack(tracks[index + 1])
+                    else { playing = false; position = duration }
                 }
-                next.setOnCompletionListener {
-                    playing = false
-                    position = duration
-                }
-                next.setOnErrorListener { _, _, _ ->
-                    error = "This audio file could not be played."
-                    playing = false
-                    true
-                }
-                next.prepareAsync()
-            }.onFailure { error = it.localizedMessage ?: "Unable to open this track." }
+            }
+            next.setOnErrorListener { _, _, _ ->
+                error = "This audio file could not be played."
+                playing = false
+                prepared = false
+                true
+            }
+            next.prepareAsync()
+        }.onFailure {
+            error = it.localizedMessage ?: "Unable to open this track."
+            playing = false
+            prepared = false
         }
     }
 
-    DisposableEffect(Unit) {
-        onDispose { player?.release(); player = null }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            val name = runCatching {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else null
+                }
+            }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Imported audio"
+            val imported = MusicTrack(uri, name.substringBeforeLast('.', name), "Imported track", "Device files", 0L)
+            if (tracks.none { it.uri == uri }) tracks = listOf(imported) + tracks
+            playTrack(imported)
+        }
     }
+
+    DisposableEffect(Unit) { onDispose { player?.release(); player = null } }
+
+    LaunchedEffect(permissionGranted) {
+        if (permissionGranted) {
+            loading = true
+            tracks = withContext(Dispatchers.IO) { loadAudioTracks(context.contentResolver) }
+            loading = false
+        }
+    }
+
     LaunchedEffect(playing, prepared) {
         while (playing && prepared) {
             player?.let { position = runCatching { it.currentPosition }.getOrDefault(position) }
@@ -97,67 +153,157 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
         }
     }
 
-    val trackName = track?.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "Nothing playing"
+    val visibleTracks = tracks.filter {
+        search.isBlank() || it.title.contains(search, true) || it.artist.contains(search, true) || it.album.contains(search, true)
+    }
+
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF252D3A), MusicBg, Color(0xFF08090C))))) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp)) {
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 22.dp), verticalAlignment = Alignment.CenterVertically) {
                 MusicIcon(Icons.Rounded.ArrowBack, "Back", onClose)
-                Spacer(Modifier.weight(1f))
-                Text("LUO MUSIC", color = MusicSilver, fontSize = 12.sp, letterSpacing = 3.sp)
-                Spacer(Modifier.weight(1f))
-                MusicIcon(Icons.Rounded.MoreHoriz, "More") {}
+                Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                    Text("LUO MUSIC", color = MusicSilver, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.5.sp)
+                    Text("Your personal music library", color = MusicMuted, fontSize = 11.sp)
+                }
+                MusicIcon(Icons.Rounded.Add, "Import audio") { picker.launch(arrayOf("audio/*")) }
             }
-            Spacer(Modifier.height(28.dp))
             Text("YOUR SOUNDSPACE", color = MusicMuted, fontSize = 10.sp, letterSpacing = 2.5.sp)
-            Text("Listen beyond.", color = MusicSilver, fontSize = 30.sp, modifier = Modifier.padding(top = 6.dp))
-            Spacer(Modifier.weight(1f))
-            Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(34.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF687B91), Color(0xFF252F40), Color(0xFF121720))))
-                .border(1.dp, Color(0x55FFFFFF), RoundedCornerShape(34.dp)), contentAlignment = Alignment.Center) {
-                Box(Modifier.fillMaxSize().padding(28.dp).clip(CircleShape).background(Brush.radialGradient(listOf(Color(0x667D91A8), Color(0x11101720), Color.Transparent))))
-                Icon(Icons.Rounded.GraphicEq, null, tint = MusicSilver, modifier = Modifier.size(104.dp))
-            }
-            Spacer(Modifier.height(28.dp))
-            Text(trackName, color = MusicSilver, fontSize = 20.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-            Text(if (prepared) "LOCAL AUDIO" else if (track != null) "LOADING TRACK…" else "YOUR PERSONAL MUSIC LIBRARY", color = MusicMuted, fontSize = 10.sp, letterSpacing = 2.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
-            Slider(
-                value = if (duration > 0) position.coerceIn(0, duration).toFloat() else 0f,
-                onValueChange = { position = it.toInt() },
-                onValueChangeFinished = { if (prepared) player?.seekTo(position) },
-                valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
-                enabled = prepared
+            Text("Listen beyond.", color = MusicSilver, fontSize = 29.sp, fontWeight = FontWeight.Light, modifier = Modifier.padding(top = 5.dp))
+            OutlinedTextField(
+                value = search, onValueChange = { search = it },
+                modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 10.dp),
+                singleLine = true,
+                placeholder = { Text("Search your music", color = MusicMuted) },
+                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = MusicMuted) },
+                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = MusicSilver, unfocusedTextColor = MusicSilver,
+                    focusedBorderColor = Color(0x66FFFFFF), unfocusedBorderColor = Color(0x22FFFFFF), cursorColor = MusicSilver)
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(timeLabel(position), color = MusicMuted, fontSize = 10.sp)
-                Text(timeLabel(duration), color = MusicMuted, fontSize = 10.sp)
-            }
-            Row(Modifier.fillMaxWidth().padding(vertical = 22.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                MusicIcon(Icons.Rounded.Replay10, "Back ten seconds") { if (prepared) player?.seekTo((position - 10000).coerceAtLeast(0)) }
-                Spacer(Modifier.width(24.dp))
-                Surface(Modifier.size(76.dp).clickable(enabled = prepared) {
-                    val p = player ?: return@clickable
-                    if (p.isPlaying) { p.pause(); playing = false } else { p.start(); playing = true }
-                }, shape = CircleShape, color = MusicSilver) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = MusicBg, modifier = Modifier.size(38.dp))
+
+            when {
+                !permissionGranted -> {
+                    Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Icon(Icons.Rounded.LibraryMusic, null, tint = MusicMuted, modifier = Modifier.size(54.dp))
+                        Text("Your music, all in one place", color = MusicSilver, fontSize = 17.sp, modifier = Modifier.padding(top = 14.dp))
+                        Text("Grant audio access to build your local library.", color = MusicMuted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 7.dp))
+                        Button(onClick = { permission.launch(audioPermissionName()) }, modifier = Modifier.padding(top = 18.dp)) { Text("Grant audio access") }
+                        TextButton(onClick = { picker.launch(arrayOf("audio/*")) }) { Text("Choose a single audio file", color = MusicMuted) }
                     }
                 }
-                Spacer(Modifier.width(24.dp))
-                MusicIcon(Icons.Rounded.Forward10, "Forward ten seconds") { if (prepared) player?.seekTo((position + 10000).coerceAtMost(duration)) }
+                loading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = MusicSilver) }
+                visibleTracks.isEmpty() -> {
+                    Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Icon(Icons.Rounded.MusicOff, null, tint = MusicMuted, modifier = Modifier.size(48.dp))
+                        Text(if (tracks.isEmpty()) "No music found on this device" else "No matching tracks", color = MusicSilver, fontSize = 16.sp, modifier = Modifier.padding(top = 12.dp))
+                        Text("Import audio files to add them to your library.", color = MusicMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                        TextButton(onClick = { picker.launch(arrayOf("audio/*")) }) { Text("Import music", color = MusicSilver) }
+                    }
+                }
+                else -> {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("ALL TRACKS", color = MusicMuted, fontSize = 10.sp, letterSpacing = 2.sp, modifier = Modifier.weight(1f))
+                        Text("${visibleTracks.size} tracks", color = MusicMuted, fontSize = 10.sp)
+                    }
+                    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        items(visibleTracks, key = { it.uri.toString() }) { item ->
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                                    .background(if (currentTrack?.uri == item.uri) Color(0x332F3A49) else Color(0x00171B22))
+                                    .clickable { playTrack(item) }.padding(horizontal = 12.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x332D3948)), contentAlignment = Alignment.Center) {
+                                    Icon(if (currentTrack?.uri == item.uri && playing) Icons.Rounded.GraphicEq else Icons.Rounded.MusicNote, null, tint = MusicSilver)
+                                }
+                                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                    Text(item.title, color = MusicSilver, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                                    Text(item.artist + " · " + item.album, color = MusicMuted, fontSize = 10.sp, maxLines = 1)
+                                }
+                                Text(timeLabel(item.durationMs), color = MusicMuted, fontSize = 10.sp)
+                            }
+                        }
+                    }
+                }
             }
-            Button(onClick = { picker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0x22FFFFFF), contentColor = MusicSilver)) {
-                Icon(Icons.Rounded.LibraryMusic, null)
-                Spacer(Modifier.width(10.dp))
-                Text(if (track == null) "Choose music from device" else "Choose another track")
+
+            Surface(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp), shape = RoundedCornerShape(24.dp),
+                color = Color(0xCC171B22), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x33FFFFFF))) {
+                Column(Modifier.padding(horizontal = 15.dp, vertical = 13.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(Color(0xFF667C96), Color(0xFF1B2532)))), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.GraphicEq, null, tint = MusicSilver, modifier = Modifier.size(24.dp))
+                        }
+                        Column(Modifier.weight(1f).padding(start = 11.dp)) {
+                            Text(currentTrack?.title ?: "Nothing playing", color = MusicSilver, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text(currentTrack?.artist ?: "Choose a track from your library", color = MusicMuted, fontSize = 10.sp, maxLines = 1)
+                        }
+                        IconButton(onClick = { repeatTrack = !repeatTrack }) {
+                            Icon(Icons.Rounded.RepeatOne, null, tint = if (repeatTrack) MusicSilver else MusicMuted)
+                        }
+                    }
+                    Slider(value = if (duration > 0) position.coerceIn(0, duration).toFloat() else 0f,
+                        onValueChange = { position = it.toInt() }, onValueChangeFinished = { if (prepared) player?.seekTo(position) },
+                        valueRange = 0f..duration.coerceAtLeast(1).toFloat(), enabled = prepared)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(timeLabel(position.toLong()), color = MusicMuted, fontSize = 9.sp)
+                        Text(timeLabel(duration.toLong()), color = MusicMuted, fontSize = 9.sp)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        MusicIcon(Icons.Rounded.Replay10, "Back ten seconds") { if (prepared) player?.seekTo((position - 10000).coerceAtLeast(0)) }
+                        Spacer(Modifier.width(26.dp))
+                        Surface(Modifier.size(58.dp).clickable(enabled = prepared) {
+                            val active = player ?: return@clickable
+                            if (active.isPlaying) { active.pause(); playing = false } else { active.start(); playing = true }
+                        }, shape = CircleShape, color = MusicSilver) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = MusicBg, modifier = Modifier.size(32.dp))
+                            }
+                        }
+                        Spacer(Modifier.width(26.dp))
+                        MusicIcon(Icons.Rounded.Forward10, "Forward ten seconds") { if (prepared) player?.seekTo((position + 10000).coerceAtMost(duration)) }
+                    }
+                }
             }
-            if (error != null) Text(error!!, color = Color(0xFFFFB4AB), fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
-            Spacer(Modifier.height(24.dp))
+            if (error != null) Text(error!!, color = Color(0xFFFFB4AB), fontSize = 11.sp, modifier = Modifier.padding(bottom = 8.dp))
         }
     }
 }
 
-private fun timeLabel(milliseconds: Int): String {
+private fun hasAudioPermission(context: android.content.Context): Boolean {
+    val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+    return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+}
+
+private fun audioPermissionName(): String =
+    if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+
+private fun loadAudioTracks(resolver: android.content.ContentResolver): List<MusicTrack> {
+    val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+    else MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+    val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST,
+        MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.DURATION)
+    val tracks = mutableListOf<MusicTrack>()
+    runCatching {
+        resolver.query(collection, projection, MediaStore.Audio.Media.IS_MUSIC + " != 0", null,
+            MediaStore.Audio.Media.TITLE + " COLLATE NOCASE ASC")
+    }.getOrNull()?.use { cursor ->
+        val id = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+        val title = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+        val artist = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+        val album = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+        val duration = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+        while (cursor.moveToNext()) {
+            val mediaId = cursor.getLong(id)
+            tracks.add(MusicTrack(ContentUris.withAppendedId(collection, mediaId),
+                cursor.getString(title) ?: "Unknown track",
+                cursor.getString(artist)?.takeUnless { it == "<unknown>" } ?: "Unknown artist",
+                cursor.getString(album)?.takeUnless { it == "<unknown>" } ?: "Unknown album",
+                cursor.getLong(duration)))
+        }
+    }
+    return tracks
+}
+
+private fun timeLabel(milliseconds: Long): String {
     val seconds = (milliseconds / 1000).coerceAtLeast(0)
     return "%d:%02d".format(seconds / 60, seconds % 60)
 }
