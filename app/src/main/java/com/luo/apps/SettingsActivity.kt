@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -167,7 +168,7 @@ private fun LuoSettingsScreen(
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF242D3A), SettingsBg, Color(0xFF08090C))))) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 26.dp), verticalAlignment = Alignment.CenterVertically) {
-                Surface(Modifier.size(44.dp), shape = CircleShape, color = Color(0x22FFFFFF), border = BorderStroke(1.dp, Color(0x33FFFFFF)), onClick = onBack) {
+                Surface(Modifier.size(44.dp).clickable(onClick = onBack), shape = CircleShape, color = Color(0x22FFFFFF), border = BorderStroke(1.dp, Color(0x33FFFFFF)) ) {
                     Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.ArrowBack, "Back", tint = SettingsSilver) }
                 }
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
