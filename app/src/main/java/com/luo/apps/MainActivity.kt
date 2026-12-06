@@ -143,7 +143,7 @@ class MainActivity : ComponentActivity() {
             LuoApp.Gallery -> galleryLauncher.launch(Intent(this, GalleryActivity::class.java))
             LuoApp.Editor -> {
                 val media = selectedMedia
-                if (media == null) picker.launch(arrayOf("image/*"))
+                if (media == null || contentResolver.getType(media)?.startsWith("image/") != true) picker.launch(arrayOf("image/*"))
                 else editorLauncher.launch(Intent(this, EditorActivity::class.java).apply {
                     data = media
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
