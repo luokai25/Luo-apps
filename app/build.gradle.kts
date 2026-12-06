@@ -34,7 +34,10 @@ android {
         versionCode = appVersionCode.coerceAtLeast(1)
         versionName = appVersionName
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     buildTypes {
         release {
             isMinifyEnabled = false
