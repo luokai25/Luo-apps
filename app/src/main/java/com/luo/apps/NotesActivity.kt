@@ -39,8 +39,11 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -338,6 +341,8 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
     var refresh by remember { mutableIntStateOf(0) }
     var pendingExportNote by remember { mutableStateOf<LuoNote?>(null) }
     var showCreateMenu by remember { mutableStateOf(false) }
+    val lifecycleOwner = context as? ComponentActivity
+    val latestDraft by rememberUpdatedState(draft)
 
     val pdfExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         val noteToExport = pendingExportNote
@@ -364,21 +369,51 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
         }
     }
 
-    DisposableEffect(store) { onDispose { store.close() } }
+    suspend fun persistDraft(note: LuoNote): Boolean {
+        return try {
+            val saved = note.copy(updatedAt = System.currentTimeMillis())
+            withContext(Dispatchers.IO) { store.save(saved) }
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Toast.makeText(context, "Couldn't save this note. Your text is still here; try again.", Toast.LENGTH_LONG).show()
+            false
+        }
+    }
 
     LaunchedEffect(filter, search, selectedFolder, refresh) {
-        val loaded = withContext(Dispatchers.IO) { store.list(filter, search.trim(), selectedFolder) to store.listFolders() }
-        notes = loaded.first
-        folderNames = loaded.second.ifEmpty { listOf("Personal") }
-        if (selectedFolder != "All folders" && selectedFolder !in folderNames) selectedFolder = "All folders"
+        try {
+            val loaded = withContext(Dispatchers.IO) { store.list(filter, search.trim(), selectedFolder) to store.listFolders() }
+            notes = loaded.first
+            folderNames = loaded.second.ifEmpty { listOf("Personal") }
+            if (selectedFolder != "All folders" && selectedFolder !in folderNames) selectedFolder = "All folders"
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Toast.makeText(context, "Couldn't load notes. Check device storage and try again.", Toast.LENGTH_LONG).show()
+        }
     }
 
     LaunchedEffect(draft) {
         val current = draft ?: return@LaunchedEffect
         delay(500)
-        val saved = current.copy(updatedAt = System.currentTimeMillis())
-        withContext(Dispatchers.IO) { store.save(saved) }
-        refresh++
+        if (persistDraft(current)) refresh++
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val owner = lifecycleOwner ?: return@DisposableEffect onDispose { }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                latestDraft?.let { note ->
+                    scope.launch {
+                        if (persistDraft(note)) refresh++
+                    }
+                }
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
     }
 
     fun openNote(note: LuoNote) { draft = note }
@@ -386,10 +421,10 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
     fun closeNote() {
         val current = draft ?: return
         scope.launch {
-            val saved = current.copy(updatedAt = System.currentTimeMillis())
-            withContext(Dispatchers.IO) { store.save(saved) }
-            draft = null
-            refresh++
+            if (persistDraft(current)) {
+                draft = null
+                refresh++
+            }
         }
     }
 
