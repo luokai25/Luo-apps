@@ -32,7 +32,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 private val NetworkBg = Color(0xFF080B12)
@@ -109,32 +112,45 @@ class NetworkActivity : ComponentActivity() {
 @Composable
 private fun LuoNetworkScreen(onBack: () -> Unit, snapshot: () -> DeviceSnapshot) {
     val lifecycleOwner = LocalLifecycleOwner.current
-    var data by remember { mutableStateOf(runCatching(snapshot).getOrDefault(DeviceSnapshot())) }
-    var previousRx by remember { mutableLongStateOf(data.down) }
-    var previousTx by remember { mutableLongStateOf(data.up) }
-    var previousSampleAt by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    val scope = rememberCoroutineScope()
+    var data by remember { mutableStateOf(DeviceSnapshot()) }
+    var previousRx by remember { mutableLongStateOf(-1L) }
+    var previousTx by remember { mutableLongStateOf(-1L) }
+    var previousSampleAt by remember { mutableLongStateOf(0L) }
     var downSpeed by remember { mutableLongStateOf(0L) }
     var upSpeed by remember { mutableLongStateOf(0L) }
     var refreshing by remember { mutableStateOf(false) }
-    var lastUpdated by remember { mutableStateOf("Live device readings") }
+    var lastUpdated by remember { mutableStateOf("Waiting for first reading…") }
 
-    fun refresh() {
+    suspend fun refresh() {
+        if (refreshing) return
         refreshing = true
-        val next = runCatching(snapshot).getOrDefault(DeviceSnapshot())
-        val now = SystemClock.elapsedRealtime()
-        val elapsed = (now - previousSampleAt).coerceAtLeast(1L)
-        downSpeed = if (previousRx >= 0 && next.down >= previousRx) ((next.down - previousRx) * 1000L / elapsed) else 0
-        upSpeed = if (previousTx >= 0 && next.up >= previousTx) ((next.up - previousTx) * 1000L / elapsed) else 0
-        previousRx = next.down
-        previousTx = next.up
-        previousSampleAt = now
-        data = next
-        lastUpdated = "Updated just now"
-        refreshing = false
+        try {
+            // Android service calls and traffic counters must never block Compose's main thread.
+            val next = withContext(Dispatchers.IO) {
+                runCatching(snapshot).getOrDefault(DeviceSnapshot())
+            }
+            val now = SystemClock.elapsedRealtime()
+            val elapsed = if (previousSampleAt > 0L) (now - previousSampleAt).coerceAtLeast(1L) else 0L
+            downSpeed = if (elapsed > 0L && previousRx >= 0L && next.down >= previousRx) {
+                (((next.down - previousRx).toDouble() * 1000.0) / elapsed).coerceIn(0.0, Long.MAX_VALUE.toDouble()).toLong()
+            } else 0L
+            upSpeed = if (elapsed > 0L && previousTx >= 0L && next.up >= previousTx) {
+                (((next.up - previousTx).toDouble() * 1000.0) / elapsed).coerceIn(0.0, Long.MAX_VALUE.toDouble()).toLong()
+            } else 0L
+            previousRx = next.down
+            previousTx = next.up
+            previousSampleAt = now
+            data = next
+            lastUpdated = "Updated just now"
+        } finally {
+            refreshing = false
+        }
     }
 
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            refresh()
             while (true) {
                 delay(2000)
                 refresh()
@@ -151,7 +167,7 @@ private fun LuoNetworkScreen(onBack: () -> Unit, snapshot: () -> DeviceSnapshot)
                         Text("LUO NETWORK", color = NetworkText, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                         Text("Your device, at a glance", color = NetworkMuted, fontSize = 11.sp)
                     }
-                    LuoGlassIconButton(onClick = ::refresh, icon = {
+                    LuoGlassIconButton(onClick = { scope.launch { refresh() } }, icon = {
                         if (refreshing) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp, color = NetworkText)
                         else Icon(Icons.Rounded.Refresh, "Refresh", tint = NetworkText)
                     })
@@ -166,7 +182,7 @@ private fun LuoNetworkScreen(onBack: () -> Unit, snapshot: () -> DeviceSnapshot)
                                 Text(if (data.validated) "Internet connected" else if (data.connected) "Connected · Limited" else "You're offline", color = NetworkText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                                 Text(data.transport + if (data.metered) " · Metered" else " · Unmetered", color = NetworkMuted, fontSize = 11.sp)
                             }
-                            Text(if (data.validated) "ONLINE" else "OFFLINE", color = if (data.validated) Color(0xFF8FE7BD) else NetworkMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            Text(if (data.validated) "ONLINE" else if (data.connected) "LIMITED" else "OFFLINE", color = if (data.validated) Color(0xFF8FE7BD) else NetworkMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                         }
                         Spacer(Modifier.height(20.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
