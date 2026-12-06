@@ -142,3 +142,33 @@ This is an ongoing engineering audit, not a claim that every device-specific beh
 - **Luo Network:** unavailable battery status and memory readings now render as unavailable rather than implying a valid zero/on-battery reading.
 - **Luo Music:** player teardown now detaches asynchronous MediaPlayer callbacks, safely releases native playback resources, and clears transient playback flags when the screen is disposed.
 - **Luo Files:** audio preview uses asynchronous preparation, releases the prior preview when switching files, and releases the player when the preview screen is disposed.
+
+
+## Cross-device compatibility policy
+
+Luo Apps is designed for the full declared Android support range, not one handset. The current Gradle configuration declares Android 8.0 (API 26) as the minimum and targets API 35. Every new feature and fix must preserve that range unless a documented product decision intentionally changes it.
+
+### Required compatibility coverage
+
+- **Android versions:** API 26, 28/29, 30/32, 33, 34 and 35; include newer Android releases as they become part of the supported test fleet.
+- **Device vendors:** validate stock Android/Pixel behavior and vendor-modified builds from Samsung, Xiaomi/Redmi/POCO, Motorola, OPPO/OnePlus and other available test devices. Vendor-specific behavior must not be assumed identical.
+- **Form factors:** compact phones, tall/narrow phones, large phones, tablets/foldables where layouts support them, landscape and portrait, display cutouts, gesture navigation and three-button navigation.
+- **Hardware variation:** no camera, front-only/back-only cameras, camera flash absent, limited zoom/exposure ranges, microphones unavailable or occupied, no biometric hardware, different audio codecs, and unavailable thermal/traffic diagnostics.
+- **Permission variation:** deny, permanently deny, grant selected photos only, revoke while app is backgrounded, and return from Android Settings.
+- **System variation:** low memory, process recreation, battery saver, Doze/background restrictions, storage provider differences, metered/offline networks, interrupted downloads, and installer permission denied/canceled.
+- **Accessibility:** font/display scaling, TalkBack labels, contrast, touch target size, keyboard/IME behavior and right-to-left layout.
+
+### Cross-device implementation guardrails
+
+- Treat optional hardware and system sensors as optional; detect capabilities before using them and provide a usable fallback.
+- Do not assume every device has front and rear lenses, flash, biometrics, hardware zoom, thermal status or traffic counters.
+- Avoid hard-coded screen dimensions, fixed 24-hour day arithmetic, synchronous file/media work on the UI thread, and unbounded media/folder loading.
+- Handle permission revocation and lifecycle transitions without crashes or stale UI state.
+- Keep all device-specific limitations explicit in the UI instead of reporting fabricated zero values or silently failing.
+
+### Current compatibility fixes and remaining gates
+
+- **Camera:** source now checks whether the requested lens exists and falls back to the other available lens; devices with no compatible camera show a graceful unavailable state instead of relying on a failed bind.
+- **Gallery:** Android 14+ limited photo/video access is surfaced with a Manage action; permission state is refreshed when returning to the app.
+- **Network:** unavailable system readings remain unavailable; sampling is lifecycle-aware and runs off the UI thread.
+- **Verification:** CI compilation is not a substitute for emulator/physical-device testing. Maintain a device/API test matrix and record the exact model, Android API, permission state and reproduction steps for every hardware-specific defect.
