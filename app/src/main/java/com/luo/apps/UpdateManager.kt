@@ -2,6 +2,7 @@ package com.luo.apps
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -103,9 +104,21 @@ object UpdateManager {
         val info = context.packageManager.getPackageArchiveInfo(apk.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
             ?: error("The downloaded file is not a valid Android package")
         if (info.packageName != context.packageName) error("This update belongs to a different application")
-        val installed = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
-        val installedSigners = installed.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet().orEmpty()
-        val newSigners = info.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet().orEmpty()
+        val installed = context.packageManager.getPackageInfo(
+            context.packageName,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+        )
+        val installedSigners: Set<String>
+        val newSigners: Set<String>
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            installedSigners = installed.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet().orEmpty()
+            newSigners = info.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet().orEmpty()
+        } else {
+            @Suppress("DEPRECATION")
+            installedSigners = installed.signatures?.map { it.toCharsString() }?.toSet().orEmpty()
+            @Suppress("DEPRECATION")
+            newSigners = info.signatures?.map { it.toCharsString() }?.toSet().orEmpty()
+        }
         if (installedSigners.isNotEmpty() && newSigners.isNotEmpty() && installedSigners != newSigners) {
             error("The update signature does not match this installation")
         }
