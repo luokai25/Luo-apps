@@ -57,10 +57,12 @@ private data class EditState(
     val exposure: Float = 0f,
     val contrast: Float = 1f,
     val saturation: Float = 1f,
-    val cropRatio: Float? = null
+    val cropRatio: Float? = null,
+    val cropX: Float = 0.5f,
+    val cropY: Float = 0.5f
 )
 
-private fun cropToRatio(source: Bitmap, ratio: Float?): Bitmap {
+private fun cropToRatio(source: Bitmap, ratio: Float?, cropX: Float, cropY: Float): Bitmap {
     if (ratio == null || ratio <= 0f) return source
     val sourceRatio = source.width.toFloat() / source.height.toFloat()
     val left: Int
@@ -70,13 +72,13 @@ private fun cropToRatio(source: Bitmap, ratio: Float?): Bitmap {
     if (sourceRatio > ratio) {
         height = source.height
         width = (height * ratio).toInt().coerceIn(1, source.width)
-        left = (source.width - width) / 2
+        left = ((source.width - width) * cropX.coerceIn(0f, 1f)).toInt()
         top = 0
     } else {
         width = source.width
         height = (width / ratio).toInt().coerceIn(1, source.height)
         left = 0
-        top = (source.height - height) / 2
+        top = ((source.height - height) * cropY.coerceIn(0f, 1f)).toInt()
     }
     if (width == source.width && height == source.height) return source
     return Bitmap.createBitmap(source, left, top, width, height)
@@ -128,7 +130,7 @@ class EditorActivity : ComponentActivity() {
     private fun exportEditedImage(source: Bitmap, state: EditState): Uri {
         val rotationMatrix = Matrix().apply { postRotate(state.rotation) }
         val rotated = Bitmap.createBitmap(source, 0, 0, source.width, source.height, rotationMatrix, true)
-        val cropped = cropToRatio(rotated, state.cropRatio)
+        val cropped = cropToRatio(rotated, state.cropRatio, state.cropX, state.cropY)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         paint.colorFilter = ColorMatrixColorFilter(AndroidColorMatrix(adjustmentMatrix(state)))
 
@@ -274,12 +276,21 @@ private fun LuoEditorScreen(
             listOf<Pair<String, Float?>>("Original" to null, "1:1" to 1f, "4:5" to 0.8f, "16:9" to (16f / 9f)).forEach { (label, ratio) ->
                 FilterChip(
                     selected = edit.cropRatio == ratio,
-                    onClick = { pushEdit(edit.copy(cropRatio = ratio)) },
+                    onClick = { pushEdit(edit.copy(cropRatio = ratio, cropX = 0.5f, cropY = 0.5f)) },
                     label = { Text(label) }
                 )
             }
         }
-        Text("Center crop · applied on export", color = EditorMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
+        Text("Crop is applied to the exported image.", color = EditorMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
+        if (edit.cropRatio != null) {
+            Text("FRAME POSITION", color = EditorMuted, fontSize = 10.sp, letterSpacing = 2.sp, modifier = Modifier.padding(top = 12.dp))
+            val currentBitmap = bitmap
+            if (currentBitmap != null && currentBitmap.width.toFloat() / currentBitmap.height.toFloat() > edit.cropRatio!!) {
+                AdjustmentSlider("Horizontal", edit.cropX, 0f, 1f, "0.50", { edit = edit.copy(cropX = it) }, { pushEdit(edit) })
+            } else {
+                AdjustmentSlider("Vertical", edit.cropY, 0f, 1f, "0.50", { edit = edit.copy(cropY = it) }, { pushEdit(edit) })
+            }
+        }
 
         Spacer(Modifier.height(12.dp))
         Text("LIGHT & COLOR", color = EditorMuted, fontSize = 10.sp, letterSpacing = 2.sp)
