@@ -18,6 +18,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -26,6 +27,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,7 +48,7 @@ private val GalleryBg = Color(0xFF090B10)
 private val GallerySilver = Color(0xFFE9EDF4)
 private val GalleryMuted = Color(0xFFA3ADBA)
 
-private data class GalleryEntry(val uri: Uri, val name: String, val video: Boolean, val date: Long)
+private data class GalleryEntry(val uri: Uri, val name: String, val video: Boolean, val date: Long, val album: String, val durationMs: Long)
 
 class GalleryActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,6 +67,17 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
     var entries by remember { mutableStateOf<List<GalleryEntry>>(emptyList()) }
     var selected by remember { mutableStateOf<GalleryEntry?>(null) }
     var filter by remember { mutableStateOf("ALL") }
+    var selectedAlbum by remember { mutableStateOf("ALL") }
+    var searchText by remember { mutableStateOf("") }
+    var refreshTick by remember { mutableIntStateOf(0) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refreshTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var permissionGranted by remember {
         mutableStateOf(hasGalleryPermission(context))
     }
@@ -77,7 +92,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
         }
     }
 
-    LaunchedEffect(permissionGranted) {
+    LaunchedEffect(permissionGranted, refreshTick) {
         if (permissionGranted) {
             loading = true
             entries = withContext(Dispatchers.IO) { loadGalleryEntries(context.contentResolver) }
@@ -85,7 +100,13 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
         }
     }
 
-    val visible = entries.filter { when (filter) { "PHOTOS" -> !it.video; "VIDEOS" -> it.video; else -> true } }
+    val albums = entries.map { it.album }.filter { it.isNotBlank() }.distinct().sorted()
+    val visible = entries.filter { item ->
+        val typeMatches = when (filter) { "PHOTOS" -> !item.video; "VIDEOS" -> item.video; else -> true }
+        val albumMatches = selectedAlbum == "ALL" || item.album == selectedAlbum
+        val searchMatches = searchText.isBlank() || item.name.contains(searchText, ignoreCase = true) || item.album.contains(searchText, ignoreCase = true)
+        typeMatches && albumMatches && searchMatches
+    }
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF242D3A), GalleryBg, Color(0xFF08090C))))) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 18.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -102,9 +123,35 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
             }
             Text("MOMENTS", color = GalleryMuted, fontSize = 10.sp, letterSpacing = 2.5.sp)
             Text("Every frame, together.", color = GallerySilver, fontSize = 27.sp, fontWeight = FontWeight.Light, modifier = Modifier.padding(top = 5.dp))
-            Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("ALL", "PHOTOS", "VIDEOS").forEach { tab ->
                     FilterChip(selected = filter == tab, onClick = { filter = tab }, label = { Text(tab) })
+                }
+            }
+            OutlinedTextField(
+                value = searchText,
+                onValueChange = { searchText = it },
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                singleLine = true,
+                placeholder = { Text("Search photos, videos and albums", color = GalleryMuted) },
+                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = GalleryMuted) },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = GallerySilver,
+                    unfocusedTextColor = GallerySilver,
+                    focusedBorderColor = Color(0x66FFFFFF),
+                    unfocusedBorderColor = Color(0x22FFFFFF),
+                    cursorColor = GallerySilver
+                )
+            )
+            if (albums.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
+                    item {
+                        FilterChip(selected = selectedAlbum == "ALL", onClick = { selectedAlbum = "ALL" }, label = { Text("All albums") })
+                    }
+                    items(albums.size) { index ->
+                        val album = albums[index]
+                        FilterChip(selected = selectedAlbum == album, onClick = { selectedAlbum = album }, label = { Text(album) })
+                    }
                 }
             }
             if (!permissionGranted) {
@@ -119,9 +166,10 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
             } else if (visible.isEmpty()) {
                 Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Icon(Icons.Rounded.Collections, null, tint = GalleryMuted, modifier = Modifier.size(52.dp))
-                    Text("Your gallery is waiting", color = GallerySilver, fontSize = 17.sp, modifier = Modifier.padding(top = 14.dp))
-                    Text("Import a photo or video to start your collection.", color = GalleryMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 7.dp))
-                    OutlinedButton(onClick = { importPicker.launch(arrayOf("image/*", "video/*")) }, modifier = Modifier.padding(top = 18.dp)) { Text("Import media") }
+                    Text("No media found", color = GallerySilver, fontSize = 17.sp, modifier = Modifier.padding(top = 14.dp))
+                    Text("Photos and videos on your device will appear here automatically.", color = GalleryMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 7.dp))
+                    OutlinedButton(onClick = { refreshTick++ }, modifier = Modifier.padding(top = 18.dp)) { Text("Refresh gallery") }
+                    TextButton(onClick = { importPicker.launch(arrayOf("image/*", "video/*")) }) { Text("Import from files") }
                 }
             } else {
                 LazyVerticalGrid(columns = GridCells.Fixed(3), contentPadding = PaddingValues(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -198,19 +246,54 @@ private fun galleryPermissions(): Array<String> = when {
 
 private fun loadGalleryEntries(resolver: android.content.ContentResolver): List<GalleryEntry> {
     val result = mutableListOf<GalleryEntry>()
-    fun read(uri: Uri, video: Boolean) {
-        val projection = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATE_ADDED)
-        runCatching { resolver.query(uri, projection, null, null, MediaStore.MediaColumns.DATE_ADDED + " DESC") }.getOrNull()?.use { cursor ->
-            val idColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
-            val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
-            val dateColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
+    val imageCollection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+    } else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+    val videoCollection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+    } else MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+
+    fun read(collection: Uri, video: Boolean) {
+        val projection = arrayOf(
+            MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.DATE_ADDED,
+            MediaStore.MediaColumns.DATE_MODIFIED,
+            MediaStore.MediaColumns.BUCKET_DISPLAY_NAME,
+            MediaStore.MediaColumns.DURATION
+        )
+        runCatching {
+            resolver.query(collection, projection, null, null, MediaStore.MediaColumns.DATE_ADDED + " DESC")
+        }.getOrNull()?.use { cursor ->
+            val idColumn = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
+            val nameColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+            val dateAddedColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_ADDED)
+            val dateModifiedColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
+            val albumColumn = cursor.getColumnIndex(MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
+            val durationColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DURATION)
             while (cursor.moveToNext()) {
+                if (idColumn < 0) continue
                 val id = cursor.getLong(idColumn)
-                result.add(GalleryEntry(android.content.ContentUris.withAppendedId(uri, id), cursor.getString(nameColumn) ?: "Media", video, cursor.getLong(dateColumn)))
+                val name = if (nameColumn >= 0) cursor.getString(nameColumn) ?: "Media" else "Media"
+                val added = if (dateAddedColumn >= 0) cursor.getLong(dateAddedColumn) else 0L
+                val modified = if (dateModifiedColumn >= 0) cursor.getLong(dateModifiedColumn) else 0L
+                val album = if (albumColumn >= 0) cursor.getString(albumColumn) ?: "Other" else "Other"
+                val duration = if (video && durationColumn >= 0) cursor.getLong(durationColumn) else 0L
+                result.add(
+                    GalleryEntry(
+                        android.content.ContentUris.withAppendedId(collection, id),
+                        name,
+                        video,
+                        maxOf(added, modified),
+                        album,
+                        duration
+                    )
+                )
             }
         }
     }
-    read(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, false)
-    read(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true)
-    return result.sortedByDescending { it.date }
+
+    read(imageCollection, false)
+    read(videoCollection, true)
+    return result.distinctBy { it.uri }.sortedByDescending { it.date }
 }
