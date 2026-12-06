@@ -144,7 +144,7 @@ fn parse_start_tag(raw: &str) -> Result<ParsedStartTag, TokenizeError> {
     let trailing_slash = raw.ends_with('/')
         && (raw.len() == 1
             || raw.as_bytes()[raw.len() - 2].is_ascii_whitespace()
-            || matches!(raw.as_bytes()[raw.len() - 2], b'\\'' | b'"')
+            || matches!(raw.as_bytes()[raw.len() - 2], 39 | 34)
             || !raw[..raw.len() - 1].contains(char::is_whitespace));
     let (raw, self_closing) = if trailing_slash {
         (&raw[..raw.len() - 1], true)
