@@ -127,7 +127,7 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
                 }
                 IconButton(onClick = { showCreate = true }) { Icon(Icons.Rounded.Add, "Add task", tint = PlannerSilver) }
             }
-            Surface(Modifier.fillMaxWidth(), color = Color(0x2BFFFFFF), shape = RoundedCornerShape(24.dp), border = BorderStroke(1.dp, Color(0x35FFFFFF))) {
+            LuoGlassPanel(Modifier.fillMaxWidth(), radius = 24.dp) {
                 Column(Modifier.padding(18.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -153,7 +153,7 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
             }
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
                 items(filtered, key = { it.id }) { task ->
-                    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = Color(0x45FFFFFF), border = BorderStroke(1.dp, Color(0x45FFFFFF))) {
+                    LuoGlassPanel(Modifier.fillMaxWidth(), radius = 18.dp, subtle = true) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = task.done, onCheckedChange = { checked ->
                                 scope.launch { withContext(Dispatchers.IO) { store.save(task.copy(done = checked)) }; refresh++ }
@@ -232,7 +232,7 @@ private fun CalendarMonthCard(
     selectedDay: Long, tasks: List<LuoTask>, onSelectDay: (Long) -> Unit, onMonthChange: (Int) -> Unit
 ) {
     val daysWithTasks = tasks.map { dayStart(it.due) }.toSet()
-    Surface(Modifier.fillMaxWidth(), color = Color(0x2BFFFFFF), shape = RoundedCornerShape(21.dp), border = BorderStroke(1.dp, Color(0x45FFFFFF))) {
+    LuoGlassPanel(Modifier.fillMaxWidth(), radius = 21.dp) {
         Column(Modifier.padding(horizontal = 13.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("CALENDAR", color = PlannerMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)

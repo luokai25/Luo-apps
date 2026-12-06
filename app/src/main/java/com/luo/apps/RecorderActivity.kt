@@ -211,7 +211,7 @@ private fun LuoRecorderScreen(recording: Boolean, elapsed: Long, recordings: Lis
                     Text("Capture ideas. Keep every detail.", color = RecorderMuted, fontSize = 11.sp)
                 }
             }
-            Surface(Modifier.fillMaxWidth(), color = Color(0x2BFFFFFF), shape = RoundedCornerShape(28.dp), border = BorderStroke(1.dp, Color(0x35FFFFFF))) {
+            LuoGlassPanel(Modifier.fillMaxWidth(), radius = 28.dp) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 30.dp, horizontal = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.size(184.dp).background(if (recording) Color(0x33FF5A64) else Color(0x1CFFFFFF), CircleShape), contentAlignment = Alignment.Center) {
                         Box(Modifier.size(142.dp).background(if (recording) Color(0x22FF5A64) else Color(0x14FFFFFF), CircleShape), contentAlignment = Alignment.Center) {
@@ -235,7 +235,7 @@ private fun LuoRecorderScreen(recording: Boolean, elapsed: Long, recordings: Lis
             }
             LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
                 items(recordings, key = { it.uri.toString() }) { item ->
-                    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(17.dp), color = Color(0x45FFFFFF), border = BorderStroke(1.dp, Color(0x45FFFFFF))) {
+                    LuoGlassPanel(Modifier.fillMaxWidth(), radius = 17.dp, subtle = true) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = { onPlay(item) }) { Icon(if (playing == item.uri) Icons.Rounded.PauseCircle else Icons.Rounded.PlayCircle, "Play", tint = RecorderText, modifier = Modifier.size(30.dp)) }
                             Column(Modifier.weight(1f).padding(start = 5.dp)) {

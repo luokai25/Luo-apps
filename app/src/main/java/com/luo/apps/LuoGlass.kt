@@ -34,21 +34,42 @@ fun LuoGlassPanel(
     content: @Composable BoxScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(radius)
-    Box(
-        modifier.shadowGlass().clip(shape)
-            .background(Brush.linearGradient(if (subtle) listOf(Color(0x27FFFFFF), Color(0x0DFFFFFF), Color(0x1A91B8E8)) else listOf(Color(0x3BFFFFFF), Color(0x18FFFFFF), Color(0x105B86B7))))
-            .border(1.dp, Brush.linearGradient(listOf(Color(0x77FFFFFF), Color(0x1FFFFFFF), Color(0x44B7D8FF))), shape)
-            .then(modifier)
+    Surface(
+        modifier = modifier,
+        shape = shape,
+        color = Color.Transparent,
+        tonalElevation = 0.dp,
+        shadowElevation = if (subtle) 5.dp else 11.dp,
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            Brush.linearGradient(listOf(Color(0x88FFFFFF), Color(0x20FFFFFF), Color(0x55B7D8FF)))
+        )
     ) {
-        Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0x14FFFFFF), Color.Transparent, Color(0x0D7FB6E8)))))
-        content()
+        Box(
+            Modifier.fillMaxWidth().clip(shape).background(
+                Brush.linearGradient(
+                    if (subtle) listOf(Color(0x35FFFFFF), Color(0x12FFFFFF), Color(0x2291B8E8))
+                    else listOf(Color(0x42FFFFFF), Color(0x1BFFFFFF), Color(0x185B86B7))
+                )
+            )
+        ) {
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0x18FFFFFF), Color.Transparent, Color(0x107FB6E8)))))
+            content()
+        }
     }
 }
 
-private fun Modifier.shadowGlass(): Modifier = this
 @Composable
 fun LuoGlassIconButton(onClick: () -> Unit, icon: @Composable () -> Unit) {
-    Surface(onClick = onClick, shape = CircleShape, color = Color(0x26FFFFFF), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x55FFFFFF)), tonalElevation = 0.dp, shadowElevation = 8.dp, modifier = Modifier.size(42.dp)) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = Color(0x26FFFFFF),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x55FFFFFF)),
+        tonalElevation = 0.dp,
+        shadowElevation = 8.dp,
+        modifier = Modifier.size(42.dp)
+    ) {
         Box(contentAlignment = Alignment.Center) { icon() }
     }
 }

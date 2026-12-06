@@ -11,6 +11,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
@@ -103,6 +104,7 @@ private fun LuoNetworkScreen(onBack: () -> Unit, snapshot: () -> DeviceSnapshot)
     var data by remember { mutableStateOf(runCatching(snapshot).getOrDefault(DeviceSnapshot())) }
     var previousRx by remember { mutableLongStateOf(data.down) }
     var previousTx by remember { mutableLongStateOf(data.up) }
+    var previousSampleAt by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var downSpeed by remember { mutableLongStateOf(0L) }
     var upSpeed by remember { mutableLongStateOf(0L) }
     var refreshing by remember { mutableStateOf(false) }
@@ -111,10 +113,13 @@ private fun LuoNetworkScreen(onBack: () -> Unit, snapshot: () -> DeviceSnapshot)
     fun refresh() {
         refreshing = true
         val next = runCatching(snapshot).getOrDefault(DeviceSnapshot())
-        downSpeed = if (previousRx >= 0 && next.down >= previousRx) next.down - previousRx else 0
-        upSpeed = if (previousTx >= 0 && next.up >= previousTx) next.up - previousTx else 0
+        val now = SystemClock.elapsedRealtime()
+        val elapsed = (now - previousSampleAt).coerceAtLeast(1L)
+        downSpeed = if (previousRx >= 0 && next.down >= previousRx) ((next.down - previousRx) * 1000L / elapsed) else 0
+        upSpeed = if (previousTx >= 0 && next.up >= previousTx) ((next.up - previousTx) * 1000L / elapsed) else 0
         previousRx = next.down
         previousTx = next.up
+        previousSampleAt = now
         data = next
         lastUpdated = "Updated just now"
         refreshing = false

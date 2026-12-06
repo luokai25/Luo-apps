@@ -433,8 +433,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                 }
             }
 
-            Surface(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp), shape = RoundedCornerShape(24.dp),
-                color = Color(0xCC171B22), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x33FFFFFF))) {
+            LuoGlassPanel(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp), radius = 24.dp) {
                 Column(Modifier.padding(horizontal = 15.dp, vertical = 13.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(Color(0xFF667C96), Color(0xFF1B2532)))), contentAlignment = Alignment.Center) {
