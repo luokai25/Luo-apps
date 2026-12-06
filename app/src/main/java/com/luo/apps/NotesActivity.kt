@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -259,10 +260,11 @@ private fun xmlEscape(value: String): String = value
     .replace("\\"", "&quot;").replace("'", "&apos;")
 
 private fun writeNoteDocx(output: OutputStream, note: LuoNote) {
-    val paragraphs = noteExportText(note).joinToString("") { line ->
-        val text = if (line.isEmpty()) "" else xmlEscape(line)
-        "<w:p><w:r><w:t xml:space=\"preserve\">$text</w:t></w:r></w:p>"
-    }
+    val paragraphs = noteExportText(note).flatMap { it.split("\\n") }.mapIndexed { index, line ->
+        val text = xmlEscape(line)
+        val runProperties = if (index == 0) "<w:rPr><w:b/><w:sz w:val=\"32\"/></w:rPr>" else ""
+        "<w:p><w:r>$runProperties<w:t xml:space=\"preserve\">$text</w:t></w:r></w:p>"
+    }.joinToString("")
     ZipOutputStream(output).use { zip ->
         fun entry(name: String, content: String) {
             zip.putNextEntry(ZipEntry(name))
