@@ -114,6 +114,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                 }
                 AudioManager.AUDIOFOCUS_LOSS -> {
                     resumeAfterFocusGain = false
+                    audioFocusRequest = null
                     runCatching { player?.pause() }
                     playing = false
                 }
@@ -121,13 +122,15 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
         }
     }
     fun requestAudioFocus(): Boolean {
+        if (audioFocusRequest != null) return true
         val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             .setAcceptsDelayedFocusGain(false)
             .setOnAudioFocusChangeListener(focusListener, Handler(Looper.getMainLooper()))
             .build()
-        audioFocusRequest = request
-        return audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        val granted = audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        audioFocusRequest = if (granted) request else null
+        return granted
     }
     fun abandonAudioFocus() {
         audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
@@ -217,6 +220,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                         savedPositionMs = 0
                         lastPersistedPositionMs = 0
                         musicPrefs.edit().putInt("last_position_ms", 0).apply()
+                        abandonAudioFocus()
                     }
                 }
             }
