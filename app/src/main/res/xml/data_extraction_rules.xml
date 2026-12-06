@@ -2,6 +2,8 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="updates/" />
+        <exclude domain="sharedpref" path="luo_vault_index.xml" />
+        <exclude domain="sharedpref" path="luo_app_lock.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="updates/" />
