@@ -145,7 +145,7 @@ pub fn parse_fragment(input: &str) -> Result<Node, ParseError> {
         }
     }
 
-    while stack.len() > 1 {
+    if stack.len() > 1 {
         let node = stack.pop().expect("non-root element was checked");
         let tag = match &node {
             Node::Element { tag, .. } => tag.clone(),
