@@ -73,7 +73,12 @@ class VaultActivity : ComponentActivity() {
         cacheDir.listFiles()?.filter { it.name.startsWith("vault-verified-") }?.forEach { runCatching { it.delete() } }
         File(cacheDir, "vault-share").listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 60 * 60 * 1000L }?.forEach { runCatching { it.delete() } }
         val vaultPrefs = getSharedPreferences("luo_vault_index", MODE_PRIVATE)
-        val indexedIds = loadVaultIndex(vaultPrefs).map { it.id }.toSet()
+        val indexedEntries = loadVaultIndex(vaultPrefs)
+        val indexedIds = indexedEntries.map { it.id }.toSet()
+        val indexedNames = indexedEntries.map { it.name }.toSet()
+        cacheDir.listFiles()?.filter { it.isFile && it.name.startsWith("luo-private-capture-") }?.forEach { pending ->
+            if (pending.name.removePrefix("luo-private-capture-") in indexedNames) pending.delete()
+        }
         vaultDir(this).listFiles()?.filter { it.name.endsWith(".deleting") }?.forEach { tombstone ->
             val id = tombstone.name.removeSuffix(".deleting")
             val original = File(vaultDir(this), "$id.lvault")
