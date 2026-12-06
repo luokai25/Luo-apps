@@ -68,6 +68,7 @@ private fun LuoVaultScreen(
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("Files are encrypted on this device.") }
     var pendingExport by remember { mutableStateOf<VaultEntry?>(null) }
+    var retryPrivateFilePath by remember { mutableStateOf<String?>(null) }
 
     fun startImport(uris: List<Uri>, textTitle: String? = null, textBody: String? = null, privateFilePath: String? = null) {
         if (busy || (uris.isEmpty() && textTitle == null && privateFilePath == null)) return
@@ -76,6 +77,7 @@ private fun LuoVaultScreen(
             entries = merged
             busy = false
             message = "Secured ${importedCount} item(s); ${failed} failed."
+            retryPrivateFilePath = if (failed > 0) privateFilePath else null
         }
     }
 
@@ -163,6 +165,13 @@ private fun LuoVaultScreen(
                 }
             }
             Text(message, color = VaultMuted, fontSize = 10.sp, modifier = Modifier.padding(vertical = 10.dp))
+            retryPrivateFilePath?.let { retryPath ->
+                OutlinedButton(onClick = { startImport(emptyList(), privateFilePath = retryPath) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Rounded.Refresh, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Retry securing private capture")
+                }
+            }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = VaultText)
         }
     }
