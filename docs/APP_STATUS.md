@@ -225,3 +225,14 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - Password metadata index is excluded from cloud backup and device transfer; encrypted records live under no-backup app-private storage.
 - Clipboard clearing is best-effort because Android and keyboard/clipboard providers can vary. Never treat it as a guaranteed remote wipe.
 - Device-bound key loss still makes credentials unrecoverable; portable recovery remains a required next security milestone.
+
+
+### Luo Vault — password manager and secure sharing
+
+- Password Vault is integrated inside Luo Vault (not another launcher icon). Service title metadata is indexed locally; usernames, passwords, website URLs and private notes are stored in authenticated AES-256-GCM encrypted records.
+- Credential records can be added, opened, edited and permanently deleted. Password reveal is opt-in in the detail view.
+- Username/password clipboard copies are cleared after 30 seconds when the copied value is still the current clipboard item. This is best-effort; Android and other apps can retain clipboard content.
+- Password manager and Vault activities set FLAG_SECURE. Password metadata is excluded from Android backup and device transfer; encrypted record files are in no-backup app-private storage.
+- Secure file sharing decrypts to an app-private temporary cache file only after GCM authentication succeeds, shares it with a read-granted FileProvider URI, and schedules local cleanup after 15 minutes. Recipients can still copy or retain the shared content; this is not end-to-end encrypted messaging or a remote wipe.
+- Temporary shared plaintext is cleaned on next Vault start when older than one hour if the scheduled cleanup did not run.
+- Portable recovery is still not implemented. The Android Keystore key is device-bound; key loss can make the encrypted file and password stores unrecoverable.
