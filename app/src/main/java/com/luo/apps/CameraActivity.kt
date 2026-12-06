@@ -60,7 +60,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
-import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import java.io.File
 
@@ -122,7 +121,7 @@ class CameraActivity : ComponentActivity() {
 private fun LuoCameraScreen(onClose: () -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
-    val executor = remember { Executors.newSingleThreadExecutor() }
+    val executor = remember(context) { ContextCompat.getMainExecutor(context) }
     // Ignore delayed CameraX provider callbacks from an older camera/permission request.
     val bindGeneration = remember { AtomicInteger(0) }
     var permitted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
@@ -186,7 +185,6 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
             owner.lifecycle.removeObserver(observer)
             bindGeneration.incrementAndGet()
             recording?.stop()
-            executor.shutdown()
         }
     }
 
