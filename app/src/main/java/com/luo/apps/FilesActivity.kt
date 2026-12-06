@@ -50,6 +50,7 @@ import kotlinx.coroutines.withContext
 import java.text.DecimalFormat
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import java.util.zip.ZipInputStream
 
 private val FilesBg = Color(0xFF090B10)
 private val FilesSilver = Color(0xFFE9EDF4)
@@ -194,6 +195,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
         val image = extension in imageExtensions || mime.startsWith("image/")
         val textFile = extension in textExtensions || mime.startsWith("text/")
         val officeFile = extension in setOf("docx", "pptx", "xlsx")
+        val archiveFile = extension == "zip"
         val videoFile = extension in videoExtensions || mime.startsWith("video/")
         val audioFile = extension in audioExtensions || mime.startsWith("audio/")
         externalOpenAvailable = false
@@ -212,6 +214,15 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                 pdfPreview = result
                 previewLoading = false
                 if (result == null) previewText = "Luo Files couldn't render this PDF. The file may be encrypted, damaged, or unsupported."
+            }
+        } else if (archiveFile) {
+            pdfPreview = null
+            previewTarget = row.file
+            previewText = null
+            previewLoading = true
+            scope.launch {
+                previewText = withContext(Dispatchers.IO) { listZipEntries(context, row.file) }
+                previewLoading = false
             }
         } else if (officeFile) {
             pdfPreview = null
@@ -410,6 +421,11 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
             },
             confirmButton = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (target.name?.substringAfterLast('.', "")?.equals("zip", true) == true) TextButton(onClick = {
+                        val destination = currentFolder
+                        if (destination != null) work { extractZipSafely(context, target, destination) }
+                        previewTarget = null; previewText = null
+                    }) { Text("Extract here") }
                     if (externalOpenAvailable) TextButton(onClick = { launchExternalFile(context, target) }) { Text("Open with another app") }
                     TextButton(onClick = { audioPlayer?.release(); audioPlayer = null; audioPlaying = false; previewTarget = null; previewText = null; pdfPreview = null; externalOpenAvailable = false }) { Text("Close") }
                 }
@@ -438,6 +454,74 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     renameTarget?.let { target -> AlertDialog(onDismissRequest = { renameTarget = null }, title = { Text("Rename item") }, text = { OutlinedTextField(renameValue, { renameValue = it }, singleLine = true) }, confirmButton = {
         TextButton(onClick = { val name = renameValue.trim(); if (name.isNotEmpty()) work { if (!target.renameTo(name)) error("Rename isn't supported by this provider") }; renameTarget = null }) { Text("Rename") }
     }, dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Cancel") } }) }
+}
+
+private fun listZipEntries(context: android.content.Context, file: DocumentFile): String {
+    return runCatching {
+        val input = if (file.uri.scheme == "file") File(file.uri.path!!).inputStream() else context.contentResolver.openInputStream(file.uri) ?: error("Cannot read archive")
+        input.use { source -> ZipInputStream(source).use { zip ->
+            val result = StringBuilder("Archive contents\n\n")
+            var count = 0
+            var entry = zip.nextEntry
+            while (entry != null && count < 300) {
+                result.append(if (entry.isDirectory) "[Folder] " else "[File] ").append(entry.name.take(240)).append("\n")
+                count++
+                zip.closeEntry()
+                entry = zip.nextEntry
+            }
+            if (entry != null) result.append("\n[Showing first 300 entries]")
+            if (count == 0) "This archive is empty." else result.toString()
+        } }
+    }.getOrElse { "Unable to read ZIP archive: " + (it.localizedMessage ?: "invalid archive") }
+}
+
+private fun extractZipSafely(context: android.content.Context, archive: DocumentFile, destination: DocumentFile) {
+    val input = if (archive.uri.scheme == "file") File(archive.uri.path!!).inputStream() else context.contentResolver.openInputStream(archive.uri) ?: error("Cannot read archive")
+    var totalBytes = 0L
+    var entries = 0
+    input.use { source -> ZipInputStream(source).use { zip ->
+        var entry = zip.nextEntry
+        while (entry != null) {
+            entries++
+            require(entries <= 2000) { "Archive contains too many entries" }
+            val raw = entry.name.replace('\\', '/')
+            val parts = raw.split('/').filter { it.isNotBlank() && it != "." }
+            require(!raw.startsWith("/") && parts.none { it == ".." } && !raw.contains(":")) { "Unsafe archive path rejected" }
+            if (parts.isNotEmpty()) {
+                var parent = destination
+                parts.dropLast(1).forEach { segment ->
+                    parent = parent.findFile(segment)?.takeIf { it.isDirectory } ?: parent.createDirectory(segment)
+                        ?: error("Cannot create folder: " + segment)
+                }
+                val name = parts.last()
+                if (entry.isDirectory) {
+                    if (parent.findFile(name) == null) parent.createDirectory(name) ?: error("Cannot create folder")
+                } else {
+                    val target = parent.createFile("application/octet-stream", name) ?: error("Cannot create file: " + name)
+                    try {
+                        val output = context.contentResolver.openOutputStream(target.uri) ?: error("Cannot write file: " + name)
+                        output.use { out ->
+                            val buffer = ByteArray(8192)
+                            var written = 0L
+                            while (true) {
+                                val read = zip.read(buffer)
+                                if (read < 0) break
+                                written += read
+                                totalBytes += read
+                                require(written <= 100L * 1024 * 1024 && totalBytes <= 500L * 1024 * 1024) { "Archive extraction size limit reached" }
+                                out.write(buffer, 0, read)
+                            }
+                        }
+                    } catch (error: Throwable) {
+                        target.delete()
+                        throw error
+                    }
+                }
+            }
+            zip.closeEntry()
+            entry = zip.nextEntry
+        }
+    } }
 }
 
 private fun resolveCurrentFolder(context: android.content.Context, rootUri: Uri?, currentUri: Uri?): DocumentFile? {
