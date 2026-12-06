@@ -2,6 +2,7 @@ package com.luo.apps
 
 import android.Manifest
 import android.content.ContentValues
+import android.content.Context
 import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -67,6 +68,37 @@ private val CamBg = Color(0xFF080A0E)
 private val CamText = Color(0xFFF0F3F8)
 private val CamMuted = Color(0xFFADB6C3)
 
+private const val CAMERA_PRIVATE_PREFS = "camera_private_captures"
+private const val PENDING_PRIVATE_PHOTO = "pending_private_photo"
+private const val PENDING_PRIVATE_VIDEO = "pending_private_video"
+
+private fun privateCaptureDirectory(context: Context): File {
+    val directory = File(context.filesDir, "private-captures")
+    check(directory.isDirectory || directory.mkdirs()) { "Private capture storage is unavailable." }
+    return directory
+}
+
+private fun createPrivateCaptureFile(context: Context, prefix: String, suffix: String): File =
+    File.createTempFile(prefix, suffix, privateCaptureDirectory(context))
+
+private fun savePendingPrivateCapture(context: Context, key: String, file: File) {
+    context.getSharedPreferences(CAMERA_PRIVATE_PREFS, Context.MODE_PRIVATE)
+        .edit().putString(key, file.absolutePath).apply()
+}
+
+private fun restorePendingPrivateCapture(context: Context, key: String): File? {
+    val prefs = context.getSharedPreferences(CAMERA_PRIVATE_PREFS, Context.MODE_PRIVATE)
+    val directory = runCatching { privateCaptureDirectory(context).canonicalFile }.getOrNull()
+    val file = prefs.getString(key, null)?.let { runCatching { File(it).canonicalFile }.getOrNull() }
+        ?.takeIf { it.isFile && directory != null && it.parentFile == directory }
+    if (file == null) prefs.edit().remove(key).apply()
+    return file
+}
+
+private fun clearPendingPrivateCapture(context: Context, key: String) {
+    context.getSharedPreferences(CAMERA_PRIVATE_PREFS, Context.MODE_PRIVATE).edit().remove(key).apply()
+}
+
 class CameraActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -117,8 +149,8 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     var lastPhotoUri by remember { mutableStateOf<Uri?>(null) }
     var privatePhotoCapture by remember { mutableStateOf(false) }
     var privateVideoCapture by remember { mutableStateOf(false) }
-    var pendingPrivatePhotoFile by remember { mutableStateOf<File?>(null) }
-    var pendingPrivateVideoFile by remember { mutableStateOf<File?>(null) }
+    var pendingPrivatePhotoFile by remember(context) { mutableStateOf(restorePendingPrivateCapture(context, PENDING_PRIVATE_PHOTO)) }
+    var pendingPrivateVideoFile by remember(context) { mutableStateOf(restorePendingPrivateCapture(context, PENDING_PRIVATE_VIDEO)) }
     var lastVideoUri by remember { mutableStateOf<Uri?>(null) }
     var showPhotoReview by remember { mutableStateOf(false) }
     var focusPoint by remember { mutableStateOf<Offset?>(null) }
@@ -130,6 +162,8 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                     permitted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
                     audioGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                     audioPermissionAsked = audioGranted
+                    pendingPrivatePhotoFile = restorePendingPrivateCapture(context, PENDING_PRIVATE_PHOTO)
+                    pendingPrivateVideoFile = restorePendingPrivateCapture(context, PENDING_PRIVATE_VIDEO)
                 }
                 Lifecycle.Event.ON_STOP -> {
                     countdown = 0
@@ -244,7 +278,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
         status = if (privatePhotoCapture) "CAPTURING PRIVATELY" else "CAPTURING"
         if (privatePhotoCapture) {
             val privateFile = try {
-                File.createTempFile("luo-private-capture-", ".jpg", context.cacheDir)
+                createPrivateCaptureFile(context, "luo-private-capture-", ".jpg")
             } catch (_: Exception) {
                 busy = false
                 status = "PRIVATE STORAGE UNAVAILABLE"
@@ -255,10 +289,11 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                 override fun onImageSaved(result: ImageCapture.OutputFileResults) {
                     ContextCompat.getMainExecutor(context).execute {
                         busy = false
+                        savePendingPrivateCapture(context, PENDING_PRIVATE_PHOTO, privateFile)
                         if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                             val opened = runCatching { VaultIntents.openPrivateFile(context, privateFile) }.isSuccess
                             if (opened) {
-                                status = "PRIVATE PHOTO · SENT TO VAULT"
+                                status = "PRIVATE PHOTO · OPENED IN VAULT"
                             } else {
                                 pendingPrivatePhotoFile = privateFile
                                 status = "PRIVATE PHOTO READY · TAP LOCK TO SECURE"
@@ -339,7 +374,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
         val useVideo = videoCapture ?: return
         val privateFile = if (privateVideoCapture) {
             try {
-                File.createTempFile("luo-private-capture-video-", ".mp4", context.cacheDir)
+                createPrivateCaptureFile(context, "luo-private-capture-video-", ".mp4")
             } catch (_: Exception) {
                 status = "PRIVATE STORAGE UNAVAILABLE"
                 return
@@ -373,13 +408,19 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         if (event.hasError()) {
                             privateFile.delete()
                             status = "PRIVATE VIDEO FAILED · TRY AGAIN"
-                        } else if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                            status = "PRIVATE VIDEO · ENCRYPTING IN VAULT"
-                            VaultIntents.openPrivateFile(context, privateFile)
-                            pendingPrivateVideoFile = null
                         } else {
-                            pendingPrivateVideoFile = privateFile
-                            status = "PRIVATE VIDEO READY · TAP LOCK TO SECURE"
+                            savePendingPrivateCapture(context, PENDING_PRIVATE_VIDEO, privateFile)
+                            if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                status = "PRIVATE VIDEO · OPENING VAULT"
+                                runCatching { VaultIntents.openPrivateFile(context, privateFile) }
+                                    .onFailure {
+                                        pendingPrivateVideoFile = privateFile
+                                        status = "PRIVATE VIDEO READY · TAP LOCK TO SECURE"
+                                    }
+                            } else {
+                                pendingPrivateVideoFile = privateFile
+                                status = "PRIVATE VIDEO READY · TAP LOCK TO SECURE"
+                            }
                         }
                     } else {
                         var savedSuccessfully = !event.hasError() && savedUri != Uri.EMPTY
@@ -679,6 +720,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                             CamControl(Icons.Rounded.Lock, "Encrypt private photo in Luo Vault") {
                                 runCatching { VaultIntents.openPrivateFile(context, privatePhoto) }
                                     .onSuccess {
+                                        clearPendingPrivateCapture(context, PENDING_PRIVATE_PHOTO)
                                         pendingPrivatePhotoFile = null
                                         status = "PRIVATE PHOTO SENT TO VAULT"
                                     }
@@ -689,6 +731,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                             CamControl(Icons.Rounded.Lock, "Encrypt private video in Luo Vault") {
                                 runCatching { VaultIntents.openPrivateFile(context, privateVideo) }
                                     .onSuccess {
+                                        clearPendingPrivateCapture(context, PENDING_PRIVATE_VIDEO)
                                         pendingPrivateVideoFile = null
                                         status = "PRIVATE VIDEO SENT TO VAULT"
                                     }
