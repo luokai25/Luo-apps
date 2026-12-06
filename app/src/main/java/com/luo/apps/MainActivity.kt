@@ -6,12 +6,17 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -25,17 +30,23 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 private val Ink = Color(0xFF08090C)
 private val Silver = Color(0xFFE8EDF5)
-private val Glass = Color(0x24FFFFFF)
-private val Line = Color(0x38FFFFFF)
 
 private enum class LuoApp(val title: String, val icon: ImageVector) {
     Gallery("Luo Gallery", Icons.Rounded.PhotoLibrary),
@@ -114,68 +125,129 @@ private fun LuoTheme(content: @Composable () -> Unit) {
     )
 }
 
+/**
+ * Kinetic, watch-inspired app field.
+ *
+ * The launcher deliberately contains no labels, title, page indicators or controls.
+ * Drag rotates the app constellation, vertical drag changes its viewing tilt, and
+ * pinch gestures change the orbit radius. The layout is generated from the app list,
+ * so adding apps does not require hand-positioning another row of buttons.
+ */
 @Composable
 private fun LuoHome(onOpen: (LuoApp) -> Unit) {
-    val intro = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        intro.animateTo(1f, tween(1100, easing = FastOutSlowInEasing))
-    }
+    var rotation by remember { mutableFloatStateOf(-90f) }
+    var tilt by remember { mutableFloatStateOf(0f) }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    val animatedRotation by animateFloatAsState(rotation, tween(180, easing = FastOutSlowInEasing), label = "orbitRotation")
+    val animatedTilt by animateFloatAsState(tilt, tween(220), label = "orbitTilt")
+    val animatedZoom by animateFloatAsState(zoom, tween(180), label = "orbitZoom")
+    val pulse = rememberInfiniteTransition(label = "launcherPulse")
+    val ambient by pulse.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.04f,
+        animationSpec = infiniteRepeatable(tween(2600), RepeatMode.Reverse),
+        label = "ambientPulse"
+    )
 
-    Box(
-        Modifier.fillMaxSize().background(
-            Brush.linearGradient(listOf(Color(0xFF202630), Ink, Color(0xFF0B0D11)))
-        ),
+    BoxWithConstraints(
+        Modifier.fillMaxSize()
+            .background(Brush.linearGradient(listOf(Color(0xFF202A38), Ink, Color(0xFF08090C))))
+            .pointerInput(Unit) {
+                detectTransformGestures { _, pan, zoomChange, _ ->
+                    rotation = (rotation + pan.x * 0.62f) % 360f
+                    tilt = (tilt + pan.y * 0.075f).coerceIn(-24f, 24f)
+                    zoom = (zoom * zoomChange).coerceIn(0.72f, 1.42f)
+                }
+            },
         contentAlignment = Alignment.Center
     ) {
+        val density = LocalDensity.current
+        val haptics = LocalHapticFeedback.current
+        val minSide = min(maxWidth.value, maxHeight.value)
+        val radiusX = with(density) { (minSide * 0.31f).dp.toPx() }
+        val radiusY = with(density) { (minSide * 0.255f).dp.toPx() }
+        val orbSize = (minSide * 0.205f).coerceIn(66f, 88f).dp
+        val apps = LuoApp.entries
+        val orbitScale = animatedZoom * ambient
+
+        // Soft orbital halo: decorative only, never competes with the app icons.
         Box(
-            Modifier.size(300.dp).blur(90.dp)
-                .background(Color(0x227F91A8), CircleShape)
+            Modifier.size((minSide * 0.78f).dp)
+                .graphicsLayer {
+                    scaleX = orbitScale
+                    scaleY = orbitScale
+                    rotationZ = animatedRotation * -0.16f
+                    rotationX = animatedTilt * 0.45f
+                    alpha = 0.34f
+                }
+                .background(
+                    Brush.radialGradient(listOf(Color(0x226F91B7), Color(0x087F91A8), Color.Transparent)),
+                    CircleShape
+                )
         )
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(30.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                LuoApp.entries.take(3).forEach { app ->
-                    Box(Modifier.scale(0.82f + intro.value * 0.18f)) {
-                        AppOrb(app, 78.dp) { onOpen(app) }
-                    }
+        Box(
+            Modifier.size((minSide * 0.60f).dp)
+                .graphicsLayer {
+                    rotationZ = animatedRotation * 0.18f
+                    rotationX = animatedTilt
+                    alpha = 0.20f
                 }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(0.70f),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                LuoApp.entries.drop(3).forEach { app ->
-                    Box(Modifier.scale(0.82f + intro.value * 0.18f)) {
-                        AppOrb(app, 78.dp) { onOpen(app) }
-                    }
+                .background(Color.Transparent, CircleShape)
+        )
+
+        apps.forEachIndexed { index, app ->
+            val angle = Math.toRadians((animatedRotation + index * (360.0 / apps.size)))
+            val depth = ((sin(angle).toFloat() + 1f) / 2f)
+            val scale = (0.84f + depth * 0.20f) * orbitScale
+            val x = cos(angle).toFloat() * radiusX * animatedZoom
+            val y = sin(angle).toFloat() * radiusY * animatedZoom
+            val elevationAlpha = 0.78f + depth * 0.22f
+
+            AppOrb(
+                app = app,
+                size = orbSize,
+                modifier = Modifier
+                    .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = elevationAlpha
+                        rotationX = animatedTilt * -0.35f
+                        cameraDistance = 28f * density.density
+                    },
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onOpen(app)
                 }
-            }
+            )
         }
     }
 }
 
 @Composable
-private fun AppOrb(app: LuoApp, size: Dp, onClick: () -> Unit) {
+private fun AppOrb(
+    app: LuoApp,
+    size: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
     Surface(
-        modifier = Modifier.size(size).clickable(onClick = onClick),
+        modifier = modifier.size(size).clickable(onClick = onClick),
         shape = CircleShape,
-        color = Color(0x2EFFFFFF),
-        border = BorderStroke(1.dp, Color(0x66FFFFFF)),
-        shadowElevation = 18.dp
+        color = Color(0x32FFFFFF),
+        border = BorderStroke(1.dp, Color(0x70FFFFFF)),
+        shadowElevation = 22.dp
     ) {
         Box(
-            Modifier.background(Brush.linearGradient(listOf(Color(0x55FFFFFF), Color(0x08000000)))),
+            Modifier.background(Brush.linearGradient(listOf(Color(0x66FFFFFF), Color(0x10000000)))),
             contentAlignment = Alignment.Center
         ) {
-            Icon(app.icon, contentDescription = app.title, tint = Silver, modifier = Modifier.size(size * 0.37f))
+            Icon(
+                app.icon,
+                contentDescription = app.title,
+                tint = Silver,
+                modifier = Modifier.size(size * 0.40f)
+            )
         }
     }
 }
