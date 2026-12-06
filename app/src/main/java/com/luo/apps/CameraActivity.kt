@@ -237,7 +237,13 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
         busy = true
         status = if (privatePhotoCapture) "CAPTURING PRIVATELY" else "CAPTURING"
         if (privatePhotoCapture) {
-            val privateFile = File.createTempFile("luo-private-capture-", ".jpg", context.cacheDir)
+            val privateFile = try {
+                File.createTempFile("luo-private-capture-", ".jpg", context.cacheDir)
+            } catch (_: Exception) {
+                busy = false
+                status = "PRIVATE STORAGE UNAVAILABLE"
+                return
+            }
             val privateOutput = ImageCapture.OutputFileOptions.Builder(privateFile).build()
             useCapture.takePicture(privateOutput, executor, object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(result: ImageCapture.OutputFileResults) {
@@ -305,7 +311,12 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     fun startVideoRecording() {
         val useVideo = videoCapture ?: return
         val privateFile = if (privateVideoCapture) {
-            File.createTempFile("luo-private-capture-video-", ".mp4", context.cacheDir)
+            try {
+                File.createTempFile("luo-private-capture-video-", ".mp4", context.cacheDir)
+            } catch (_: Exception) {
+                status = "PRIVATE STORAGE UNAVAILABLE"
+                return
+            }
         } else null
         val output: OutputOptions = if (privateFile != null) {
             FileOutputOptions.Builder(privateFile).build()
