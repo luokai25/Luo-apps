@@ -20,6 +20,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,6 +44,10 @@ import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 private val GalleryBg = Color(0xFF090B10)
 private val GallerySilver = Color(0xFFE9EDF4)
@@ -110,6 +115,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
         val searchMatches = searchText.isBlank() || item.name.contains(searchText, ignoreCase = true) || item.album.contains(searchText, ignoreCase = true)
         typeMatches && albumMatches && searchMatches
     }
+    val timeline = visible.groupBy { galleryDateLabel(it.date) }
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF242D3A), GalleryBg, Color(0xFF08090C))))) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 18.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -176,10 +182,16 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
                 }
             } else {
                 LazyVerticalGrid(columns = GridCells.Fixed(3), contentPadding = PaddingValues(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    items(visible, key = { it.uri.toString() }) { item ->
-                        Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(13.dp)).background(Color(0xFF171B22)).clickable { selected = item }) {
-                            AsyncImage(model = item.uri, contentDescription = item.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                            if (item.video) Icon(Icons.Rounded.PlayCircle, null, tint = Color.White, modifier = Modifier.align(Alignment.BottomEnd).padding(7.dp).size(22.dp))
+                    timeline.forEach { (day, dayItems) ->
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Text(day, color = GallerySilver, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.fillMaxWidth().padding(top = 13.dp, bottom = 5.dp))
+                        }
+                        items(dayItems, key = { it.uri.toString() }) { item ->
+                            Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(13.dp)).background(Color(0xFF171B22)).clickable { selected = item }) {
+                                AsyncImage(model = item.uri, contentDescription = item.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                if (item.video) Icon(Icons.Rounded.PlayCircle, null, tint = Color.White, modifier = Modifier.align(Alignment.BottomEnd).padding(7.dp).size(22.dp))
+                            }
                         }
                     }
                 }
@@ -301,4 +313,15 @@ private fun loadGalleryEntries(resolver: android.content.ContentResolver): List<
     read(imageCollection, false)
     read(videoCollection, true)
     return result.distinctBy { it.uri }.sortedByDescending { it.date }
+}
+
+private fun galleryDateLabel(timestampSeconds: Long): String {
+    if (timestampSeconds <= 0L) return "Unknown date"
+    val date = Instant.ofEpochSecond(timestampSeconds).atZone(ZoneId.systemDefault()).toLocalDate()
+    val today = LocalDate.now()
+    return when (date) {
+        today -> "Today"
+        today.minusDays(1) -> "Yesterday"
+        else -> date.format(DateTimeFormatter.ofPattern("MMMM d, yyyy"))
+    }
 }
