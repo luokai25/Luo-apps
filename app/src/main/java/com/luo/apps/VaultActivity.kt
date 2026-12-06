@@ -148,6 +148,9 @@ private fun LuoVaultScreen(
                     Text("LUO VAULT", color = VaultText, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.4.sp)
                     Text("Private by design", color = VaultMuted, fontSize = 11.sp)
                 }
+                IconButton(onClick = { context.startActivity(Intent(context, VaultRecoveryActivity::class.java)) }, enabled = !busy) {
+                    Icon(Icons.Rounded.Backup, "Recovery and restore", tint = VaultText)
+                }
                 IconButton(onClick = { context.startActivity(Intent(context, PasswordVaultActivity::class.java)) }, enabled = !busy) {
                     Icon(Icons.Rounded.Key, "Open password vault", tint = VaultText)
                 }
