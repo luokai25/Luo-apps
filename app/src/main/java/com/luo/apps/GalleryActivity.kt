@@ -253,7 +253,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
     }
     val timeline = if (sortOrder == "NAME") mapOf("All media" to visible) else visible.groupBy { galleryDateLabel(it.date) }
     LuoGlassBackdrop {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 18.dp)) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 18.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Surface(Modifier.size(42.dp).clip(RoundedCornerShape(15.dp)).clickable(onClick = onClose), color = Color(0x35FFFFFF)) {
                     Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.ArrowBack, "Back", tint = GallerySilver) }
