@@ -21,6 +21,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -320,14 +322,14 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
             }
             if (multiSelectMode) {
                 Row(
-                    Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     OutlinedButton(onClick = {
                         val visibleKeys = visible.map { it.uri.toString() }.toSet()
                         selectedUris = if (visibleKeys.isNotEmpty() && selectedUris.containsAll(visibleKeys)) selectedUris - visibleKeys else selectedUris + visibleKeys
-                    }, modifier = Modifier.weight(1f)) {
+                    }, modifier = Modifier) {
                         Icon(Icons.Rounded.SelectAll, null)
                         Spacer(Modifier.width(5.dp))
                         Text(if (visible.isNotEmpty() && selectedUris.containsAll(visible.map { it.uri.toString() })) "Clear" else "Select all")
