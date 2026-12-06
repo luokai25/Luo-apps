@@ -93,6 +93,9 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     var rows by remember { mutableStateOf<List<LuoFileRow>>(emptyList()) }
     var query by remember { mutableStateOf("") }
     var sort by remember { mutableStateOf("NAME") }
+    var viewFilter by remember { mutableStateOf("ALL") }
+    var favorites by remember { mutableStateOf(prefs.getStringSet("favorites", emptySet())?.toSet() ?: emptySet()) }
+    var recentFiles by remember { mutableStateOf(prefs.getStringSet("recent_files", emptySet())?.toList() ?: emptyList()) }
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var confirmDelete by remember { mutableStateOf(false) }
     var folderDialog by remember { mutableStateOf(false) }
@@ -184,12 +187,15 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
         } else rows = emptyList()
     }
 
-    val visible = rows.filter { it.name.contains(query, true) }.let { list ->
+    val visible = rows.filter { it.name.contains(query, true) }.filter { row -> when (viewFilter) { "FAVORITES" -> row.file.uri.toString() in favorites; "RECENT" -> row.file.uri.toString() in recentFiles; else -> true } }.let { list ->
         when (sort) { "SIZE" -> list.sortedByDescending { it.size }; "RECENT" -> list.sortedByDescending { it.file.lastModified() }; else -> list }
     }
     val currentFolder = remember(rootUri, currentUri) { resolveCurrentFolder(context, rootUri, currentUri) }
 
     fun preview(row: LuoFileRow) {
+        val uriKey = row.file.uri.toString()
+        recentFiles = (listOf(uriKey) + recentFiles.filterNot { it == uriKey }).take(100)
+        prefs.edit().putStringSet("recent_files", recentFiles.toSet()).apply()
         val extension = row.name.substringAfterLast('.', "").lowercase()
         val mime = row.file.type.orEmpty().lowercase()
         val image = extension in imageExtensions || mime.startsWith("image/")
@@ -303,6 +309,11 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                         }
                     }
                 }
+                Row(Modifier.fillMaxWidth().padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("ALL", "FAVORITES", "RECENT").forEach { mode ->
+                        FilterChip(selected = viewFilter == mode, onClick = { viewFilter = mode }, label = { Text(mode.lowercase().replaceFirstChar { it.uppercase() }) })
+                    }
+                }
                 Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     listOf("NAME", "RECENT", "SIZE").forEach { mode -> FilterChip(selected = sort == mode, onClick = { sort = mode }, label = { Text(mode.lowercase().replaceFirstChar { it.uppercase() }) }) }
                     Spacer(Modifier.weight(1f))
@@ -353,6 +364,10 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                                     Text(row.name, color = FilesSilver, fontWeight = FontWeight.Medium, maxLines = 1)
                                     Text(if (row.folder) "Folder" else formatFileSize(row.size) + " · " + (row.file.type ?: "File"), color = FilesMuted, fontSize = 10.sp, maxLines = 1)
                                 }
+                                IconButton(onClick = {
+                                    favorites = if (key in favorites) favorites - key else favorites + key
+                                    prefs.edit().putStringSet("favorites", favorites).apply()
+                                }) { Icon(if (key in favorites) Icons.Rounded.Star else Icons.Rounded.StarBorder, "Favorite", tint = if (key in favorites) Color(0xFFFFD36E) else FilesMuted) }
                                 IconButton(onClick = { selected = if (chosen) selected - key else selected + key }) { Icon(if (chosen) Icons.Rounded.CheckCircle else Icons.Rounded.MoreHoriz, "Select", tint = FilesMuted) }
                             }
                         }
