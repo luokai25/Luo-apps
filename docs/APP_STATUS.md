@@ -300,3 +300,13 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - Luo Music shuffle now keeps the current song playing while reshuffling the remaining queue. Repeat All wraps manual Previous/Next as well as automatic track completion.
 - Added a persistent Up Next dialog: users can inspect, reorder and remove queued tracks. The queue order is saved.
 - Build/release verification for these latest commits is pending; the previously published v1.0.311 does not include these changes.
+
+
+### Luo Music — queue and playlist controls
+
+- The Up Next queue is editable: tracks can move up/down, be removed, or the queue can be cleared. Queue customization persists, including an intentionally empty queue.
+- Toggling shuffle preserves the current song and randomizes only the remaining queue. Disabling shuffle restores the library order while keeping the current track at the front.
+- Repeat All wraps manual Previous/Next as well as automatic playback completion. Repeat One remains an automatic end-of-track behavior.
+- Tracks can be added to existing playlists or used to create a new playlist. Duplicate playlist names are rejected rather than replacing existing content.
+- Playlist management supports rename, delete (playlist only; source audio remains untouched), and removing a track from the selected playlist.
+- Verification still required: full release build of the newest commit, playback tests across API 26–35, missing media permission/removed URI tests, audio-focus interruptions, process death, Bluetooth/headset routing, and background playback lifecycle. The current player is still activity-owned; a proper media playback service with notification and lock-screen controls remains a separate milestone.
