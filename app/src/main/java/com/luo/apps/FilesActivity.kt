@@ -1,0 +1,252 @@
+package com.luo.apps
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.documentfile.provider.DocumentFile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.DecimalFormat
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+private val FilesBg = Color(0xFF090B10)
+private val FilesSilver = Color(0xFFE9EDF4)
+private val FilesMuted = Color(0xFFA3ADBA)
+
+class FilesActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { MaterialTheme(colorScheme = darkColorScheme(background = FilesBg, surface = Color(0xFF171B22), primary = FilesSilver)) { LuoFilesScreen { finish() } } }
+    }
+}
+
+private data class LuoFileRow(val file: DocumentFile, val name: String, val folder: Boolean, val size: Long)
+
+private fun formatFileSize(bytes: Long): String {
+    if (bytes < 1024L) return bytes.toString() + " B"
+    val units = listOf("KB", "MB", "GB", "TB")
+    var value = bytes.toDouble() / 1024.0
+    var unit = units[0]
+    for (next in units.drop(1)) { if (value < 1024.0) break; value /= 1024.0; unit = next }
+    return DecimalFormat("#,##0.#").format(value) + " " + unit
+}
+
+@Composable
+private fun LuoFilesScreen(onClose: () -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("luo_files", 0) }
+    var rootUri by remember { mutableStateOf(prefs.getString("root_uri", null)?.let(Uri::parse)) }
+    var currentUri by remember { mutableStateOf(rootUri) }
+    var rows by remember { mutableStateOf<List<LuoFileRow>>(emptyList()) }
+    var query by remember { mutableStateOf("") }
+    var sort by remember { mutableStateOf("NAME") }
+    var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var folderDialog by remember { mutableStateOf(false) }
+    var folderName by remember { mutableStateOf("") }
+    var renameTarget by remember { mutableStateOf<DocumentFile?>(null) }
+    var renameValue by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var refresh by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+
+    val chooseFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+            rootUri = uri; currentUri = uri; selected = emptySet()
+            prefs.edit().putString("root_uri", uri.toString()).apply()
+            refresh++
+        }
+    }
+    val importFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val folder = rootUri?.let { DocumentFile.fromTreeUri(context, it) }?.let { findFolder(it, currentUri) }
+        if (folder != null && uris.isNotEmpty()) scope.launch {
+            busy = true
+            val count = withContext(Dispatchers.IO) { uris.count { uri -> importInto(context, uri, folder) } }
+            busy = false; refresh++
+            Toast.makeText(context, count.toString() + " files imported", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    LaunchedEffect(rootUri, currentUri, refresh) {
+        val root = rootUri
+        if (root != null) {
+            busy = true
+            rows = withContext(Dispatchers.IO) {
+                val base = DocumentFile.fromTreeUri(context, root)
+                val folder = base?.let { findFolder(it, currentUri) ?: it }
+                folder?.listFiles()?.map { LuoFileRow(it, it.name ?: "Unnamed", it.isDirectory, it.length()) }
+                    ?.sortedWith(compareBy<LuoFileRow> { !it.folder }.thenBy { it.name.lowercase() }).orEmpty()
+            }
+            busy = false
+        } else rows = emptyList()
+    }
+
+    val visible = rows.filter { it.name.contains(query, true) }.let { list ->
+        when (sort) { "SIZE" -> list.sortedByDescending { it.size }; "RECENT" -> list.sortedByDescending { it.file.lastModified() }; else -> list }
+    }
+    val currentFolder = rootUri?.let { DocumentFile.fromTreeUri(context, it) }?.let { findFolder(it, currentUri) }
+
+    fun work(action: suspend () -> Unit) {
+        scope.launch {
+            busy = true
+            runCatching { withContext(Dispatchers.IO) { action() } }.onFailure {
+                Toast.makeText(context, it.localizedMessage ?: "File operation failed", Toast.LENGTH_LONG).show()
+            }
+            busy = false; selected = emptySet(); refresh++
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF242D3A), FilesBg, Color(0xFF08090C))))) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 18.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onClose) { Icon(Icons.Rounded.ArrowBack, "Back", tint = FilesSilver) }
+                Column(Modifier.weight(1f)) {
+                    Text("LUO FILES", color = FilesSilver, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.4.sp)
+                    Text(if (rootUri == null) "Your files, under your control" else visible.size.toString() + " items · " + formatFileSize(rows.filter { !it.folder }.sumOf { it.size }), color = FilesMuted, fontSize = 11.sp)
+                }
+                IconButton(onClick = { chooseFolder.launch(rootUri) }) { Icon(Icons.Rounded.FolderOpen, "Choose folder", tint = FilesSilver) }
+            }
+            if (rootUri == null) {
+                Spacer(Modifier.height(24.dp))
+                Surface(Modifier.fillMaxWidth(), color = Color(0xAA171B22), shape = RoundedCornerShape(26.dp), border = BorderStroke(1.dp, Color(0x22FFFFFF))) {
+                    Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Rounded.FolderSpecial, null, tint = FilesSilver, modifier = Modifier.size(54.dp))
+                        Text("A better home for every file", color = FilesSilver, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp))
+                        Text("Choose Downloads, Documents, or another folder. Luo Files only accesses locations you explicitly grant.", color = FilesMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                        Button(onClick = { chooseFolder.launch(null) }, modifier = Modifier.fillMaxWidth().padding(top = 20.dp), colors = ButtonDefaults.buttonColors(containerColor = FilesSilver, contentColor = FilesBg)) { Icon(Icons.Rounded.FolderOpen, null); Spacer(Modifier.width(8.dp)); Text("Choose a folder") }
+                    }
+                }
+            } else {
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { currentUri = currentFolder?.parentFile?.uri ?: rootUri; selected = emptySet() }, enabled = currentUri != rootUri) { Icon(Icons.Rounded.ArrowUpward, null); Text("Up") }
+                    Spacer(Modifier.width(10.dp))
+                    Text(currentFolder?.name ?: "Selected folder", color = FilesMuted, fontSize = 12.sp, maxLines = 1)
+                }
+                OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Search this folder") }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, shape = RoundedCornerShape(16.dp))
+                Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    listOf("NAME", "RECENT", "SIZE").forEach { mode -> FilterChip(selected = sort == mode, onClick = { sort = mode }, label = { Text(mode.lowercase().replaceFirstChar { it.uppercase() }) }) }
+                    Spacer(Modifier.weight(1f))
+                    IconButton(onClick = { folderDialog = true }) { Icon(Icons.Rounded.CreateNewFolder, "New folder", tint = FilesSilver) }
+                    IconButton(onClick = { importFiles.launch(arrayOf("*/*")) }) { Icon(Icons.Rounded.FileDownload, "Import files", tint = FilesSilver) }
+                }
+                if (selected.isNotEmpty()) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(selected.size.toString() + " selected", color = FilesMuted, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { visible.firstOrNull { it.file.uri.toString() in selected }?.let { renameTarget = it.file; renameValue = it.name } }) { Icon(Icons.Rounded.Edit, "Rename", tint = FilesSilver) }
+                        IconButton(onClick = {
+                            val chosen = visible.filter { it.file.uri.toString() in selected }
+                            val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply { type = "*/*"; putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(chosen.map { it.file.uri })); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                            runCatching { context.startActivity(Intent.createChooser(intent, "Share files")) }
+                        }) { Icon(Icons.Rounded.Share, "Share", tint = FilesSilver) }
+                        IconButton(onClick = { val chosen = visible.filter { it.file.uri.toString() in selected }; work { chosen.forEach { if (!it.file.delete()) error("Could not delete " + it.name) } }) { Icon(Icons.Rounded.Delete, "Delete", tint = Color(0xFFFF8D8D)) }
+                        IconButton(onClick = {
+                            val chosen = visible.filter { it.file.uri.toString() in selected && !it.folder }
+                            val folder = currentFolder
+                            if (folder != null && chosen.isNotEmpty()) work {
+                                val zip = folder.createFile("application/zip", "Luo-Archive-" + System.currentTimeMillis() + ".zip") ?: error("Could not create archive")
+                                context.contentResolver.openOutputStream(zip.uri)?.use { output ->
+                                    ZipOutputStream(output).use { stream ->
+                                        chosen.forEach { row ->
+                                            stream.putNextEntry(ZipEntry(row.name))
+                                            context.contentResolver.openInputStream(row.file.uri)?.use { it.copyTo(stream) } ?: error("Could not read " + row.name)
+                                            stream.closeEntry()
+                                        }
+                                    }
+                                } ?: error("Could not write archive")
+                            }
+                        }) { Icon(Icons.Rounded.FolderZip, "Create ZIP", tint = FilesSilver) }
+                    }
+                }
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = FilesSilver)
+                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    items(visible, key = { it.file.uri.toString() }) { row ->
+                        val key = row.file.uri.toString()
+                        val chosen = key in selected
+                        Surface(Modifier.fillMaxWidth().clickable {
+                            if (selected.isNotEmpty()) selected = if (chosen) selected - key else selected + key
+                            else if (row.folder) { currentUri = row.file.uri; selected = emptySet() }
+                            else openFile(context, row.file)
+                        }, shape = RoundedCornerShape(17.dp), color = if (chosen) Color(0x553F526B) else Color(0x99171B22), border = BorderStroke(1.dp, Color(0x1FFFFFFF))) {
+                            Row(Modifier.padding(horizontal = 13.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(if (row.folder) Icons.Rounded.Folder else fileIcon(row.name), null, tint = FilesSilver, modifier = Modifier.size(25.dp))
+                                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                    Text(row.name, color = FilesSilver, fontWeight = FontWeight.Medium, maxLines = 1)
+                                    Text(if (row.folder) "Folder" else formatFileSize(row.size) + " · " + (row.file.type ?: "File"), color = FilesMuted, fontSize = 10.sp, maxLines = 1)
+                                }
+                                IconButton(onClick = { selected = if (chosen) selected - key else selected + key }) { Icon(if (chosen) Icons.Rounded.CheckCircle else Icons.Rounded.MoreHoriz, "Select", tint = FilesMuted) }
+                            }
+                        }
+                    }
+                    if (visible.isEmpty()) item { Column(Modifier.fillMaxWidth().padding(30.dp), horizontalAlignment = Alignment.CenterHorizontally) { Icon(Icons.Rounded.FolderOff, null, tint = FilesMuted, modifier = Modifier.size(40.dp)); Text(if (query.isBlank()) "This folder is empty" else "No matching files", color = FilesMuted, modifier = Modifier.padding(top = 8.dp)) } }
+                }
+            }
+        }
+    }
+    if (folderDialog) AlertDialog(onDismissRequest = { folderDialog = false }, title = { Text("New folder") }, text = { OutlinedTextField(folderName, { folderName = it }, singleLine = true, label = { Text("Folder name") }) }, confirmButton = {
+        TextButton(onClick = { val name = folderName.trim(); if (name.isNotEmpty()) work { currentFolder?.createDirectory(name) ?: error("Could not create folder") }; folderName = ""; folderDialog = false }) { Text("Create") }
+    }, dismissButton = { TextButton(onClick = { folderDialog = false }) { Text("Cancel") } })
+    renameTarget?.let { target -> AlertDialog(onDismissRequest = { renameTarget = null }, title = { Text("Rename item") }, text = { OutlinedTextField(renameValue, { renameValue = it }, singleLine = true) }, confirmButton = {
+        TextButton(onClick = { val name = renameValue.trim(); if (name.isNotEmpty()) work { if (!target.renameTo(name)) error("Rename isn't supported by this provider") }; renameTarget = null }) { Text("Rename") }
+    }, dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Cancel") } }) }
+}
+
+private fun findFolder(root: DocumentFile, target: Uri?): DocumentFile? {
+    if (target == null || root.uri == target) return root
+    root.listFiles().forEach { child ->
+        if (child.uri == target) return child
+        if (child.isDirectory) findFolder(child, target)?.let { return it }
+    }
+    return null
+}
+
+private fun importInto(context: android.content.Context, uri: Uri, folder: DocumentFile): Boolean {
+    val name = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "Imported-" + System.currentTimeMillis()
+    val target = folder.createFile(context.contentResolver.getType(uri) ?: "application/octet-stream", name) ?: return false
+    return runCatching {
+        context.contentResolver.openInputStream(uri)?.use { input -> context.contentResolver.openOutputStream(target.uri)?.use { output -> input.copyTo(output) } ?: error("Cannot write destination") } ?: error("Cannot read source")
+        true
+    }.getOrElse { target.delete(); false }
+}
+
+private fun openFile(context: android.content.Context, file: DocumentFile) {
+    runCatching {
+        val intent = Intent(Intent.ACTION_VIEW).apply { setDataAndType(file.uri, file.type ?: "*/*"); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        context.startActivity(Intent.createChooser(intent, "Open file"))
+    }.onFailure { Toast.makeText(context, "No app can open this file", Toast.LENGTH_SHORT).show() }
+}
+
+private fun fileIcon(name: String) = when (name.substringAfterLast('.', "").lowercase()) {
+    "pdf" -> Icons.Rounded.PictureAsPdf
+    "doc", "docx", "txt", "rtf" -> Icons.Rounded.Description
+    "jpg", "jpeg", "png", "webp", "gif" -> Icons.Rounded.Image
+    "mp3", "wav", "m4a", "flac" -> Icons.Rounded.AudioFile
+    "mp4", "mkv", "mov" -> Icons.Rounded.VideoFile
+    "zip", "rar", "7z" -> Icons.Rounded.FolderZip
+    else -> Icons.Rounded.InsertDriveFile
+}
