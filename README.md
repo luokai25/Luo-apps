@@ -45,3 +45,15 @@ Open the repository in Android Studio with JDK 17 and Android SDK 35 installed, 
 See [docs/APP_STATUS.md](docs/APP_STATUS.md) for the current feature inventory and verification status, and [docs/ENGINEERING_ROADMAP.md](docs/ENGINEERING_ROADMAP.md) for the quality strategy and remaining work.
 
 A successful signed APK build proves compilation and packaging only. It does not prove physical-device behavior; camera hardware, media permissions, playback, thermal readings and installer recovery still require real-device validation.
+
+## Luo Engine and Luo Browser (in development)
+
+Luo Browser is part of the Luo Apps product family. Its web engine is being developed in the same repository as an independently buildable Rust workspace:
+
+- `engine/luo-engine/` — engine architecture, Rust crates, and engine-specific tests.
+- `apps/luo-browser/` — reserved for the browser host application; it will remain separate from engine internals.
+- `docs/LUO_ENGINE_INTEGRATION.md` — repository integration rules and staged embedding plan.
+
+The engine is experimental. Its initial HTML fragment parser is intentionally incomplete and is not suitable for general web browsing. Production navigation will remain out of scope until standards compatibility, process isolation, sandboxing, TLS validation, and security testing are in place.
+
+Engine CI runs independently when engine files change. See `engine/luo-engine/docs/ROADMAP.md` for the full development plan.
