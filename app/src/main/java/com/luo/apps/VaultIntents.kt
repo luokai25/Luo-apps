@@ -1,10 +1,21 @@
 package com.luo.apps
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 
 object VaultIntents {
+    fun findActivity(context: Context): Activity? {
+        var current: Context? = context
+        while (current != null) {
+            if (current is Activity) return current
+            current = (current as? ContextWrapper)?.baseContext
+        }
+        return null
+    }
+
     const val EXTRA_URIS = "luo_vault_import_uris"
     const val EXTRA_TEXT_TITLE = "luo_vault_text_title"
     const val EXTRA_TEXT_BODY = "luo_vault_text_body"
