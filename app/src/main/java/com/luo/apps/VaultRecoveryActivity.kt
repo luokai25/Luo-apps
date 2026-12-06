@@ -84,7 +84,7 @@ class VaultRecoveryActivity : ComponentActivity() {
 private fun VaultRecoveryScreen(onBack: () -> Unit) {
     val activityContext = androidx.compose.ui.platform.LocalContext.current
     val context = activityContext.applicationContext
-    val recoveryActivity = activityContext as? VaultRecoveryActivity
+    val recoveryActivity = remember(activityContext) { VaultIntents.findActivity(activityContext) as? VaultRecoveryActivity }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("Create a portable encrypted backup or restore one on this device.") }
     var showExportPrompt by remember { mutableStateOf(false) }
