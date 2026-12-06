@@ -39,9 +39,9 @@ class LuoMusicService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        mediaSession?.runCatching { release() }
+        mediaSession?.let { session -> runCatching { session.release() } }
         mediaSession = null
-        player?.runCatching { release() }
+        player?.let { exoPlayer -> runCatching { exoPlayer.release() } }
         player = null
         super.onDestroy()
     }
