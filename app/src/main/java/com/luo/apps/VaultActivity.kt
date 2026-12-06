@@ -2,6 +2,9 @@ package com.luo.apps
 
 import android.content.Context
 import android.content.Intent
+import android.content.ClipData
+import android.os.Handler
+import android.os.Looper
 import android.net.Uri
 import android.os.Bundle
 import android.security.keystore.KeyGenParameterSpec
@@ -25,11 +28,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import java.io.*
 import java.security.KeyStore
 import java.util.UUID
 import javax.crypto.*
 import javax.crypto.spec.GCMParameterSpec
+import android.webkit.MimeTypeMap
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -43,6 +48,7 @@ class VaultActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         cacheDir.listFiles()?.filter { it.name.startsWith("vault-verified-") }?.forEach { runCatching { it.delete() } }
+        File(cacheDir, "vault-share").listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 60 * 60 * 1000L }?.forEach { runCatching { it.delete() } }
         val incomingUris = intent.getStringArrayListExtra(VaultIntents.EXTRA_URIS).orEmpty().mapNotNull { runCatching { Uri.parse(it) }.getOrNull() }
         val incomingTitle = intent.getStringExtra(VaultIntents.EXTRA_TEXT_TITLE)
         val incomingBody = intent.getStringExtra(VaultIntents.EXTRA_TEXT_BODY)
@@ -164,6 +170,38 @@ private fun LuoVaultScreen(
                                     Text(entry.name, color = VaultText, fontSize = 13.sp, maxLines = 1)
                                     Text(formatVaultSize(entry.size), color = VaultMuted, fontSize = 10.sp)
                                 }
+                                IconButton(onClick = {
+                                    if (!busy) {
+                                        busy = true
+                                        Thread {
+                                            val sharedFile = runCatching { decryptToCacheFile(context.applicationContext, entry) }
+                                            ContextCompat.getMainExecutor(context).execute {
+                                                busy = false
+                                                sharedFile.onSuccess { file ->
+                                                    runCatching {
+                                                        val extension = entry.name.substringAfterLast('.', "").lowercase()
+                                                        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "application/octet-stream"
+                                                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
+                                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                            type = mime
+                                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                                            clipData = ClipData.newUri(context.contentResolver, entry.name, uri)
+                                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                        }
+                                                        context.startActivity(Intent.createChooser(shareIntent, "Share decrypted copy"))
+                                                        message = "A decrypted copy is available to the recipient. Its temporary local file is scheduled for cleanup."
+                                                        Handler(Looper.getMainLooper()).postDelayed({ file.delete() }, 15 * 60 * 1000L)
+                                                    }.onFailure {
+                                                        file.delete()
+                                                        message = "Couldn't open secure sharing: ${it.localizedMessage ?: "share error"}"
+                                                    }
+                                                }.onFailure { message = "Couldn't decrypt this item for sharing." }
+                                            }
+                                        }.start()
+                                    }
+                                }, enabled = !busy) {
+                                    Icon(Icons.Rounded.Share, "Share decrypted copy", tint = VaultText)
+                                }
                                 IconButton(onClick = { pendingExport = entry; exportPicker.launch(entry.name) }, enabled = !busy) {
                                     Icon(Icons.Rounded.SaveAlt, "Decrypt and export", tint = VaultText)
                                 }
@@ -283,6 +321,35 @@ private fun encryptInputStream(source: InputStream, destination: File) {
         }
     } catch (error: Throwable) {
         destination.delete()
+        throw error
+    }
+}
+
+private fun decryptToCacheFile(context: Context, entry: VaultEntry): File {
+    val directory = File(context.cacheDir, "vault-share").apply { mkdirs() }
+    val extension = entry.name.substringAfterLast('.', "bin").lowercase().filter { it.isLetterOrDigit() }.take(8).ifBlank { "bin" }
+    val outputFile = File.createTempFile("luo-vault-share-", ".$extension", directory)
+    try {
+        val source = File(vaultDir(context), "${entry.id}.lvault")
+        FileInputStream(source).use { raw ->
+            val ivSize = raw.read()
+            require(ivSize in 12..16) { "Encrypted file header is invalid." }
+            val iv = ByteArray(ivSize)
+            var offset = 0
+            while (offset < ivSize) {
+                val count = raw.read(iv, offset, ivSize - offset)
+                require(count > 0) { "Encrypted file is incomplete." }
+                offset += count
+            }
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, vaultKey(), GCMParameterSpec(128, iv))
+            FileOutputStream(outputFile).use { out ->
+                CipherInputStream(BufferedInputStream(raw), cipher).use { decrypted -> decrypted.copyTo(out, 64 * 1024) }
+            }
+        }
+        return outputFile
+    } catch (error: Throwable) {
+        outputFile.delete()
         throw error
     }
 }
