@@ -93,6 +93,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
     var repeatMode by remember { mutableIntStateOf(musicPrefs.getInt("repeat_mode", if (musicPrefs.getBoolean("repeat_track", false)) 2 else 0).coerceIn(0, 2)) }
     var shuffleEnabled by remember { mutableStateOf(musicPrefs.getBoolean("shuffle_enabled", false)) }
     var queueUris by remember { mutableStateOf(loadMusicStringList(musicPrefs.getString("queue_uris", null))) }
+    var queueCustomized by remember { mutableStateOf(musicPrefs.getBoolean("queue_customized", false)) }
     var playlists by remember { mutableStateOf(loadMusicPlaylists(musicPrefs.getString("playlists_json", null))) }
     var activePlaylist by remember { mutableStateOf<String?>(null) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
@@ -108,6 +109,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
     val latestTracks by rememberUpdatedState(tracks)
     val latestRepeatMode by rememberUpdatedState(repeatMode)
     val latestQueueUris by rememberUpdatedState(queueUris)
+    val latestQueueCustomized by rememberUpdatedState(queueCustomized)
     val latestShuffle by rememberUpdatedState(shuffleEnabled)
     val focusListener = remember {
         AudioManager.OnAudioFocusChangeListener { change ->
@@ -233,7 +235,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                 } else {
                     val available = latestTracks.associateBy { it.uri.toString() }
                     val orderedUris = latestQueueUris.filter { available.containsKey(it) }
-                    val queue = if (orderedUris.isEmpty()) latestTracks else orderedUris.mapNotNull { available[it] }
+                    val queue = if (latestQueueCustomized) orderedUris.mapNotNull { available[it] } else latestTracks
                     val index = queue.indexOfFirst { it.uri == track.uri }
                     val nextIndex = when {
                         index < 0 -> -1
@@ -358,8 +360,8 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
             (playlistUris == null || track.uri.toString() in playlistUris) &&
             (search.isBlank() || track.title.contains(search, true) || track.artist.contains(search, true) || track.album.contains(search, true))
     }
-    val queueTracks = queueUris.mapNotNull { uri -> tracks.firstOrNull { it.uri.toString() == uri } }
-        .let { if (it.isEmpty()) tracks else it }
+    val queueTracks = if (queueCustomized) queueUris.distinct().mapNotNull { uri -> tracks.firstOrNull { it.uri.toString() == uri } }
+        else tracks
     val queueIndex = queueTracks.indexOfFirst { it.uri == currentTrack?.uri }
 
     LuoGlassBackdrop {
@@ -445,7 +447,9 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                                     .clickable {
                                         val chosen = visibleTracks.map { it.uri.toString() }
                                         queueUris = if (shuffleEnabled) chosen.shuffled() else chosen
-                                        musicPrefs.edit().putString("queue_uris", musicStringListJson(queueUris)).apply()
+                                        queueCustomized = true
+                                        musicPrefs.edit().putString("queue_uris", musicStringListJson(queueUris))
+                                            .putBoolean("queue_customized", true).apply()
                                         playTrack(item)
                                     }.padding(horizontal = 12.dp, vertical = 11.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -506,8 +510,10 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                             val remaining = existing.filterNot { it == currentFirst }
                             queueUris = if (enabled) listOfNotNull(currentFirst) + remaining.shuffled()
                                 else listOfNotNull(currentFirst) + tracks.map { it.uri.toString() }.filter { it in remaining }
+                            queueCustomized = true
                             musicPrefs.edit().putBoolean("shuffle_enabled", enabled)
-                                .putString("queue_uris", musicStringListJson(queueUris)).apply()
+                                .putString("queue_uris", musicStringListJson(queueUris))
+                                .putBoolean("queue_customized", true).apply()
                         }) {
                             Icon(Icons.Rounded.Shuffle, "Toggle shuffle", tint = if (shuffleEnabled) MusicSilver else MusicMuted)
                         }
@@ -653,7 +659,8 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                                             if (index > 0) {
                                                 java.util.Collections.swap(updated, index, index - 1)
                                                 queueUris = updated.map { it.uri.toString() }
-                                                musicPrefs.edit().putString("queue_uris", musicStringListJson(queueUris)).apply()
+                                                queueCustomized = true
+                                                musicPrefs.edit().putString("queue_uris", musicStringListJson(queueUris)).putBoolean("queue_customized", true).apply()
                                             }
                                         }, enabled = index > 0) {
                                             Icon(Icons.Rounded.KeyboardArrowUp, "Move up", tint = if (index > 0) MusicSilver else MusicMuted)
@@ -671,7 +678,8 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                                         IconButton(onClick = {
                                             val updated = queueTracks.toMutableList().apply { removeAt(index) }
                                             queueUris = updated.map { it.uri.toString() }
-                                            musicPrefs.edit().putString("queue_uris", musicStringListJson(queueUris)).apply()
+                                            queueCustomized = true
+                                            musicPrefs.edit().putString("queue_uris", musicStringListJson(queueUris)).putBoolean("queue_customized", true).apply()
                                         }) {
                                             Icon(Icons.Rounded.Close, "Remove from queue", tint = MusicMuted)
                                         }
