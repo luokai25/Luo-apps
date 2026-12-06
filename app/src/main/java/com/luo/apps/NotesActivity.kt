@@ -315,7 +315,7 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
                 }
                 if (notes.isEmpty()) {
                     Column(
-                        Modifier.fillMaxSize(),
+                        Modifier.weight(1f).fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
@@ -538,11 +538,42 @@ private fun NoteEditor(
         )
         if (note.kind == "CHECKLIST") {
             val checklistLines = note.body.lines()
+            val taskLines = checklistLines.filter { it.isNotBlank() }
+            val completedTasks = taskLines.count { it.trimStart().startsWith("[x]", ignoreCase = true) }
             Column(
                 Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        if (taskLines.isEmpty()) "NO TASKS YET" else "$completedTasks OF ${taskLines.size} COMPLETED",
+                        color = NotesMuted,
+                        fontSize = 10.sp,
+                        letterSpacing = 1.3.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (taskLines.isNotEmpty()) {
+                        Text(
+                            "${(completedTasks * 100 / taskLines.size)}%",
+                            color = NotesText,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                if (checklistLines.none { it.isNotBlank() }) {
+                    Text(
+                        "Your checklist is ready. Add your first task below.",
+                        color = NotesMuted,
+                        fontSize = 13.sp,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp, horizontal = 8.dp)
+                    )
+                }
                 checklistLines.forEachIndexed { index, line ->
+                    if (line.isNotBlank()) {
                     val trimmed = line.trimStart()
                     val hasMarker = trimmed.startsWith("[ ]") || trimmed.startsWith("[x]", ignoreCase = true)
                     val checked = trimmed.startsWith("[x]", ignoreCase = true)
@@ -583,6 +614,7 @@ private fun NoteEditor(
                                 cursorColor = NotesText
                             )
                         )
+                    }
                     }
                 }
             }
