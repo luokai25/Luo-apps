@@ -29,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -163,6 +165,7 @@ private fun LuoHome(
 ) {
     var selected by remember { mutableStateOf<LuoApp?>(null) }
     var introDone by remember { mutableStateOf(false) }
+    var orbitRotation by remember { mutableFloatStateOf(0f) }
     val intro = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         intro.animateTo(1f, tween(1500, easing = FastOutSlowInEasing))
@@ -190,11 +193,19 @@ private fun LuoHome(
             Text("Everything you need. One Luo.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
 
             Spacer(Modifier.weight(1f))
-            Box(Modifier.fillMaxWidth().height(310.dp), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.fillMaxWidth().height(310.dp).pointerInput(Unit) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        orbitRotation = (orbitRotation + dragAmount.x * 0.55f) % 360f
+                    }
+                },
+                contentAlignment = Alignment.Center
+            ) {
                 Box(Modifier.size(270.dp).alpha(0.45f).background(Brush.radialGradient(listOf(Color(0x337F8FA3), Color.Transparent)), CircleShape))
                 LuoApp.entries.forEachIndexed { index, app ->
-                    val angle = (index * 72f - 90f) * (Math.PI / 180f)
-                    val radius = 180f - (intro.value * 68f)
+                    val angle = (index * 72f - 90f + orbitRotation) * (Math.PI / 180f)
+                    val radius = 112f + ((1f - intro.value) * 62f)
                     Box(
                         Modifier.offset(
                             x = (kotlin.math.cos(angle) * radius).dp,
@@ -216,7 +227,7 @@ private fun LuoHome(
                     }
                 }
             }
-            Text("TOUCH AN ICON TO ENTER", color = Muted, fontSize = 9.sp, letterSpacing = 3.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp))
+            Text("DRAG TO ROTATE  ·  TAP TO OPEN", color = Muted, fontSize = 9.sp, letterSpacing = 3.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp))
             Surface(color = Glass, shape = RoundedCornerShape(28.dp), border = BorderStroke(1.dp, Line), modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.AutoAwesome, null, tint = Silver, modifier = Modifier.size(19.dp))
