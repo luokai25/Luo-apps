@@ -227,6 +227,9 @@ fn consume_name(input: &str, i: &mut usize) -> String {
             *i += 1;
             let ch = input[*i..].chars().next().expect("valid UTF-8 boundary");
             *i += ch.len_utf8();
+        } else if bytes[*i] >= 0x80 {
+            let ch = input[*i..].chars().next().expect("valid UTF-8 boundary");
+            *i += ch.len_utf8();
         } else {
             *i += 1;
         }
