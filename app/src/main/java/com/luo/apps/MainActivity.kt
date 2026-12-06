@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -67,7 +68,8 @@ private enum class LuoApp(val title: String, val icon: ImageVector) {
     Planner("Luo Planner", Icons.Rounded.CalendarMonth),
     Recorder("Luo Recorder", Icons.Rounded.Mic),
     Network("Luo Network", Icons.Rounded.Wifi),
-    Ai("Luo AI", Icons.Rounded.AutoAwesome)
+    Ai("Luo AI", Icons.Rounded.AutoAwesome),
+    Vault("Luo Vault", Icons.Rounded.Lock)
 }
 
 class MainActivity : ComponentActivity() {
@@ -92,6 +94,7 @@ class MainActivity : ComponentActivity() {
             LuoApp.Recorder -> RecorderActivity::class.java
             LuoApp.Network -> NetworkActivity::class.java
             LuoApp.Ai -> LuoAiActivity::class.java
+            LuoApp.Vault -> VaultActivity::class.java
         }
         if (app != LuoApp.Settings && AppLockPrefs.isEnabled(this)) {
             startActivity(Intent(this, AppLockActivity::class.java).putExtra(AppLockActivity.EXTRA_TARGET, target.simpleName))
