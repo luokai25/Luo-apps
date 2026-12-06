@@ -106,7 +106,6 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, TokenizeError> {
         if b == b'\'' || b == b'"' {
             let quote = b;
             i += 1;
-            let value_start = i;
             let mut value = String::new();
             while i < bytes.len() && bytes[i] != quote {
                 if bytes[i] == b'\n' || bytes[i] == b'\r' || bytes[i] == 0x0c {
@@ -123,7 +122,6 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, TokenizeError> {
                 }
             }
             if i >= bytes.len() {
-                let _ = value_start;
                 return Err(TokenizeError::UnterminatedString { offset: start });
             }
             i += 1;

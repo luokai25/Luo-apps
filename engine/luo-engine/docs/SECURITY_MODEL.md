@@ -79,3 +79,15 @@ A subsystem handling untrusted input is not production-ready until it has:
 ## Current release restriction
 
 Until process isolation, sandboxing, URL/origin enforcement, TLS validation, permissions, and resource quotas are implemented and tested, Luo Engine is experimental. Do not expose it as a general-purpose browser for arbitrary websites or use it for passwords, payments, or sensitive accounts.
+
+## 2026 advisory references reviewed on 2026-12-07
+
+These vendor advisories demonstrate why the regression categories above are release requirements. They are examples, not an exhaustive CVE list:
+
+- [Mozilla Firefox 160 security advisory (2026-11-10)](https://www.mozilla.org/en-US/security/advisories/mfsa2026-125/) — graphics boundary errors, navigation privilege issues, and sandbox escapes.
+- [Mozilla Firefox 157 security advisory (2026-09-29)](https://www.mozilla.org/en-US/security/advisories/mfsa2026-97/) — media boundary conditions, use-after-free, sandbox escape, and uninitialized storage memory.
+- [Mozilla Firefox 153 security advisory (2026-07-21)](https://www.mozilla.org/en-US/security/advisories/mfsa2026-68/) — same-origin policy bypass, sandbox escapes, use-after-free, and WebAssembly JIT miscompilation.
+- [Chrome 157 stable security update (2026-11-09)](https://chromereleases.googleblog.com/2026/11/stable-channel-update-for-desktop_018223192.html) — WebGL/GPU bounds and initialization errors, V8 type confusion, and use-after-free in XML.
+- [Chrome 155 stable security update (2026-10-15)](https://chromereleases.googleblog.com/2026/10/stable-channel-update-for-desktop_01886704284.html) — use-after-free and memory corruption in prerendering, DOM, V8, SVG, compositing, and workers.
+
+The engineering response is to harden whole vulnerability classes, not to blacklist only these CVE identifiers.
