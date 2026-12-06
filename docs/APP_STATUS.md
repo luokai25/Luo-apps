@@ -135,3 +135,10 @@ This is an ongoing engineering audit, not a claim that every device-specific beh
 - **Build gate:** the signed release workflow must complete successfully for the changes above before they are considered part of a distributable APK.
 - **Device gate:** validate Network open/refresh/background/return and file import/rename/delete/archive flows on Android 12 hardware; no physical-device test is implied by a CI build.
 - **Next audit targets:** media permission edge cases, MediaPlayer lifecycle/audio focus, large-folder responsiveness, updater interruption/recovery, app-lock lifecycle, and compact-screen accessibility.
+
+
+### Additional edge-case fixes
+
+- **Luo Network:** unavailable battery status and memory readings now render as unavailable rather than implying a valid zero/on-battery reading.
+- **Luo Music:** player teardown now detaches asynchronous MediaPlayer callbacks, safely releases native playback resources, and clears transient playback flags when the screen is disposed.
+- **Luo Files:** audio preview uses asynchronous preparation, releases the prior preview when switching files, and releases the player when the preview screen is disposed.
