@@ -41,7 +41,8 @@ object VaultKeyStore {
         val existing = runCatching { store.getKey(ALIAS, null) as? SecretKey }.getOrNull()
         if (existing != null && isUsable(existing)) return existing
         if (store.containsAlias(ALIAS)) {
-            check(store.deleteEntry(ALIAS)) { "Couldn't replace the unavailable Vault key during recovery." }
+            store.deleteEntry(ALIAS)
+            check(!store.containsAlias(ALIAS)) { "Couldn't replace the unavailable Vault key during recovery." }
         }
         return generateKey()
     }
