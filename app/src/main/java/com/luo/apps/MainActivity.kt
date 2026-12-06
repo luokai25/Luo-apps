@@ -87,6 +87,12 @@ class MainActivity : ComponentActivity() {
         }
     }
     private var selectedMedia by mutableStateOf<Uri?>(null)
+    private val galleryLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        result.data?.data?.let { chosen ->
+            selectedMedia = chosen
+            runCatching { contentResolver.takePersistableUriPermission(chosen, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        }
+    }
     private val editorLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         result.data?.data?.let { edited ->
             selectedMedia = edited
@@ -130,7 +136,7 @@ class MainActivity : ComponentActivity() {
 
     private fun openApp(app: LuoApp) {
         when (app) {
-            LuoApp.Gallery -> startActivity(Intent(this, GalleryActivity::class.java))
+            LuoApp.Gallery -> galleryLauncher.launch(Intent(this, GalleryActivity::class.java))
             LuoApp.Editor -> {
                 val media = selectedMedia
                 if (media == null) picker.launch(arrayOf("image/*"))

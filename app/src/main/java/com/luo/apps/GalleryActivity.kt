@@ -1,6 +1,10 @@
 package com.luo.apps
 
 import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.widget.MediaController
+import android.widget.VideoView
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -10,6 +14,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -136,11 +141,37 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
                         IconButton(onClick = { selected = null }) { Icon(Icons.Rounded.ArrowBack, "Back", tint = GallerySilver) }
                         Text(item.name, color = GallerySilver, fontSize = 14.sp, modifier = Modifier.weight(1f))
                     }
-                    Box(Modifier.fillMaxSize().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-                        AsyncImage(model = item.uri, contentDescription = item.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-                        if (item.video) Surface(Modifier.align(Alignment.BottomCenter).padding(14.dp), shape = RoundedCornerShape(20.dp), color = Color(0xCC11151C)) {
-                            Text("Video selected · Open with your preferred video player to play", color = GallerySilver, fontSize = 11.sp, modifier = Modifier.padding(12.dp))
+                    Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                        if (item.video) {
+                            AndroidView(
+                                factory = { ctx ->
+                                    VideoView(ctx).apply {
+                                        setVideoURI(item.uri)
+                                        setMediaController(MediaController(ctx).also { controller -> controller.setAnchorView(this) })
+                                        setOnPreparedListener { it.start() }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            AsyncImage(model = item.uri, contentDescription = item.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
                         }
+                    }
+                    Button(
+                        onClick = {
+                            (context as? Activity)?.setResult(RESULT_OK, Intent().apply {
+                                data = item.uri
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            })
+                            (context as? Activity)?.finish()
+                        },
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = GallerySilver, contentColor = GalleryBg)
+                    ) {
+                        Icon(Icons.Rounded.Check, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Use this in Luo Apps")
                     }
                 }
             }
