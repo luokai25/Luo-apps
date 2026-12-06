@@ -62,8 +62,21 @@ class MainActivity : ComponentActivity() {
     private var updateMessage by mutableStateOf<String?>(null)
     private var downloading by mutableStateOf(false)
 
-    private val picker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null) selectedMedia = uri
+    private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            selectedMedia = uri
+            runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        }
+    }
+    private val musicPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                startActivity(Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "audio/*")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                })
+            }
+        }
     }
     private var selectedMedia by mutableStateOf<Uri?>(null)
 
@@ -88,17 +101,35 @@ class MainActivity : ComponentActivity() {
 
     private fun openApp(app: LuoApp) {
         when (app) {
-            LuoApp.Gallery -> picker.launch("image/*")
-            LuoApp.Editor -> picker.launch("image/*")
+            LuoApp.Gallery -> {
+                val media = selectedMedia
+                if (media == null) picker.launch(arrayOf("image/*", "video/*"))
+                else runCatching { startActivity(Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(media, contentResolver.getType(media) ?: "image/*")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }) }
+            }
+            LuoApp.Editor -> {
+                val media = selectedMedia
+                if (media == null) picker.launch(arrayOf("image/*"))
+                else {
+                    val editIntent = Intent(Intent.ACTION_EDIT).apply {
+                        setDataAndType(media, contentResolver.getType(media) ?: "image/*")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    runCatching { startActivity(Intent.createChooser(editIntent, "Edit with")) }
+                        .onFailure { startActivity(Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(media, contentResolver.getType(media) ?: "image/*")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }) }
+                }
+            }
             LuoApp.Camera -> {
                 runCatching { startActivity(Intent(MediaStore.ACTION_IMAGE_CAPTURE)) }
             }
             LuoApp.Music -> {
                 runCatching {
-                    startActivity(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "audio/*"
-                    })
+                    musicPicker.launch(arrayOf("audio/*"))
                 }
             }
             LuoApp.Settings -> checkForUpdates()
