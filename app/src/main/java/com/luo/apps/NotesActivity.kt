@@ -329,6 +329,7 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
     var draft by remember { mutableStateOf<LuoNote?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
     var pendingExportNote by remember { mutableStateOf<LuoNote?>(null) }
+    var showCreateMenu by remember { mutableStateOf(false) }
 
     val pdfExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         val noteToExport = pendingExportNote
@@ -384,10 +385,15 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
         }
     }
 
-    fun createNote(kind: String) {
+    fun createNote(kind: String, title: String = "", body: String = "", tags: String = "") {
         scope.launch {
-            val created = withContext(Dispatchers.IO) { store.create(kind, selectedFolder.takeUnless { it == "All folders" } ?: "Personal") }
+            val created = withContext(Dispatchers.IO) {
+                val fresh = store.create(kind, selectedFolder.takeUnless { it == "All folders" } ?: "Personal")
+                if (title.isBlank() && body.isBlank() && tags.isBlank()) fresh
+                else fresh.copy(title = title, body = body, tags = tags).also { store.save(it) }
+            }
             draft = created
+            showCreateMenu = false
         }
     }
 
@@ -422,8 +428,18 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
                         Text("LUO NOTES", color = NotesText, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.5.sp)
                         Text("A home for every thought", color = NotesMuted, fontSize = 11.sp)
                     }
-                    IconButton(onClick = { createNote("CHECKLIST") }) {
-                        Icon(Icons.Rounded.Checklist, "New checklist", tint = NotesText)
+                    Box {
+                        IconButton(onClick = { showCreateMenu = true }) {
+                            Icon(Icons.Rounded.Add, "Create note or template", tint = NotesText)
+                        }
+                        DropdownMenu(expanded = showCreateMenu, onDismissRequest = { showCreateMenu = false }) {
+                            DropdownMenuItem(text = { Text("Blank note") }, onClick = { createNote("NOTE") }, leadingIcon = { Icon(Icons.Rounded.StickyNote2, null) })
+                            DropdownMenuItem(text = { Text("Checklist") }, onClick = { createNote("CHECKLIST") }, leadingIcon = { Icon(Icons.Rounded.Checklist, null) })
+                            HorizontalDivider()
+                            DropdownMenuItem(text = { Text("Meeting notes template") }, onClick = { createNote("NOTE", "Meeting notes", "Date:\nAttendees:\n\nAgenda\n\nDiscussion\n\nDecisions\n\nAction items\n[ ] ", "meeting") }, leadingIcon = { Icon(Icons.Rounded.Groups, null) })
+                            DropdownMenuItem(text = { Text("Study notes template") }, onClick = { createNote("NOTE", "Study notes", "Topic:\n\nKey ideas\n\nQuestions\n\nSummary", "study") }, leadingIcon = { Icon(Icons.Rounded.School, null) })
+                            DropdownMenuItem(text = { Text("Daily journal template") }, onClick = { createNote("NOTE", "Daily journal", "Today I am feeling...\n\nWhat happened today?\n\nOne thing I am grateful for:\n\nTomorrow I want to...", "journal") }, leadingIcon = { Icon(Icons.Rounded.AutoStories, null) })
+                        }
                     }
                 }
                 Text("YOUR THOUGHTS", color = NotesMuted, fontSize = 10.sp, letterSpacing = 2.5.sp)
