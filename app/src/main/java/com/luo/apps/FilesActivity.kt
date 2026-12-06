@@ -112,6 +112,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     var audioError by remember { mutableStateOf<String?>(null) }
     var externalOpenAvailable by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var folderLoadError by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     DisposableEffect(Unit) {
@@ -167,9 +168,22 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
 
     val chooseFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
-            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+            val persisted = runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                true
+            }.getOrElse {
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    true
+                }.getOrDefault(false)
+            }
             rootUri = uri; currentUri = uri; folderStack = emptyList(); selected = emptySet()
-            prefs.edit().putString("root_uri", uri.toString()).apply()
+            if (persisted) {
+                prefs.edit().putString("root_uri", uri.toString()).apply()
+            } else {
+                prefs.edit().remove("root_uri").apply()
+                Toast.makeText(context, "This provider doesn't allow saved folder access. The folder may need to be selected again next time.", Toast.LENGTH_LONG).show()
+            }
             refresh++
         }
     }
@@ -187,13 +201,29 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
         val root = rootUri
         if (root != null) {
             busy = true
-            rows = withContext(Dispatchers.IO) {
-                val folder = resolveCurrentFolder(context, root, currentUri)
-                folder?.listFiles()?.map { LuoFileRow(it, it.name ?: "Unnamed", it.isDirectory, it.length()) }
-                    ?.sortedWith(compareBy<LuoFileRow> { !it.folder }.thenBy { it.name.lowercase() }).orEmpty()
+            folderLoadError = null
+            try {
+                rows = withContext(Dispatchers.IO) {
+                    val folder = resolveCurrentFolder(context, root, currentUri)
+                        ?: throw SecurityException("Folder access is no longer available")
+                    folder.listFiles().map { LuoFileRow(it, it.name ?: "Unnamed", it.isDirectory, it.length()) }
+                        .sortedWith(compareBy<LuoFileRow> { !it.folder }.thenBy { it.name.lowercase() })
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: SecurityException) {
+                rows = emptyList()
+                folderLoadError = "Folder permission expired or was revoked. Select the folder again to restore access."
+            } catch (error: Exception) {
+                rows = emptyList()
+                folderLoadError = "Couldn't read this folder. The storage provider may be unavailable. Try again or choose another folder."
+            } finally {
+                busy = false
             }
-            busy = false
-        } else rows = emptyList()
+        } else {
+            rows = emptyList()
+            folderLoadError = null
+        }
     }
 
     val visible = rows.filter { it.name.contains(query, true) }.filter { row -> when (viewFilter) { "FAVORITES" -> row.file.uri.toString() in favorites; "RECENT" -> row.file.uri.toString() in recentFiles; else -> true } }.let { list ->
@@ -394,7 +424,16 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                             }
                         }
                     }
-                    if (visible.isEmpty()) item { Column(Modifier.fillMaxWidth().padding(30.dp), horizontalAlignment = Alignment.CenterHorizontally) { Icon(Icons.Rounded.FolderOff, null, tint = FilesMuted, modifier = Modifier.size(40.dp)); Text(if (query.isBlank()) "This folder is empty" else "No matching files", color = FilesMuted, modifier = Modifier.padding(top = 8.dp)) } }
+                    if (visible.isEmpty()) item {
+                        Column(Modifier.fillMaxWidth().padding(30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Rounded.FolderOff, null, tint = FilesMuted, modifier = Modifier.size(40.dp))
+                            Text(folderLoadError ?: if (query.isBlank()) "This folder is empty" else "No matching files", color = FilesMuted, modifier = Modifier.padding(top = 8.dp))
+                            if (folderLoadError != null) {
+                                OutlinedButton(onClick = { if (rootUri != null) refresh++ }, modifier = Modifier.padding(top = 10.dp)) { Text("Try again") }
+                                TextButton(onClick = { chooseFolder.launch(null) }) { Text("Choose folder again") }
+                            }
+                        }
+                    }
                 }
             }
         }
