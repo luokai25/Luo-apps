@@ -79,6 +79,11 @@ class MainActivity : ComponentActivity() {
         }
     }
     private var selectedMedia by mutableStateOf<Uri?>(null)
+    private var pendingCameraUri: Uri? = null
+    private val cameraCapture = registerForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+        if (saved) selectedMedia = pendingCameraUri
+        pendingCameraUri = null
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -125,7 +130,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
             LuoApp.Camera -> {
-                runCatching { startActivity(Intent(MediaStore.ACTION_IMAGE_CAPTURE)) }
+                runCatching {
+                    val cameraFolder = File(cacheDir, "camera").apply { mkdirs() }
+                    val photo = File(cameraFolder, "Luo-${System.currentTimeMillis()}.jpg")
+                    val uri = FileProvider.getUriForFile(this, "$packageName.provider", photo)
+                    pendingCameraUri = uri
+                    cameraCapture.launch(uri)
+                }
             }
             LuoApp.Music -> {
                 runCatching {
