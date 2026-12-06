@@ -117,6 +117,7 @@ private fun VaultRecoveryScreen(onBack: () -> Unit) {
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         recoveryActivity?.setSystemPickerPending(false)
         if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             restoreUri = uri
             passphrase = ""
             showImportPrompt = true
