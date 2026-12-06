@@ -164,10 +164,12 @@ private fun LuoHome(onOpen: (LuoApp) -> Unit) {
         val density = LocalDensity.current
         val haptics = LocalHapticFeedback.current
         val minSide = min(maxWidth.value, maxHeight.value)
-        val radiusX = with(density) { (minSide * 0.31f).dp.toPx() }
-        val radiusY = with(density) { (minSide * 0.255f).dp.toPx() }
-        val orbSize = (minSide * 0.205f).coerceIn(66f, 88f).dp
         val apps = LuoApp.entries
+        val appsPerRing = 8
+        val ringCount = ((apps.size + appsPerRing - 1) / appsPerRing).coerceAtLeast(1)
+        val radiusX = with(density) { (minSide * 0.43f).dp.toPx() }
+        val radiusY = with(density) { (minSide * 0.35f).dp.toPx() }
+        val orbSize = (minSide * if (apps.size > 8) 0.16f else 0.205f).coerceIn(54f, 88f).dp
         val orbitScale = animatedZoom * ambient
 
         // Soft orbital halo: decorative only, never competes with the app icons.
@@ -196,11 +198,15 @@ private fun LuoHome(onOpen: (LuoApp) -> Unit) {
         )
 
         apps.forEachIndexed { index, app ->
-            val angle = Math.toRadians((animatedRotation + index * (360.0 / apps.size)))
+            val ringIndex = index / appsPerRing
+            val indexInRing = index % appsPerRing
+            val itemsInRing = min(appsPerRing, apps.size - ringIndex * appsPerRing).coerceAtLeast(1)
+            val ringFraction = (ringIndex + 1f) / ringCount
+            val angle = Math.toRadians((animatedRotation + indexInRing * (360.0 / itemsInRing) + ringIndex * 22.5f))
             val depth = ((sin(angle).toFloat() + 1f) / 2f)
             val scale = (0.84f + depth * 0.20f) * orbitScale
-            val x = cos(angle).toFloat() * radiusX * animatedZoom
-            val y = sin(angle).toFloat() * radiusY * animatedZoom
+            val x = cos(angle).toFloat() * radiusX * ringFraction * animatedZoom
+            val y = sin(angle).toFloat() * radiusY * ringFraction * animatedZoom
             val elevationAlpha = 0.78f + depth * 0.22f
 
             AppOrb(
