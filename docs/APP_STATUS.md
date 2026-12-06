@@ -213,3 +213,15 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - Crash recovery: stale plaintext verification temp files are cleaned when Vault starts. Decryption authenticates AES-GCM completely before exporting any plaintext. Private capture retries remain available while the temporary file exists.
 - All these actions create encrypted copies. They do not remove or alter the original media, documents or notes.
 - Required verification: test photo/video and multi-file imports, file-provider URI access, large files, interrupted imports, PIN and biometric flows, corrupted ciphertext, and key loss across supported Android API levels. A successful CI build is not physical-device validation.
+
+
+### Luo Vault — password manager extension
+
+- Added an integrated Password Vault screen reachable from the main Vault; it is not a separate launcher app.
+- Stores service name metadata in a private app preference index; usernames, passwords, website URLs and private notes are encrypted as AES-256-GCM records under the same Android Keystore key used by Vault files.
+- Add, reveal, edit and permanently delete credential records.
+- Password and username copy actions use the Android clipboard and attempt to clear the copied value after 30 seconds if it is still the active clip.
+- Password Vault blocks screenshots and recent-task previews.
+- Password metadata index is excluded from cloud backup and device transfer; encrypted records live under no-backup app-private storage.
+- Clipboard clearing is best-effort because Android and keyboard/clipboard providers can vary. Never treat it as a guaranteed remote wipe.
+- Device-bound key loss still makes credentials unrecoverable; portable recovery remains a required next security milestone.
