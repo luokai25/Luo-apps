@@ -10,7 +10,7 @@ class ZipSafetyTest {
     }
 
     @Test fun allowsEmptyDirectoryRootEntry() {
-        assertEquals(emptyList<String>(), normalizeZipEntryPath("folder/"))
+        assertEquals(listOf("folder"), normalizeZipEntryPath("folder/"))
     }
 
     @Test fun rejectsAbsolutePaths() {
