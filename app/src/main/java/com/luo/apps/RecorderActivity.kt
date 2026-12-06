@@ -80,6 +80,9 @@ class RecorderActivity : ComponentActivity() {
 
     private fun startRecording() {
         if (recording) return
+        var createdUri: android.net.Uri? = null
+        var createdDescriptor: android.os.ParcelFileDescriptor? = null
+        var createdRecorder: MediaRecorder? = null
         runCatching {
             val now = System.currentTimeMillis()
             val name = "Luo Recording " + SimpleDateFormat("yyyy-MM-dd HH-mm-ss", Locale.getDefault()).format(Date(now)) + ".m4a"
@@ -91,9 +94,18 @@ class RecorderActivity : ComponentActivity() {
                     put(MediaStore.Audio.Media.IS_PENDING, 1)
                 }
             }
-            val uri = contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values) ?: error("Couldn't create recording file")
-            val descriptor = contentResolver.openFileDescriptor(uri, "w") ?: error("Couldn't open recording file")
-            val next = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else @Suppress("DEPRECATION") MediaRecorder()
+            val uri = contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                ?: error("Couldn't create recording file")
+            createdUri = uri
+            activeUri = uri
+            val descriptor = contentResolver.openFileDescriptor(uri, "w")
+                ?: error("Couldn't open recording file")
+            createdDescriptor = descriptor
+            activeDescriptor = descriptor
+            val next = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this)
+                else @Suppress("DEPRECATION") MediaRecorder()
+            createdRecorder = next
+            recorder = next
             next.setAudioSource(MediaRecorder.AudioSource.MIC)
             next.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
             next.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
@@ -102,36 +114,41 @@ class RecorderActivity : ComponentActivity() {
             next.setOutputFile(descriptor.fileDescriptor)
             next.prepare()
             next.start()
-            recorder = next
-            activeUri = uri
-            activeDescriptor = descriptor
             startedAt = System.currentTimeMillis()
             elapsed = 0
             recording = true
         }.onFailure {
-            activeUri?.let { contentResolver.delete(it, null, null) }
-            activeDescriptor?.close()
+            runCatching { createdRecorder?.release() }
+            runCatching { createdDescriptor?.close() }
+            createdUri?.let { runCatching { contentResolver.delete(it, null, null) } }
+            recorder = null
             activeUri = null
             activeDescriptor = null
+            recording = false
             Toast.makeText(this, "Couldn't start recording: " + (it.localizedMessage ?: "unknown error"), Toast.LENGTH_LONG).show()
         }
     }
 
     private fun stopRecording() {
         val uri = activeUri
-        runCatching { recorder?.stop() }.onFailure {
-            uri?.let { contentResolver.delete(it, null, null) }
-            Toast.makeText(this, "The recording was too short and couldn't be saved.", Toast.LENGTH_SHORT).show()
-        }
+        val stopResult = runCatching { recorder?.stop() }
         runCatching { recorder?.release() }
         recorder = null
         runCatching { activeDescriptor?.close() }
         activeDescriptor = null
         recording = false
-        uri?.let {
-            val values = ContentValues()
-            if (Build.VERSION.SDK_INT >= 29) values.put(MediaStore.Audio.Media.IS_PENDING, 0)
-            contentResolver.update(it, values, null, null)
+        if (stopResult.isFailure || uri == null) {
+            uri?.let { runCatching { contentResolver.delete(it, null, null) } }
+            Toast.makeText(this, "The recording was too short or couldn't be saved.", Toast.LENGTH_SHORT).show()
+        } else {
+            runCatching {
+                val values = ContentValues()
+                if (Build.VERSION.SDK_INT >= 29) values.put(MediaStore.Audio.Media.IS_PENDING, 0)
+                contentResolver.update(uri, values, null, null)
+            }.onFailure {
+                runCatching { contentResolver.delete(uri, null, null) }
+                Toast.makeText(this, "Couldn't finish saving the recording.", Toast.LENGTH_SHORT).show()
+            }
         }
         activeUri = null
         loadRecordings()
@@ -161,20 +178,66 @@ class RecorderActivity : ComponentActivity() {
 
     private fun playRecording(item: RecordingItem) {
         if (playingUri == item.uri) {
-            player?.let { runCatching { if (it.isPlaying) it.pause() else it.start() } }
-            playingUri = null
+            val active = player ?: return
+            runCatching {
+                if (active.isPlaying) {
+                    active.pause()
+                    playingUri = null
+                } else {
+                    active.start()
+                    playingUri = item.uri
+                }
+            }.onFailure {
+                playingUri = null
+                runCatching { active.release() }
+                player = null
+                Toast.makeText(this, "Couldn't resume this recording.", Toast.LENGTH_SHORT).show()
+            }
             return
         }
         runCatching {
             player?.release()
-            player = MediaPlayer().apply {
-                setDataSource(this@RecorderActivity, item.uri)
-                setOnCompletionListener { playingUri = null; it.release(); player = null }
-                prepare()
-                start()
+            player = null
+            playingUri = null
+            val next = MediaPlayer()
+            player = next
+            next.setDataSource(this, item.uri)
+            next.setOnPreparedListener { media ->
+                if (player === media) {
+                    runCatching {
+                        media.start()
+                        playingUri = item.uri
+                    }.onFailure {
+                        playingUri = null
+                        runCatching { media.release() }
+                        if (player === media) player = null
+                        Toast.makeText(this, "Couldn't play this recording.", Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
-            playingUri = item.uri
-        }.onFailure { Toast.makeText(this, "Couldn't play this recording.", Toast.LENGTH_SHORT).show() }
+            next.setOnCompletionListener { media ->
+                if (player === media) {
+                    playingUri = null
+                    player = null
+                }
+                runCatching { media.release() }
+            }
+            next.setOnErrorListener { media, _, _ ->
+                if (player === media) {
+                    playingUri = null
+                    player = null
+                }
+                runCatching { media.release() }
+                Toast.makeText(this, "This recording couldn't be played.", Toast.LENGTH_SHORT).show()
+                true
+            }
+            next.prepareAsync()
+        }.onFailure {
+            runCatching { player?.release() }
+            player = null
+            playingUri = null
+            Toast.makeText(this, "Couldn't play this recording.", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun deleteRecording(item: RecordingItem) {
