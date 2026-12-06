@@ -1,0 +1,192 @@
+package com.luo.apps
+
+import android.app.DatePickerDialog
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+
+private val PlannerBg = Color(0xFF090B10)
+private val PlannerSilver = Color(0xFFE9EDF4)
+private val PlannerMuted = Color(0xFFA3ADBA)
+
+private data class LuoTask(val id: String, val title: String, val detail: String, val due: Long, val priority: Int, val done: Boolean, val created: Long)
+
+private class PlannerStore(context: Context) : SQLiteOpenHelper(context, "luo_planner.db", null, 1) {
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE tasks (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL, due INTEGER NOT NULL, priority INTEGER NOT NULL, done INTEGER NOT NULL, created INTEGER NOT NULL)")
+        db.execSQL("CREATE INDEX tasks_due_idx ON tasks(done, due)")
+    }
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    fun save(task: LuoTask) {
+        val values = ContentValues().apply {
+            put("id", task.id); put("title", task.title); put("detail", task.detail); put("due", task.due)
+            put("priority", task.priority); put("done", if (task.done) 1 else 0); put("created", task.created)
+        }
+        writableDatabase.insertWithOnConflict("tasks", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+    fun all(): List<LuoTask> {
+        val result = mutableListOf<LuoTask>()
+        readableDatabase.query("tasks", null, null, null, null, null, "done ASC, due ASC, priority DESC").use { c ->
+            while (c.moveToNext()) result += LuoTask(c.getString(0), c.getString(1), c.getString(2), c.getLong(3), c.getInt(4), c.getInt(5) == 1, c.getLong(6))
+        }
+        return result
+    }
+    fun delete(id: String) { writableDatabase.delete("tasks", "id=?", arrayOf(id)) }
+}
+
+class PlannerActivity : ComponentActivity() {
+    private lateinit var store: PlannerStore
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        store = PlannerStore(this)
+        setContent { MaterialTheme(colorScheme = darkColorScheme(background = PlannerBg, surface = Color(0xFF171B22), primary = PlannerSilver)) { LuoPlannerScreen(store) { finish() } } }
+    }
+    override fun onDestroy() { if (::store.isInitialized) store.close(); super.onDestroy() }
+}
+
+@Composable
+private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var tasks by remember { mutableStateOf<List<LuoTask>>(emptyList()) }
+    var filter by remember { mutableStateOf("TODAY") }
+    var showCreate by remember { mutableStateOf(false) }
+    var title by remember { mutableStateOf("") }
+    var detail by remember { mutableStateOf("") }
+    var due by remember { mutableLongStateOf(dayStart(System.currentTimeMillis())) }
+    var priority by remember { mutableIntStateOf(1) }
+    var refresh by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(refresh) { tasks = withContext(Dispatchers.IO) { store.all() } }
+    val today = dayStart(System.currentTimeMillis())
+    val tomorrow = today + 86_400_000L
+    val filtered = tasks.filter { task ->
+        when (filter) {
+            "TODAY" -> !task.done && task.due < tomorrow
+            "UPCOMING" -> !task.done && task.due >= tomorrow
+            "DONE" -> task.done
+            else -> !task.done
+        }
+    }
+    val completed = tasks.count { it.done }
+    val progress = if (tasks.isEmpty()) 0f else completed.toFloat() / tasks.size.toFloat()
+
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF242D3A), PlannerBg, Color(0xFF08090C))))) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 18.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onClose) { Icon(Icons.Rounded.ArrowBack, "Back", tint = PlannerSilver) }
+                Column(Modifier.weight(1f)) {
+                    Text("LUO PLANNER", color = PlannerSilver, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.4.sp)
+                    Text(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date()), color = PlannerMuted, fontSize = 11.sp)
+                }
+                IconButton(onClick = { showCreate = true }) { Icon(Icons.Rounded.Add, "Add task", tint = PlannerSilver) }
+            }
+            Surface(Modifier.fillMaxWidth(), color = Color(0xAA171B22), shape = RoundedCornerShape(24.dp), border = BorderStroke(1.dp, Color(0x22FFFFFF))) {
+                Column(Modifier.padding(18.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Your day, in focus", color = PlannerSilver, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                            Text(tasks.count { !it.done }.toString() + " tasks remaining", color = PlannerMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                        }
+                        Text((progress * 100).toInt().toString() + "%", color = PlannerSilver, fontSize = 25.sp, fontWeight = FontWeight.Light)
+                    }
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(top = 15.dp).height(7.dp), color = PlannerSilver, trackColor = Color(0x33FFFFFF))
+                    Text(completed.toString() + " completed · " + tasks.count { !it.done && it.due < tomorrow }.toString() + " due today", color = PlannerMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                listOf("TODAY", "UPCOMING", "ALL", "DONE").forEach { key ->
+                    FilterChip(selected = filter == key, onClick = { filter = key }, label = { Text(key.lowercase().replaceFirstChar { it.uppercase() }, fontSize = 10.sp) })
+                }
+            }
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+                items(filtered, key = { it.id }) { task ->
+                    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = Color(0x99171B22), border = BorderStroke(1.dp, Color(0x20FFFFFF))) {
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = task.done, onCheckedChange = { checked ->
+                                scope.launch { withContext(Dispatchers.IO) { store.save(task.copy(done = checked)) }; refresh++ }
+                            }, colors = CheckboxDefaults.colors(checkedColor = PlannerSilver, checkmarkColor = PlannerBg))
+                            Column(Modifier.weight(1f).padding(start = 6.dp)) {
+                                Text(task.title, color = if (task.done) PlannerMuted else PlannerSilver, fontWeight = FontWeight.Medium)
+                                if (task.detail.isNotBlank()) Text(task.detail, color = PlannerMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp))
+                                val dateLabel = if (task.due < tomorrow) "Today" else SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date(task.due))
+                                Text(dateLabel + " · " + listOf("Low", "Normal", "High")[task.priority.coerceIn(0, 2)] + " priority", color = PlannerMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
+                            }
+                            IconButton(onClick = { scope.launch { withContext(Dispatchers.IO) { store.delete(task.id) }; refresh++ } }) { Icon(Icons.Rounded.DeleteOutline, "Delete task", tint = PlannerMuted) }
+                        }
+                    }
+                }
+                if (filtered.isEmpty()) item {
+                    Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Rounded.EventAvailable, null, tint = PlannerMuted, modifier = Modifier.size(42.dp))
+                        Text("Nothing scheduled here", color = PlannerMuted, modifier = Modifier.padding(top = 9.dp))
+                        Text("Enjoy the space, or add something new.", color = PlannerMuted, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+        FloatingActionButton(onClick = { showCreate = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp), containerColor = PlannerSilver, contentColor = PlannerBg) { Icon(Icons.Rounded.Add, "Add task") }
+    }
+
+    if (showCreate) AlertDialog(onDismissRequest = { showCreate = false }, title = { Text("Create a task") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(title, { title = it }, label = { Text("What needs to get done?") }, singleLine = true)
+            OutlinedTextField(detail, { detail = it }, label = { Text("Notes (optional)") }, minLines = 2)
+            OutlinedButton(onClick = {
+                val calendar = Calendar.getInstance().apply { timeInMillis = due }
+                DatePickerDialog(context, { _, year, month, day ->
+                    calendar.set(year, month, day, 9, 0, 0); calendar.set(Calendar.MILLISECOND, 0); due = calendar.timeInMillis
+                }, calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH), calendar.get(Calendar.DAY_OF_MONTH)).show()
+            }) { Icon(Icons.Rounded.CalendarMonth, null); Spacer(Modifier.width(7.dp)); Text("Due " + SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(due))) }
+            Text("Priority", color = PlannerMuted)
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                listOf("Low", "Normal", "High").forEachIndexed { index, label -> FilterChip(selected = priority == index, onClick = { priority = index }, label = { Text(label) }) }
+            }
+        }
+    }, confirmButton = {
+        TextButton(onClick = {
+            val clean = title.trim()
+            if (clean.isNotEmpty()) scope.launch {
+                val now = System.currentTimeMillis()
+                withContext(Dispatchers.IO) { store.save(LuoTask(UUID.randomUUID().toString(), clean, detail.trim(), due, priority, false, now)) }
+                title = ""; detail = ""; priority = 1; due = dayStart(now); showCreate = false; refresh++
+            } else Toast.makeText(context, "Add a task title first", Toast.LENGTH_SHORT).show()
+        }) { Text("Save task") }
+    }, dismissButton = { TextButton(onClick = { showCreate = false }) { Text("Cancel") } })
+}
+
+private fun dayStart(time: Long): Long = Calendar.getInstance().apply {
+    timeInMillis = time
+    set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+}.timeInMillis
