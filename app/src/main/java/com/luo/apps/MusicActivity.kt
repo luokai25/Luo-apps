@@ -80,6 +80,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
     var repeatTrack by remember { mutableStateOf(musicPrefs.getBoolean("repeat_track", false)) }
     var savedTrackUri by remember { mutableStateOf(musicPrefs.getString("last_track_uri", null)) }
     var savedPositionMs by remember { mutableIntStateOf(musicPrefs.getInt("last_position_ms", 0).coerceAtLeast(0)) }
+    var lastPersistedPositionMs by remember { mutableIntStateOf(savedPositionMs) }
     var permissionGranted by remember { mutableStateOf(hasAudioPermission(context)) }
     var refreshTick by remember { mutableIntStateOf(0) }
     val latestTracks by rememberUpdatedState(tracks)
@@ -100,6 +101,13 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
         permissionGranted = hasAudioPermission(context)
     }
 
+    fun persistPlaybackPosition(positionMs: Int) {
+        val safePosition = positionMs.coerceAtLeast(0)
+        savedPositionMs = safePosition
+        lastPersistedPositionMs = safePosition
+        musicPrefs.edit().putInt("last_position_ms", safePosition).apply()
+    }
+
     fun toggleFavorite(track: MusicTrack) {
         val key = track.uri.toString()
         val updated = if (key in favoriteUris) favoriteUris - key else favoriteUris + key
@@ -114,6 +122,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
             currentTrack = track
             savedTrackUri = track.uri.toString()
             savedPositionMs = resumeAtMs.coerceAtLeast(0)
+            lastPersistedPositionMs = savedPositionMs
             musicPrefs.edit().putString("last_track_uri", savedTrackUri).putInt("last_position_ms", savedPositionMs).apply()
             playing = false
             prepared = false
@@ -131,6 +140,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                 if (safeResumePosition > 0) media.seekTo(safeResumePosition)
                 position = safeResumePosition
                 savedPositionMs = safeResumePosition
+                lastPersistedPositionMs = safeResumePosition
                 media.start()
                 playing = true
             }
@@ -148,6 +158,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                         playing = false
                         position = duration
                         savedPositionMs = 0
+                        lastPersistedPositionMs = 0
                         musicPrefs.edit().putInt("last_position_ms", 0).apply()
                     }
                 }
@@ -218,7 +229,10 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
             player?.let {
                 position = runCatching { it.currentPosition }.getOrDefault(position)
                 savedPositionMs = position.coerceAtLeast(0)
-                musicPrefs.edit().putInt("last_position_ms", savedPositionMs).apply()
+                if (kotlin.math.abs(savedPositionMs - lastPersistedPositionMs) >= 2000) {
+                    musicPrefs.edit().putInt("last_position_ms", savedPositionMs).apply()
+                    lastPersistedPositionMs = savedPositionMs
+                }
             }
             delay(500)
         }
@@ -361,7 +375,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                         }
                     }
                     Slider(value = if (duration > 0) position.coerceIn(0, duration).toFloat() else 0f,
-                        onValueChange = { position = it.toInt() }, onValueChangeFinished = { if (prepared) player?.seekTo(position) },
+                        onValueChange = { position = it.toInt() }, onValueChangeFinished = { if (prepared) { player?.seekTo(position); persistPlaybackPosition(position) } },
                         valueRange = 0f..duration.coerceAtLeast(1).toFloat(), enabled = prepared)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(timeLabel(position.toLong()), color = MusicMuted, fontSize = 9.sp)
@@ -371,20 +385,38 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                         IconButton(onClick = { if (currentIndex > 0) playTrack(tracks[currentIndex - 1]) }, enabled = currentIndex > 0) {
                             Icon(Icons.Rounded.SkipPrevious, "Previous track", tint = if (currentIndex > 0) MusicSilver else MusicMuted)
                         }
-                        MusicIcon(Icons.Rounded.Replay10, "Back ten seconds") { if (prepared) player?.seekTo((position - 10000).coerceAtLeast(0)) }
+                        MusicIcon(Icons.Rounded.Replay10, "Back ten seconds") {
+                            if (prepared) {
+                                val target = (position - 10000).coerceAtLeast(0)
+                                player?.seekTo(target)
+                                position = target
+                                persistPlaybackPosition(target)
+                            }
+                        }
                         Surface(Modifier.size(58.dp).clickable(enabled = currentTrack != null) {
                             if (!prepared) {
                                 currentTrack?.let { playTrack(it, position) }
                             } else {
                                 val active = player ?: return@clickable
-                                if (active.isPlaying) { active.pause(); playing = false } else { active.start(); playing = true }
+                                if (active.isPlaying) {
+                                    active.pause()
+                                    playing = false
+                                    persistPlaybackPosition(active.currentPosition)
+                                } else { active.start(); playing = true }
                             }
                         }, shape = CircleShape, color = MusicSilver) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = MusicBg, modifier = Modifier.size(32.dp))
                             }
                         }
-                        MusicIcon(Icons.Rounded.Forward10, "Forward ten seconds") { if (prepared) player?.seekTo((position + 10000).coerceAtMost(duration)) }
+                        MusicIcon(Icons.Rounded.Forward10, "Forward ten seconds") {
+                            if (prepared) {
+                                val target = (position + 10000).coerceAtMost(duration)
+                                player?.seekTo(target)
+                                position = target
+                                persistPlaybackPosition(target)
+                            }
+                        }
                         IconButton(onClick = { if (currentIndex >= 0 && currentIndex < tracks.lastIndex) playTrack(tracks[currentIndex + 1]) }, enabled = currentIndex >= 0 && currentIndex < tracks.lastIndex) {
                             Icon(Icons.Rounded.SkipNext, "Next track", tint = if (currentIndex >= 0 && currentIndex < tracks.lastIndex) MusicSilver else MusicMuted)
                         }
