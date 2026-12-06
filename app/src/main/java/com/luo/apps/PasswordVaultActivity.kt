@@ -110,7 +110,7 @@ private fun PasswordVaultScreen(onBack: () -> Unit) {
                 val file = File(directory, "${record.id}.lvpwd")
                 encryptPasswordRecord(record, file)
                 val current = loadPasswordMeta(prefs).filterNot { it.id == record.id } + PasswordMeta(record.id, record.title)
-                savePasswordMeta(prefs, current)
+                check(savePasswordMeta(prefs, current)) { "Couldn't save the password index." }
                 current
             }
             ContextCompat.getMainExecutor(context).execute {
@@ -142,12 +142,13 @@ private fun PasswordVaultScreen(onBack: () -> Unit) {
 
     fun deleteRecord(record: PasswordRecord) {
         val file = File(passwordVaultDir(context), "${record.id}.lvpwd")
-        if (file.delete() || !file.exists()) {
-            records = records.filterNot { it.id == record.id }
-            savePasswordMeta(prefs, records)
+        val updated = records.filterNot { it.id == record.id }
+        if (savePasswordMeta(prefs, updated)) {
+            records = updated
+            if (file.exists()) file.delete()
             detail = null
             message = "Credential permanently deleted."
-        } else message = "Couldn't delete this credential."
+        } else message = "Couldn't update the password index; please retry."
     }
 
     val visible = records.filter { it.title.contains(search, true) }
@@ -360,10 +361,10 @@ private fun loadPasswordMeta(prefs: android.content.SharedPreferences): List<Pas
     }
 }.getOrDefault(emptyList())
 
-private fun savePasswordMeta(prefs: android.content.SharedPreferences, entries: List<PasswordMeta>) {
+private fun savePasswordMeta(prefs: android.content.SharedPreferences, entries: List<PasswordMeta>): Boolean {
     val array = JSONArray()
     entries.forEach { array.put(JSONObject().put("id", it.id).put("title", it.title)) }
-    prefs.edit().putString("entries", array.toString()).apply()
+    return prefs.edit().putString("entries", array.toString()).commit()
 }
 
 private fun copySensitiveText(context: Context, value: String) {
