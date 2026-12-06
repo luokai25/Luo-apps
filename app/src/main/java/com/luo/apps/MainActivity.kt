@@ -120,7 +120,8 @@ class MainActivity : ComponentActivity() {
                     onDismissUpdate = { updateInfo = null },
                     onUpdate = ::downloadAndInstall,
                     onCheckUpdates = ::checkForUpdates,
-                    selectedMedia = selectedMedia
+                    selectedMedia = selectedMedia,
+                    versionName = BuildConfig.VERSION_NAME
                 )
             }
         }
@@ -230,7 +231,8 @@ private fun LuoHome(
     onDismissUpdate: () -> Unit,
     onUpdate: (ReleaseInfo) -> Unit,
     onCheckUpdates: () -> Unit,
-    selectedMedia: Uri?
+    selectedMedia: Uri?,
+    versionName: String
 ) {
     var selected by remember { mutableStateOf<LuoApp?>(null) }
     var introDone by remember { mutableStateOf(false) }
@@ -302,7 +304,7 @@ private fun LuoHome(
                     Icon(Icons.Rounded.AutoAwesome, null, tint = Silver, modifier = Modifier.size(19.dp))
                     Spacer(Modifier.width(10.dp))
                     Text("Five experiences. One home.", color = Silver, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    Text("v1.0", color = Muted, fontSize = 11.sp)
+                    Text("v$versionName", color = Muted, fontSize = 11.sp)
                 }
             }
         }
