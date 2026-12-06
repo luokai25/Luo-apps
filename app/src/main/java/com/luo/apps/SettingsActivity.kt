@@ -267,7 +267,7 @@ private fun LuoSettingsScreen(
     var pinError by remember { mutableStateOf("") }
     LuoGlassBackdrop {
         Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
                 .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)
         ) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 26.dp), verticalAlignment = Alignment.CenterVertically) {
