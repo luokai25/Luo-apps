@@ -175,3 +175,6 @@ Luo Apps is designed for the full declared Android support range, not one handse
 
 
 - **Updater storage:** verified APKs are now staged in app-private no-backup storage rather than the reclaimable cache directory. This protects a pending update while the user visits Android's unknown-app installation permission screen or returns to the installer later.
+
+
+- **IME / compact-screen behavior:** Notes, Files, Planner, Settings, Gallery, Music and Recorder content now applies keyboard insets at the screen container so text-entry controls and focused content have room above the on-screen keyboard on devices with different navigation modes and display sizes.
