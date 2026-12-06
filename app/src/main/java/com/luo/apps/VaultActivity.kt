@@ -75,7 +75,7 @@ private fun LuoVaultScreen(
     fun startImport(uris: List<Uri>, textTitle: String? = null, textBody: String? = null, privateFilePath: String? = null) {
         if (busy || (uris.isEmpty() && textTitle == null && privateFilePath == null)) return
         busy = true
-        importVaultItems(context, prefs, uris, textTitle, textBody, privateFilePath) { merged, importedCount, failed ->
+        importVaultItems(context.applicationContext, prefs, uris, textTitle, textBody, privateFilePath) { merged, importedCount, failed ->
             entries = merged
             busy = false
             message = "Secured ${importedCount} item(s); ${failed} failed."
