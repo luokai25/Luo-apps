@@ -377,6 +377,10 @@ private fun restoreRecoveryBackup(context: Context, sourceUri: Uri, passphrase: 
         }
         require(stagedEntries.keys == expectedPayloads) { "Recovery archive payload does not match its manifest." }
 
+        // The backup is now authenticated and structurally validated. Only at this
+        // explicit recovery boundary may an unusable device key be replaced.
+        VaultKeyStore.getOrCreateForRecoveryRestore()
+
         val vaultPrefs = context.getSharedPreferences("luo_vault_index", Context.MODE_PRIVATE)
         val passwordPrefs = context.getSharedPreferences("luo_vault_password_index", Context.MODE_PRIVATE)
         val currentFiles = loadRecoveryFiles(vaultPrefs).toMutableList()
