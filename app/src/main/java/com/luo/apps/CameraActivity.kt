@@ -160,6 +160,23 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         .build()
                     val useVideo = VideoCapture.withOutput(recorder)
                     val selector = CameraSelector.Builder().requireLensFacing(facing).build()
+                    val hasRequestedCamera = runCatching { provider.hasCamera(selector) }.getOrDefault(false)
+                    if (!hasRequestedCamera) {
+                        val fallbackFacing = if (facing == CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
+                        val fallbackSelector = CameraSelector.Builder().requireLensFacing(fallbackFacing).build()
+                        val hasFallbackCamera = runCatching { provider.hasCamera(fallbackSelector) }.getOrDefault(false)
+                        provider.unbindAll()
+                        camera = null
+                        capture = null
+                        videoCapture = null
+                        if (hasFallbackCamera) {
+                            facing = fallbackFacing
+                            status = "SWITCHING TO AVAILABLE CAMERA"
+                        } else {
+                            status = "NO COMPATIBLE CAMERA FOUND"
+                        }
+                        return@runCatching
+                    }
                     provider.unbindAll()
                     camera = provider.bindToLifecycle(owner, selector, usePreview, useCapture, useVideo)
                     capture = useCapture
