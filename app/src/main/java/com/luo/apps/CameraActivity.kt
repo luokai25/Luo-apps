@@ -614,7 +614,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
 }
 
 @Composable
-private fun CamControl(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit, enabled: Boolean = true) {
+private fun CamControl(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, enabled: Boolean = true, onClick: () -> Unit) {
     Surface(modifier = Modifier.size(42.dp).clickable(enabled = enabled, onClick = onClick), shape = CircleShape, color = Color(0x77080A0E),
         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x55FFFFFF))) {
         Box(contentAlignment = Alignment.Center) { Icon(icon, contentDescription = description, tint = if (enabled) CamText else CamMuted.copy(alpha = 0.45f), modifier = Modifier.size(19.dp)) }
