@@ -116,6 +116,9 @@ private fun LuoVaultScreen(
                     Text("LUO VAULT", color = VaultText, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.4.sp)
                     Text("Private by design", color = VaultMuted, fontSize = 11.sp)
                 }
+                IconButton(onClick = { context.startActivity(Intent(context, PasswordVaultActivity::class.java)) }, enabled = !busy) {
+                    Icon(Icons.Rounded.Key, "Open password vault", tint = VaultText)
+                }
                 IconButton(onClick = { importPicker.launch(arrayOf("*/*")) }, enabled = !busy) { Icon(Icons.Rounded.Add, "Encrypt files", tint = VaultText) }
             }
             LuoGlassPanel(Modifier.fillMaxWidth()) {
