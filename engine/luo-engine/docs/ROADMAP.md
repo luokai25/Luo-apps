@@ -8,7 +8,7 @@
 - [ ] Confirm Rust CI passes on GitHub.
 
 ## Phase 1 — HTML and DOM
-- [ ] Explicit-state HTML tokenizer.
+- [x] Initial explicit-state HTML-like tokenizer (limited subset; not HTML Living Standard complete).
 - [ ] Standards-aligned tree construction and error recovery.
 - [ ] DOM node types, attributes, mutation, traversal.
 - [ ] Events and document lifecycle.

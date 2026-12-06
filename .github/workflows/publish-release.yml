@@ -3,6 +3,13 @@ name: Build and Publish Luo Apps Release
 on:
   push:
     branches: [main]
+    paths:
+      - 'app/**'
+      - 'apps/luo-browser/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'gradle/**'
   workflow_dispatch:
 
 permissions:

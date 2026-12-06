@@ -36,7 +36,7 @@ The updater displays the Luo Apps name and available version number instead of r
 
 ## Automatic GitHub Releases
 
-Every push to `main` starts the Build and Publish Luo Apps Release workflow. It builds a signed release APK and publishes the versioned APK plus SHA-256 checksum to GitHub Releases. Release versions are generated as `1.0.<GitHub workflow run number>`. Pull requests build debug APKs only.
+Changes to Android app or build files on `main` start the Build and Publish Luo Apps Release workflow. Documentation-only and standalone engine changes do not publish a new Android APK. The workflow builds a signed release APK and publishes the versioned APK plus SHA-256 checksum to GitHub Releases. Release versions are generated as `1.0.<GitHub workflow run number>`. Pull requests build debug APKs only.
 
 ## Build and verification
 
