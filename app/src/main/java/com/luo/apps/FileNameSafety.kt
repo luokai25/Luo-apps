@@ -8,11 +8,11 @@ internal fun uniqueSafeDocumentName(originalName: String, existingNames: Set<Str
     val sanitized = originalName
         .trim()
         .map { character ->
-            if (character == '/' || character == '\\' || character.code < 32 || character.code == 127) '_' else character
+            if (character == '/' || character == '\\' || Character.isISOControl(character)) '_' else character
         }
         .joinToString("")
-        .trim('.', ' ')
         .take(240)
+        .let { if (it == "." || it == "..") "" else it }
         .ifBlank { "Imported item" }
 
     val existing = existingNames.mapTo(mutableSetOf()) { it.lowercase() }

@@ -1,6 +1,7 @@
 package com.luo.apps
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FileNameSafetyTest {
@@ -18,11 +19,15 @@ class FileNameSafetyTest {
 
     @Test fun limitsVeryLongNames() {
         val result = uniqueSafeDocumentName("a".repeat(500) + ".txt", emptySet())
-        assert(result.length <= 240)
-        assert(result.endsWith(".txt"))
+        assertTrue(result.length <= 240)
+        assertTrue(result.endsWith(".txt"))
     }
 
     @Test fun fallsBackForEmptyNames() {
         assertEquals("Imported item", uniqueSafeDocumentName(" ... ", emptySet()))
     }
+    @Test fun preservesHiddenFileNames() {
+        assertEquals(".nomedia", uniqueSafeDocumentName(".nomedia", emptySet()))
+    }
+
 }
