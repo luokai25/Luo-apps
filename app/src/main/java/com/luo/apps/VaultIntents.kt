@@ -8,12 +8,19 @@ object VaultIntents {
     const val EXTRA_URIS = "luo_vault_import_uris"
     const val EXTRA_TEXT_TITLE = "luo_vault_text_title"
     const val EXTRA_TEXT_BODY = "luo_vault_text_body"
+    const val EXTRA_PRIVATE_FILE_PATH = "luo_vault_private_file_path"
 
     fun openUris(context: Context, uris: List<Uri>) {
         if (uris.isEmpty()) return
         val payload = Intent(context, VaultActivity::class.java)
             .putStringArrayListExtra(EXTRA_URIS, ArrayList(uris.map(Uri::toString)))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        openProtected(context, payload)
+    }
+
+    fun openPrivateFile(context: Context, file: java.io.File) {
+        val payload = Intent(context, VaultActivity::class.java)
+            .putExtra(EXTRA_PRIVATE_FILE_PATH, file.absolutePath)
         openProtected(context, payload)
     }
 
