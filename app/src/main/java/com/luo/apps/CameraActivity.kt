@@ -3,6 +3,7 @@ package com.luo.apps
 import android.Manifest
 import android.content.ContentValues
 import android.content.ContentUris
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.net.Uri
@@ -552,7 +553,21 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
         Dialog(onDismissRequest = { showPhotoReview = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Box(Modifier.fillMaxSize().background(Color.Black)) {
                 AsyncImage(model = reviewPhotoUri, contentDescription = "Captured photo", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-                Box(Modifier.align(Alignment.TopEnd).padding(20.dp)) {
+                Row(
+                    Modifier.align(Alignment.TopEnd).padding(20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CamControl(Icons.Rounded.Share, "Share captured photo") {
+                        runCatching {
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "image/jpeg"
+                                putExtra(Intent.EXTRA_STREAM, reviewPhotoUri)
+                                clipData = android.content.ClipData.newUri(context.contentResolver, "Luo photo", reviewPhotoUri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(Intent.createChooser(shareIntent, "Share photo"))
+                        }.onFailure { status = "COULD NOT SHARE PHOTO" }
+                    }
                     CamControl(Icons.Rounded.Close, "Close photo review") { showPhotoReview = false }
                 }
             }
