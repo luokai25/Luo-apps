@@ -603,6 +603,11 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
                 note = current,
                 onChange = ::updateDraft,
                 onBack = ::closeNote,
+                onProtect = {
+                    val privateText = listOf(current.title, current.tags.takeIf { it.isNotBlank() }?.let { "Tags: $it" }, current.body)
+                        .filterNotNull().filter { it.isNotBlank() }.joinToString("\n\n")
+                    VaultIntents.openText(context, current.title.ifBlank { "Private note" }, privateText)
+                },
                 onShare = {
                     val text = listOf(current.title, current.body).filter { it.isNotBlank() }.joinToString("\n\n")
                     val share = Intent(Intent.ACTION_SEND).apply {
@@ -722,6 +727,7 @@ private fun NoteEditor(
     note: LuoNote,
     onChange: ((LuoNote) -> LuoNote) -> Unit,
     onBack: () -> Unit,
+    onProtect: () -> Unit,
     onShare: () -> Unit,
     onExportPdf: () -> Unit,
     onExportWord: () -> Unit,
@@ -741,6 +747,7 @@ private fun NoteEditor(
                 Text("LUO NOTES", color = NotesText, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                 Text("Auto-saved on this device", color = NotesMuted, fontSize = 10.sp)
             }
+            IconButton(onClick = onProtect) { Icon(Icons.Rounded.Lock, "Encrypt a copy in Luo Vault", tint = NotesText) }
             IconButton(onClick = onShare) { Icon(Icons.Rounded.Share, "Share note", tint = NotesText) }
             IconButton(onClick = { onChange { it.copy(pinned = !it.pinned) } }) {
                 Icon(Icons.Rounded.PushPin, "Pin note", tint = if (note.pinned) Color(0xFFFFD66B) else NotesMuted)
