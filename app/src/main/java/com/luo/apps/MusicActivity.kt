@@ -524,7 +524,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                             val enabled = !shuffleEnabled
                             shuffleEnabled = enabled
                             val currentUri = currentTrack?.uri?.toString()
-                            val existing = (queueUris.ifEmpty { tracks.map { it.uri.toString() } })
+                            val existing = (if (queueCustomized) queueUris else tracks.map { it.uri.toString() })
                                 .filter { uri -> tracks.any { it.uri.toString() == uri } }.distinct()
                             val currentFirst = currentUri?.takeIf { it in existing }
                             val remaining = existing.filterNot { it == currentFirst }
