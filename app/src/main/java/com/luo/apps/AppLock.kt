@@ -115,9 +115,21 @@ class AppLockActivity : FragmentActivity() {
             "RecorderActivity" -> RecorderActivity::class.java
             "NetworkActivity" -> NetworkActivity::class.java
             "LuoAiActivity" -> LuoAiActivity::class.java
+            "VaultActivity" -> VaultActivity::class.java
             else -> null
         }
-        if (target != null) startActivity(Intent(this, target))
+        if (target != null) {
+            val targetIntent = Intent(this, target)
+            intent.extras?.let { extras ->
+                extras.keySet().filter { it != EXTRA_TARGET }.forEach { key ->
+                    when (val value = extras.get(key)) {
+                        is String -> targetIntent.putExtra(key, value)
+                        is ArrayList<*> -> if (value.all { it is String }) targetIntent.putStringArrayListExtra(key, ArrayList(value.filterIsInstance<String>()))
+                    }
+                }
+            }
+            startActivity(targetIntent)
+        }
         finish()
     }
 }
