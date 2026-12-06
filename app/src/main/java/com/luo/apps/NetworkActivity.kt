@@ -14,6 +14,9 @@ import android.os.PowerManager
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -62,6 +65,7 @@ class NetworkActivity : ComponentActivity() {
             runCatching { caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true }.getOrDefault(false) -> "Mobile data"
             runCatching { caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true }.getOrDefault(false) -> "Ethernet"
             runCatching { caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }.getOrDefault(false) -> "VPN"
+            network != null -> "Other network"
             else -> "Offline"
         }
         val battery = runCatching { registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) }.getOrNull()
@@ -70,7 +74,10 @@ class NetworkActivity : ComponentActivity() {
         val temp = (battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10f
         val status = battery?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
         val memory = ActivityManager.MemoryInfo()
-        runCatching { (getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.getMemoryInfo(memory) }
+        val memoryAvailable = runCatching {
+            (getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.getMemoryInfo(memory)
+            memory.totalMem >= 0L && memory.availMem >= 0L
+        }.getOrDefault(false)
         val thermal = if (Build.VERSION.SDK_INT >= 29) runCatching {
             val power = getSystemService(Context.POWER_SERVICE) as? PowerManager
             when (power?.currentThermalStatus) {
@@ -84,8 +91,8 @@ class NetworkActivity : ComponentActivity() {
                 else -> "Unavailable"
             }
         }.getOrDefault("Unavailable") else "Not exposed"
-        val total = memory.totalMem.coerceAtLeast(0)
-        val used = (total - memory.availMem).coerceAtLeast(0)
+        val total = if (memoryAvailable) memory.totalMem.coerceAtLeast(0) else 0L
+        val used = if (memoryAvailable) (total - memory.availMem).coerceAtLeast(0) else 0L
         return DeviceSnapshot(
             connected = network != null, transport = transport,
             validated = runCatching { caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true }.getOrDefault(false),
@@ -101,6 +108,7 @@ class NetworkActivity : ComponentActivity() {
 
 @Composable
 private fun LuoNetworkScreen(onBack: () -> Unit, snapshot: () -> DeviceSnapshot) {
+    val lifecycleOwner = LocalLifecycleOwner.current
     var data by remember { mutableStateOf(runCatching(snapshot).getOrDefault(DeviceSnapshot())) }
     var previousRx by remember { mutableLongStateOf(data.down) }
     var previousTx by remember { mutableLongStateOf(data.up) }
@@ -125,10 +133,12 @@ private fun LuoNetworkScreen(onBack: () -> Unit, snapshot: () -> DeviceSnapshot)
         refreshing = false
     }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(2000)
-            refresh()
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                delay(2000)
+                refresh()
+            }
         }
     }
     val ramPercent = if (data.ramTotal > 0) (data.ramUsed * 100 / data.ramTotal).toInt().coerceIn(0, 100) else 0
