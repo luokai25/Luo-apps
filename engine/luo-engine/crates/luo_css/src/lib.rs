@@ -7,6 +7,9 @@
 
 use std::fmt;
 
+const MAX_INPUT_BYTES: usize = 1_048_576;
+const MAX_TOKENS: usize = 100_000;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Token {
     pub kind: TokenKind,
@@ -44,6 +47,8 @@ pub enum TokenizeError {
     UnterminatedString { offset: usize },
     NewlineInString { offset: usize },
     UnterminatedComment { offset: usize },
+    InputTooLarge { size: usize, max: usize },
+    TooManyTokens { max: usize },
 }
 
 impl fmt::Display for TokenizeError {
@@ -52,6 +57,8 @@ impl fmt::Display for TokenizeError {
             Self::UnterminatedString { offset } => write!(f, "unterminated string at byte {offset}"),
             Self::NewlineInString { offset } => write!(f, "newline in string at byte {offset}"),
             Self::UnterminatedComment { offset } => write!(f, "unterminated comment at byte {offset}"),
+            Self::InputTooLarge { size, max } => write!(f, "CSS input is {size} bytes; limit is {max}"),
+            Self::TooManyTokens { max } => write!(f, "CSS token limit exceeded ({max})"),
         }
     }
 }
@@ -62,11 +69,22 @@ impl std::error::Error for TokenizeError {}
 ///
 /// Comments are discarded. Consecutive whitespace is emitted as one token.
 pub fn tokenize(input: &str) -> Result<Vec<Token>, TokenizeError> {
+    if input.len() > MAX_INPUT_BYTES {
+        return Err(TokenizeError::InputTooLarge {
+            size: input.len(),
+            max: MAX_INPUT_BYTES,
+        });
+    }
+
     let bytes = input.as_bytes();
     let mut tokens = Vec::new();
     let mut i = 0;
 
     while i < bytes.len() {
+        if tokens.len() >= MAX_TOKENS {
+            return Err(TokenizeError::TooManyTokens { max: MAX_TOKENS });
+        }
+
         let start = i;
         let b = bytes[i];
 
@@ -181,7 +199,7 @@ fn push(tokens: &mut Vec<Token>, kind: TokenKind, start: usize, end: usize) {
 }
 
 fn is_name_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'\\')
+    b.is_ascii_alphanumeric() || b >= 0x80 || matches!(b, b'-' | b'_' | b'\\')
 }
 
 fn would_start_ident(bytes: &[u8], i: usize) -> bool {
@@ -293,5 +311,26 @@ mod tests {
     #[test]
     fn preserves_non_ascii_identifiers() {
         assert_eq!(kinds("مرحبا"), vec![TokenKind::Ident("مرحبا".into())]);
+    }
+
+    #[test]
+    fn rejects_oversized_input() {
+        let input = "a".repeat(MAX_INPUT_BYTES + 1);
+        assert_eq!(
+            tokenize(&input),
+            Err(TokenizeError::InputTooLarge {
+                size: MAX_INPUT_BYTES + 1,
+                max: MAX_INPUT_BYTES,
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_excessive_token_count() {
+        let input = "a ".repeat(MAX_TOKENS / 2 + 1);
+        assert_eq!(
+            tokenize(&input),
+            Err(TokenizeError::TooManyTokens { max: MAX_TOKENS })
+        );
     }
 }

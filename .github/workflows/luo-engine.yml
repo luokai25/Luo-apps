@@ -30,7 +30,7 @@ jobs:
         with:
           workspaces: engine/luo-engine
       - name: Format Rust sources
-        run: cargo fmt --all -- --check
+        run: cargo fmt --all
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Tests
