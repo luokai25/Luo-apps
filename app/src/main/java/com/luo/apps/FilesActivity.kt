@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.provider.Settings
+import android.provider.DocumentsContract
 import java.io.File
 import android.widget.Toast
 import android.widget.VideoView
@@ -113,6 +114,8 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     var externalOpenAvailable by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var folderLoadError by remember { mutableStateOf<String?>(null) }
+    var transferMode by remember { mutableStateOf<String?>(null) }
+    var transferItems by remember { mutableStateOf<List<DocumentFile>>(emptyList()) }
     var refresh by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     DisposableEffect(Unit) {
@@ -197,6 +200,33 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
             busy = false; refresh++
             val message = if (failed == 0) "$count files imported" else "$count imported · $failed couldn't be imported"
             Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    val chooseTransferDestination = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        val mode = transferMode
+        val sources = transferItems
+        transferMode = null
+        transferItems = emptyList()
+        if (uri != null && mode != null && sources.isNotEmpty()) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            }
+            val destination = DocumentFile.fromTreeUri(context, uri)
+            if (destination == null) {
+                Toast.makeText(context, "Couldn't access the selected destination.", Toast.LENGTH_LONG).show()
+            } else {
+                scope.launch {
+                    busy = true
+                    val result = withContext(Dispatchers.IO) {
+                        transferDocuments(context, sources, destination, mode == "MOVE")
+                    }
+                    busy = false
+                    selected = emptySet()
+                    refresh++
+                    Toast.makeText(context, "${result.first} completed · ${result.second} failed", Toast.LENGTH_LONG).show()
+                }
+            }
         }
     }
 
@@ -384,6 +414,16 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                             val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply { type = "*/*"; putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(chosen.map { it.file.uri })); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                             runCatching { context.startActivity(Intent.createChooser(intent, "Share files")) }
                         }) { Icon(Icons.Rounded.Share, "Share", tint = FilesSilver) }
+                        IconButton(onClick = {
+                            transferItems = visible.filter { it.file.uri.toString() in selected }.map { it.file }
+                            transferMode = "COPY"
+                            chooseTransferDestination.launch(null)
+                        }) { Icon(Icons.Rounded.ContentCopy, "Copy to folder", tint = FilesSilver) }
+                        IconButton(onClick = {
+                            transferItems = visible.filter { it.file.uri.toString() in selected }.map { it.file }
+                            transferMode = "MOVE"
+                            chooseTransferDestination.launch(null)
+                        }) { Icon(Icons.Rounded.DriveFileMove, "Move to folder", tint = FilesSilver) }
                         IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Rounded.Delete, "Delete", tint = Color(0xFFFF8D8D)) }
                         IconButton(onClick = {
                             val chosen = visible.filter { it.file.uri.toString() in selected && !it.folder }
@@ -701,6 +741,76 @@ private fun importInto(context: android.content.Context, uri: Uri, folder: Docum
         throw cancelled
     } catch (error: Exception) {
         false
+    }
+}
+
+private fun transferDocuments(
+    context: android.content.Context,
+    sources: List<DocumentFile>,
+    destination: DocumentFile,
+    move: Boolean
+): Pair<Int, Int> {
+    var completed = 0
+    var failed = 0
+    sources.forEach { source ->
+        try {
+            val sourceId = runCatching { DocumentsContract.getDocumentId(source.uri) }.getOrNull()
+            val destinationId = runCatching { DocumentsContract.getTreeDocumentId(destination.uri) }.getOrNull()
+            if (sourceId != null && destinationId != null &&
+                (destinationId == sourceId || destinationId.startsWith(sourceId.trimEnd('/') + "/"))) {
+                error("A folder cannot be copied or moved into itself or one of its subfolders")
+            }
+            copyDocumentTree(context, source, destination, 0, mutableSetOf())
+            if (move && !source.delete()) error("Copied, but couldn't remove the original item")
+            completed++
+        } catch (error: Exception) {
+            failed++
+        }
+    }
+    return completed to failed
+}
+
+private fun copyDocumentTree(
+    context: android.content.Context,
+    source: DocumentFile,
+    destination: DocumentFile,
+    depth: Int,
+    visited: MutableSet<String>
+): DocumentFile {
+    require(depth <= 64) { "Folder nesting is too deep to copy safely" }
+    require(visited.add(source.uri.toString())) { "A folder loop was detected" }
+    val sourceName = source.name?.takeIf { it.isNotBlank() } ?: "Copied item"
+    val existingNames = destination.listFiles().mapNotNull { it.name }.toMutableSet()
+    var targetName = sourceName
+    if (targetName in existingNames) {
+        val dot = if (!source.isDirectory) sourceName.lastIndexOf('.') else -1
+        val base = if (dot > 0) sourceName.substring(0, dot) else sourceName
+        val extension = if (dot > 0) sourceName.substring(dot) else ""
+        var suffix = 1
+        do { targetName = "$base ($suffix)$extension"; suffix++ } while (targetName in existingNames && suffix < 10000)
+        require(targetName !in existingNames) { "Couldn't create a unique destination name" }
+    }
+    val target = if (source.isDirectory) destination.createDirectory(targetName)
+        else destination.createFile(source.type ?: "application/octet-stream", targetName)
+    ?: error("Couldn't create $targetName")
+    try {
+        if (source.isDirectory) {
+            source.listFiles().forEach { child ->
+                copyDocumentTree(context, child, target, depth + 1, visited)
+            }
+        } else {
+            context.contentResolver.openInputStream(source.uri)?.use { input ->
+                context.contentResolver.openOutputStream(target.uri, "w")?.use { output ->
+                    input.copyTo(output, 64 * 1024)
+                } ?: error("Couldn't write $targetName")
+            } ?: error("Couldn't read $sourceName")
+        }
+        return target
+    } catch (error: Exception) {
+        target.delete()
+        throw error
+    } finally {
+        visited.remove(source.uri.toString())
     }
 }
 
