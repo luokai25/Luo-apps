@@ -456,15 +456,7 @@ private fun encryptForDevice(context: Context, source: File, destination: File) 
     }
 }
 
-private fun deviceVaultKey(): SecretKey {
-    val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-    (store.getKey("luo_vault_aes", null) as? SecretKey)?.let { return it }
-    val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-    generator.init(android.security.keystore.KeyGenParameterSpec.Builder(
-        "luo_vault_aes", KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-    ).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build())
-    return generator.generateKey()
-}
+private fun deviceVaultKey(): SecretKey = VaultKeyStore.getOrCreate()
 
 private fun recoveryKey(passphrase: String, salt: ByteArray): SecretKey {
     val spec = PBEKeySpec(passphrase.toCharArray(), salt, RecoveryIterations, 256)
