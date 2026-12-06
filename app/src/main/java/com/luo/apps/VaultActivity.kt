@@ -251,13 +251,12 @@ private fun LuoVaultScreen(
                                 }
                                 IconButton(onClick = {
                                     val file = File(vaultDir(context), "${entry.id}.lvault")
-                                    if (file.delete() || !file.exists()) {
-                                        val updated = entries.filterNot { it.id == entry.id }
-                                        if (saveVaultIndex(prefs, updated)) {
-                                            entries = updated
-                                            message = "Encrypted file permanently deleted."
-                                        } else message = "Couldn't update the Vault index; please retry."
-                                    } else message = "Could not delete this file."
+                                    val updated = entries.filterNot { it.id == entry.id }
+                                    if (saveVaultIndex(prefs, updated)) {
+                                        entries = updated
+                                        if (file.exists()) file.delete()
+                                        message = "Encrypted file permanently deleted."
+                                    } else message = "Couldn't update the Vault index; please retry."
                                 }, enabled = !busy) { Icon(Icons.Rounded.Delete, "Delete permanently", tint = Color(0xFFFFA7A7)) }
                             }
                         }
@@ -335,7 +334,10 @@ private fun importVaultItems(
         val saved = saveVaultIndex(prefs, merged)
         ContextCompat.getMainExecutor(context).execute {
             if (saved) onComplete(merged, imported.size, failed)
-            else onComplete(loadVaultIndex(prefs), 0, failed + imported.size)
+            else {
+                imported.forEach { File(vaultDir(context), "${it.id}.lvault").delete() }
+                onComplete(loadVaultIndex(prefs), 0, failed + imported.size)
+            }
         }
     }.start()
 }
