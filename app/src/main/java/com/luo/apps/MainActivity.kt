@@ -31,6 +31,9 @@ import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -61,7 +64,10 @@ private enum class LuoApp(val title: String, val icon: ImageVector) {
     Notes("Luo Notes", Icons.Rounded.StickyNote2),
     Settings("Luo Settings", Icons.Rounded.Tune),
     Files("Luo Files", Icons.Rounded.FolderOpen),
-    Planner("Luo Planner", Icons.Rounded.CalendarMonth)
+    Planner("Luo Planner", Icons.Rounded.CalendarMonth),
+    Recorder("Luo Recorder", Icons.Rounded.Mic),
+    Network("Luo Network", Icons.Rounded.Wifi),
+    Ai("Luo AI", Icons.Rounded.AutoAwesome)
 }
 
 class MainActivity : ComponentActivity() {
@@ -83,6 +89,9 @@ class MainActivity : ComponentActivity() {
             LuoApp.Settings -> SettingsActivity::class.java
             LuoApp.Files -> FilesActivity::class.java
             LuoApp.Planner -> PlannerActivity::class.java
+            LuoApp.Recorder -> RecorderActivity::class.java
+            LuoApp.Network -> NetworkActivity::class.java
+            LuoApp.Ai -> LuoAiActivity::class.java
         }
         startActivity(Intent(this, target))
     }
