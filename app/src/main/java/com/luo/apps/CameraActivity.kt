@@ -59,6 +59,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
 import java.util.concurrent.Executors
+import java.io.File
 
 private val CamBg = Color(0xFF080A0E)
 private val CamText = Color(0xFFF0F3F8)
@@ -111,6 +112,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     var preview by remember { mutableStateOf<PreviewView?>(null) }
     var busy by remember { mutableStateOf(false) }
     var lastPhotoUri by remember { mutableStateOf<Uri?>(null) }
+    var privatePhotoCapture by remember { mutableStateOf(false) }
     var lastVideoUri by remember { mutableStateOf<Uri?>(null) }
     var showPhotoReview by remember { mutableStateOf(false) }
     var focusPoint by remember { mutableStateOf<Offset?>(null) }
@@ -229,7 +231,25 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
         val useCapture = capture ?: return
         if (busy) return
         busy = true
-        status = "CAPTURING"
+        status = if (privatePhotoCapture) "CAPTURING PRIVATELY" else "CAPTURING"
+        if (privatePhotoCapture) {
+            val privateFile = File.createTempFile("luo-private-capture-", ".jpg", context.cacheDir)
+            val privateOutput = ImageCapture.OutputFileOptions.Builder(privateFile).build()
+            useCapture.takePicture(privateOutput, executor, object : ImageCapture.OnImageSavedCallback {
+                override fun onImageSaved(result: ImageCapture.OutputFileResults) {
+                    activity.runOnUiThread {
+                        busy = false
+                        status = "PRIVATE PHOTO · ENCRYPTING"
+                        VaultIntents.openPrivateFile(context, privateFile)
+                    }
+                }
+                override fun onError(exception: ImageCaptureException) {
+                    privateFile.delete()
+                    activity.runOnUiThread { busy = false; status = "PRIVATE CAPTURE FAILED · TRY AGAIN" }
+                }
+            })
+            return
+        }
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, "Luo-" + System.currentTimeMillis() + ".jpg")
             put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
@@ -481,6 +501,16 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                             }
                         }
                     }
+                }
+            }
+            if (mode == "PHOTO") {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center) {
+                    FilterChip(
+                        selected = privatePhotoCapture,
+                        onClick = { privatePhotoCapture = !privatePhotoCapture },
+                        label = { Text(if (privatePhotoCapture) "PRIVATE PHOTO · VAULT ONLY" else "PRIVATE PHOTO MODE") },
+                        leadingIcon = { Icon(Icons.Rounded.Lock, null) }
+                    )
                 }
             }
             Spacer(Modifier.weight(1f))
