@@ -31,6 +31,14 @@ object VaultKeyStore {
         return generateKey()
     }
 
+    /** True only when the current device key can still decrypt existing Vault records. */
+    @Synchronized
+    fun hasUsableKeyForRecoveryRestore(): Boolean {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = runCatching { store.getKey(ALIAS, null) as? SecretKey }.getOrNull()
+        return existing != null && isUsable(existing)
+    }
+
     /**
      * Called only after a recovery archive has been fully decrypted and validated.
      * Keep a working key; replace an unusable one only as part of explicit recovery.
