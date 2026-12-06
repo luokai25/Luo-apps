@@ -163,8 +163,9 @@ class GalleryPhotoEditorActivity : ComponentActivity() {
 
     private fun decodeExportBitmap(uri: Uri): Bitmap {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        val boundsStream = contentResolver.openInputStream(uri)
             ?: throw IllegalStateException("Could not read the original image")
+        boundsStream.use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IllegalStateException("Invalid original image")
         val memoryBudget = (Runtime.getRuntime().maxMemory() / 8L).coerceIn(12L * 1024L * 1024L, 32L * 1024L * 1024L)
         var sample = 1
