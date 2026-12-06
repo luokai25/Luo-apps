@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Matrix
+import android.media.ExifInterface
 import android.graphics.ColorMatrix as AndroidColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.net.Uri
@@ -52,6 +53,30 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.io.File
+
+private fun decodeOrientedBitmap(context: android.content.Context, uri: Uri, options: BitmapFactory.Options): Bitmap {
+    val decoded = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        ?: throw IllegalStateException("Could not decode the original image")
+    val orientation = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            ExifInterface(stream).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        } ?: ExifInterface.ORIENTATION_NORMAL
+    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+    val transform = Matrix()
+    when (orientation) {
+        ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> transform.setScale(-1f, 1f)
+        ExifInterface.ORIENTATION_ROTATE_180 -> transform.setRotate(180f)
+        ExifInterface.ORIENTATION_FLIP_VERTICAL -> transform.setScale(1f, -1f)
+        ExifInterface.ORIENTATION_TRANSPOSE -> { transform.setRotate(90f); transform.postScale(-1f, 1f) }
+        ExifInterface.ORIENTATION_ROTATE_90 -> transform.setRotate(90f)
+        ExifInterface.ORIENTATION_TRANSVERSE -> { transform.setRotate(270f); transform.postScale(-1f, 1f) }
+        ExifInterface.ORIENTATION_ROTATE_270 -> transform.setRotate(270f)
+    }
+    if (transform.isIdentity) return decoded
+    val oriented = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, transform, true)
+    if (oriented !== decoded) decoded.recycle()
+    return oriented
+}
 
 private val EditorBackground = Color(0xFF090B0F)
 private val EditorSilver = Color(0xFFE8EDF5)
@@ -151,8 +176,7 @@ class GalleryPhotoEditorActivity : ComponentActivity() {
             sample *= 2
         }
         val options = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
-        return contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-            ?: throw IllegalStateException("Could not decode the original image")
+        return decodeOrientedBitmap(this, uri, options)
     }
 
     private fun exportEditedImage(source: Bitmap, state: EditState): Uri {
@@ -243,7 +267,7 @@ private fun LuoEditorScreen(
                 var sample = 1
                 while (longestSide / sample > 2048) sample *= 2
                 val options = BitmapFactory.Options().apply { inSampleSize = sample }
-                context.contentResolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, options) }
+                decodeOrientedBitmap(context, source, options)
             }.getOrNull()
         }
         if (bitmap == null) error = "This image could not be opened."
@@ -382,7 +406,10 @@ private fun LuoEditorScreen(
         if (edit.cropRatio != null) {
             Text("FRAME POSITION", color = EditorMuted, fontSize = 10.sp, letterSpacing = 2.sp, modifier = Modifier.padding(top = 12.dp))
             val currentBitmap = bitmap
-            if (currentBitmap != null && currentBitmap.width.toFloat() / currentBitmap.height.toFloat() > edit.cropRatio!!) {
+            val rotatedAspect = currentBitmap?.let {
+                if (edit.rotation % 180f != 0f) it.height.toFloat() / it.width else it.width.toFloat() / it.height
+            }
+            if (rotatedAspect != null && rotatedAspect > edit.cropRatio!!) {
                 AdjustmentSlider("Horizontal", edit.cropX, 0f, 1f, "0.50", { edit = edit.copy(cropX = it) }, { pushEdit(edit) })
             } else {
                 AdjustmentSlider("Vertical", edit.cropY, 0f, 1f, "0.50", { edit = edit.copy(cropY = it) }, { pushEdit(edit) })
