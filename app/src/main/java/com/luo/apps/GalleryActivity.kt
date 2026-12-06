@@ -370,21 +370,6 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
                     OutlinedButton(
                         enabled = selectedUris.isNotEmpty(),
                         onClick = {
-                            val protectedItems = entries.filter { it.uri.toString() in selectedUris }
-                            if (protectedItems.isNotEmpty()) {
-                                VaultIntents.openUris(context, protectedItems.map { it.uri })
-                                Toast.makeText(context, "Opening Vault to encrypt ${protectedItems.size} item(s).", Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Rounded.Lock, null)
-                        Spacer(Modifier.width(5.dp))
-                        Text("Vault")
-                    }
-                    OutlinedButton(
-                        enabled = selectedUris.isNotEmpty(),
-                        onClick = {
                             val updated = favoriteUris.toMutableSet()
                             val chosenKeys = selectedUris
                             if (chosenKeys.all { it in updated }) updated.removeAll(chosenKeys)
