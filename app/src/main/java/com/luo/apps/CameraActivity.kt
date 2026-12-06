@@ -60,6 +60,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import java.io.File
 
 private val CamBg = Color(0xFF080A0E)
@@ -84,6 +85,8 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val executor = remember { Executors.newSingleThreadExecutor() }
+    // Ignore delayed CameraX provider callbacks from an older camera/permission request.
+    val bindGeneration = remember { AtomicInteger(0) }
     var permitted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permitted = it }
     var facing by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
@@ -140,17 +143,20 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
         owner.lifecycle.addObserver(observer)
         onDispose {
             owner.lifecycle.removeObserver(observer)
+            bindGeneration.incrementAndGet()
             recording?.stop()
             executor.shutdown()
         }
     }
 
     LaunchedEffect(permitted, facing, preview) {
+        val generation = bindGeneration.incrementAndGet()
         hasFlashUnit = false
         val view = preview
         val future = ProcessCameraProvider.getInstance(context)
         if (permitted && view != null) {
             future.addListener({
+                if (bindGeneration.get() != generation || !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@addListener
                 runCatching {
                     val provider = future.get()
                     if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
@@ -199,6 +205,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
             }, ContextCompat.getMainExecutor(context))
         } else {
             future.addListener({
+                if (bindGeneration.get() != generation || !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@addListener
                 runCatching { future.get().unbindAll() }
                 camera = null
                 capture = null

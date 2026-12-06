@@ -377,7 +377,9 @@ private fun importVaultItems(
                 onComplete(merged, imported.size, failed)
             } else {
                 imported.forEach { File(vaultDir(context), "${it.id}.lvault").delete() }
-                onComplete(loadVaultIndex(prefs), 0, failed + imported.size)
+                // The index write failed, so keep the last successfully-read index in memory.
+                // Re-reading here could throw on the main thread and crash the Vault screen.
+                onComplete(existing.getOrDefault(emptyList()), 0, failed + imported.size)
             }
         }
     }.start()
