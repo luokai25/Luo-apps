@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="file" path="updates/" />
+    <!-- Private camera captures remain plaintext until the user secures them in Vault. -->
+    <exclude domain="file" path="private-captures/" />
+    <exclude domain="sharedpref" path="camera_private_captures.xml" />
+    <exclude domain="sharedpref" path="luo_vault_index.xml" />
+    <exclude domain="sharedpref" path="luo_vault_password_index.xml" />
+    <exclude domain="sharedpref" path="luo_app_lock.xml" />
+</full-backup-content>

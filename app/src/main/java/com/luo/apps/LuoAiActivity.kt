@@ -1,0 +1,145 @@
+package com.luo.apps
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+class LuoAiActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme(background = Color(0xFF080B12), surface = Color(0xFF172231), primary = Color(0xFFF2F6FC))) {
+                LuoAiScreen(onBack = { finish() }, onOpen = { target ->
+                    val activity = when (target) {
+                        "Files" -> FilesActivity::class.java
+                        "Recorder" -> RecorderActivity::class.java
+                        "Planner" -> PlannerActivity::class.java
+                        "Network" -> NetworkActivity::class.java
+                        "Notes" -> NotesActivity::class.java
+                        "Vault" -> VaultActivity::class.java
+                        else -> SettingsActivity::class.java
+                    }
+                    val requiresVaultLock = target == "Vault" && AppLockPrefs.hasPin(this)
+                    if (target != "Settings" && (AppLockPrefs.isEnabled(this) || requiresVaultLock)) {
+                        startActivity(Intent(this, AppLockActivity::class.java).putExtra(AppLockActivity.EXTRA_TARGET, activity.simpleName))
+                    } else {
+                        startActivity(Intent(this, activity))
+                    }
+                })
+            }
+        }
+    }
+}
+
+
+@Composable
+fun LuoAiAvatar(modifier: Modifier = Modifier) {
+    val motion = rememberInfiniteTransition(label = "luoEye")
+    val eyeScale by motion.animateFloat(
+        initialValue = 1f, targetValue = 0.82f,
+        animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "eyeScale"
+    )
+    androidx.compose.foundation.Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val white = Color(0xFFF4F8FF)
+        val stroke = w * 0.075f
+        // The L is Luo's body and silhouette.
+        drawLine(white, androidx.compose.ui.geometry.Offset(w * .27f, h * .17f), androidx.compose.ui.geometry.Offset(w * .27f, h * .79f), stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        drawLine(white, androidx.compose.ui.geometry.Offset(w * .27f, h * .79f), androidx.compose.ui.geometry.Offset(w * .78f, h * .79f), stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        // The smaller U sits on the lower stroke as a friendly mouth.
+        drawArc(white, 0f, 180f, false,
+            topLeft = androidx.compose.ui.geometry.Offset(w * .40f, h * .43f),
+            size = androidx.compose.ui.geometry.Size(w * .39f, h * .34f),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke * .72f, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        // O is the eye, with a soft breathing pupil.
+        val center = androidx.compose.ui.geometry.Offset(w * .65f, h * .29f)
+        drawCircle(white, radius = w * .115f, center = center, style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke * .72f))
+        drawCircle(Color(0xFF9CC8F5), radius = w * .045f * eyeScale, center = center)
+    }
+}
+
+private data class LuoAiAction(val title: String, val subtitle: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val target: String)
+
+@Composable
+private fun LuoAiScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
+    val actions = listOf(
+        LuoAiAction("Browse files", "Find, preview and organize", Icons.Rounded.FolderOpen, "Files"),
+        LuoAiAction("Record audio", "Capture a voice note", Icons.Rounded.Mic, "Recorder"),
+        LuoAiAction("Plan your day", "Tasks and calendar", Icons.Rounded.CalendarMonth, "Planner"),
+        LuoAiAction("Check your network", "Connection and device health", Icons.Rounded.Wifi, "Network"),
+        LuoAiAction("Write a note", "Save an idea quickly", Icons.Rounded.StickyNote2, "Notes"),
+        LuoAiAction("App protection", "Password and fingerprint", Icons.Rounded.Security, "Settings"),
+        LuoAiAction("Open private Vault", "Encrypted files, passwords and recovery", Icons.Rounded.Lock, "Vault")
+    )
+    val pulse = rememberInfiniteTransition(label = "luoAssistant")
+    val breathing by pulse.animateFloat(0.96f, 1.04f, infiniteRepeatable(tween(1900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "breathing")
+    LuoGlassBackdrop {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                LuoGlassIconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Back", tint = Color(0xFFF2F6FC)) }
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text("LUO AI", color = Color(0xFFF2F6FC), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                    Text("Your little on-device helper", color = Color(0xFFA8B6C8), fontSize = 11.sp)
+                }
+                Text("LOCAL", color = Color(0xFF9FE5C1), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(8.dp))
+            LuoGlassPanel(Modifier.fillMaxWidth(), radius = 30.dp) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 25.dp, horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    LuoAiAvatar(Modifier.size(118.dp).scale(breathing))
+                    Text("Hey, I'm Luo.", color = Color(0xFFF2F6FC), fontSize = 26.sp, fontWeight = FontWeight.Light, modifier = Modifier.padding(top = 18.dp))
+                    Text("Tap what you want to do. I'll take you there.", color = Color(0xFFB8C5D5), fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 15.dp)) {
+                        Box(Modifier.size(6.dp).background(Color(0xFF91E5B8), CircleShape))
+                        Text("Works on this device · No LLM · No cloud chat", color = Color(0xFFA8B6C8), fontSize = 9.sp, modifier = Modifier.padding(start = 7.dp))
+                    }
+                }
+            }
+            Text("QUICK ACTIONS", color = Color(0xFFCFD9E7), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp, modifier = Modifier.padding(top = 25.dp, bottom = 11.dp))
+            actions.chunked(2).forEach { pair ->
+                Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    pair.forEach { action ->
+                        LuoGlassPanel(Modifier.weight(1f).height(105.dp), radius = 19.dp, subtle = true) {
+                            Column(Modifier.fillMaxSize().clickable { onOpen(action.target) }.padding(13.dp), verticalArrangement = Arrangement.Center) {
+                                Icon(action.icon, null, tint = Color(0xFFE5EFFB), modifier = Modifier.size(21.dp))
+                                Text(action.title, color = Color(0xFFF2F6FC), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+                                Text(action.subtitle, color = Color(0xFFA8B6C8), fontSize = 9.sp, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            LuoGlassPanel(Modifier.fillMaxWidth(), radius = 17.dp, subtle = true) {
+                Row(Modifier.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Lightbulb, null, tint = Color(0xFFDCE9F8), modifier = Modifier.size(18.dp))
+                    Text("Luo helps you navigate and use your apps. It doesn't pretend to be a general-purpose AI chatbot.", color = Color(0xFFB8C5D5), fontSize = 10.sp, lineHeight = 15.sp, modifier = Modifier.padding(start = 9.dp))
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+}

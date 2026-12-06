@@ -1,0 +1,12 @@
+[package]
+name = "luo_dom"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Initial document tree and limited HTML fragment parser for Luo Engine"
+
+[lib]
+path = "src/lib.rs"
+
+[lints]
+workspace = true

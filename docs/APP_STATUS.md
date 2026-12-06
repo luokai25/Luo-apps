@@ -1,0 +1,332 @@
+# Luo Apps — Application Status
+
+All development work stays on the `main` branch. Luo Apps currently contains eleven native Android app experiences inside one icon-only launcher.
+
+## Luo Motion Launcher
+
+- Opens directly on an icon-only app field; no title, labels, page indicators or extra controls.
+- Drag horizontally to rotate the app constellation.
+- Drag vertically to change the field's viewing tilt.
+- Pinch to zoom the app field.
+- Icons respond with depth, scale, ambient motion, spring feedback and haptics.
+- Safe drawing insets keep the field clear of system bars and display cutouts.
+- Eleven app icons: Gallery, Camera, Music, Notes, Files, Planner, Settings, Recorder, Network, AI and Vault.
+
+## Luo Gallery + Photo Studio
+
+- Reads device photos and videos through MediaStore after permission is granted.
+- All/Photos/Videos/Favourites filters, albums, search, date-grouped timeline and video duration labels.
+- Thumbnail grid, full-screen image preview and in-app video playback.
+- Persistent favourites and newest/oldest/name sorting.
+- Multi-select, select-all, bulk sharing and bulk favourite management.
+- Android 14+ selected-media access support and permission refresh on foreground return.
+- Import media through Android's document picker.
+- Photo Studio opens from Gallery; there is no standalone Editor app or launcher icon.
+- Integrated editing: Original/Mono/Warm looks, exposure, contrast, saturation, rotation, crop presets, draggable crop framing, undo/redo and JPEG export.
+- Edited photos are saved into Pictures/Luo Apps and returned to the Gallery view.
+
+## Luo Camera
+
+- CameraX live viewfinder with photo and video capture.
+- Photos and videos are saved into Luo Apps media folders.
+- Front/rear switching, photo flash modes, video torch, tap-to-focus and device-supported zoom/exposure.
+- Pinch-to-zoom, double-tap zoom reset, zoom presets and a zoom slider.
+- Collapsible Pro Controls with exposure compensation.
+- Capture timer, composition grid, latest-photo thumbnail and full-screen photo review.
+- Source now includes direct photo sharing from the review screen.
+- Camera hardware behavior, lens-specific capability ranges and sharing targets still require physical-device verification.
+
+## Luo Music
+
+- Device music library, search and document-picker import; imported document URIs are remembered across launches.
+- Persistent favourites with All Music/Favourites filtering and star controls in the library and now-playing panel.
+- Native playback, seek, repeat-one and track navigation.
+- Playback completion and previous/next controls follow a persisted queue of track URIs.
+- Playlist creation and playlist filtering; playlist contents persist locally.
+- Shuffle order persists across launches; repeat modes cycle through Off, Repeat All and Repeat One.
+- Queue, playlists, shuffle and repeat state are stored locally; missing/unavailable tracks are skipped when rebuilding the active queue.
+- Media3 ExoPlayer is owned by LuoMusicService; MusicActivity connects through MediaController and does not own or release the service player.
+- MediaSession publishes track metadata to Android media controls; ExoPlayer manages audio focus and becoming-noisy route changes.
+- Queue reorder, removal, clear and shuffle synchronize the service playlist while preserving the active track, playback position and playing/paused state.
+- Repeat Off/All/One maps to the Media3 player; the active session URI and position are restored when the library reconnects.
+- Imported document URIs are remembered only when Android confirms persistable read access; inaccessible stale imports are removed instead of shown as playable tracks.
+- Lock-screen/notification visibility, Bluetooth/headset controls, interruptions and OEM background restrictions still require physical-device verification.
+
+## Luo Notes
+
+- Offline-first SQLite storage; notes persist across restarts without an account or network connection.
+- Search across titles, note content and tags.
+- Note and checklist modes, tappable task completion, inline task editing, completed-task strike-through and live completion counts.
+- Editable folders, folder filters, tags, colour labels, pinning, archive, trash, restore and permanent deletion.
+- Backward-compatible database migration for legacy notes.
+- Automatic local saving while writing and manual save on leaving the editor.
+- Share notes through Android's share sheet.
+- Export notes and checklists as paginated PDF or editable Word (.docx) through Android's document picker.
+- Future quality passes: richer formatting, attachments, reminders, widgets, encrypted backup/import and optional sync.
+
+## Luo Files
+
+- User-granted folder access through Android's Storage Access Framework.
+- Folder navigation, folder creation, import, search, sorting, multi-select, rename, delete, share and ZIP creation.
+- Previews for common image, video, audio, text and PDF formats where Android support is available.
+- Basic text extraction from common Office Open XML documents; this is not a full-fidelity Office editor or renderer.
+- ZIP browsing and guarded extraction with path traversal checks, duplicate/destination collision rejection, entry/file/total size limits, and rollback of every item created by a failed or canceled extraction; pre-existing destination content is left untouched.
+- Large imports, recursive copy/move and ZIP extraction stream data in bounded buffers and check coroutine cancellation between chunks; failed imports and canceled/failed tree copies clean up their partial destination where the storage provider permits it. A failed move also attempts to roll back its copied destination instead of leaving an unexpected duplicate.
+- Android-compatible apps are used for formats that are better handled externally.
+- Android cannot execute Windows/macOS desktop applications; unsupported formats require a compatible Android viewer, conversion or remote-computing workflow.
+- Global recent/favourites behavior and robust paging for very large folders remain quality targets.
+
+## Luo Planner (Planner + Calendar)
+
+- Offline-first SQLite task storage.
+- Today boundaries advance by calendar day rather than fixed 24-hour intervals, avoiding daylight-saving transition errors.
+- Today, Upcoming, All and Done views; task completion, due dates, optional notes and priority levels.
+- Daily progress overview and local date selection.
+- Month/week calendar surfaces, reliable reminders, recurring tasks, habits, goals, subtasks and backup remain planned.
+
+## Luo Settings + app lock + updater
+
+- Dedicated Settings activity with a compact-screen-friendly layout.
+- Biometric and password/PIN app-lock options are available through Settings.
+- Update prompt displays Luo Apps and release version, never raw GitHub URLs.
+- Download completion, checksum, package/version/signature validation and Android installer handoff.
+- Retains the verified APK until the installed package version is confirmed.
+- Preserves pending update state if the installer is canceled or cannot open, with a resume-install action.
+
+## Luo Recorder
+
+- Native audio recording saved to the device's Music/Luo Recorder location.
+- Safe cleanup of failed or invalid recordings.
+- Asynchronous playback preparation, completion/error cleanup, pause/resume, rename and delete.
+- Playback preparation state is surfaced in the recording list to prevent duplicate preparation taps.
+- Background recording and playback behavior require physical-device validation.
+
+## Luo Network
+
+- Live connection state, transport, Android internet validation and metered-network status.
+- Download/upload rates derived from total device traffic and elapsed sample time.
+- Device diagnostics for battery percentage/temperature, memory use and Android thermal status where exposed.
+- Polling follows the activity lifecycle and pauses while the screen is stopped.
+- System diagnostics are sampled on an IO dispatcher so periodic reads do not block Compose rendering; speed calculations guard unavailable/reset counters and elapsed-time edge cases.
+- Each system-service read is isolated so unavailable diagnostics can degrade gracefully.
+- Battery temperature is not CPU temperature; some devices do not expose detailed thermal readings.
+- The previously reported app-close/crash still needs a real crash trace and device reproduction before its root cause can be confirmed.
+
+## Luo AI
+
+- Dedicated L-U-O character identity and contextual app/tool entry points.
+- Intended as a device-side helper, not a general-purpose cloud LLM chatbot.
+- Continue expanding contextual actions while keeping app-lock rules and explicit user control intact.
+
+## Shared translation capability
+
+- Luo Translate is planned as a cross-app capability rather than a separate app.
+- Integration targets include supported text/document workflows and future transcription/subtitle flows.
+- Luo Scanner and Luo Finance are intentionally deferred.
+
+## Engineering and verification
+
+- Kotlin and Jetpack Compose remain the Android UI and platform-integration layer.
+- CameraX, MediaStore, Android lifecycle, permissions, document access and package installation use native Android APIs.
+- Every main-branch push triggers a signed release build and GitHub Release publication.
+- A successful CI build proves compilation and packaging only. Physical-device validation remains required for camera hardware, media permission states, playback, storage access, biometric flows, network diagnostics and Android package installation.
+- Never describe a feature as device-tested unless it has actually been exercised on a physical device.
+
+
+## Active quality audit — 2026-12-06
+
+This is an ongoing engineering audit, not a claim that every device-specific behavior has been verified.
+
+- **Fixed in source:** Luo Network diagnostic sampling moved off the UI thread; lifecycle-aware polling remains active only while the screen is started.
+- **Fixed in source:** Luo Files long-running file operations now restore the busy state in a `finally` path and rethrow coroutine cancellation instead of swallowing it.
+- **Fixed in source:** Luo Planner calculates the next day using calendar arithmetic, avoiding fixed-24-hour boundary errors around daylight-saving changes.
+- **Fixed in source:** Luo Network displays unavailable traffic counters as unavailable rather than incorrectly presenting a zero-speed reading.
+- **Build gate:** the signed release workflow must complete successfully for the changes above before they are considered part of a distributable APK.
+- **Device gate:** validate Network open/refresh/background/return and file import/rename/delete/archive flows on Android 12 hardware; no physical-device test is implied by a CI build.
+- **Next audit targets:** media permission edge cases, Media3 background playback/audio focus, large-folder responsiveness, updater interruption/recovery, app-lock lifecycle, and compact-screen accessibility.
+
+
+### Additional edge-case fixes
+
+- **Luo Network:** unavailable battery status and memory readings now render as unavailable rather than implying a valid zero/on-battery reading.
+- **Luo Music:** the activity releases only its MediaController connection; playback resources remain owned by LuoMusicService so closing the screen does not tear down active playback.
+- **Luo Files:** audio preview uses asynchronous preparation, releases the prior preview when switching files, and releases the player when the preview screen is disposed.
+
+
+## Cross-device compatibility policy
+
+Luo Apps is designed for the full declared Android support range, not one handset. The current Gradle configuration declares Android 8.0 (API 26) as the minimum and targets API 35. Every new feature and fix must preserve that range unless a documented product decision intentionally changes it.
+
+### Required compatibility coverage
+
+- **Android versions:** API 26, 28/29, 30/32, 33, 34 and 35; include newer Android releases as they become part of the supported test fleet.
+- **Device vendors:** validate stock Android/Pixel behavior and vendor-modified builds from Samsung, Xiaomi/Redmi/POCO, Motorola, OPPO/OnePlus and other available test devices. Vendor-specific behavior must not be assumed identical.
+- **Form factors:** compact phones, tall/narrow phones, large phones, tablets/foldables where layouts support them, landscape and portrait, display cutouts, gesture navigation and three-button navigation.
+- **Hardware variation:** no camera, front-only/back-only cameras, camera flash absent, limited zoom/exposure ranges, microphones unavailable or occupied, no biometric hardware, different audio codecs, and unavailable thermal/traffic diagnostics.
+- **Permission variation:** deny, permanently deny, grant selected photos only, revoke while app is backgrounded, and return from Android Settings.
+- **System variation:** low memory, process recreation, battery saver, Doze/background restrictions, storage provider differences, metered/offline networks, interrupted downloads, and installer permission denied/canceled.
+- **Accessibility:** font/display scaling, TalkBack labels, contrast, touch target size, keyboard/IME behavior and right-to-left layout.
+
+### Cross-device implementation guardrails
+
+- Treat optional hardware and system sensors as optional; detect capabilities before using them and provide a usable fallback.
+- Do not assume every device has front and rear lenses, flash, biometrics, hardware zoom, thermal status or traffic counters.
+- Avoid hard-coded screen dimensions, fixed 24-hour day arithmetic, synchronous file/media work on the UI thread, and unbounded media/folder loading.
+- Handle permission revocation and lifecycle transitions without crashes or stale UI state.
+- Keep all device-specific limitations explicit in the UI instead of reporting fabricated zero values or silently failing.
+
+### Current compatibility fixes and remaining gates
+
+- **Camera:** source now checks whether the requested lens exists and falls back to the other available lens; devices with no compatible camera show a graceful unavailable state instead of relying on a failed bind.
+- **Gallery:** Android 14+ limited photo/video access is surfaced with a Manage action; permission state is refreshed when returning to the app.
+- **Network:** unavailable system readings remain unavailable; sampling is lifecycle-aware and runs off the UI thread.
+- **Verification:** CI compilation is not a substitute for emulator/physical-device testing. Maintain a device/API test matrix and record the exact model, Android API, permission state and reproduction steps for every hardware-specific defect.
+
+
+- **Updater storage:** verified APKs are now staged in app-private no-backup storage rather than the reclaimable cache directory. This protects a pending update while the user visits Android's unknown-app installation permission screen or returns to the installer later.
+
+
+- **IME / compact-screen behavior:** Notes, Files, Planner, Settings, Gallery, Music and Recorder content now applies keyboard insets at the screen container so text-entry controls and focused content have room above the on-screen keyboard on devices with different navigation modes and display sizes.
+
+
+## Luo Vault — initial encrypted-storage implementation
+
+- Added an icon-only launcher entry and a dedicated Vault screen.
+- Imports files through Android's system document picker; no broad storage permission is requested.
+- Encrypts actual file contents using AES-256-GCM with a non-exportable Android Keystore key.
+- Ciphertext is stored in app-private no-backup storage; the original source file is never silently deleted or modified.
+- Authenticated decryption detects modified or corrupted ciphertext.
+- Includes search, per-file decrypt-and-export through Android's save picker, and permanent deletion of encrypted copies.
+- **Security boundary:** this first implementation is device-local encryption, not cloud backup or portable recovery. Clearing app data, uninstalling, some device resets, or loss/invalidation of the Android Keystore key can make stored ciphertext unrecoverable. Do not promise recovery until a separately designed, user-controlled recovery-key/export format is implemented and tested.
+- Vault imports are now integrated into Luo Camera (captured photo and video), Gallery (multi-select media), Files (selected documents) and Notes (encrypt a private text copy).
+- Handoffs preserve the source item: the Vault stores an encrypted copy and never silently deletes the original.
+- When an app password is configured, direct Vault launches and cross-app handoffs route through the existing password/biometric lock even if the global all-app lock switch is off.
+- Vault and Password Vault re-authenticate when the user returns from the background. The Vault temporarily suppresses this re-authentication for Android's document picker round trips so import/export results are not lost.
+- The AppLock target router explicitly recognizes VaultActivity and forwards the approved import payload after successful authentication.
+- The current Vault still does not provide portable recovery-key export, independent biometric-per-session controls, or encrypted note editing in place.
+- Large-file stress testing, key invalidation recovery UX, security review and Android-version/device matrix validation remain required.
+
+
+### Luo Vault ecosystem integration — source pushed
+
+- Shared `VaultIntents` handoff API routes app-originated file URIs or private note text into Vault.
+- Camera: dedicated Private Photo and Private Video modes capture to private temporary files and encrypt directly into Vault without publishing the media to MediaStore/Gallery. Temporary plaintext is deleted only after encryption and the Vault index are durably committed; failed or interrupted captures remain available for retry.
+- Camera: regular photos can be encrypted from photo review, and the most recently completed regular video can be encrypted from the capture controls. These regular-capture actions create an encrypted copy; the original remains in the media library.
+- Vault scans for orphaned private Camera captures on launch and offers an explicit retry action after an interrupted handoff.
+- Gallery: multi-select photos/videos and encrypt them in one handoff.
+- Files: encrypt selected non-folder files; folders are deliberately excluded because a folder URI is not a readable file stream.
+- Notes: encrypt a private text copy containing title, tags and body without changing or deleting the original note.
+- Security routing: configured app PIN/biometric gate is applied to Vault even when the optional global lock toggle is disabled; AppLock forwards the handoff payload only after successful authentication.
+- Privacy hardening: Vault sets Android FLAG_SECURE to block screenshots and recent-task previews; Vault index and app-lock preferences are excluded from cloud backup and device transfer.
+- Crash recovery: stale plaintext verification temp files are cleaned when Vault starts. Decryption authenticates AES-GCM completely before exporting any plaintext. Private capture retries remain available while the temporary file exists.
+- All these actions create encrypted copies. They do not remove or alter the original media, documents or notes.
+- Required verification: test photo/video and multi-file imports, file-provider URI access, large files, interrupted imports, PIN and biometric flows, corrupted ciphertext, and key loss across supported Android API levels. A successful CI build is not physical-device validation.
+
+
+### Luo Vault — password manager extension
+
+- Added an integrated Password Vault screen reachable from the main Vault; it is not a separate launcher app.
+- Stores service name metadata in a private app preference index; usernames, passwords, website URLs and private notes are encrypted as AES-256-GCM records under the same Android Keystore key used by Vault files.
+- Add, reveal, edit and permanently delete credential records.
+- Password and username copy actions use the Android clipboard and attempt to clear the copied value after 30 seconds if it is still the active clip.
+- Password Vault blocks screenshots and recent-task previews.
+- Password metadata index is excluded from cloud backup and device transfer; encrypted records live under no-backup app-private storage.
+- Clipboard clearing is best-effort because Android and keyboard/clipboard providers can vary. Never treat it as a guaranteed remote wipe.
+- Device-bound key loss still makes credentials unrecoverable; portable recovery remains a required next security milestone.
+
+
+### Luo Vault — password manager and secure sharing
+
+- Password Vault is integrated inside Luo Vault (not another launcher icon). Service title metadata is indexed locally; usernames, passwords, website URLs and private notes are stored in authenticated AES-256-GCM encrypted records.
+- Credential records can be added, opened, edited and permanently deleted. Password reveal is opt-in in the detail view.
+- Username/password clipboard copies are cleared after 30 seconds when the copied value is still the current clipboard item. This is best-effort; Android and other apps can retain clipboard content.
+- Password manager and Vault activities set FLAG_SECURE and re-authenticate after returning from the background when a Luo password is configured. Password metadata is excluded from Android backup and device transfer; encrypted record files are in no-backup app-private storage.
+- Secure file sharing decrypts to an app-private temporary cache file only after GCM authentication succeeds, shares it with a read-granted FileProvider URI, and schedules local cleanup after 15 minutes. Recipients can still copy or retain the shared content; this is not end-to-end encrypted messaging or a remote wipe.
+- Temporary shared plaintext is cleaned on next Vault start when older than one hour if the scheduled cleanup did not run.
+- Failed private-camera capture retries are tied only to the exact failed capture path; Vault no longer guesses by selecting an unrelated stale cache file.
+- Portable recovery is still not implemented. The Android Keystore key is device-bound; key loss can make the encrypted file and password stores unrecoverable.
+
+
+### Luo Vault — portable recovery milestone (source implementation)
+
+- Added a dedicated Recovery screen from the main Vault.
+- Exports all indexed Vault file contents and encrypted Password Vault records into one portable `.lvr` archive.
+- The complete archive is encrypted with AES-256-GCM using a key derived from a user-chosen passphrase via PBKDF2-HMAC-SHA256 (250,000 iterations, random salt and IV).
+- The passphrase is never stored by Luo. Users must keep it separately; a lost passphrase cannot be recovered.
+- Restore decrypts and authenticates the complete archive before staging or importing any record. It validates archive paths, record IDs, duplicate entries, manifest size and a 512 MB uncompressed payload ceiling.
+- Restored records are re-encrypted under the destination device's Android Keystore key. Existing records are retained; colliding IDs are reassigned, including rewriting the encrypted password-record ID.
+- Temporary plaintext staging files are kept in app-private cache and deleted in a finally path; stale recovery workspaces older than one hour are cleaned when the Recovery screen starts.
+- Recovery screens block screenshots and require re-authentication after background return when a Luo password is configured. System document-picker round trips are explicitly exempted so the result is not lost.
+- Vault indexes and app-lock preferences are excluded from both cloud backup and Android device transfer. The manual recovery archive is the supported migration path, avoiding orphaned metadata without its device-bound encryption key.
+- **Verification gate:** CI compilation, archive round-trip tests, wrong-passphrase tests, corrupted/truncated archive tests, large-backup stress tests, cross-device restore tests and physical-device validation are still required.
+- Recovery now rejects malformed Vault indexes instead of silently treating them as empty, and requires the staged archive payload set to match the manifest exactly. Source implementation is not yet a verified recovery workflow.
+
+
+### Luo Vault — private browser
+
+- Added an isolated WebView browser reachable from Vault tools; it is not a separate launcher icon.
+- JavaScript is disabled by default and can be enabled for the current session only.
+- Third-party cookies are disabled; cookies, WebView cache, browsing history, form data and website storage are cleared when the browser leaves the foreground or closes.
+- DOM storage, database storage, file/content access, mixed content and multiple windows are disabled. Only HTTP/HTTPS navigation is allowed; unsupported URI schemes are blocked.
+- Downloads are deliberately disabled in this first browser iteration rather than writing unencrypted downloads outside Vault.
+- FLAG_SECURE blocks screenshots and recent-task previews; background return requires re-authentication when a Luo password is configured.
+- This is a privacy-hardened session browser, not an anonymity network. Websites and network operators can still observe connections and IP metadata; HTTP pages are not encrypted.
+
+
+### Vault reliability hardening
+
+- Vault, Password Vault and Recovery now share one synchronized Android Keystore key provider.
+- The provider tests whether an existing AES-GCM key can still initialize encryption; if Android has invalidated it, the unusable alias is removed and a fresh local key is generated so a recovery restore can proceed.
+- Existing ciphertext encrypted under a lost/invalidated key still requires a previously created recovery backup. Creating a new device key does not decrypt old data.
+- Password Vault now includes a 24-character cryptographically random password generator that guarantees at least one uppercase, lowercase, digit and symbol character.
+- Private Browser explicitly denies geolocation in addition to disabling file access and third-party cookies.
+
+
+### Vault durability and interruption handling
+
+- Vault file and password metadata indexes now use synchronous commits before the UI reports success.
+- Private Camera captures remain in private cache until both encryption and the Vault index commit succeed; on an index-write failure the encrypted partial import is removed and the private capture is retained for retry.
+- Encrypted-file deletion uses a same-directory tombstone rename, commits the index change, then removes the tombstone. On startup, interrupted tombstones are restored or deleted according to the committed index state.
+- Recovery restore keeps its two metadata indexes rollback-aware and deletes newly encrypted payloads if either index commit fails.
+
+
+### Luo AI ↔ Vault access boundary
+
+- Luo AI now offers an explicit “Open private Vault” action.
+- The user must tap the action; Vault authentication is enforced when a Luo password is configured, even if the global all-app lock switch is off.
+- Luo AI does not silently enumerate, decrypt or read Vault files/passwords. Any future AI-assisted access must be separately selected and confirmed per item.
+
+
+### December 6 — Vault reliability, network diagnostics and Music queue
+
+- Vault no longer auto-imports an abandoned private Camera capture just because the user opened Vault. Only the exact private capture passed by Camera can be imported or retried; stale capture files are cleaned after 24 hours.
+- Password Vault now validates its index IDs/titles instead of silently presenting a corrupt index as an empty vault. Clipboard clearing uses a per-copy token, so an older 30-second timer cannot clear a newer copied password.
+- Password Vault saves use a staged encrypted file and rollback path; deletion uses a recoverable tombstone. Interrupted save/delete operations are reconciled at next launch.
+- Luo Network now declares Android's `ACCESS_NETWORK_STATE` permission so Android can provide active network and validation diagnostics. The screen still gracefully handles devices that do not expose particular readings.
+- Luo Music shuffle now keeps the current song playing while reshuffling the remaining queue. Repeat All wraps manual Previous/Next as well as automatic track completion.
+- Added a persistent Up Next dialog: users can inspect, reorder and remove queued tracks. The queue order is saved.
+- Build/release verification for these latest commits is pending; the previously published v1.0.311 does not include these changes.
+
+
+### Luo Music — queue and playlist controls
+
+- The Up Next queue is editable: tracks can move up/down, be removed, or the queue can be cleared. Queue customization persists, including an intentionally empty queue.
+- Toggling shuffle preserves the current song and randomizes only the remaining queue. Disabling shuffle restores the library order while keeping the current track at the front.
+- Repeat All wraps manual Previous/Next as well as automatic playback completion. Repeat One remains an automatic end-of-track behavior.
+- Tracks can be added to existing playlists or used to create a new playlist. Duplicate playlist names are rejected rather than replacing existing content.
+- Playlist management supports rename, delete (playlist only; source audio remains untouched), and removing a track from the selected playlist.
+- Verification still required: full release build of the newest commit, playback tests across API 26–35, missing media permission/removed URI tests, audio-focus interruptions, process death, Bluetooth/headset routing, and background playback lifecycle. The current player is still activity-owned; a proper media playback service with notification and lock-screen controls remains a separate milestone.
+
+
+### Vault metadata-corruption safety
+
+- Main Vault and Password Vault metadata indexes now validate entry IDs and display names instead of treating malformed metadata as a genuinely empty vault.
+- Main Vault will not delete or roll back deletion tombstones when its index cannot be parsed; this avoids destroying encrypted content after an interrupted deletion plus metadata corruption.
+- New imports are stopped and staged encrypted files are removed if the existing Vault index is unreadable. The app does not overwrite the damaged index with a misleading empty list.
+- Recovery remains the manual recovery route. A corrupt index without a recovery backup may require a dedicated index-repair/reconciliation tool; automatic file discovery is intentionally not used to silently rebuild trusted metadata.
+
+
+### Activity recreation and in-flight Vault operations
+
+- Vault no longer deletes every verified-export temporary file on each Activity creation. It only cleans stale abandoned exports, so a configuration change cannot interrupt a currently running export.
+- Password Vault serializes save, delete and startup-recovery file transactions under one process lock. Recreating the Activity while an encrypted credential is being staged can no longer mistake that in-flight transaction for a crash and delete its temporary/previous file.
