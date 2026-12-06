@@ -122,20 +122,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             LuoTheme {
-                LuoHome(
-                    onOpen = ::openApp,
-                    update = updateInfo,
-                    updateMessage = updateMessage,
-                    downloading = downloading,
-                    onDismissUpdate = { updateInfo = null },
-                    onUpdate = ::downloadAndInstall,
-                    onCheckUpdates = ::checkForUpdates,
-                    selectedMedia = selectedMedia,
-                    versionName = BuildConfig.VERSION_NAME
-                )
+                LuoHome(onOpen = ::openApp)
             }
         }
-        checkForUpdates()
     }
 
     private fun openApp(app: LuoApp) {
@@ -151,7 +140,7 @@ class MainActivity : ComponentActivity() {
             }
             LuoApp.Camera -> startActivity(Intent(this, CameraActivity::class.java))
             LuoApp.Music -> startActivity(Intent(this, MusicActivity::class.java))
-            LuoApp.Settings -> checkForUpdates()
+            LuoApp.Settings -> startActivity(Intent(this, SettingsActivity::class.java))
         }
     }
 
@@ -203,155 +192,46 @@ private fun LuoTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun LuoHome(
-    onOpen: (LuoApp) -> Unit,
-    update: ReleaseInfo?,
-    updateMessage: String?,
-    downloading: Boolean,
-    onDismissUpdate: () -> Unit,
-    onUpdate: (ReleaseInfo) -> Unit,
-    onCheckUpdates: () -> Unit,
-    selectedMedia: Uri?,
-    versionName: String
-) {
-    var selected by remember { mutableStateOf<LuoApp?>(null) }
-    var introDone by remember { mutableStateOf(false) }
-    var orbitRotation by remember { mutableFloatStateOf(0f) }
+private fun LuoHome(onOpen: (LuoApp) -> Unit) {
     val intro = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        intro.animateTo(1f, tween(1500, easing = FastOutSlowInEasing))
-        introDone = true
+        intro.animateTo(1f, tween(1100, easing = FastOutSlowInEasing))
     }
 
-    Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF242A33), Ink, Color(0xFF101216))))) {
-        Box(Modifier.align(Alignment.TopEnd).offset(x = 90.dp, y = (-90).dp).size(260.dp).blur(80.dp).background(Color(0x447C91A9), CircleShape))
-        Box(Modifier.align(Alignment.BottomStart).offset(x = (-90).dp, y = 100.dp).size(240.dp).blur(80.dp).background(Color(0x334E596B), CircleShape))
-
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 22.dp)) {
-            Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("LUO", color = Silver, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 5.sp)
-                    Text("APPS", color = Muted, fontSize = 10.sp, letterSpacing = 4.sp)
-                }
-                Surface(shape = CircleShape, color = Glass, border = BorderStroke(1.dp, Line), modifier = Modifier.size(42.dp).clickable { onOpen(LuoApp.Settings) }) {
-                    Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Tune, null, tint = Silver, modifier = Modifier.size(19.dp)) }
-                }
-            }
-
-            Spacer(Modifier.height(34.dp))
-            Text("A universe of", color = Muted, fontSize = 15.sp, letterSpacing = 1.sp)
-            Text("possibilities.", color = Silver, fontSize = 34.sp, fontWeight = FontWeight.Light, letterSpacing = (-1).sp)
-            Text("Everything you need. One Luo.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
-
-            Spacer(Modifier.weight(1f))
-            Box(
-                Modifier.fillMaxWidth().height(310.dp).pointerInput(Unit) {
-                    detectDragGestures { change, dragAmount ->
-                        change.consume()
-                        orbitRotation = (orbitRotation + dragAmount.x * 0.55f) % 360f
-                    }
-                },
-                contentAlignment = Alignment.Center
-            ) {
-                Box(Modifier.size(270.dp).alpha(0.45f).background(Brush.radialGradient(listOf(Color(0x337F8FA3), Color.Transparent)), CircleShape))
-                LuoApp.entries.forEachIndexed { index, app ->
-                    val angle = (index * 72f - 90f + orbitRotation) * (Math.PI / 180f)
-                    val radius = 112f + ((1f - intro.value) * 62f)
-                    Box(
-                        Modifier.offset(
-                            x = (kotlin.math.cos(angle) * radius).dp,
-                            y = (kotlin.math.sin(angle) * radius).dp
-                        ).scale(0.72f + intro.value * 0.28f)
-                    ) {
-                        AppOrb(app, 66.dp) { selected = app }
-                    }
-                }
-                Surface(
-                    modifier = Modifier.size(82.dp),
-                    shape = CircleShape,
-                    color = Color(0x2EFFFFFF),
-                    border = BorderStroke(1.dp, Color(0x66FFFFFF)),
-                    shadowElevation = 22.dp
-                ) {
-                    Box(Modifier.background(Brush.linearGradient(listOf(Color(0x66FFFFFF), Color(0x08000000)))), contentAlignment = Alignment.Center) {
-                        Text("L", color = Silver, fontSize = 34.sp, fontWeight = FontWeight.Light, letterSpacing = (-2).sp)
-                    }
-                }
-            }
-            Text("DRAG TO ROTATE  ·  TAP TO OPEN", color = Muted, fontSize = 9.sp, letterSpacing = 3.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp))
-            Surface(color = Glass, shape = RoundedCornerShape(28.dp), border = BorderStroke(1.dp, Line), modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.AutoAwesome, null, tint = Silver, modifier = Modifier.size(19.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text("Five experiences. One home.", color = Silver, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    Text("v$versionName", color = Muted, fontSize = 11.sp)
-                }
-            }
-        }
-    }
-
-    selected?.let { app ->
-        AppDetailSheet(app = app, updateMessage = updateMessage, onClose = { selected = null }, onSwitch = { selected = it }, onLaunch = {
-            selected = null
-            onOpen(app)
-        }, selectedMedia = selectedMedia, onCheckUpdates = onCheckUpdates)
-    }
-
-    if (update != null) {
-        Dialog(
-            onDismissRequest = { if (!downloading) onDismissUpdate() },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.linearGradient(listOf(Color(0xFF202630), Ink, Color(0xFF0B0D11)))
+        ),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            Modifier.size(300.dp).blur(90.dp)
+                .background(Color(0x227F91A8), CircleShape)
+        )
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(30.dp)
         ) {
-            Surface(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp),
-                shape = RoundedCornerShape(32.dp),
-                color = Color(0xF21B2028),
-                border = BorderStroke(1.dp, Color(0x66FFFFFF)),
-                shadowElevation = 30.dp
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
-                    Modifier.background(Brush.linearGradient(listOf(Color(0xFF343D49), Color(0xFF171B22), Color(0xFF111419)))).padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Surface(
-                        modifier = Modifier.size(66.dp),
-                        shape = CircleShape,
-                        color = Color(0x33FFFFFF),
-                        border = BorderStroke(1.dp, Color(0x66FFFFFF))
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null, tint = Silver, modifier = Modifier.size(29.dp))
-                        }
+                LuoApp.entries.take(3).forEach { app ->
+                    Box(Modifier.scale(0.82f + intro.value * 0.18f)) {
+                        AppOrb(app, 78.dp) { onOpen(app) }
                     }
-                    Spacer(Modifier.height(20.dp))
-                    Text("A new Luo experience", color = Silver, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-                    Text("Luo Apps update · ${update.version}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 7.dp))
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        update.notes.ifBlank { "A new version is ready, with improvements and new experiences." },
-                        color = Silver.copy(alpha = 0.82f),
-                        fontSize = 13.sp,
-                        textAlign = TextAlign.Center,
-                        lineHeight = 20.sp,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (downloading) {
-                        Spacer(Modifier.height(18.dp))
-                        LinearProgressIndicator(Modifier.fillMaxWidth(), color = Silver, trackColor = Color(0x33FFFFFF))
-                        Text("Preparing your update…", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
-                    }
-                    Spacer(Modifier.height(22.dp))
-                    Button(
-                        onClick = { onUpdate(update) },
-                        enabled = !downloading,
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
-                        shape = RoundedCornerShape(18.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Silver, contentColor = Ink)
-                    ) {
-                        Text(if (downloading) "Downloading…" else "Update Luo Apps", fontWeight = FontWeight.SemiBold)
-                    }
-                    TextButton(onClick = onDismissUpdate, enabled = !downloading) {
-                        Text("No thanks", color = Muted)
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(0.70f),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LuoApp.entries.drop(3).forEach { app ->
+                    Box(Modifier.scale(0.82f + intro.value * 0.18f)) {
+                        AppOrb(app, 78.dp) { onOpen(app) }
                     }
                 }
             }
