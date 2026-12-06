@@ -3,21 +3,19 @@ package com.luo.apps
 import android.Manifest
 import android.content.ContentUris
 import android.content.pm.PackageManager
-import android.media.AudioAttributes
-import android.media.AudioFocusRequest
-import android.media.AudioManager
-import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Intent
-import android.content.IntentFilter
-import android.os.Handler
-import android.os.Looper
-import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -37,6 +35,7 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import java.util.concurrent.Executor
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.Alignment
@@ -74,10 +73,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var tracks by remember { mutableStateOf<List<MusicTrack>>(emptyList()) }
     var currentTrack by remember { mutableStateOf<MusicTrack?>(null) }
-    var player by remember { mutableStateOf<MediaPlayer?>(null) }
-    val audioManager = remember(context) { context.getSystemService(android.content.Context.AUDIO_SERVICE) as AudioManager }
-    var audioFocusRequest by remember { mutableStateOf<AudioFocusRequest?>(null) }
-    var resumeAfterFocusGain by remember { mutableStateOf(false) }
+    var player by remember { mutableStateOf<MediaController?>(null) }
     var playing by remember { mutableStateOf(false) }
     var prepared by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
@@ -122,54 +118,64 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
     val latestPlaylists by rememberUpdatedState(playlists)
     val latestFavoritesOnly by rememberUpdatedState(favoritesOnly)
     val latestFavoriteUris by rememberUpdatedState(favoriteUris)
-    val focusListener = remember {
-        AudioManager.OnAudioFocusChangeListener { change ->
-            when (change) {
-                AudioManager.AUDIOFOCUS_GAIN -> {
-                    player?.setVolume(1f, 1f)
-                    if (resumeAfterFocusGain) {
-                        runCatching { player?.start() }
-                        playing = player?.isPlaying == true
-                        resumeAfterFocusGain = false
-                    }
-                }
-                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> player?.setVolume(0.2f, 0.2f)
-                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                    resumeAfterFocusGain = playing
-                    player?.let { active ->
-                        runCatching { active.pause() }
-                        runCatching { musicPrefs.edit().putInt("last_position_ms", active.currentPosition.coerceAtLeast(0)).apply() }
-                    }
-                    playing = false
-                }
-                AudioManager.AUDIOFOCUS_LOSS -> {
-                    resumeAfterFocusGain = false
-                    audioFocusRequest = null
-                    player?.let { active ->
-                        runCatching { active.pause() }
-                        runCatching { musicPrefs.edit().putInt("last_position_ms", active.currentPosition.coerceAtLeast(0)).apply() }
-                    }
-                    playing = false
-                }
-            }
+    DisposableEffect(context) {
+        var disposed = false
+        val token = SessionToken(context, ComponentName(context, LuoMusicService::class.java))
+        val controllerFuture = MediaController.Builder(context, token).buildAsync()
+        controllerFuture.addListener({
+            if (!disposed) player = runCatching { controllerFuture.get() }.getOrNull()
+        }, Executor { command -> command.run() })
+        onDispose {
+            disposed = true
+            MediaController.releaseFuture(controllerFuture)
+            player = null
         }
     }
-    fun requestAudioFocus(): Boolean {
-        if (audioFocusRequest != null) return true
-        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-            .setAcceptsDelayedFocusGain(false)
-            .setOnAudioFocusChangeListener(focusListener, Handler(Looper.getMainLooper()))
-            .build()
-        val granted = audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-        audioFocusRequest = if (granted) request else null
-        return granted
+
+    DisposableEffect(player) {
+        val controller = player
+        if (controller == null) {
+            onDispose { }
+        } else {
+            val listener = object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    prepared = playbackState == Player.STATE_READY
+                    loading = playbackState == Player.STATE_BUFFERING
+                    duration = controller.duration.coerceAtLeast(0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                    if (playbackState == Player.STATE_ENDED) {
+                        playing = false
+                        position = duration
+                        persistPlaybackPosition(0)
+                    }
+                }
+                override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    val uri = mediaItem?.mediaId
+                    val track = latestTracks.firstOrNull { it.uri.toString() == uri }
+                        ?: tracks.firstOrNull { it.uri.toString() == uri }
+                    if (track != null) {
+                        currentTrack = track
+                        savedTrackUri = track.uri.toString()
+                        musicPrefs.edit().putString("last_track_uri", savedTrackUri).apply()
+                        duration = controller.duration.coerceAtLeast(0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                        position = controller.currentPosition.coerceAtLeast(0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                    }
+                }
+                override fun onPlayerError(errorValue: androidx.media3.common.PlaybackException) {
+                    error = errorValue.localizedMessage ?: "This audio file could not be played."
+                    playing = false
+                    prepared = false
+                    loading = false
+                }
+            }
+            controller.addListener(listener)
+            prepared = controller.playbackState == Player.STATE_READY
+            playing = controller.isPlaying
+            duration = controller.duration.coerceAtLeast(0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            onDispose { controller.removeListener(listener) }
+        }
     }
-    fun abandonAudioFocus() {
-        audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
-        audioFocusRequest = null
-        resumeAfterFocusGain = false
-    }
+
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -201,9 +207,12 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
     }
 
     fun playTrack(track: MusicTrack, resumeAtMs: Int = 0) {
+        val controller = player
+        if (controller == null) {
+            error = "Music player is still starting. Please try again."
+            return
+        }
         runCatching {
-            player?.release()
-            player = null
             currentTrack = track
             savedTrackUri = track.uri.toString()
             savedPositionMs = resumeAtMs.coerceAtLeast(0)
@@ -211,83 +220,42 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
             musicPrefs.edit().putString("last_track_uri", savedTrackUri).putInt("last_position_ms", savedPositionMs).apply()
             playing = false
             prepared = false
+            loading = true
             position = savedPositionMs
             duration = 0
             error = null
-            val next = MediaPlayer()
-            player = next
-            next.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-            next.setDataSource(context, track.uri)
-            next.setOnPreparedListener { media ->
-                prepared = true
-                if (!requestAudioFocus()) {
-                    error = "Audio is currently in use by another app."
-                    prepared = false
-                    playing = false
-                    runCatching { media.release() }
-                    if (player === media) player = null
-                    return@setOnPreparedListener
-                }
-                duration = media.duration.coerceAtLeast(0)
-                val safeResumePosition = resumeAtMs.coerceIn(0, duration)
-                if (safeResumePosition > 0) media.seekTo(safeResumePosition)
-                position = safeResumePosition
-                savedPositionMs = safeResumePosition
-                lastPersistedPositionMs = safeResumePosition
-                media.start()
-                playing = true
+            val available = latestTracks.associateBy { it.uri.toString() }.toMutableMap()
+            available[track.uri.toString()] = track
+            val scopedUris = when {
+                latestActivePlaylist != null -> latestPlaylists[latestActivePlaylist].orEmpty()
+                latestFavoritesOnly -> latestTracks.filter { it.uri.toString() in latestFavoriteUris }.map { it.uri.toString() }
+                latestQueueCustomized -> latestQueueUris
+                else -> latestTracks.map { it.uri.toString() }
             }
-            next.setOnCompletionListener { media ->
-                if (latestRepeatMode == 2) {
-                    media.seekTo(0)
-                    media.start()
-                    playing = true
-                    position = 0
-                } else {
-                    val available = latestTracks.associateBy { it.uri.toString() }
-                    val orderedUris = latestQueueUris.filter { available.containsKey(it) }
-                    val scopedUris = when {
-                        latestActivePlaylist != null -> latestPlaylists[latestActivePlaylist].orEmpty()
-                        latestFavoritesOnly -> latestTracks.filter { it.uri.toString() in latestFavoriteUris }.map { it.uri.toString() }
-                        latestQueueCustomized -> orderedUris
-                        else -> latestTracks.map { it.uri.toString() }
-                    }
-                    val queue = scopedUris.distinct().mapNotNull { available[it] }
-                    val index = queue.indexOfFirst { it.uri == track.uri }
-                    val nextIndex = when {
-                        index < 0 -> -1
-                        index < queue.lastIndex -> index + 1
-                        latestRepeatMode == 1 && queue.isNotEmpty() -> 0
-                        else -> -1
-                    }
-                    if (nextIndex >= 0) playTrack(queue[nextIndex])
-                    else {
-                        playing = false
-                        position = duration
-                        savedPositionMs = 0
-                        lastPersistedPositionMs = 0
-                        musicPrefs.edit().putInt("last_position_ms", 0).apply()
-                        abandonAudioFocus()
-                    }
-                }
+            val queue = scopedUris.distinct().mapNotNull { available[it] }.toMutableList()
+            if (queue.none { it.uri == track.uri }) queue.add(0, track)
+            val selectedIndex = queue.indexOfFirst { it.uri == track.uri }.coerceAtLeast(0)
+            val mediaItems = queue.map { item ->
+                MediaItem.Builder()
+                    .setMediaId(item.uri.toString())
+                    .setUri(item.uri)
+                    .setMediaMetadata(MediaMetadata.Builder().setTitle(item.title).setArtist(item.artist).setAlbumTitle(item.album).build())
+                    .build()
             }
-            next.setOnErrorListener { failedPlayer, _, _ ->
-                error = "This audio file could not be played."
-                playing = false
-                prepared = false
-                runCatching { failedPlayer.release() }
-                if (player === failedPlayer) player = null
-                abandonAudioFocus()
-                true
+            controller.repeatMode = when (latestRepeatMode) {
+                1 -> Player.REPEAT_MODE_ALL
+                2 -> Player.REPEAT_MODE_ONE
+                else -> Player.REPEAT_MODE_OFF
             }
-            next.prepareAsync()
+            controller.shuffleModeEnabled = latestShuffle
+            controller.setMediaItems(mediaItems, selectedIndex, resumeAtMs.coerceAtLeast(0).toLong())
+            controller.prepare()
+            controller.play()
         }.onFailure {
             error = it.localizedMessage ?: "Unable to open this track."
-            runCatching { player?.release() }
-            player = null
-            abandonAudioFocus()
             playing = false
             prepared = false
+            loading = false
         }
     }
 
@@ -308,36 +276,6 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
         }
     }
 
-    DisposableEffect(Unit) {
-        val noisyReceiver = object : BroadcastReceiver() {
-            override fun onReceive(receiverContext: android.content.Context?, intent: Intent?) {
-                if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && player?.isPlaying == true) {
-                    player?.let { active ->
-                        runCatching { active.pause() }
-                        persistPlaybackPosition(active.currentPosition)
-                    }
-                    playing = false
-                    abandonAudioFocus()
-                }
-            }
-        }
-        ContextCompat.registerReceiver(context, noisyReceiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED)
-        onDispose {
-            runCatching { context.unregisterReceiver(noisyReceiver) }
-            abandonAudioFocus()
-            player?.let { active ->
-                if (prepared) runCatching { musicPrefs.edit().putInt("last_position_ms", active.currentPosition.coerceAtLeast(0)).apply() }
-                runCatching { active.setOnPreparedListener(null) }
-                runCatching { active.setOnCompletionListener(null) }
-                runCatching { active.setOnErrorListener(null) }
-                runCatching { active.release() }
-            }
-            player = null
-            playing = false
-            prepared = false
-            loading = false
-        }
-    }
 
     LaunchedEffect(permissionGranted, refreshTick) {
         loading = true
@@ -359,8 +297,8 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
 
     LaunchedEffect(playing, prepared) {
         while (playing && prepared) {
-            player?.let {
-                position = runCatching { it.currentPosition }.getOrDefault(position)
+            player?.let { active ->
+                position = active.currentPosition.coerceAtLeast(0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                 savedPositionMs = position.coerceAtLeast(0)
                 if (kotlin.math.abs(savedPositionMs - lastPersistedPositionMs) >= 2000) {
                     musicPrefs.edit().putInt("last_position_ms", savedPositionMs).apply()
@@ -562,7 +500,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                         }
                     }
                     Slider(value = if (duration > 0) position.coerceIn(0, duration).toFloat() else 0f,
-                        onValueChange = { position = it.toInt() }, onValueChangeFinished = { if (prepared) { player?.seekTo(position); persistPlaybackPosition(position) } },
+                        onValueChange = { position = it.toInt() }, onValueChangeFinished = { if (prepared) { player?.seekTo(position.toLong()); persistPlaybackPosition(position) } },
                         valueRange = 0f..duration.coerceAtLeast(1).toFloat(), enabled = prepared)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(timeLabel(position.toLong()), color = MusicMuted, fontSize = 9.sp)
@@ -583,7 +521,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                         MusicIcon(Icons.Rounded.Replay10, "Back ten seconds") {
                             if (prepared) {
                                 val target = (position - 10000).coerceAtLeast(0)
-                                player?.seekTo(target)
+                                player?.seekTo(target.toLong())
                                 position = target
                                 persistPlaybackPosition(target)
                             }
@@ -596,9 +534,10 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                                 if (active.isPlaying) {
                                     active.pause()
                                     playing = false
-                                    persistPlaybackPosition(active.currentPosition)
-                                    abandonAudioFocus()
-                                } else if (requestAudioFocus()) { active.start(); playing = true }
+                                    persistPlaybackPosition(active.currentPosition.toInt())
+                                } else {
+                                    active.play()
+                                }
                             }
                         }, shape = CircleShape, color = MusicSilver) {
                             Box(contentAlignment = Alignment.Center) {
@@ -608,7 +547,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                         MusicIcon(Icons.Rounded.Forward10, "Forward ten seconds") {
                             if (prepared) {
                                 val target = (position + 10000).coerceAtMost(duration)
-                                player?.seekTo(target)
+                                player?.seekTo(target.toLong())
                                 position = target
                                 persistPlaybackPosition(target)
                             }
