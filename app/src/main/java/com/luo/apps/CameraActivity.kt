@@ -117,6 +117,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     var lastPhotoUri by remember { mutableStateOf<Uri?>(null) }
     var privatePhotoCapture by remember { mutableStateOf(false) }
     var privateVideoCapture by remember { mutableStateOf(false) }
+    var pendingPrivatePhotoFile by remember { mutableStateOf<File?>(null) }
     var pendingPrivateVideoFile by remember { mutableStateOf<File?>(null) }
     var lastVideoUri by remember { mutableStateOf<Uri?>(null) }
     var showPhotoReview by remember { mutableStateOf(false) }
@@ -254,8 +255,19 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                 override fun onImageSaved(result: ImageCapture.OutputFileResults) {
                     ContextCompat.getMainExecutor(context).execute {
                         busy = false
-                        status = "PRIVATE PHOTO · ENCRYPTING"
-                        VaultIntents.openPrivateFile(context, privateFile)
+                        if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            val opened = runCatching { VaultIntents.openPrivateFile(context, privateFile) }.isSuccess
+                            if (opened) {
+                                status = "PRIVATE PHOTO · SENT TO VAULT"
+                            } else {
+                                pendingPrivatePhotoFile = privateFile
+                                status = "PRIVATE PHOTO READY · TAP LOCK TO SECURE"
+                            }
+                        } else {
+                            // Don't launch Vault unexpectedly after the Camera screen has left.
+                            pendingPrivatePhotoFile = privateFile
+                            status = "PRIVATE PHOTO READY · TAP LOCK TO SECURE"
+                        }
                     }
                 }
                 override fun onError(exception: ImageCaptureException) {
@@ -659,21 +671,41 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         else if (mode == "VIDEO") Text(if (recording == null) "●" else "■", color = if (recording == null) Color(0xFFFF5D62) else Color.White, fontSize = 26.sp)
                     }
                     Spacer(Modifier.weight(1f))
+                    val privatePhoto = pendingPrivatePhotoFile
                     val privateVideo = pendingPrivateVideoFile
                     val savedVideo = lastVideoUri
-                    if (privateVideo != null) {
-                        CamControl(Icons.Rounded.Lock, "Encrypt private video in Luo Vault") {
-                            VaultIntents.openPrivateFile(context, privateVideo)
-                            pendingPrivateVideoFile = null
-                            status = "PRIVATE VIDEO SENT TO VAULT"
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (privatePhoto != null) {
+                            CamControl(Icons.Rounded.Lock, "Encrypt private photo in Luo Vault") {
+                                runCatching { VaultIntents.openPrivateFile(context, privatePhoto) }
+                                    .onSuccess {
+                                        pendingPrivatePhotoFile = null
+                                        status = "PRIVATE PHOTO SENT TO VAULT"
+                                    }
+                                    .onFailure { status = "COULD NOT OPEN VAULT · PHOTO KEPT SAFE" }
+                            }
                         }
-                    } else if (savedVideo != null) {
-                        CamControl(Icons.Rounded.Lock, "Encrypt last video in Luo Vault") {
-                            VaultIntents.openUris(context, listOf(savedVideo))
-                            status = "VIDEO SENT TO VAULT"
-                            lastVideoUri = null
+                        if (privateVideo != null) {
+                            CamControl(Icons.Rounded.Lock, "Encrypt private video in Luo Vault") {
+                                runCatching { VaultIntents.openPrivateFile(context, privateVideo) }
+                                    .onSuccess {
+                                        pendingPrivateVideoFile = null
+                                        status = "PRIVATE VIDEO SENT TO VAULT"
+                                    }
+                                    .onFailure { status = "COULD NOT OPEN VAULT · VIDEO KEPT SAFE" }
+                            }
+                        } else if (savedVideo != null && privatePhoto == null) {
+                            CamControl(Icons.Rounded.Lock, "Encrypt last video in Luo Vault") {
+                                runCatching { VaultIntents.openUris(context, listOf(savedVideo)) }
+                                    .onSuccess {
+                                        status = "VIDEO SENT TO VAULT"
+                                        lastVideoUri = null
+                                    }
+                                    .onFailure { status = "COULD NOT OPEN VAULT" }
+                            }
                         }
-                    } else Spacer(Modifier.size(44.dp))
+                        if (privatePhoto == null && privateVideo == null && savedVideo == null) Spacer(Modifier.size(44.dp))
+                    }
                 }
             }
             }
