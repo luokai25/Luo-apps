@@ -301,14 +301,7 @@ private fun PasswordEditorDialog(
 
 private fun passwordVaultDir(context: Context) = File(context.noBackupFilesDir, "luo-vault/passwords").apply { mkdirs() }
 
-private fun passwordVaultKey(): SecretKey {
-    val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-    (store.getKey("luo_vault_aes", null) as? SecretKey)?.let { return it }
-    val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-    generator.init(KeyGenParameterSpec.Builder("luo_vault_aes", KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-        .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build())
-    return generator.generateKey()
-}
+private fun passwordVaultKey(): SecretKey = VaultKeyStore.getOrCreate()
 
 private fun encryptPasswordRecord(record: PasswordRecord, destination: File) {
     val cipher = Cipher.getInstance("AES/GCM/NoPadding")
