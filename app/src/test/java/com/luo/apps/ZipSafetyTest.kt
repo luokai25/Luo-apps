@@ -6,7 +6,7 @@ import org.junit.Test
 
 class ZipSafetyTest {
     @Test fun normalizesWindowsSeparatorsAndDotSegments() {
-        assertEquals(listOf("docs", "notes.txt"), normalizeZipEntryPath("docs\\\\.\\\\notes.txt"))
+        assertEquals(listOf("docs", "notes.txt"), normalizeZipEntryPath("docs\\.\\notes.txt"))
     }
 
     @Test fun allowsEmptyDirectoryRootEntry() {
@@ -22,7 +22,7 @@ class ZipSafetyTest {
     }
 
     @Test fun rejectsDrivePaths() {
-        assertThrows(IllegalArgumentException::class.java) { normalizeZipEntryPath("C:\\\\Users\\\\file.txt") }
+        assertThrows(IllegalArgumentException::class.java) { normalizeZipEntryPath("C:\\Users\\file.txt") }
     }
 
     @Test fun rejectsControlCharacters() {
