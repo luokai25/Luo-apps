@@ -80,3 +80,22 @@ internal fun readZipEntryPreview(source: java.io.InputStream): String {
 internal fun requireZipDirectoryEntryEmpty(zip: java.util.zip.ZipInputStream) {
     require(zip.read() == -1) { "Directory archive entries cannot contain file data" }
 }
+
+/** Reads one ZIP entry without allowing decompression beyond its byte budget. */
+internal fun readZipEntryLimited(zip: java.util.zip.ZipInputStream, maxBytes: Int): ByteArray {
+    require(maxBytes >= 0) { "ZIP entry byte limit cannot be negative" }
+    val output = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    var total = 0
+    while (true) {
+        // The single extra byte detects overflow without inflating a full buffer.
+        val readLimit = minOf(buffer.size, maxBytes - total + 1)
+        val read = zip.read(buffer, 0, readLimit)
+        if (read < 0) break
+        if (read == 0) continue
+        total += read
+        require(total <= maxBytes) { "ZIP entry exceeds the safe size limit" }
+        output.write(buffer, 0, read)
+    }
+    return output.toByteArray()
+}

@@ -1008,42 +1008,35 @@ private suspend fun copyDocumentTree(
     }
 }
 
-private fun readZipEntryLimited(zip: java.util.zip.ZipInputStream, maxBytes: Int): ByteArray {
-    val output = java.io.ByteArrayOutputStream()
-    val buffer = ByteArray(8192)
-    var total = 0
-    while (true) {
-        val read = zip.read(buffer)
-        if (read < 0) break
-        if (read == 0) continue
-        total += read
-        require(total <= maxBytes) { "Office preview entry exceeds the safe size limit" }
-        output.write(buffer, 0, read)
-    }
-    return output.toByteArray()
-}
-
 private fun readOfficePreview(context: android.content.Context, file: DocumentFile, extension: String): String {
     return runCatching {
-        val source = if (file.uri.scheme == "file") File(file.uri.path!!).inputStream() else context.contentResolver.openInputStream(file.uri) ?: error("Cannot read file")
+        val source = if (file.uri.scheme == "file") {
+            File(file.uri.path ?: error("Missing file path")).inputStream()
+        } else {
+            context.contentResolver.openInputStream(file.uri) ?: error("Cannot read file")
+        }
         source.use { input ->
             java.util.zip.ZipInputStream(input).use { zip ->
                 val result = StringBuilder()
-                var totalXmlBytes = 0
+                var totalExpandedBytes = 0
+                var scannedEntries = 0
+                var matchedEntries = 0
                 var entry = zip.nextEntry
-                var count = 0
-                while (entry != null && count < 30 && result.length < 100000) {
+                // Every entry is consumed through the same limits, including irrelevant
+                // metadata/assets. closeEntry() must never drain an unbounded entry.
+                while (entry != null && scannedEntries < 200 && matchedEntries < 30 && result.length < 100000) {
+                    scannedEntries++
                     val wanted = when (extension) {
                         "docx" -> entry.name == "word/document.xml"
                         "pptx" -> entry.name.startsWith("ppt/slides/slide") && entry.name.endsWith(".xml")
                         "xlsx" -> entry.name == "xl/sharedStrings.xml" || (entry.name.startsWith("xl/worksheets/sheet") && entry.name.endsWith(".xml"))
                         else -> false
                     }
+                    val remainingTotal = 8 * 1024 * 1024 - totalExpandedBytes
+                    val entryBytes = readZipEntryLimited(zip, minOf(2 * 1024 * 1024, remainingTotal))
+                    totalExpandedBytes += entryBytes.size
                     if (wanted) {
-                        val xmlBytes = readZipEntryLimited(zip, 2 * 1024 * 1024)
-                        totalXmlBytes += xmlBytes.size
-                        require(totalXmlBytes <= 8 * 1024 * 1024) { "Office preview reached its safe size limit" }
-                        val xml = xmlBytes.toString(Charsets.UTF_8)
+                        val xml = entryBytes.toString(Charsets.UTF_8)
                         val regex = Regex("<(?:w:t|a:t|t|v)(?:\\s[^>]*)?>(.*?)</(?:w:t|a:t|t|v)>", setOf(RegexOption.DOT_MATCHES_ALL))
                         regex.findAll(xml).forEach { match ->
                             val value = match.groupValues[1].replace(Regex("<[^>]+>"), "")
@@ -1052,12 +1045,20 @@ private fun readOfficePreview(context: android.content.Context, file: DocumentFi
                             if (value.isNotBlank()) result.append(value).append(if (extension == "xlsx") " | " else "\n")
                         }
                         result.append("\n")
-                        count++
+                        matchedEntries++
                     }
                     zip.closeEntry()
                     entry = zip.nextEntry
                 }
-                if (result.isBlank()) "No readable text was found in this Office file." else result.toString().take(100000)
+                if (result.isBlank()) {
+                    if (entry != null && scannedEntries >= 200) "Office preview limited to the first 200 archive entries."
+                    else "No readable text was found in this Office file."
+                } else {
+                    if (entry != null && (scannedEntries >= 200 || matchedEntries >= 30)) {
+                        result.append("\n[Preview limited to the first 200 archive entries or 30 document sections]")
+                    }
+                    result.toString().take(100000)
+                }
             }
         }
     }.getOrElse { "Office preview unavailable: " + (it.localizedMessage ?: "invalid document") }

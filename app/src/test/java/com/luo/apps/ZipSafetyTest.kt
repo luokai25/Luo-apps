@@ -79,4 +79,17 @@ class ZipSafetyTest {
         }
     }
 
+    @Test fun boundedZipEntryReaderStopsAtExpandedByteLimit() {
+        val bytes = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(bytes).use { zip ->
+            zip.putNextEntry(java.util.zip.ZipEntry("large.xml"))
+            zip.write(ByteArray(4096) { 65 })
+            zip.closeEntry()
+        }
+        java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(bytes.toByteArray())).use { zip ->
+            zip.nextEntry
+            assertThrows(IllegalArgumentException::class.java) { readZipEntryLimited(zip, 32) }
+        }
+    }
+
 }
