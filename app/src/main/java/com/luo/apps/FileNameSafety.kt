@@ -11,7 +11,7 @@ internal fun uniqueSafeDocumentName(originalName: String, existingNames: Set<Str
             if (character == '/' || character == '\\' || Character.isISOControl(character)) '_' else character
         }
         .joinToString("")
-        .let { if (it == "." || it == "..") "" else it }
+        .let { candidate -> if (candidate.isBlank() || candidate.all { it == '.' }) "" else candidate }
         .ifBlank { "Imported item" }
 
     // Keep a normal extension intact when shortening very long names.

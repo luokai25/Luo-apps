@@ -316,7 +316,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
         recentFiles = (listOf(uriKey) + recentFiles.filterNot { it == uriKey }).take(100)
         prefs.edit().putStringSet("recent_files", recentFiles.toSet()).apply()
         val extension = row.name.substringAfterLast('.', "").lowercase()
-        val mime = row.file.type.orEmpty().lowercase()
+        val mime = resolveFileMimeType(row.file.type, row.name)
         val image = extension in imageExtensions || mime.startsWith("image/")
         val textFile = extension in textExtensions || mime.startsWith("text/")
         val officeFile = extension in setOf("docx", "pptx", "xlsx")
@@ -754,6 +754,12 @@ private fun listZipEntries(context: android.content.Context, file: DocumentFile)
         readZipEntryPreview(input)
     }.getOrElse { "Unable to read ZIP archive: " + (it.localizedMessage ?: "invalid archive") }
 }
+private fun resolveFileMimeType(providerMime: String?, name: String): String {
+    val providerValue = providerMime?.trim()?.lowercase().orEmpty()
+    if (providerValue.isNotBlank() && providerValue != "application/octet-stream") return providerValue
+    return mimeTypeForFileName(name)
+}
+
 private fun mimeTypeForFileName(name: String): String {
     val extension = name.substringAfterLast('.', "").lowercase()
     return if (extension.isBlank()) "application/octet-stream"
@@ -887,7 +893,7 @@ private suspend fun importInto(context: android.content.Context, uri: Uri, folde
             ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
             ?.takeIf { it.isNotBlank() } ?: "Imported-" + System.currentTimeMillis()
         val safeName = uniqueSafeDocumentName(name, folder.listFiles().mapNotNull { it.name }.toSet())
-        val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+        val mime = resolveFileMimeType(context.contentResolver.getType(uri), safeName)
         val target = folder.createFile(mime, safeName) ?: error("Cannot create destination")
         try {
             context.contentResolver.openInputStream(uri)?.use { input ->
@@ -969,7 +975,7 @@ private suspend fun copyDocumentTree(
     val sourceName = source.name?.takeIf { it.isNotBlank() } ?: "Copied item"
     val targetName = uniqueSafeDocumentName(sourceName, destination.listFiles().mapNotNull { it.name }.toSet())
     val target = (if (source.isDirectory) destination.createDirectory(targetName)
-        else destination.createFile(source.type ?: "application/octet-stream", targetName))
+        else destination.createFile(resolveFileMimeType(source.type, sourceName), targetName))
         ?: error("Couldn't create $targetName")
     createdItems += target
     try {
@@ -1076,7 +1082,8 @@ private fun readTextPreview(context: android.content.Context, file: DocumentFile
 
 private fun launchExternalFile(context: android.content.Context, file: DocumentFile) {
     runCatching {
-        val intent = Intent(Intent.ACTION_VIEW).apply { setDataAndType(file.uri, file.type ?: "*/*"); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        val mime = resolveFileMimeType(file.type, file.name.orEmpty()).takeIf { it != "application/octet-stream" } ?: "*/*"
+        val intent = Intent(Intent.ACTION_VIEW).apply { setDataAndType(file.uri, mime); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         context.startActivity(Intent.createChooser(intent, "Open file"))
     }.onFailure { Toast.makeText(context, "No app can open this file", Toast.LENGTH_SHORT).show() }
 }
