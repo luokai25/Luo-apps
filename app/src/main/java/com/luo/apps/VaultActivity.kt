@@ -72,6 +72,14 @@ class VaultActivity : ComponentActivity() {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         cacheDir.listFiles()?.filter { it.name.startsWith("vault-verified-") }?.forEach { runCatching { it.delete() } }
         File(cacheDir, "vault-share").listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 60 * 60 * 1000L }?.forEach { runCatching { it.delete() } }
+        val vaultPrefs = getSharedPreferences("luo_vault_index", MODE_PRIVATE)
+        val indexedIds = loadVaultIndex(vaultPrefs).map { it.id }.toSet()
+        vaultDir(this).listFiles()?.filter { it.name.endsWith(".deleting") }?.forEach { tombstone ->
+            val id = tombstone.name.removeSuffix(".deleting")
+            val original = File(vaultDir(this), "$id.lvault")
+            if (id in indexedIds && !original.exists()) tombstone.renameTo(original)
+            else tombstone.delete()
+        }
         val incomingUris = intent.getStringArrayListExtra(VaultIntents.EXTRA_URIS).orEmpty().mapNotNull { runCatching { Uri.parse(it) }.getOrNull() }
         val incomingTitle = intent.getStringExtra(VaultIntents.EXTRA_TEXT_TITLE)
         val incomingBody = intent.getStringExtra(VaultIntents.EXTRA_TEXT_BODY)
