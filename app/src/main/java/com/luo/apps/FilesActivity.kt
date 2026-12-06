@@ -48,6 +48,8 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.text.DecimalFormat
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -692,7 +694,7 @@ private fun listZipEntries(context: android.content.Context, file: DocumentFile)
     }.getOrElse { "Unable to read ZIP archive: " + (it.localizedMessage ?: "invalid archive") }
 }
 
-private fun extractZipSafely(context: android.content.Context, archive: DocumentFile, destination: DocumentFile) {
+private suspend fun extractZipSafely(context: android.content.Context, archive: DocumentFile, destination: DocumentFile) {
     val input = if (archive.uri.scheme == "file") {
         File(archive.uri.path ?: error("Missing archive path")).inputStream()
     } else {
@@ -705,6 +707,7 @@ private fun extractZipSafely(context: android.content.Context, archive: Document
         input.use { source -> ZipInputStream(source).use { zip ->
             var entry = zip.nextEntry
             while (entry != null) {
+                currentCoroutineContext().ensureActive()
                 entries++
                 require(entries <= 2000) { "Archive contains too many entries" }
                 val raw = entry.name.replace('\\', '/')
@@ -744,6 +747,7 @@ private fun extractZipSafely(context: android.content.Context, archive: Document
                             val buffer = ByteArray(8192)
                             var written = 0L
                             while (true) {
+                                currentCoroutineContext().ensureActive()
                                 val read = zip.read(buffer)
                                 if (read < 0) break
                                 if (read == 0) continue
@@ -810,7 +814,7 @@ private fun findFolder(root: DocumentFile, target: Uri?): DocumentFile? {
     return null
 }
 
-private fun importInto(context: android.content.Context, uri: Uri, folder: DocumentFile): Boolean {
+private suspend fun importInto(context: android.content.Context, uri: Uri, folder: DocumentFile): Boolean {
     return try {
         val name = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
@@ -819,8 +823,15 @@ private fun importInto(context: android.content.Context, uri: Uri, folder: Docum
         val target = folder.createFile(mime, name) ?: error("Cannot create destination")
         try {
             context.contentResolver.openInputStream(uri)?.use { input ->
-                context.contentResolver.openOutputStream(target.uri)?.use { output -> input.copyTo(output) }
-                    ?: error("Cannot write destination")
+                context.contentResolver.openOutputStream(target.uri)?.use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        if (read > 0) output.write(buffer, 0, read)
+                    }
+                } ?: error("Cannot write destination")
             } ?: error("Cannot read source")
             true
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -837,7 +848,7 @@ private fun importInto(context: android.content.Context, uri: Uri, folder: Docum
     }
 }
 
-private fun transferDocuments(
+private suspend fun transferDocuments(
     context: android.content.Context,
     sources: List<DocumentFile>,
     destination: DocumentFile,
@@ -845,7 +856,8 @@ private fun transferDocuments(
 ): Pair<Int, Int> {
     var completed = 0
     var failed = 0
-    sources.forEach { source ->
+    for (source in sources) {
+        currentCoroutineContext().ensureActive()
         try {
             val sourceId = runCatching { DocumentsContract.getDocumentId(source.uri) }.getOrNull()
             val destinationId = runCatching { DocumentsContract.getTreeDocumentId(destination.uri) }.getOrNull()
@@ -853,8 +865,12 @@ private fun transferDocuments(
                 (destinationId == sourceId || destinationId.startsWith(sourceId.trimEnd('/') + "/"))) {
                 error("A folder cannot be copied or moved into itself or one of its subfolders")
             }
-            copyDocumentTree(context, source, destination, 0, mutableSetOf())
-            if (move && !source.delete()) error("Copied, but couldn't remove the original item")
+            val copied = copyDocumentTree(context, source, destination, 0, mutableSetOf())
+            currentCoroutineContext().ensureActive()
+            if (move && !source.delete()) {
+                runCatching { copied.delete() }
+                error("Couldn't remove the original item; the copied destination was rolled back")
+            }
             completed++
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
@@ -865,7 +881,7 @@ private fun transferDocuments(
     return completed to failed
 }
 
-private fun copyDocumentTree(
+private suspend fun copyDocumentTree(
     context: android.content.Context,
     source: DocumentFile,
     destination: DocumentFile,
@@ -890,7 +906,8 @@ private fun copyDocumentTree(
         ?: error("Couldn't create $targetName")
     try {
         if (source.isDirectory) {
-            source.listFiles().forEach { child ->
+            for (child in source.listFiles()) {
+                currentCoroutineContext().ensureActive()
                 copyDocumentTree(context, child, target, depth + 1, visited)
             }
         } else {
