@@ -111,6 +111,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     var preview by remember { mutableStateOf<PreviewView?>(null) }
     var busy by remember { mutableStateOf(false) }
     var lastPhotoUri by remember { mutableStateOf<Uri?>(null) }
+    var lastVideoUri by remember { mutableStateOf<Uri?>(null) }
     var showPhotoReview by remember { mutableStateOf(false) }
     var focusPoint by remember { mutableStateOf<Offset?>(null) }
 
@@ -309,6 +310,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                             }
                         }
                     }
+                    if (!event.hasError() && savedUri != Uri.EMPTY) lastVideoUri = savedUri
                     status = if (event.hasError()) "VIDEO FAILED · TRY AGAIN" else if (audioGranted) "VIDEO SAVED" else "VIDEO SAVED · SILENT"
                 }
             }
@@ -565,7 +567,14 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         else if (mode == "VIDEO") Text(if (recording == null) "●" else "■", color = if (recording == null) Color(0xFFFF5D62) else Color.White, fontSize = 26.sp)
                     }
                     Spacer(Modifier.weight(1f))
-                    Spacer(Modifier.size(44.dp))
+                    val savedVideo = lastVideoUri
+                    if (savedVideo != null) {
+                        CamControl(Icons.Rounded.Lock, "Encrypt last video in Luo Vault") {
+                            VaultIntents.openUris(context, listOf(savedVideo))
+                            status = "VIDEO SENT TO VAULT"
+                            lastVideoUri = null
+                        }
+                    } else Spacer(Modifier.size(44.dp))
                 }
             }
             }
