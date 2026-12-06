@@ -63,6 +63,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     val prefs = remember { context.getSharedPreferences("luo_files", 0) }
     var rootUri by remember { mutableStateOf(prefs.getString("root_uri", null)?.let(Uri::parse)) }
     var currentUri by remember { mutableStateOf(rootUri) }
+    var folderStack by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var rows by remember { mutableStateOf<List<LuoFileRow>>(emptyList()) }
     var query by remember { mutableStateOf("") }
     var sort by remember { mutableStateOf("NAME") }
@@ -78,7 +79,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     val chooseFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
-            rootUri = uri; currentUri = uri; selected = emptySet()
+            rootUri = uri; currentUri = uri; folderStack = emptyList(); selected = emptySet()
             prefs.edit().putString("root_uri", uri.toString()).apply()
             refresh++
         }
@@ -144,7 +145,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                 }
             } else {
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(onClick = { currentUri = currentFolder?.parentFile?.uri ?: rootUri; selected = emptySet() }, enabled = currentUri != rootUri) { Icon(Icons.Rounded.ArrowUpward, null); Text("Up") }
+                    OutlinedButton(onClick = { currentUri = folderStack.lastOrNull() ?: rootUri; folderStack = folderStack.dropLast(1); selected = emptySet() }, enabled = currentUri != rootUri) { Icon(Icons.Rounded.ArrowUpward, null); Text("Up") }
                     Spacer(Modifier.width(10.dp))
                     Text(currentFolder?.name ?: "Selected folder", color = FilesMuted, fontSize = 12.sp, maxLines = 1)
                 }
@@ -164,7 +165,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                             val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply { type = "*/*"; putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(chosen.map { it.file.uri })); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                             runCatching { context.startActivity(Intent.createChooser(intent, "Share files")) }
                         }) { Icon(Icons.Rounded.Share, "Share", tint = FilesSilver) }
-                        IconButton(onClick = { val chosen = visible.filter { it.file.uri.toString() in selected }; work { chosen.forEach { if (!it.file.delete()) error("Could not delete " + it.name) } }) { Icon(Icons.Rounded.Delete, "Delete", tint = Color(0xFFFF8D8D)) }
+                        IconButton(onClick = { val chosen = visible.filter { it.file.uri.toString() in selected }; work { chosen.forEach { if (!it.file.delete()) error("Could not delete " + it.name) } } }) { Icon(Icons.Rounded.Delete, "Delete", tint = Color(0xFFFF8D8D)) }
                         IconButton(onClick = {
                             val chosen = visible.filter { it.file.uri.toString() in selected && !it.folder }
                             val folder = currentFolder
@@ -190,7 +191,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                         val chosen = key in selected
                         Surface(Modifier.fillMaxWidth().clickable {
                             if (selected.isNotEmpty()) selected = if (chosen) selected - key else selected + key
-                            else if (row.folder) { currentUri = row.file.uri; selected = emptySet() }
+                            else if (row.folder) { folderStack = folderStack + (currentUri ?: rootUri!!); currentUri = row.file.uri; selected = emptySet() }
                             else openFile(context, row.file)
                         }, shape = RoundedCornerShape(17.dp), color = if (chosen) Color(0x553F526B) else Color(0x99171B22), border = BorderStroke(1.dp, Color(0x1FFFFFFF))) {
                             Row(Modifier.padding(horizontal = 13.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
