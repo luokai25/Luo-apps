@@ -98,6 +98,12 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
     var activePlaylist by remember { mutableStateOf<String?>(null) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
     var showQueueDialog by remember { mutableStateOf(false) }
+    var showPlaylistManager by remember { mutableStateOf(false) }
+    var showRenamePlaylist by remember { mutableStateOf(false) }
+    var showDeletePlaylist by remember { mutableStateOf(false) }
+    var renamePlaylistSource by remember { mutableStateOf<String?>(null) }
+    var renamePlaylistText by remember { mutableStateOf("") }
+    var playlistToDelete by remember { mutableStateOf<String?>(null) }
     var pendingPlaylistTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var playlistSeedTrack by remember { mutableStateOf<MusicTrack?>(null) }
     var newPlaylistName by remember { mutableStateOf("") }
@@ -393,7 +399,8 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                 playlists.keys.forEach { name ->
                     FilterChip(selected = activePlaylist == name, onClick = { activePlaylist = if (activePlaylist == name) null else name; favoritesOnly = false }, label = { Text(name, maxLines = 1) })
                 }
-                AssistChip(onClick = { newPlaylistName = ""; showCreatePlaylist = true }, label = { Text("+ Playlist") })
+                AssistChip(onClick = { newPlaylistName = ""; playlistSeedTrack = null; showCreatePlaylist = true }, label = { Text("+ Playlist") })
+                if (playlists.isNotEmpty()) AssistChip(onClick = { showPlaylistManager = true }, label = { Text("Manage") })
             }
 
             when {
@@ -463,8 +470,20 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                                     Text(item.artist + " · " + item.album, color = MusicMuted, fontSize = 10.sp, maxLines = 1)
                                 }
                                 Text(timeLabel(item.durationMs), color = MusicMuted, fontSize = 10.sp)
-                                IconButton(onClick = { pendingPlaylistTrack = item }) {
-                                    Icon(Icons.Rounded.PlaylistAdd, "Add track to playlist", tint = MusicMuted)
+                                IconButton(onClick = {
+                                    val activeName = activePlaylist
+                                    if (activeName != null) {
+                                        playlists = playlists + (activeName to playlists[activeName].orEmpty().filterNot { it == item.uri.toString() })
+                                        val root = org.json.JSONObject()
+                                        playlists.forEach { (playlistName, uris) -> root.put(playlistName, org.json.JSONArray().apply { uris.forEach { put(it) } }) }
+                                        musicPrefs.edit().putString("playlists_json", root.toString()).apply()
+                                    } else pendingPlaylistTrack = item
+                                }) {
+                                    Icon(
+                                        if (activePlaylist != null) Icons.Rounded.PlaylistRemove else Icons.Rounded.PlaylistAdd,
+                                        if (activePlaylist != null) "Remove from playlist" else "Add track to playlist",
+                                        tint = MusicMuted
+                                    )
                                 }
                                 IconButton(onClick = { toggleFavorite(item) }) {
                                     Icon(
@@ -594,6 +613,94 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                 }
             }
             if (error != null) Text(error!!, color = Color(0xFFFFB4AB), fontSize = 11.sp, modifier = Modifier.padding(bottom = 8.dp))
+            if (showPlaylistManager) {
+                AlertDialog(
+                    onDismissRequest = { showPlaylistManager = false },
+                    title = { Text("Manage playlists") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            playlists.forEach { (name, uris) ->
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(name, color = MusicSilver, fontSize = 12.sp, maxLines = 1)
+                                        Text("${uris.size} saved tracks", color = MusicMuted, fontSize = 10.sp)
+                                    }
+                                    IconButton(onClick = {
+                                        renamePlaylistSource = name
+                                        renamePlaylistText = name
+                                        playlistNameError = null
+                                        showPlaylistManager = false
+                                        showRenamePlaylist = true
+                                    }) { Icon(Icons.Rounded.Edit, "Rename playlist", tint = MusicSilver) }
+                                    IconButton(onClick = {
+                                        playlistToDelete = name
+                                        showPlaylistManager = false
+                                        showDeletePlaylist = true
+                                    }) { Icon(Icons.Rounded.Delete, "Delete playlist", tint = Color(0xFFFFB4AB)) }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { showPlaylistManager = false }) { Text("Done") } }
+                )
+            }
+            if (showRenamePlaylist) {
+                AlertDialog(
+                    onDismissRequest = { showRenamePlaylist = false; renamePlaylistSource = null; playlistNameError = null },
+                    title = { Text("Rename playlist") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedTextField(value = renamePlaylistText, onValueChange = { renamePlaylistText = it.take(32); playlistNameError = null }, singleLine = true, label = { Text("New name") }, isError = playlistNameError != null)
+                            playlistNameError?.let { Text(it, color = Color(0xFFFFB4AB), fontSize = 11.sp) }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            val oldName = renamePlaylistSource
+                            val newName = renamePlaylistText.trim()
+                            when {
+                                oldName == null -> { showRenamePlaylist = false }
+                                newName.isEmpty() -> playlistNameError = "Enter a playlist name."
+                                newName != oldName && playlists.containsKey(newName) -> playlistNameError = "That playlist name is already in use."
+                                else -> {
+                                    val contents = playlists[oldName].orEmpty()
+                                    playlists = playlists.toMutableMap().apply { remove(oldName); put(newName, contents) }
+                                    val root = org.json.JSONObject()
+                                    playlists.forEach { (playlistName, uris) -> root.put(playlistName, org.json.JSONArray().apply { uris.forEach { put(it) } }) }
+                                    musicPrefs.edit().putString("playlists_json", root.toString()).apply()
+                                    if (activePlaylist == oldName) activePlaylist = newName
+                                    showRenamePlaylist = false
+                                    renamePlaylistSource = null
+                                    playlistNameError = null
+                                }
+                            }
+                        }) { Text("Save") }
+                    },
+                    dismissButton = { TextButton(onClick = { showRenamePlaylist = false; renamePlaylistSource = null; playlistNameError = null }) { Text("Cancel") } }
+                )
+            }
+            if (showDeletePlaylist) {
+                AlertDialog(
+                    onDismissRequest = { showDeletePlaylist = false; playlistToDelete = null },
+                    title = { Text("Delete playlist?") },
+                    text = { Text("This removes the playlist only. Your audio files remain on the device.") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            val name = playlistToDelete
+                            if (name != null) {
+                                playlists = playlists - name
+                                val root = org.json.JSONObject()
+                                playlists.forEach { (playlistName, uris) -> root.put(playlistName, org.json.JSONArray().apply { uris.forEach { put(it) } }) }
+                                musicPrefs.edit().putString("playlists_json", root.toString()).apply()
+                                if (activePlaylist == name) activePlaylist = null
+                            }
+                            showDeletePlaylist = false
+                            playlistToDelete = null
+                        }) { Text("Delete", color = Color(0xFFFFB4AB)) }
+                    },
+                    dismissButton = { TextButton(onClick = { showDeletePlaylist = false; playlistToDelete = null }) { Text("Cancel") } }
+                )
+            }
             pendingPlaylistTrack?.let { track ->
                 AlertDialog(
                     onDismissRequest = { pendingPlaylistTrack = null },
