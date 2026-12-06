@@ -142,11 +142,7 @@ class MainActivity : ComponentActivity() {
                 })
             }
             LuoApp.Camera -> startActivity(Intent(this, CameraActivity::class.java))
-            LuoApp.Music -> {
-                runCatching {
-                    musicPicker.launch(arrayOf("audio/*"))
-                }
-            }
+            LuoApp.Music -> startActivity(Intent(this, MusicActivity::class.java))
             LuoApp.Settings -> checkForUpdates()
         }
     }
