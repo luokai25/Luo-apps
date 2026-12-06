@@ -41,6 +41,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import java.io.File
 import java.util.concurrent.Executors
@@ -292,20 +294,64 @@ private fun LuoHome(
     }
 
     if (update != null) {
-        AlertDialog(
-            onDismissRequest = onDismissUpdate,
-            containerColor = Color(0xFF20242B),
-            title = { Text("A new Luo Apps update", color = Silver, fontWeight = FontWeight.SemiBold) },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Version ${update.version} is ready.", color = Silver)
-                Text(update.notes.ifBlank { "Improvements and new experiences are waiting for you." }, color = Muted, fontSize = 13.sp)
-                if (downloading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Silver)
-            } },
-            confirmButton = { TextButton(onClick = { onUpdate(update) }, enabled = !downloading) { Text(if (downloading) "Downloading…" else "Update Luo Apps", color = Silver) } },
-            dismissButton = { TextButton(onClick = onDismissUpdate, enabled = !downloading) { Text("No thanks", color = Muted) } }
-        )
-    } else if (updateMessage != null) {
-        // Status is intentionally quiet; no modal is shown when there is no release.
+        Dialog(
+            onDismissRequest = { if (!downloading) onDismissUpdate() },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp),
+                shape = RoundedCornerShape(32.dp),
+                color = Color(0xF21B2028),
+                border = BorderStroke(1.dp, Color(0x66FFFFFF)),
+                shadowElevation = 30.dp
+            ) {
+                Column(
+                    Modifier.background(Brush.linearGradient(listOf(Color(0xFF343D49), Color(0xFF171B22), Color(0xFF111419)))).padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Surface(
+                        modifier = Modifier.size(66.dp),
+                        shape = CircleShape,
+                        color = Color(0x33FFFFFF),
+                        border = BorderStroke(1.dp, Color(0x66FFFFFF))
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.SystemUpdateAlt, contentDescription = null, tint = Silver, modifier = Modifier.size(29.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(20.dp))
+                    Text("A new Luo experience", color = Silver, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                    Text("Luo Apps update · ${update.version}", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 7.dp))
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        update.notes.ifBlank { "A new version is ready, with improvements and new experiences." },
+                        color = Silver.copy(alpha = 0.82f),
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 20.sp,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (downloading) {
+                        Spacer(Modifier.height(18.dp))
+                        LinearProgressIndicator(Modifier.fillMaxWidth(), color = Silver, trackColor = Color(0x33FFFFFF))
+                        Text("Preparing your update…", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+                    }
+                    Spacer(Modifier.height(22.dp))
+                    Button(
+                        onClick = { onUpdate(update) },
+                        enabled = !downloading,
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Silver, contentColor = Ink)
+                    ) {
+                        Text(if (downloading) "Downloading…" else "Update Luo Apps", fontWeight = FontWeight.SemiBold)
+                    }
+                    TextButton(onClick = onDismissUpdate, enabled = !downloading) {
+                        Text("No thanks", color = Muted)
+                    }
+                }
+            }
+        }
     }
 }
 
