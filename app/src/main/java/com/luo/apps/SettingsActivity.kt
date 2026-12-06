@@ -213,7 +213,7 @@ private fun LuoSettingsScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Rounded.SystemUpdateAlt, null, tint = SettingsSilver, modifier = Modifier.size(38.dp))
                     Text("Version " + update.version, color = SettingsSilver, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
-                    if (update.notes.isNotBlank()) Text(update.notes.take(700), color = SettingsMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
+
                 }
             },
             confirmButton = {
