@@ -122,6 +122,7 @@ private fun LuoVaultScreen(
     }
     var pendingExport by remember { mutableStateOf<VaultEntry?>(null) }
     var retryPrivateFilePath by remember { mutableStateOf(initialPrivateFilePath) }
+    var cleanupPrivateFilePath by remember { mutableStateOf<String?>(null) }
     var secureToolsExpanded by remember { mutableStateOf(false) }
 
     fun startImport(uris: List<Uri>, textTitle: String? = null, textBody: String? = null, privateFilePath: String? = null) {
@@ -134,8 +135,10 @@ private fun LuoVaultScreen(
             message = if (initialIndex.isFailure) "Vault index couldn't be read. Import was stopped to protect existing encrypted files."
                 else if (plaintextCleanupPending && failed == 0) "Secured ${importedCount} item(s), but the original private capture couldn't be deleted. It remains available in Camera for cleanup retry."
                 else "Secured ${importedCount} item(s); ${failed} failed."
-            // Retry only the exact private capture that failed; never guess from unrelated cache files.
+            // Retry encryption only when import failed. If encryption succeeded but plaintext
+            // deletion failed, offer cleanup-only retry to avoid creating a duplicate Vault entry.
             retryPrivateFilePath = privateFilePath?.takeIf { failed > 0 }
+            cleanupPrivateFilePath = privateFilePath?.takeIf { plaintextCleanupPending && failed == 0 }
         }
     }
 
@@ -303,6 +306,39 @@ private fun LuoVaultScreen(
                     Icon(Icons.Rounded.Refresh, null)
                     Spacer(Modifier.width(6.dp))
                     Text("Retry securing private capture")
+                }
+            }
+            cleanupPrivateFilePath?.let { cleanupPath ->
+                OutlinedButton(onClick = {
+                    if (!busy) {
+                        busy = true
+                        Thread {
+                            val cleaned = runCatching {
+                                val file = File(cleanupPath)
+                                !file.exists() || file.delete()
+                            }.getOrDefault(false)
+                            if (cleaned) {
+                                val cameraPrefs = context.getSharedPreferences(CAMERA_PRIVATE_PREFS, Context.MODE_PRIVATE)
+                                val edit = cameraPrefs.edit()
+                                if (cameraPrefs.getString(PENDING_PRIVATE_PHOTO, null) == cleanupPath) edit.remove(PENDING_PRIVATE_PHOTO)
+                                if (cameraPrefs.getString(PENDING_PRIVATE_VIDEO, null) == cleanupPath) edit.remove(PENDING_PRIVATE_VIDEO)
+                                edit.commit()
+                            }
+                            ContextCompat.getMainExecutor(context).execute {
+                                busy = false
+                                if (cleaned) {
+                                    cleanupPrivateFilePath = null
+                                    message = "Original private capture securely removed. Encrypted Vault copy is kept."
+                                } else {
+                                    message = "Couldn't remove the original capture. It remains available for another cleanup attempt."
+                                }
+                            }
+                        }.start()
+                    }
+                }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Rounded.Delete, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Retry plaintext cleanup")
                 }
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = VaultText)
