@@ -38,6 +38,7 @@ All work stays on the main branch. Luo Apps is a collection of five separate And
 - Photo mode with quality-priority still capture
 - Video mode with quality-selected CameraX recording
 - Photos save to Pictures/Luo Apps; videos save to Movies/Luo Apps
+- Last-captured photo thumbnail with instant full-screen review
 - Front/rear camera switching
 - Photo flash Auto / On / Off and video torch
 - 0.6× / 1× / 2× / 4× zoom choices are limited to the actual camera's reported zoom range

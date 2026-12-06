@@ -5,7 +5,7 @@ Luo Apps by Luo's Creations is a collection of five purpose-built Android applic
 ## The five apps
 - **Luo Gallery** — device photo and video library with album browsing, a date-grouped timeline, search, video duration labels, full-screen viewing and in-app video playback.
 - **Luo Editor** — image looks, light and color adjustments, rotation, adjustable crop framing, undo/redo and high-quality export.
-- **Luo Camera** — native CameraX photo and video capture, tap-to-focus, device-supported zoom and exposure, flash/torch, timer and composition grid.
+- **Luo Camera** — native CameraX photo and video capture, last-photo review, tap-to-focus, device-supported zoom and exposure, flash/torch, timer and composition grid.
 - **Luo Music** — searchable local music library with native playback, seek, repeat and file import.
 - **Luo Settings** — app information and a consent-based signed update system.
 
