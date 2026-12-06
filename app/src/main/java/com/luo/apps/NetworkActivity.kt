@@ -132,18 +132,8 @@ private fun LuoNetworkScreen(onBack: () -> Unit, snapshot: () -> DeviceSnapshot)
             }
             val now = SystemClock.elapsedRealtime()
             val elapsed = if (previousSampleAt > 0L) (now - previousSampleAt).coerceAtLeast(1L) else 0L
-            downSpeed = when {
-                next.down < 0L -> -1L
-                elapsed <= 0L || previousRx < 0L -> -1L
-                next.down < previousRx -> 0L
-                else -> (((next.down - previousRx).toDouble() * 1000.0) / elapsed).coerceIn(0.0, Long.MAX_VALUE.toDouble()).toLong()
-            }
-            upSpeed = when {
-                next.up < 0L -> -1L
-                elapsed <= 0L || previousTx < 0L -> -1L
-                next.up < previousTx -> 0L
-                else -> (((next.up - previousTx).toDouble() * 1000.0) / elapsed).coerceIn(0.0, Long.MAX_VALUE.toDouble()).toLong()
-            }
+            downSpeed = calculateTrafficRate(next.down, previousRx, elapsed)
+            upSpeed = calculateTrafficRate(next.up, previousTx, elapsed)
             previousRx = next.down
             previousTx = next.up
             previousSampleAt = now
