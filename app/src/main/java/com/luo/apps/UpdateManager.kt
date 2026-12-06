@@ -76,7 +76,9 @@ object UpdateManager {
     }
 
     fun download(context: Context, release: ReleaseInfo): File {
-        val folder = File(context.cacheDir, "updates").apply {
+        // Keep a verified APK outside cache: Android may reclaim cache files before
+        // the user returns from the unknown-apps permission screen or installer.
+        val folder = File(context.noBackupFilesDir, "updates").apply {
             if (!exists() && !mkdirs()) error("Cannot create the update download folder")
         }
         val target = File(folder, "Luo-Apps-${release.version}.apk")
