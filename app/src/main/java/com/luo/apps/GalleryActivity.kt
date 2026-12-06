@@ -91,7 +91,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            selected = GalleryEntry(uri, uri.lastPathSegment?.substringAfterLast('/') ?: "Imported media", context.contentResolver.getType(uri)?.startsWith("video") == true, System.currentTimeMillis())
+            selected = GalleryEntry(uri, uri.lastPathSegment?.substringAfterLast('/') ?: "Imported media", context.contentResolver.getType(uri)?.startsWith("video") == true, System.currentTimeMillis(), "Imported", 0L)
         }
     }
 
