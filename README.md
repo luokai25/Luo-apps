@@ -1,16 +1,18 @@
 # Luo Apps
 
-Luo Apps by Luo's Creations is a collection of five purpose-built Android experiences inside one app—not a row of shortcuts to external apps.
+Luo Apps by Luo's Creations is a collection of seven purpose-built Android experiences inside one app—not a row of shortcuts to external apps.
 
 ## The five apps
 - **Luo Gallery** — device photo and video library with album browsing, a date-grouped timeline, search, favourites, full-screen viewing and in-app video playback. Its built-in Photo Studio includes filters, exposure, contrast, saturation, rotation, adjustable crop framing, undo/redo and high-quality export.
 - **Luo Camera** — native CameraX photo and video capture, last-photo review, tap-to-focus, device-supported zoom and exposure, flash/torch, timer and composition grid.
 - **Luo Music** — searchable local music library with native playback, seek, repeat, persistent favourites and remembered file imports.
 - **Luo Notes** — offline-first notes and checklists with editable folders, folder-aware search, tags, pinning, colour labels, auto-save, archive, trash, restore and sharing.
-- **Luo Settings** — app information and a consent-based signed update system.
+- **Luo Files** — a permission-scoped file manager with folder navigation, search, sorting, import, rename, delete, sharing and ZIP creation.
+- **Luo Planner** — an offline-first daily planner with due dates, priorities, task completion and progress tracking.
+- **Luo Settings** — app information, permission overview and a consent-based signed update system.
 
 ## Launcher and app experience
-Opening Luo Apps shows only the five app icons. Tapping an icon opens its own full-screen app interface directly. The apps share a dark silver Liquid Glass visual language.
+Opening Luo Apps shows only the five app icons. Tapping an icon opens its own full-screen app interface directly. The apps share a dark silver Liquid Glass visual language. The icon-only launcher now contains seven app icons.
 
 ## Platform
 - Application ID: com.luo.apps
