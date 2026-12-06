@@ -78,13 +78,16 @@ class VaultActivity : ComponentActivity() {
         }?.forEach { runCatching { it.delete() } }
         File(cacheDir, "vault-share").listFiles()?.filter { now - it.lastModified() > 60 * 60 * 1000L }?.forEach { runCatching { it.delete() } }
         val vaultPrefs = getSharedPreferences("luo_vault_index", MODE_PRIVATE)
-        val indexedEntries = loadVaultIndex(vaultPrefs)
-        val indexedIds = indexedEntries.map { it.id }.toSet()
-        vaultDir(this).listFiles()?.filter { it.name.endsWith(".deleting") }?.forEach { tombstone ->
-            val id = tombstone.name.removeSuffix(".deleting")
-            val original = File(vaultDir(this), "$id.lvault")
-            if (id in indexedIds && !original.exists()) tombstone.renameTo(original)
-            else tombstone.delete()
+        val indexedEntries = runCatching { loadVaultIndex(vaultPrefs) }.getOrNull()
+        // Never discard a deletion tombstone when the index itself is unreadable.
+        if (indexedEntries != null) {
+            val indexedIds = indexedEntries.map { it.id }.toSet()
+            vaultDir(this).listFiles()?.filter { it.name.endsWith(".deleting") }?.forEach { tombstone ->
+                val id = tombstone.name.removeSuffix(".deleting")
+                val original = File(vaultDir(this), "$id.lvault")
+                if (id in indexedIds && !original.exists()) tombstone.renameTo(original)
+                else tombstone.delete()
+            }
         }
         val incomingUris = intent.getStringArrayListExtra(VaultIntents.EXTRA_URIS).orEmpty().mapNotNull { runCatching { Uri.parse(it) }.getOrNull() }
         val incomingTitle = intent.getStringExtra(VaultIntents.EXTRA_TEXT_TITLE)
@@ -109,10 +112,15 @@ private fun LuoVaultScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("luo_vault_index", Context.MODE_PRIVATE) }
     val vaultActivity = remember(context) { VaultIntents.findActivity(context) as? VaultActivity }
-    var entries by remember { mutableStateOf(loadVaultIndex(prefs)) }
+    val initialIndex = remember { runCatching { loadVaultIndex(prefs) } }
+    var entries by remember { mutableStateOf(initialIndex.getOrDefault(emptyList())) }
     var search by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("Files are encrypted on this device.") }
+    var message by remember {
+        mutableStateOf(initialIndex.exceptionOrNull()?.let {
+            "Vault index couldn't be read. No encrypted files were deleted; use Recovery if needed."
+        } ?: "Files are encrypted on this device.")
+    }
     var pendingExport by remember { mutableStateOf<VaultEntry?>(null) }
     var retryPrivateFilePath by remember { mutableStateOf(initialPrivateFilePath) }
     var secureToolsExpanded by remember { mutableStateOf(false) }
@@ -355,7 +363,13 @@ private fun importVaultItems(
                 }.onFailure { failed++ }
             }
         }
-        val merged = loadVaultIndex(prefs) + imported
+        val existing = runCatching { loadVaultIndex(prefs) }
+        if (existing.isFailure) {
+            imported.forEach { File(vaultDir(context), "${it.id}.lvault").delete() }
+            ContextCompat.getMainExecutor(context).execute { onComplete(emptyList(), 0, failed + imported.size) }
+            return@Thread
+        }
+        val merged = existing.getOrDefault(emptyList()) + imported
         val saved = saveVaultIndex(prefs, merged)
         ContextCompat.getMainExecutor(context).execute {
             if (saved) {
@@ -459,13 +473,18 @@ private fun queryName(context: Context, uri: Uri): String = runCatching {
     }
 }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Private file"
 
-private fun loadVaultIndex(prefs: android.content.SharedPreferences): List<VaultEntry> = runCatching {
+private fun loadVaultIndex(prefs: android.content.SharedPreferences): List<VaultEntry> {
     val array = JSONArray(prefs.getString("entries", "[]"))
-    (0 until array.length()).map { i ->
-        val item = array.getJSONObject(i)
-        VaultEntry(item.getString("id"), item.getString("name"), item.optLong("size"))
+    val seen = mutableSetOf<String>()
+    return (0 until array.length()).map { index ->
+        val item = array.getJSONObject(index)
+        val id = item.getString("id")
+        val name = item.getString("name")
+        require(id.matches(Regex("[A-Za-z0-9-]{1,80}")) && seen.add(id)) { "Vault index contains an invalid or duplicate ID." }
+        require(name.isNotBlank() && name.length <= 512) { "Vault index contains an invalid name." }
+        VaultEntry(id, name, item.optLong("size").coerceAtLeast(0))
     }
-}.getOrDefault(emptyList())
+}
 
 private fun saveVaultIndex(prefs: android.content.SharedPreferences, entries: List<VaultEntry>): Boolean {
     val array = JSONArray()
