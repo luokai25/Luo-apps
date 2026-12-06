@@ -112,12 +112,19 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
 
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                countdown = 0
-                if (recording != null) {
-                    status = "SAVING VIDEO"
-                    recording?.stop()
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    permitted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                    audioGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                 }
+                Lifecycle.Event.ON_STOP -> {
+                    countdown = 0
+                    if (recording != null) {
+                        status = "SAVING VIDEO"
+                        recording?.stop()
+                    }
+                }
+                else -> Unit
             }
         }
         owner.lifecycle.addObserver(observer)
