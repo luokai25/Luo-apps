@@ -163,6 +163,9 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                 }
             }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Imported audio"
             val imported = MusicTrack(uri, name.substringBeforeLast('.', name), "Imported track", "Device files", 0L)
+            val savedImports = musicPrefs.getStringSet("imported_track_uris", emptySet())?.toMutableSet() ?: mutableSetOf()
+            savedImports += uri.toString()
+            musicPrefs.edit().putStringSet("imported_track_uris", savedImports).apply()
             if (tracks.none { it.uri == uri }) tracks = listOf(imported) + tracks
             playTrack(imported)
         }
@@ -171,11 +174,13 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
     DisposableEffect(Unit) { onDispose { player?.release(); player = null } }
 
     LaunchedEffect(permissionGranted, refreshTick) {
-        if (permissionGranted) {
-            loading = true
-            tracks = withContext(Dispatchers.IO) { loadAudioTracks(context.contentResolver) }
-            loading = false
+        loading = true
+        tracks = withContext(Dispatchers.IO) {
+            val deviceTracks = if (permissionGranted) loadAudioTracks(context.contentResolver) else emptyList()
+            val importedTracks = loadImportedTracks(context)
+            (deviceTracks + importedTracks).distinctBy { it.uri.toString() }
         }
+        loading = false
     }
 
     LaunchedEffect(playing, prepared) {
@@ -345,6 +350,26 @@ private fun hasAudioPermission(context: android.content.Context): Boolean {
 
 private fun audioPermissionName(): String =
     if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+
+private fun loadImportedTracks(context: android.content.Context): List<MusicTrack> {
+    val savedUris = context.getSharedPreferences("luo_music", android.content.Context.MODE_PRIVATE)
+        .getStringSet("imported_track_uris", emptySet())?.toList().orEmpty()
+    return savedUris.mapNotNull { raw ->
+        runCatching {
+            val uri = Uri.parse(raw)
+            val name = context.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Imported audio"
+            MusicTrack(uri, name.substringBeforeLast('.', name), "Imported track", "Device files", 0L)
+        }.getOrNull()
+    }
+}
 
 private fun loadAudioTracks(resolver: android.content.ContentResolver): List<MusicTrack> {
     val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
