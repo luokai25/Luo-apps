@@ -40,6 +40,7 @@ private data class VaultEntry(val id: String, val name: String, val size: Long)
 class VaultActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         cacheDir.listFiles()?.filter { it.name.startsWith("vault-verified-") }?.forEach { runCatching { it.delete() } }
         val incomingUris = intent.getStringArrayListExtra(VaultIntents.EXTRA_URIS).orEmpty().mapNotNull { runCatching { Uri.parse(it) }.getOrNull() }
         val incomingTitle = intent.getStringExtra(VaultIntents.EXTRA_TEXT_TITLE)
