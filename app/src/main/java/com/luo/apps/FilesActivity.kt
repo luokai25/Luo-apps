@@ -108,11 +108,20 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     var pdfPreview by remember { mutableStateOf<PdfPreviewState?>(null) }
     var audioPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
     var audioPlaying by remember { mutableStateOf(false) }
+    var audioPreparing by remember { mutableStateOf(false) }
     var audioError by remember { mutableStateOf<String?>(null) }
     var externalOpenAvailable by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { audioPlayer?.release() }
+            audioPlayer = null
+            audioPlaying = false
+            audioPreparing = false
+        }
+    }
 
     val storageSettings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         broadAccess = hasBroadStorageAccess()
@@ -387,7 +396,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     previewTarget?.let { target ->
         val imagePreview = (target.type ?: "").startsWith("image/") || target.name?.substringAfterLast('.', "")?.lowercase() in imageExtensions
         AlertDialog(
-            onDismissRequest = { audioPlayer?.release(); audioPlayer = null; audioPlaying = false; previewTarget = null; previewText = null; pdfPreview = null },
+            onDismissRequest = { runCatching { audioPlayer?.release() }; audioPlayer = null; audioPlaying = false; audioPreparing = false; previewTarget = null; previewText = null; pdfPreview = null },
             title = { Text(target.name ?: "Preview", maxLines = 1) },
             text = {
                 if (imagePreview) {
@@ -404,18 +413,49 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Rounded.AudioFile, null, tint = FilesSilver, modifier = Modifier.size(56.dp))
                         Text(target.name ?: "Audio", color = FilesSilver, maxLines = 2)
-                        Button(onClick = {
+                        Button(enabled = !audioPreparing, onClick = {
                             if (audioPlayer?.isPlaying == true) {
-                                audioPlayer?.pause(); audioPlaying = false
-                            } else runCatching {
-                                if (audioPlayer == null) audioPlayer = MediaPlayer().apply {
-                                    setDataSource(context, target.uri)
-                                    setOnCompletionListener { audioPlaying = false }
-                                    prepare()
+                                runCatching { audioPlayer?.pause() }
+                                audioPlaying = false
+                            } else if (audioPlayer != null && !audioPreparing) {
+                                runCatching { audioPlayer?.start(); audioPlaying = true }
+                                    .onFailure { audioError = it.localizedMessage ?: "Unable to resume audio" }
+                            } else if (!audioPreparing) {
+                                audioError = null
+                                audioPreparing = true
+                                runCatching {
+                                    MediaPlayer().also { player ->
+                                        audioPlayer = player
+                                        player.setOnPreparedListener {
+                                            audioPreparing = false
+                                            runCatching { it.start(); audioPlaying = true }
+                                                .onFailure { error -> audioError = error.localizedMessage ?: "Unable to start audio" }
+                                        }
+                                        player.setOnCompletionListener { audioPlaying = false }
+                                        player.setOnErrorListener { failedPlayer, _, _ ->
+                                            audioPreparing = false
+                                            audioPlaying = false
+                                            audioError = "This audio format could not be played"
+                                            runCatching { failedPlayer.release() }
+                                            if (audioPlayer === failedPlayer) audioPlayer = null
+                                            true
+                                        }
+                                        player.setDataSource(context, target.uri)
+                                        player.prepareAsync()
+                                    }
+                                }.onFailure {
+                                    audioPreparing = false
+                                    audioPlaying = false
+                                    runCatching { audioPlayer?.release() }
+                                    audioPlayer = null
+                                    audioError = it.localizedMessage ?: "Unable to play audio"
                                 }
-                                audioPlayer?.start(); audioPlaying = true; audioError = null
-                            }.onFailure { audioError = it.localizedMessage ?: "Unable to play audio" }
-                        }) { Icon(if (audioPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null); Text(if (audioPlaying) "Pause" else "Play") }
+                            }
+                        }) {
+                            if (audioPreparing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            else Icon(if (audioPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null)
+                            Text(if (audioPreparing) "Loading…" else if (audioPlaying) "Pause" else "Play")
+                        }
                         audioError?.let { Text(it, color = Color(0xFFFF8D8D), fontSize = 11.sp) }
                     }
                 } else if (target.name?.substringAfterLast('.', "")?.equals("pdf", true) == true && pdfPreview != null) {
