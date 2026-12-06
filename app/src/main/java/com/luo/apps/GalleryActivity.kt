@@ -113,6 +113,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     var loading by remember { mutableStateOf(false) }
+    var loadError by remember { mutableStateOf<String?>(null) }
     val permissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         permissionGranted = hasGalleryPermission(context)
     }
@@ -226,9 +227,25 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
     }
 
     LaunchedEffect(permissionGranted, refreshTick) {
-        if (permissionGranted) {
-            loading = true
+        if (!permissionGranted) {
+            entries = emptyList()
+            loadError = null
+            loading = false
+            return@LaunchedEffect
+        }
+        loading = true
+        loadError = null
+        try {
             entries = withContext(Dispatchers.IO) { loadGalleryEntries(context.contentResolver) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: SecurityException) {
+            entries = emptyList()
+            loadError = "Media access changed. Check Gallery permissions and try again."
+        } catch (_: Exception) {
+            entries = emptyList()
+            loadError = "Couldn't load your media right now. Please try again."
+        } finally {
             loading = false
         }
     }
@@ -409,6 +426,14 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
                 }
             } else if (loading) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = GallerySilver) }
+            } else if (loadError != null) {
+                Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    Icon(Icons.Rounded.CloudOff, null, tint = GalleryMuted, modifier = Modifier.size(52.dp))
+                    Text("Media unavailable", color = GallerySilver, fontSize = 17.sp, modifier = Modifier.padding(top = 14.dp))
+                    Text(loadError.orEmpty(), color = GalleryMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 7.dp))
+                    OutlinedButton(onClick = { refreshTick++ }, modifier = Modifier.padding(top = 18.dp)) { Text("Try again") }
+                    TextButton(onClick = { permissionRequest.launch(galleryPermissions()) }) { Text("Review permissions") }
+                }
             } else if (visible.isEmpty()) {
                 Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Icon(Icons.Rounded.Collections, null, tint = GalleryMuted, modifier = Modifier.size(52.dp))
@@ -706,9 +731,7 @@ private fun loadGalleryEntries(resolver: android.content.ContentResolver): List<
             add(bucketColumn)
             if (video) add(MediaStore.Video.VideoColumns.DURATION)
         }.toTypedArray()
-        runCatching {
-            resolver.query(collection, projection, null, null, MediaStore.MediaColumns.DATE_ADDED + " DESC")
-        }.getOrNull()?.use { cursor ->
+        resolver.query(collection, projection, null, null, MediaStore.MediaColumns.DATE_ADDED + " DESC")?.use { cursor ->
             val idColumn = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
             val nameColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
             val dateAddedColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_ADDED)
