@@ -289,3 +289,14 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - Luo AI now offers an explicit “Open private Vault” action.
 - The user must tap the action; Vault authentication is enforced when a Luo password is configured, even if the global all-app lock switch is off.
 - Luo AI does not silently enumerate, decrypt or read Vault files/passwords. Any future AI-assisted access must be separately selected and confirmed per item.
+
+
+### December 6 — Vault reliability, network diagnostics and Music queue
+
+- Vault no longer auto-imports an abandoned private Camera capture just because the user opened Vault. Only the exact private capture passed by Camera can be imported or retried; stale capture files are cleaned after 24 hours.
+- Password Vault now validates its index IDs/titles instead of silently presenting a corrupt index as an empty vault. Clipboard clearing uses a per-copy token, so an older 30-second timer cannot clear a newer copied password.
+- Password Vault saves use a staged encrypted file and rollback path; deletion uses a recoverable tombstone. Interrupted save/delete operations are reconciled at next launch.
+- Luo Network now declares Android's `ACCESS_NETWORK_STATE` permission so Android can provide active network and validation diagnostics. The screen still gracefully handles devices that do not expose particular readings.
+- Luo Music shuffle now keeps the current song playing while reshuffling the remaining queue. Repeat All wraps manual Previous/Next as well as automatic track completion.
+- Added a persistent Up Next dialog: users can inspect, reorder and remove queued tracks. The queue order is saved.
+- Build/release verification for these latest commits is pending; the previously published v1.0.311 does not include these changes.
