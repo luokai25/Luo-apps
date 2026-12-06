@@ -84,6 +84,11 @@ class MainActivity : ComponentActivity() {
         }
     }
     private var selectedMedia by mutableStateOf<Uri?>(null)
+    private val editorLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        result.data?.data?.let { edited ->
+            selectedMedia = edited
+        }
+    }
     private var pendingCameraUri: Uri? = null
     private val cameraCapture = registerForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
         if (saved) selectedMedia = pendingCameraUri
@@ -122,17 +127,10 @@ class MainActivity : ComponentActivity() {
             LuoApp.Editor -> {
                 val media = selectedMedia
                 if (media == null) picker.launch(arrayOf("image/*"))
-                else {
-                    val editIntent = Intent(Intent.ACTION_EDIT).apply {
-                        setDataAndType(media, contentResolver.getType(media) ?: "image/*")
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    runCatching { startActivity(Intent.createChooser(editIntent, "Edit with")) }
-                        .onFailure { startActivity(Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(media, contentResolver.getType(media) ?: "image/*")
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }) }
-                }
+                else editorLauncher.launch(Intent(this, EditorActivity::class.java).apply {
+                    data = media
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                })
             }
             LuoApp.Camera -> {
                 runCatching {
