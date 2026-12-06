@@ -270,3 +270,11 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - Existing ciphertext encrypted under a lost/invalidated key still requires a previously created recovery backup. Creating a new device key does not decrypt old data.
 - Password Vault now includes a 24-character cryptographically random password generator that guarantees at least one uppercase, lowercase, digit and symbol character.
 - Private Browser explicitly denies geolocation in addition to disabling file access and third-party cookies.
+
+
+### Vault durability and interruption handling
+
+- Vault file and password metadata indexes now use synchronous commits before the UI reports success.
+- Private Camera captures remain in private cache until both encryption and the Vault index commit succeed; on an index-write failure the encrypted partial import is removed and the private capture is retained for retry.
+- Encrypted-file deletion uses a same-directory tombstone rename, commits the index change, then removes the tombstone. On startup, interrupted tombstones are restored or deleted according to the committed index state.
+- Recovery restore keeps its two metadata indexes rollback-aware and deletes newly encrypted payloads if either index commit fails.
