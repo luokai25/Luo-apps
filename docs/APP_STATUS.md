@@ -45,7 +45,12 @@ All development work stays on the `main` branch. Luo Apps currently contains ele
 - Playlist creation and playlist filtering; playlist contents persist locally.
 - Shuffle order persists across launches; repeat modes cycle through Off, Repeat All and Repeat One.
 - Queue, playlists, shuffle and repeat state are stored locally; missing/unavailable tracks are skipped when rebuilding the active queue.
-- **Media3 service foundation added to source:** ExoPlayer + MediaSessionService dependencies, media-playback foreground-service declarations and a dedicated LuoMusicService are now present. The existing MusicActivity is still using its activity-owned MediaPlayer at this stage; controller integration and migration of queue/playlist/favourites state are not yet complete, so background playback and system controls must not be considered enabled until that integration is built and verified.
+- Media3 ExoPlayer is owned by LuoMusicService; MusicActivity connects through MediaController and does not own or release the service player.
+- MediaSession publishes track metadata to Android media controls; ExoPlayer manages audio focus and becoming-noisy route changes.
+- Queue reorder, removal, clear and shuffle synchronize the service playlist while preserving the active track, playback position and playing/paused state.
+- Repeat Off/All/One maps to the Media3 player; the active session URI and position are restored when the library reconnects.
+- Imported document URIs are remembered only when Android confirms persistable read access; inaccessible stale imports are removed instead of shown as playable tracks.
+- Lock-screen/notification visibility, Bluetooth/headset controls, interruptions and OEM background restrictions still require physical-device verification.
 
 ## Luo Notes
 
@@ -138,13 +143,13 @@ This is an ongoing engineering audit, not a claim that every device-specific beh
 - **Fixed in source:** Luo Network displays unavailable traffic counters as unavailable rather than incorrectly presenting a zero-speed reading.
 - **Build gate:** the signed release workflow must complete successfully for the changes above before they are considered part of a distributable APK.
 - **Device gate:** validate Network open/refresh/background/return and file import/rename/delete/archive flows on Android 12 hardware; no physical-device test is implied by a CI build.
-- **Next audit targets:** media permission edge cases, MediaPlayer lifecycle/audio focus, large-folder responsiveness, updater interruption/recovery, app-lock lifecycle, and compact-screen accessibility.
+- **Next audit targets:** media permission edge cases, Media3 background playback/audio focus, large-folder responsiveness, updater interruption/recovery, app-lock lifecycle, and compact-screen accessibility.
 
 
 ### Additional edge-case fixes
 
 - **Luo Network:** unavailable battery status and memory readings now render as unavailable rather than implying a valid zero/on-battery reading.
-- **Luo Music:** player teardown now detaches asynchronous MediaPlayer callbacks, safely releases native playback resources, and clears transient playback flags when the screen is disposed.
+- **Luo Music:** the activity releases only its MediaController connection; playback resources remain owned by LuoMusicService so closing the screen does not tear down active playback.
 - **Luo Files:** audio preview uses asynchronous preparation, releases the prior preview when switching files, and releases the player when the preview screen is disposed.
 
 
