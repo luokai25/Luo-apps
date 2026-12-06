@@ -8,7 +8,8 @@ All work stays on the main branch. Luo Apps is a collection of dedicated Android
 - Drag vertically to change the field's viewing tilt
 - Pinch to zoom the app field in and out
 - Icons respond with depth, scale, soft ambient motion and haptic feedback
-- App positions are generated from the app collection rather than fixed row layouts, allowing the launcher to grow beyond the initial five apps
+- App positions are generated from the app collection rather than fixed row layouts; up to eight icons occupy each concentric orbit, allowing future collections to expand across multiple rings
+- Orbit radii are constrained to remain inside narrow phone viewports
 - No visible title, captions, page indicators, search field or extra launcher controls
 - Tapping an icon opens its dedicated full-screen app interface
 
@@ -17,6 +18,7 @@ All work stays on the main branch. Luo Apps is a collection of dedicated Android
 - Aggregate external media volume query on Android 10+; all/Photos/Videos filters
 - Album filters and search, date-grouped timeline and video duration labels
 - Three-column thumbnail grid, full-screen image preview and in-app video playback
+- Persistent favourites, favourites filter, and newest/oldest/name sorting
 - Refreshes media index and permission state on return to foreground
 - Android 14+ selected-media access support; visible items reflect granted access
 - Document-picker import and image handoff to Luo Editor
@@ -38,13 +40,15 @@ All work stays on the main branch. Luo Apps is a collection of dedicated Android
 ## Luo Music
 - Device music library, search and document-picker import
 - Native playback, seek, repeat-one and track navigation
+- Playback completion now reads the latest queue and repeat setting; the local library refreshes when the app resumes
 - Background service, notification/lock-screen controls and persistent queue remain planned
 
 ## Luo Settings and updater
 - Dedicated Settings activity
 - Update prompt displays Luo Apps and release version, never raw GitHub URLs
 - Download completion, checksum, package/version/signature validation and Android installer handoff
-- Retains pending APK if Android requests install permission
+- Retains the verified APK until the installed package version is confirmed
+- Preserves pending update state if the installer is canceled or cannot open, with a resume-install action
 
 ## Next quality passes
 - Launcher: dynamic app registry, multi-ring navigation for large collections, velocity-based inertial motion, edge wrapping, focus magnification, accessibility semantics and reduced-motion support
