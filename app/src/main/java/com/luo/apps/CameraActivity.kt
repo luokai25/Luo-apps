@@ -137,11 +137,18 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
 
     LaunchedEffect(permitted, facing, preview) {
         val view = preview
+        val future = ProcessCameraProvider.getInstance(context)
         if (permitted && view != null) {
-            val future = ProcessCameraProvider.getInstance(context)
             future.addListener({
                 runCatching {
                     val provider = future.get()
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                        provider.unbindAll()
+                        camera = null
+                        capture = null
+                        videoCapture = null
+                        return@runCatching
+                    }
                     val usePreview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
                     val useCapture = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).setFlashMode(flash).build()
                     val recorder = Recorder.Builder()
@@ -158,6 +165,15 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                     if (range != null) camera?.cameraControl?.setExposureCompensationIndex(exposure.coerceIn(range.lower, range.upper))
                     status = "READY"
                 }.onFailure { status = "CAMERA UNAVAILABLE" }
+            }, ContextCompat.getMainExecutor(context))
+        } else {
+            future.addListener({
+                runCatching { future.get().unbindAll() }
+                camera = null
+                capture = null
+                videoCapture = null
+                torch = false
+                status = "CAMERA ACCESS REQUIRED"
             }, ContextCompat.getMainExecutor(context))
         }
     }
