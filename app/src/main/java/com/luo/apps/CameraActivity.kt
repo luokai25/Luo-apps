@@ -580,6 +580,11 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                     Modifier.align(Alignment.TopEnd).padding(20.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    CamControl(Icons.Rounded.Lock, "Encrypt photo in Luo Vault") {
+                        VaultIntents.openUris(context, listOf(reviewPhotoUri))
+                        status = "PHOTO SENT TO VAULT"
+                        showPhotoReview = false
+                    }
                     CamControl(Icons.Rounded.Share, "Share captured photo") {
                         runCatching {
                             val shareIntent = Intent(Intent.ACTION_SEND).apply {
