@@ -186,7 +186,7 @@ private fun LuoNetworkScreen(onBack: () -> Unit, snapshot: () -> DeviceSnapshot)
                             }
                             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                                 Text(if (data.validated) "Internet connected" else if (data.connected) "Connected · Limited" else "You're offline", color = NetworkText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                                Text(data.transport + if (data.metered) " · Metered" else " · Unmetered", color = NetworkMuted, fontSize = 11.sp)
+                                Text(if (!data.connected) "No active network" else data.transport + if (data.metered) " · Metered" else " · Unmetered", color = NetworkMuted, fontSize = 11.sp)
                             }
                             Text(if (data.validated) "ONLINE" else if (data.connected) "LIMITED" else "OFFLINE", color = if (data.validated) Color(0xFF8FE7BD) else NetworkMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                         }
