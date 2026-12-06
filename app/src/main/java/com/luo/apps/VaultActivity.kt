@@ -108,7 +108,13 @@ private fun LuoVaultScreen(
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("Files are encrypted on this device.") }
     var pendingExport by remember { mutableStateOf<VaultEntry?>(null) }
-    var retryPrivateFilePath by remember { mutableStateOf<String?>(null) }
+    var retryPrivateFilePath by remember {
+        mutableStateOf(
+            initialPrivateFilePath ?: context.cacheDir.listFiles()
+                ?.firstOrNull { it.isFile && it.name.startsWith("luo-private-capture-") }
+                ?.absolutePath
+        )
+    }
     var secureToolsExpanded by remember { mutableStateOf(false) }
 
     fun startImport(uris: List<Uri>, textTitle: String? = null, textBody: String? = null, privateFilePath: String? = null) {
@@ -118,7 +124,10 @@ private fun LuoVaultScreen(
             entries = merged
             busy = false
             message = "Secured ${importedCount} item(s); ${failed} failed."
-            retryPrivateFilePath = if (failed > 0) privateFilePath else null
+            retryPrivateFilePath = if (failed > 0 && privateFilePath != null) privateFilePath
+                else context.cacheDir.listFiles()?.firstOrNull {
+                    it.isFile && it.name.startsWith("luo-private-capture-")
+                }?.absolutePath
         }
     }
 
