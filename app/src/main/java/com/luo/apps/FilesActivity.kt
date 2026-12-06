@@ -707,9 +707,9 @@ private fun extractZipSafely(context: android.content.Context, archive: Document
             while (entry != null) {
                 entries++
                 require(entries <= 2000) { "Archive contains too many entries" }
-                val raw = entry.name.replace('\\\\', '/')
+                val raw = entry.name.replace('\\', '/')
                 val parts = raw.split('/').filter { it.isNotBlank() && it != "." }
-                require(!raw.startsWith("/") && parts.none { it == ".." || it.contains(":") || it.contains('\\u0000') }) {
+                require(!raw.startsWith("/") && parts.none { it == ".." || it.contains(":") || it.contains('\u0000') }) {
                     "Unsafe archive path rejected"
                 }
                 if (parts.isNotEmpty()) {
