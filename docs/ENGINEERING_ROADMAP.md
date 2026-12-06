@@ -46,7 +46,7 @@ Do not add native binaries merely to claim Rust support. The goal is a faster, s
 - Strong support for Android 13+ granular permissions and Android 14+ selected-media access.
 - Smooth video playback, image detail information and resilient handling of cloud-backed document URIs.
 
-### Luo Editor
+### Gallery Photo Studio
 - Non-destructive edit state, accurate crop geometry after rotation, markup/text and richer color controls.
 - Export presets, quality/size controls and safe memory use for high-resolution photos.
 - Evaluate Rust for pixel processing only after Kotlin benchmarks establish the bottleneck.
@@ -58,7 +58,7 @@ Do not add native binaries merely to claim Rust support. The goal is a faster, s
 
 ### Luo Music
 - Background playback service, media notification, lock-screen controls, audio focus and headset actions.
-- Queue, playlists, favourites, album art and playback recovery after process recreation.
+- Persistent favourites, remembered imports, queue, playlists, album art and playback recovery after process recreation.
 - Respect battery restrictions and audio focus changes.
 
 ### Luo Settings

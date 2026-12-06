@@ -27,10 +27,11 @@ All work stays on the main branch. Luo Apps is a collection of five dedicated An
 - CameraX live viewfinder, photo and video capture
 - Photos and videos saved into Luo Apps media folders
 - Front/rear switching, flash/torch, tap-to-focus and device-supported zoom/exposure
-- Timer and composition grid; last-photo review
+- Timer and composition grid; switching capture modes cancels an active photo countdown; last-photo review
 
 ## Luo Music
-- Device music library, search and document-picker import
+- Device music library, search and document-picker import; imported document URIs are remembered across app launches
+- Persistent favourites with All Music/Favourites filtering and star controls in the library and now-playing panel
 - Native playback, seek, repeat-one and track navigation
 - Playback completion reads the latest queue and repeat setting; local library refreshes when the app resumes
 - Background service, notification/lock-screen controls and persistent queue remain planned
@@ -38,7 +39,7 @@ All work stays on the main branch. Luo Apps is a collection of five dedicated An
 ## Luo Notes
 - Native offline-first notes database using SQLite; notes persist across app restarts without an account or network connection
 - Fast search across titles, note content and tags
-- Note and checklist modes, with quick checklist item insertion
+- Note and checklist modes, with tappable task completion, inline task editing, completed-task strike-through and live completion counts
 - Editable folders with horizontal folder filters, folder-aware search, tags, colour labels, pinning, archive, trash, restore and permanent deletion
 - SQLite schema migration preserves existing notes and assigns legacy notes to the Personal folder
 - Automatic local saving while writing and manual save on leaving the editor
@@ -46,7 +47,7 @@ All work stays on the main branch. Luo Apps is a collection of five dedicated An
 - Future quality passes: richer formatting, attachments, reminders, widgets, export/backup and optional sync
 
 ## Luo Settings and updater
-- Dedicated Settings activity
+- Dedicated Settings activity with a scrollable small-screen layout and accurate five-app inventory
 - Update prompt displays Luo Apps and release version, never raw GitHub URLs
 - Download completion, checksum, package/version/signature validation and Android installer handoff
 - Retains the verified APK until the installed package version is confirmed
