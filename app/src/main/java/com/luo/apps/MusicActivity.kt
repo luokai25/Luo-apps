@@ -227,9 +227,9 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
             val available = latestTracks.associateBy { it.uri.toString() }.toMutableMap()
             available[track.uri.toString()] = track
             val scopedUris = preferredQueueUris ?: when {
+                latestQueueCustomized -> latestQueueUris
                 latestActivePlaylist != null -> latestPlaylists[latestActivePlaylist].orEmpty()
                 latestFavoritesOnly -> latestTracks.filter { it.uri.toString() in latestFavoriteUris }.map { it.uri.toString() }
-                latestQueueCustomized -> latestQueueUris
                 else -> latestTracks.map { it.uri.toString() }
             }
             val queue = scopedUris.distinct().mapNotNull { available[it] }.toMutableList()
@@ -357,9 +357,9 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
             (search.isBlank() || track.title.contains(search, true) || track.artist.contains(search, true) || track.album.contains(search, true))
     }
     val scopedQueueUris = when {
+        queueCustomized -> queueUris
         activePlaylist != null -> playlists[activePlaylist].orEmpty()
         favoritesOnly -> tracks.filter { it.uri.toString() in favoriteUris }.map { it.uri.toString() }
-        queueCustomized -> queueUris
         else -> tracks.map { it.uri.toString() }
     }
     val queueTracks = scopedQueueUris.distinct().mapNotNull { uri -> tracks.firstOrNull { it.uri.toString() == uri } }
