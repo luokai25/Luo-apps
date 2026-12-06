@@ -117,6 +117,7 @@ class AppLockActivity : FragmentActivity() {
             "LuoAiActivity" -> LuoAiActivity::class.java
             "VaultActivity" -> VaultActivity::class.java
             "PasswordVaultActivity" -> PasswordVaultActivity::class.java
+            "VaultRecoveryActivity" -> VaultRecoveryActivity::class.java
             else -> null
         }
         if (target != null) {
