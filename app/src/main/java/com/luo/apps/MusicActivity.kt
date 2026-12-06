@@ -685,7 +685,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
             }
             if (showCreatePlaylist) {
                 AlertDialog(
-                    onDismissRequest = { showCreatePlaylist = false },
+                    onDismissRequest = { showCreatePlaylist = false; playlistSeedTrack = null },
                     title = { Text("Create playlist") },
                     text = { OutlinedTextField(value = newPlaylistName, onValueChange = { newPlaylistName = it.take(32) }, singleLine = true, label = { Text("Playlist name") }) },
                     confirmButton = {
@@ -706,7 +706,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                             showCreatePlaylist = false
                         }) { Text("Create") }
                     },
-                    dismissButton = { TextButton(onClick = { showCreatePlaylist = false }) { Text("Cancel") } }
+                    dismissButton = { TextButton(onClick = { showCreatePlaylist = false; playlistSeedTrack = null }) { Text("Cancel") } }
                 )
             }
         }
