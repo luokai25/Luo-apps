@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import java.io.File
 
 private val EditorBackground = Color(0xFF090B0F)
@@ -112,7 +113,12 @@ private fun LuoEditorScreen(
     LaunchedEffect(source, context) {
         bitmap = withContext(Dispatchers.IO) {
             runCatching {
-                context.contentResolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it) }
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                val longestSide = maxOf(bounds.outWidth, bounds.outHeight)
+                val sample = if (longestSide > 2048) (longestSide / 2048).coerceAtLeast(1) else 1
+                val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                context.contentResolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, options) }
             }.getOrNull()
         }
         if (bitmap == null) error = "This image could not be opened."
