@@ -116,6 +116,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                 Lifecycle.Event.ON_RESUME -> {
                     permitted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
                     audioGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                    audioPermissionAsked = audioGranted
                 }
                 Lifecycle.Event.ON_STOP -> {
                     countdown = 0
@@ -268,7 +269,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
         if (audioGranted) pending = pending.withAudioEnabled()
         recording = pending.start(ContextCompat.getMainExecutor(context)) { event ->
             when (event) {
-                is VideoRecordEvent.Start -> status = "RECORDING"
+                is VideoRecordEvent.Start -> status = if (audioGranted) "RECORDING · MIC ON" else "RECORDING · SILENT"
                 is VideoRecordEvent.Finalize -> {
                     recording = null
                     val savedUri = event.outputResults.outputUri
@@ -283,7 +284,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                             }
                         }
                     }
-                    status = if (event.hasError()) "VIDEO FAILED · TRY AGAIN" else "VIDEO SAVED"
+                    status = if (event.hasError()) "VIDEO FAILED · TRY AGAIN" else if (audioGranted) "VIDEO SAVED" else "VIDEO SAVED · SILENT"
                 }
             }
         }
