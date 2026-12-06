@@ -337,16 +337,7 @@ private fun importVaultItems(
 
 private fun vaultDir(context: Context) = File(context.noBackupFilesDir, "luo-vault").apply { mkdirs() }
 
-private fun vaultKey(): SecretKey {
-    val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-    (store.getKey("luo_vault_aes", null) as? SecretKey)?.let { return it }
-    val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-    generator.init(KeyGenParameterSpec.Builder("luo_vault_aes", KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-        .setKeySize(256).build())
-    return generator.generateKey()
-}
+private fun vaultKey(): SecretKey = VaultKeyStore.getOrCreate()
 
 private fun encryptUri(context: Context, uri: Uri, destination: File) {
     val input = context.contentResolver.openInputStream(uri) ?: error("Selected file is unavailable.")
