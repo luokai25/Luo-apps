@@ -44,9 +44,10 @@ class VaultActivity : ComponentActivity() {
         val incomingUris = intent.getStringArrayListExtra(VaultIntents.EXTRA_URIS).orEmpty().mapNotNull { runCatching { Uri.parse(it) }.getOrNull() }
         val incomingTitle = intent.getStringExtra(VaultIntents.EXTRA_TEXT_TITLE)
         val incomingBody = intent.getStringExtra(VaultIntents.EXTRA_TEXT_BODY)
+        val incomingPrivateFile = intent.getStringExtra(VaultIntents.EXTRA_PRIVATE_FILE_PATH)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = VaultBg, surface = Color(0xFF171B22), primary = VaultText)) {
-                LuoVaultScreen(onClose = { finish() }, initialUris = incomingUris, initialTextTitle = incomingTitle, initialTextBody = incomingBody)
+                LuoVaultScreen(onClose = { finish() }, initialUris = incomingUris, initialTextTitle = incomingTitle, initialTextBody = incomingBody, initialPrivateFilePath = incomingPrivateFile)
             }
         }
     }
@@ -57,7 +58,8 @@ private fun LuoVaultScreen(
     onClose: () -> Unit,
     initialUris: List<Uri> = emptyList(),
     initialTextTitle: String? = null,
-    initialTextBody: String? = null
+    initialTextBody: String? = null,
+    initialPrivateFilePath: String? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("luo_vault_index", Context.MODE_PRIVATE) }
@@ -67,19 +69,19 @@ private fun LuoVaultScreen(
     var message by remember { mutableStateOf("Files are encrypted on this device.") }
     var pendingExport by remember { mutableStateOf<VaultEntry?>(null) }
 
-    fun startImport(uris: List<Uri>, textTitle: String? = null, textBody: String? = null) {
-        if (busy || (uris.isEmpty() && textTitle == null)) return
+    fun startImport(uris: List<Uri>, textTitle: String? = null, textBody: String? = null, privateFilePath: String? = null) {
+        if (busy || (uris.isEmpty() && textTitle == null && privateFilePath == null)) return
         busy = true
-        importVaultItems(context, prefs, uris, textTitle, textBody) { merged, importedCount, failed ->
+        importVaultItems(context, prefs, uris, textTitle, textBody, privateFilePath) { merged, importedCount, failed ->
             entries = merged
             busy = false
             message = "Secured ${importedCount} item(s); ${failed} failed."
         }
     }
 
-    LaunchedEffect(initialUris, initialTextTitle, initialTextBody) {
-        if (initialUris.isNotEmpty() || initialTextTitle != null) {
-            startImport(initialUris, initialTextTitle, initialTextBody)
+    LaunchedEffect(initialUris, initialTextTitle, initialTextBody, initialPrivateFilePath) {
+        if (initialUris.isNotEmpty() || initialTextTitle != null || initialPrivateFilePath != null) {
+            startImport(initialUris, initialTextTitle, initialTextBody, initialPrivateFilePath)
         }
     }
 
@@ -172,6 +174,7 @@ private fun importVaultItems(
     uris: List<Uri>,
     textTitle: String?,
     textBody: String?,
+    privateFilePath: String?,
     onComplete: (List<VaultEntry>, Int, Int) -> Unit
 ) {
     Thread {
@@ -196,6 +199,28 @@ private fun importVaultItems(
                 ByteArrayInputStream(bytes).use { encryptInputStream(it, destination) }
                 VaultEntry(id, if (textTitle.endsWith(".txt", true)) textTitle else "$textTitle.txt", destination.length())
             }.onSuccess { imported += it }.onFailure { failed++ }
+        }
+        if (privateFilePath != null) {
+            val privateFile = runCatching {
+                val candidate = File(privateFilePath).canonicalFile
+                require(candidate.parentFile == context.cacheDir.canonicalFile && candidate.name.startsWith("luo-private-capture-")) {
+                    "Private capture file is outside the allowed temporary folder."
+                }
+                candidate
+            }.getOrNull()
+            if (privateFile == null) {
+                failed++
+            } else {
+                runCatching {
+                    val id = UUID.randomUUID().toString()
+                    val destination = File(vaultDir(context), "$id.lvault")
+                    FileInputStream(privateFile).use { encryptInputStream(it, destination) }
+                    VaultEntry(id, privateFile.name.removePrefix("luo-private-capture-"), destination.length())
+                }.onSuccess {
+                    imported += it
+                    privateFile.delete()
+                }.onFailure { failed++ }
+            }
         }
         val merged = loadVaultIndex(prefs) + imported
         saveVaultIndex(prefs, merged)
