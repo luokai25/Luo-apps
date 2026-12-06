@@ -5,22 +5,25 @@ package com.luo.apps
  * on SAF providers that treat names case-insensitively.
  */
 internal fun uniqueSafeDocumentName(originalName: String, existingNames: Set<String>): String {
-    val sanitized = originalName
+    val cleaned = originalName
         .trim()
         .map { character ->
             if (character == '/' || character == '\\' || Character.isISOControl(character)) '_' else character
         }
         .joinToString("")
-        .take(240)
         .let { if (it == "." || it == "..") "" else it }
         .ifBlank { "Imported item" }
+
+    // Keep a normal extension intact when shortening very long names.
+    val dot = cleaned.lastIndexOf('.').takeIf { it > 0 }
+    val rawBase = if (dot != null) cleaned.substring(0, dot) else cleaned
+    val extension = if (dot != null) cleaned.substring(dot).take(40) else ""
+    val base = rawBase.take((240 - extension.length).coerceAtLeast(1))
+    val sanitized = base + extension
 
     val existing = existingNames.mapTo(mutableSetOf()) { it.lowercase() }
     if (sanitized.lowercase() !in existing) return sanitized
 
-    val dot = sanitized.lastIndexOf('.').takeIf { it > 0 }
-    val base = if (dot != null) sanitized.substring(0, dot) else sanitized
-    val extension = if (dot != null) sanitized.substring(dot).take(40) else ""
     for (suffixNumber in 1..9999) {
         val suffix = " ($suffixNumber)"
         val maxBaseLength = (240 - suffix.length - extension.length).coerceAtLeast(1)
