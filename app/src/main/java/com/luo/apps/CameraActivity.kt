@@ -269,15 +269,25 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
         val output = ImageCapture.OutputFileOptions.Builder(context.contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values).build()
         useCapture.takePicture(output, executor, object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(result: ImageCapture.OutputFileResults) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    result.savedUri?.let { uri ->
-                        context.contentResolver.update(uri, ContentValues().apply {
-                            put(MediaStore.Images.Media.IS_PENDING, 0)
-                        }, null, null)
+                val savedUri = result.savedUri
+                val published = savedUri != null && (
+                    Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+                        runCatching {
+                            context.contentResolver.update(savedUri, ContentValues().apply {
+                                put(MediaStore.Images.Media.IS_PENDING, 0)
+                            }, null, null) > 0
+                        }.getOrDefault(false)
+                    )
+                if (!published) {
+                    savedUri?.let { uri -> runCatching { context.contentResolver.delete(uri, null, null) } }
+                    ContextCompat.getMainExecutor(context).execute {
+                        busy = false
+                        status = "PHOTO SAVE FAILED · TRY AGAIN"
                     }
+                    return
                 }
                 ContextCompat.getMainExecutor(context).execute {
-                    result.savedUri?.let { lastPhotoUri = it }
+                    lastPhotoUri = savedUri
                     busy = false
                     status = "PHOTO SAVED"
                 }
@@ -353,19 +363,20 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                             status = "PRIVATE VIDEO READY · TAP LOCK TO SECURE"
                         }
                     } else {
-                        if (savedUri != Uri.EMPTY) {
-                            if (event.hasError()) {
-                                runCatching { context.contentResolver.delete(savedUri, null, null) }
-                            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                runCatching {
-                                    context.contentResolver.update(savedUri, ContentValues().apply {
-                                        put(MediaStore.Video.Media.IS_PENDING, 0)
-                                    }, null, null)
-                                }
-                            }
+                        var savedSuccessfully = !event.hasError() && savedUri != Uri.EMPTY
+                        if (savedSuccessfully && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            savedSuccessfully = runCatching {
+                                context.contentResolver.update(savedUri, ContentValues().apply {
+                                    put(MediaStore.Video.Media.IS_PENDING, 0)
+                                }, null, null) > 0
+                            }.getOrDefault(false)
                         }
-                        if (!event.hasError() && savedUri != Uri.EMPTY) lastVideoUri = savedUri
-                        status = if (event.hasError()) "VIDEO FAILED · TRY AGAIN" else if (audioGranted) "VIDEO SAVED" else "VIDEO SAVED · SILENT"
+                        if (!savedSuccessfully && savedUri != Uri.EMPTY) {
+                            runCatching { context.contentResolver.delete(savedUri, null, null) }
+                        }
+                        if (savedSuccessfully) lastVideoUri = savedUri
+                        status = if (!savedSuccessfully) "VIDEO SAVE FAILED · TRY AGAIN"
+                            else if (audioGranted) "VIDEO SAVED" else "VIDEO SAVED · SILENT"
                     }
                 }
             }
