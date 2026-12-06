@@ -204,8 +204,9 @@ Luo Apps is designed for the full declared Android support range, not one handse
 ### Luo Vault ecosystem integration — source pushed
 
 - Shared `VaultIntents` handoff API routes app-originated file URIs or private note text into Vault.
-- Camera: a dedicated Private Photo mode captures to a private temporary file and encrypts directly into Vault without publishing the photo to MediaStore/Gallery. The temporary plaintext is deleted after successful encryption; if encryption fails, Vault keeps the temporary capture available for an explicit retry.
-- Camera: regular photos can be encrypted from photo review, and the most recently completed video can be encrypted from the capture controls. These regular-capture actions create an encrypted copy; the original remains in the media library.
+- Camera: dedicated Private Photo and Private Video modes capture to private temporary files and encrypt directly into Vault without publishing the media to MediaStore/Gallery. Temporary plaintext is deleted only after encryption and the Vault index are durably committed; failed or interrupted captures remain available for retry.
+- Camera: regular photos can be encrypted from photo review, and the most recently completed regular video can be encrypted from the capture controls. These regular-capture actions create an encrypted copy; the original remains in the media library.
+- Vault scans for orphaned private Camera captures on launch and offers an explicit retry action after an interrupted handoff.
 - Gallery: multi-select photos/videos and encrypt them in one handoff.
 - Files: encrypt selected non-folder files; folders are deliberately excluded because a folder URI is not a readable file stream.
 - Notes: encrypt a private text copy containing title, tags and body without changing or deleting the original note.
