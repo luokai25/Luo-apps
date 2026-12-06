@@ -47,7 +47,12 @@ internal fun readZipEntryPreview(source: java.io.InputStream): String {
             val buffer = ByteArray(8192)
             var entryBytes = 0L
             while (true) {
-                val read = zip.read(buffer)
+                // Read at most the remaining budget plus one byte. The extra byte
+                // detects overflow without inflating an entire buffer past the cap.
+                val remainingEntry = maxEntryBytes - entryBytes
+                val remainingTotal = maxTotalBytes - totalBytes
+                val readLimit = minOf(buffer.size.toLong(), minOf(remainingEntry, remainingTotal) + 1L).toInt()
+                val read = zip.read(buffer, 0, readLimit)
                 if (read < 0) break
                 if (read == 0) continue
                 entryBytes += read
@@ -68,4 +73,9 @@ internal fun readZipEntryPreview(source: java.io.InputStream): String {
         }
     }
     return if (count == 0) "This archive is empty." else result.toString()
+}
+
+/** Reject malformed directory entries that carry an unexpected data stream. */
+internal fun requireZipDirectoryEntryEmpty(zip: java.util.zip.ZipInputStream) {
+    require(zip.read() == -1) { "Directory archive entries cannot contain file data" }
 }

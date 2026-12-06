@@ -66,4 +66,17 @@ class ZipSafetyTest {
         org.junit.Assert.assertFalse(preview.contains("../private.txt"))
     }
 
+    @Test fun rejectsDirectoryEntriesThatContainPayload() {
+        val bytes = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(bytes).use { zip ->
+            zip.putNextEntry(java.util.zip.ZipEntry("folder/"))
+            zip.write("unexpected".toByteArray())
+            zip.closeEntry()
+        }
+        java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(bytes.toByteArray())).use { zip ->
+            zip.nextEntry
+            assertThrows(IllegalArgumentException::class.java) { requireZipDirectoryEntryEmpty(zip) }
+        }
+    }
+
 }

@@ -778,6 +778,8 @@ private suspend fun extractZipSafely(context: android.content.Context, archive: 
                 entries++
                 require(entries <= 2000) { "Archive contains too many entries" }
                 val parts = normalizeZipEntryPath(entry.name)
+                require(parts.isNotEmpty()) { "Archive entry has no usable destination path" }
+                if (entry.isDirectory) requireZipDirectoryEntryEmpty(zip)
                 if (parts.isNotEmpty()) {
                     var parent = destination
                     parts.dropLast(1).forEach { segment ->
