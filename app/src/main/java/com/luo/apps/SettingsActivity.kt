@@ -291,7 +291,7 @@ private fun LuoSettingsScreen(
             Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = Color(0xAA171B22), border = BorderStroke(1.dp, Color(0x24FFFFFF))) {
                 Column(Modifier.padding(17.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Fingerprint, null, tint = SettingsSilver, modifier = Modifier.size(25.dp))
+                        Icon(Icons.Rounded.Security, null, tint = SettingsSilver, modifier = Modifier.size(25.dp))
                         Column(Modifier.weight(1f).padding(start = 14.dp)) {
                             Text("Luo App Lock", color = SettingsSilver, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                             Text("Protect your Luo apps with fingerprint or password", color = SettingsMuted, fontSize = 11.sp)

@@ -64,6 +64,7 @@ class RecorderActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme(background = RecorderBg, surface = Color(0xFF171B22), primary = RecorderText)) {
                 LuoRecorderScreen(recording, elapsed, recordings, playingUri,
                     onBack = { finish() },
+                    onTick = { elapsed += 250L },
                     onRecord = {
                         if (recording) stopRecording()
                         else if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startRecording()
@@ -197,10 +198,10 @@ class RecorderActivity : ComponentActivity() {
 
 @Composable
 private fun LuoRecorderScreen(recording: Boolean, elapsed: Long, recordings: List<RecordingItem>, playing: android.net.Uri?,
-    onBack: () -> Unit, onRecord: () -> Unit, onPlay: (RecordingItem) -> Unit, onDelete: (RecordingItem) -> Unit, onRename: (RecordingItem, String) -> Unit) {
+    onBack: () -> Unit, onTick: () -> Unit, onRecord: () -> Unit, onPlay: (RecordingItem) -> Unit, onDelete: (RecordingItem) -> Unit, onRename: (RecordingItem, String) -> Unit) {
     var renameItem by remember { mutableStateOf<RecordingItem?>(null) }
     var renameText by remember { mutableStateOf("") }
-    LaunchedEffect(recording) { while (recording) { delay(250); elapsed += 250L } }
+    LaunchedEffect(recording) { while (recording) { delay(250); onTick() } }
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF273243), RecorderBg, Color(0xFF08090C))))) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 24.dp), verticalAlignment = Alignment.CenterVertically) {
