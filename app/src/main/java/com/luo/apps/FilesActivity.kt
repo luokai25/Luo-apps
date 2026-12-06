@@ -763,6 +763,13 @@ private fun listZipEntries(context: android.content.Context, file: DocumentFile)
     }.getOrElse { "Unable to read ZIP archive: " + (it.localizedMessage ?: "invalid archive") }
 }
 
+private fun mimeTypeForFileName(name: String): String {
+    val extension = name.substringAfterLast('.', "").lowercase()
+    return if (extension.isBlank()) "application/octet-stream"
+    else android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+        ?: "application/octet-stream"
+}
+
 private suspend fun extractZipSafely(context: android.content.Context, archive: DocumentFile, destination: DocumentFile) {
     val input = if (archive.uri.scheme == "file") {
         File(archive.uri.path ?: error("Missing archive path")).inputStream()
@@ -807,7 +814,9 @@ private suspend fun extractZipSafely(context: android.content.Context, archive: 
                         }
                     } else {
                         require(existing == null) { "A file or folder already exists with this name: $name" }
-                        val target = parent.createFile("application/octet-stream", name)
+                        // Preserve a useful MIME type so Android and external apps can
+                        // recognize extracted documents, images, audio and video files.
+                        val target = parent.createFile(mimeTypeForFileName(name), name)
                             ?: error("Cannot create file: $name")
                         createdItems += target
                         val output = context.contentResolver.openOutputStream(target.uri)
