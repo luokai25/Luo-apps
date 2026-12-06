@@ -5,7 +5,8 @@ plugins {
 }
 
 val appVersionName = System.getenv("GITHUB_REF_NAME")?.removePrefix("v") ?: "1.0.0"
-val appVersionCode = appVersionName.split(".").take(3).fold(0) { total, part -> total * 100 + (part.toIntOrNull() ?: 0) }
+val versionParts = appVersionName.split(".", "-", "+").take(3).map { it.toIntOrNull() ?: 0 }
+val appVersionCode = (versionParts.getOrElse(0) { 0 } * 1_000_000) + (versionParts.getOrElse(1) { 0 } * 1_000) + versionParts.getOrElse(2) { 0 }
 
 android {
     val releaseStorePath = System.getenv("LUO_KEYSTORE_PATH")
