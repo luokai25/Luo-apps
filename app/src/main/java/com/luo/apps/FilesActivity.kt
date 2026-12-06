@@ -708,7 +708,32 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                 TextButton(onClick = {
                     val chosen = visible.filter { it.file.uri.toString() in selected }
                     confirmDelete = false
-                    work { chosen.forEach { if (!it.file.delete()) error("Could not delete " + it.name) } }
+                    scope.launch {
+                        busy = true
+                        try {
+                            // SAF providers can fail one delete while allowing the rest.
+                            // Attempt every item and keep failed items selected for retry.
+                            val failedUris = withContext(Dispatchers.IO) {
+                                chosen.filterNot { row -> runCatching { row.file.delete() }.getOrDefault(false) }
+                                    .map { it.file.uri.toString() }
+                            }
+                            selected = failedUris.toSet()
+                            refresh++
+                            val deleted = chosen.size - failedUris.size
+                            val message = if (failedUris.isEmpty()) {
+                                "Deleted $deleted item(s)"
+                            } else {
+                                "Deleted $deleted · ${failedUris.size} couldn't be deleted; failed items remain selected"
+                            }
+                            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            Toast.makeText(context, error.localizedMessage ?: "Delete failed", Toast.LENGTH_LONG).show()
+                        } finally {
+                            busy = false
+                        }
+                    }
                 }) { Text("Delete", color = Color(0xFFFF8D8D)) }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
