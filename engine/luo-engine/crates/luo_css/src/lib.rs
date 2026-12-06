@@ -201,9 +201,23 @@ fn is_name_byte(b: u8) -> bool {
 }
 
 fn would_start_ident(bytes: &[u8], i: usize) -> bool {
-    if i >= bytes.len() { return false; }
-    let b = bytes[i];
-    b.is_ascii_alphabetic() || b == b'_' || b == b'-' || b >= 0x80 || b == b'\\'
+    if i >= bytes.len() {
+        return false;
+    }
+
+    match bytes[i] {
+        b'-' => {
+            i + 1 < bytes.len()
+                && (bytes[i + 1] == b'-'
+                    || bytes[i + 1] == b'_'
+                    || bytes[i + 1].is_ascii_alphabetic()
+                    || bytes[i + 1] >= 0x80
+                    || (bytes[i + 1] == b'\\' && i + 2 < bytes.len()))
+        }
+        b'_' | b'\\' => true,
+        b if b.is_ascii_alphabetic() || b >= 0x80 => true,
+        _ => false,
+    }
 }
 
 fn would_start_number(bytes: &[u8], i: usize) -> bool {
@@ -309,6 +323,29 @@ mod tests {
     #[test]
     fn preserves_non_ascii_identifiers() {
         assert_eq!(kinds("مرحبا"), vec![TokenKind::Ident("مرحبا".into())]);
+    }
+
+    #[test]
+    fn distinguishes_hyphen_delimiters_from_identifiers() {
+        assert_eq!(
+            kinds("calc(100% - 2px) --custom -webkit-test"),
+            vec![
+                TokenKind::Function("calc".into()),
+                TokenKind::Percentage("100".into()),
+                TokenKind::Whitespace,
+                TokenKind::Delim('-'),
+                TokenKind::Whitespace,
+                TokenKind::Dimension {
+                    number: "2".into(),
+                    unit: "px".into(),
+                },
+                TokenKind::CloseParen,
+                TokenKind::Whitespace,
+                TokenKind::Ident("--custom".into()),
+                TokenKind::Whitespace,
+                TokenKind::Ident("-webkit-test".into()),
+            ]
+        );
     }
 
     #[test]
