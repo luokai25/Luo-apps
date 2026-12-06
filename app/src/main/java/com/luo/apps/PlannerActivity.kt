@@ -11,6 +11,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -81,6 +83,8 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     var tasks by remember { mutableStateOf<List<LuoTask>>(emptyList()) }
     var filter by remember { mutableStateOf("TODAY") }
+    var selectedDay by remember { mutableLongStateOf(dayStart(System.currentTimeMillis())) }
+    var monthOffset by remember { mutableIntStateOf(0) }
     var showCreate by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
     var detail by remember { mutableStateOf("") }
@@ -92,8 +96,15 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
     LaunchedEffect(refresh) { tasks = withContext(Dispatchers.IO) { store.all() } }
     val today = dayStart(System.currentTimeMillis())
     val tomorrow = today + 86_400_000L
+    val monthCalendar = Calendar.getInstance().apply { set(Calendar.DAY_OF_MONTH, 1); add(Calendar.MONTH, monthOffset) }
+    val monthYear = monthCalendar.get(Calendar.YEAR)
+    val monthNumber = monthCalendar.get(Calendar.MONTH)
+    val daysInMonth = monthCalendar.getActualMaximum(Calendar.DAY_OF_MONTH)
+    val firstWeekdayOffset = monthCalendar.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY
+    val monthTitle = SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(monthCalendar.time)
     val filtered = tasks.filter { task ->
         when (filter) {
+            "SELECTED" -> dayStart(task.due) == selectedDay
             "TODAY" -> !task.done && task.due < tomorrow
             "UPCOMING" -> !task.done && task.due >= tomorrow
             "DONE" -> task.done
@@ -129,8 +140,14 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
                     Text(dayCompleted.toString() + " of " + dayTasks.size + " scheduled today completed · " + dueToday + " still due", color = PlannerMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                listOf("TODAY", "UPCOMING", "ALL", "DONE").forEach { key ->
+            CalendarMonthCard(
+                monthTitle = monthTitle, year = monthYear, month = monthNumber, daysInMonth = daysInMonth,
+                firstWeekdayOffset = firstWeekdayOffset, selectedDay = selectedDay, tasks = tasks,
+                onSelectDay = { selectedDay = it; filter = "SELECTED" },
+                onMonthChange = { monthOffset += it }
+            )
+            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                listOf("SELECTED", "TODAY", "UPCOMING", "ALL", "DONE").forEach { key ->
                     FilterChip(selected = filter == key, onClick = { filter = key }, label = { Text(key.lowercase().replaceFirstChar { it.uppercase() }, fontSize = 10.sp) })
                 }
             }
@@ -205,6 +222,50 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
             },
             dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Keep task") } }
         )
+    }
+}
+
+
+@Composable
+private fun CalendarMonthCard(
+    monthTitle: String, year: Int, month: Int, daysInMonth: Int, firstWeekdayOffset: Int,
+    selectedDay: Long, tasks: List<LuoTask>, onSelectDay: (Long) -> Unit, onMonthChange: (Int) -> Unit
+) {
+    val daysWithTasks = tasks.map { dayStart(it.due) }.toSet()
+    Surface(Modifier.fillMaxWidth(), color = Color(0xAA171B22), shape = RoundedCornerShape(21.dp), border = BorderStroke(1.dp, Color(0x20FFFFFF))) {
+        Column(Modifier.padding(horizontal = 13.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("CALENDAR", color = PlannerMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { onMonthChange(-1) }, modifier = Modifier.size(30.dp)) { Icon(Icons.Rounded.ChevronLeft, "Previous month", tint = PlannerSilver) }
+                Text(monthTitle, color = PlannerSilver, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                IconButton(onClick = { onMonthChange(1) }, modifier = Modifier.size(30.dp)) { Icon(Icons.Rounded.ChevronRight, "Next month", tint = PlannerSilver) }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 5.dp, bottom = 4.dp)) {
+                listOf("S", "M", "T", "W", "T", "F", "S").forEach { day ->
+                    Text(day, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = PlannerMuted, fontSize = 9.sp)
+                }
+            }
+            for (week in 0 until 6) {
+                Row(Modifier.fillMaxWidth()) {
+                    for (column in 0 until 7) {
+                        val number = week * 7 + column - firstWeekdayOffset + 1
+                        if (number in 1..daysInMonth) {
+                            val date = Calendar.getInstance().apply { set(year, month, number, 0, 0, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
+                            val day = dayStart(date)
+                            val selected = day == selectedDay
+                            val hasTasks = day in daysWithTasks
+                            Box(Modifier.weight(1f).padding(2.dp).aspectRatio(1f).background(if (selected) PlannerSilver else Color.Transparent, CircleShape).clickable { onSelectDay(day) }, contentAlignment = Alignment.Center) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                                    Text(number.toString(), color = if (selected) PlannerBg else PlannerSilver, fontSize = 11.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+                                    if (hasTasks) Box(Modifier.padding(top = 2.dp).size(3.dp).background(if (selected) PlannerBg else Color(0xFF9CB8D8), CircleShape))
+                                }
+                            }
+                        } else Spacer(Modifier.weight(1f).padding(2.dp).aspectRatio(1f))
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -51,6 +51,8 @@ class SettingsActivity : ComponentActivity() {
     private var pendingUpdateAvailable by mutableStateOf(false)
     private var installerLaunched = false
     private var awaitingPermissionReturn = false
+    private var appLockEnabled by mutableStateOf(false)
+    private var appPinConfigured by mutableStateOf(false)
 
     private val installResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         installerLaunched = false
@@ -73,11 +75,17 @@ class SettingsActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        appLockEnabled = AppLockPrefs.isEnabled(this)
+        appPinConfigured = AppLockPrefs.hasPin(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = SettingsBg, surface = Color(0xFF171B22), primary = SettingsSilver)) {
                 LuoSettingsScreen(
                     version = BuildConfig.VERSION_NAME,
                     status = status,
+                    appLockEnabled = appLockEnabled,
+                    appPinConfigured = appPinConfigured,
+                    onToggleAppLock = { enabled -> AppLockPrefs.setEnabled(this, enabled); appLockEnabled = enabled },
+                    onSaveAppPin = { pin -> AppLockPrefs.setPin(this, pin); appPinConfigured = true },
                     permissionSummary = permissionSummary,
                     checking = checking,
                     downloading = downloading,
@@ -237,6 +245,10 @@ class SettingsActivity : ComponentActivity() {
 private fun LuoSettingsScreen(
     version: String,
     status: String,
+    appLockEnabled: Boolean,
+    appPinConfigured: Boolean,
+    onToggleAppLock: (Boolean) -> Unit,
+    onSaveAppPin: (String) -> Unit,
     permissionSummary: String,
     checking: Boolean,
     downloading: Boolean,
@@ -249,6 +261,10 @@ private fun LuoSettingsScreen(
     onResumeInstall: () -> Unit,
     onDismissUpdate: () -> Unit
 ) {
+    var showPinDialog by remember { mutableStateOf(false) }
+    var pinInput by remember { mutableStateOf("") }
+    var pinConfirm by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf("") }
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF242D3A), SettingsBg, Color(0xFF08090C))))) {
         Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
@@ -264,13 +280,30 @@ private fun LuoSettingsScreen(
                 }
             }
             Text("Your Luo.", color = SettingsSilver, fontSize = 30.sp, fontWeight = FontWeight.Light)
-            Text("One home for seven dedicated apps.", color = SettingsMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+            Text("One home for ten dedicated apps.", color = SettingsMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
             Spacer(Modifier.height(24.dp))
-            SettingsInfoCard(Icons.Rounded.Apps, "Luo Apps", "Version " + version, "Gallery · Camera · Music · Notes · Files · Planner · Settings")
+            SettingsInfoCard(Icons.Rounded.Apps, "Luo Apps", "Version " + version, "Gallery · Camera · Music · Notes · Files · Planner · Recorder · Network · AI · Settings")
             Spacer(Modifier.height(12.dp))
             SettingsInfoCard(Icons.Rounded.Security, "Your privacy", "Your local media stays on your device", "Luo Apps only reads media after you grant access.")
             Spacer(Modifier.height(12.dp))
             SettingsInfoCard(Icons.Rounded.Security, "App permissions", "Review what Luo Apps can access", permissionSummary)
+            Spacer(Modifier.height(12.dp))
+            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = Color(0xAA171B22), border = BorderStroke(1.dp, Color(0x24FFFFFF))) {
+                Column(Modifier.padding(17.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Fingerprint, null, tint = SettingsSilver, modifier = Modifier.size(25.dp))
+                        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                            Text("Luo App Lock", color = SettingsSilver, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Protect your Luo apps with fingerprint or password", color = SettingsMuted, fontSize = 11.sp)
+                        }
+                        Switch(checked = appLockEnabled, onCheckedChange = onToggleAppLock, enabled = appPinConfigured)
+                    }
+                    Text(if (appPinConfigured) if (appLockEnabled) "Protection is enabled. Settings stays accessible so you can change your lock." else "Password saved. Turn on protection whenever you're ready." else "Set a password first. Fingerprint unlock can then be used when supported.", color = SettingsMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 9.dp))
+                    OutlinedButton(onClick = { pinInput = ""; pinConfirm = ""; pinError = ""; showPinDialog = true }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Color(0x55FFFFFF))) {
+                        Text(if (appPinConfigured) "Change app password" else "Set app password", color = SettingsSilver)
+                    }
+                }
+            }
             OutlinedButton(
                 onClick = onManagePermissions,
                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(48.dp),
@@ -315,6 +348,29 @@ private fun LuoSettingsScreen(
         }
     }
 
+    if (showPinDialog) {
+        AlertDialog(
+            onDismissRequest = { showPinDialog = false },
+            title = { Text(if (appPinConfigured) "Change app password" else "Create app password") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(pinInput, { pinInput = it.filter(Char::isDigit).take(12) }, label = { Text("New password (4–12 digits)") }, singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword))
+                    OutlinedTextField(pinConfirm, { pinConfirm = it.filter(Char::isDigit).take(12) }, label = { Text("Confirm password") }, singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword))
+                    if (pinError.isNotBlank()) Text(pinError, color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    when {
+                        pinInput.length < 4 -> pinError = "Use at least 4 digits."
+                        pinInput != pinConfirm -> pinError = "Passwords don't match."
+                        else -> { onSaveAppPin(pinInput); showPinDialog = false }
+                    }
+                }) { Text("Save password") }
+            },
+            dismissButton = { TextButton(onClick = { showPinDialog = false }) { Text("Cancel") } }
+        )
+    }
     if (update != null) {
         AlertDialog(
             onDismissRequest = { if (!downloading) onDismissUpdate() },

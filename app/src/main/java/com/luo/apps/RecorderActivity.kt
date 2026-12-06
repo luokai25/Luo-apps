@@ -200,7 +200,7 @@ private fun LuoRecorderScreen(recording: Boolean, elapsed: Long, recordings: Lis
     onBack: () -> Unit, onRecord: () -> Unit, onPlay: (RecordingItem) -> Unit, onDelete: (RecordingItem) -> Unit, onRename: (RecordingItem, String) -> Unit) {
     var renameItem by remember { mutableStateOf<RecordingItem?>(null) }
     var renameText by remember { mutableStateOf("") }
-    LaunchedEffect(recording) { while (recording) { delay(250); } }
+    LaunchedEffect(recording) { while (recording) { delay(250); elapsed += 250L } }
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF273243), RecorderBg, Color(0xFF08090C))))) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 24.dp), verticalAlignment = Alignment.CenterVertically) {

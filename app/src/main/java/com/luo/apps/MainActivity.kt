@@ -93,7 +93,11 @@ class MainActivity : ComponentActivity() {
             LuoApp.Network -> NetworkActivity::class.java
             LuoApp.Ai -> LuoAiActivity::class.java
         }
-        startActivity(Intent(this, target))
+        if (app != LuoApp.Settings && AppLockPrefs.isEnabled(this)) {
+            startActivity(Intent(this, AppLockActivity::class.java).putExtra(AppLockActivity.EXTRA_TARGET, target.simpleName))
+        } else {
+            startActivity(Intent(this, target))
+        }
     }
 }
 
