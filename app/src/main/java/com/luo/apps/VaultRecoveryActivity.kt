@@ -364,6 +364,18 @@ private fun restoreRecoveryBackup(context: Context, sourceUri: Uri, passphrase: 
         val filesArray = manifest.optJSONArray("files") ?: JSONArray()
         val passwordsArray = manifest.optJSONArray("passwords") ?: JSONArray()
         require(filesArray.length() + passwordsArray.length() <= 2000) { "Recovery backup has too many records." }
+        val expectedPayloads = mutableSetOf("manifest.json")
+        for (i in 0 until filesArray.length()) {
+            val id = filesArray.getJSONObject(i).getString("id")
+            require(id.matches(Regex("[A-Za-z0-9-]{1,80}"))) { "Invalid file identifier in manifest." }
+            require(expectedPayloads.add("payload/files/$id")) { "Duplicate file identifier in manifest." }
+        }
+        for (i in 0 until passwordsArray.length()) {
+            val id = passwordsArray.getJSONObject(i).getString("id")
+            require(id.matches(Regex("[A-Za-z0-9-]{1,80}"))) { "Invalid password identifier in manifest." }
+            require(expectedPayloads.add("payload/passwords/$id")) { "Duplicate password identifier in manifest." }
+        }
+        require(stagedEntries.keys == expectedPayloads) { "Recovery archive payload does not match its manifest." }
 
         val vaultPrefs = context.getSharedPreferences("luo_vault_index", Context.MODE_PRIVATE)
         val passwordPrefs = context.getSharedPreferences("luo_vault_password_index", Context.MODE_PRIVATE)
@@ -459,9 +471,14 @@ private fun encryptForDevice(context: Context, source: File, destination: File) 
 private fun deviceVaultKey(): SecretKey = VaultKeyStore.getOrCreate()
 
 private fun recoveryKey(passphrase: String, salt: ByteArray): SecretKey {
-    val spec = PBEKeySpec(passphrase.toCharArray(), salt, RecoveryIterations, 256)
-    val bytes = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
-    spec.clearPassword()
+    val passwordChars = passphrase.toCharArray()
+    val spec = PBEKeySpec(passwordChars, salt, RecoveryIterations, 256)
+    passwordChars.fill('\u0000')
+    val bytes = try {
+        SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+    } finally {
+        spec.clearPassword()
+    }
     val key = SecretKeySpec(bytes, "AES")
     bytes.fill(0)
     return key
