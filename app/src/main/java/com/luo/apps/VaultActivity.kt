@@ -251,12 +251,21 @@ private fun LuoVaultScreen(
                                 }
                                 IconButton(onClick = {
                                     val file = File(vaultDir(context), "${entry.id}.lvault")
-                                    val updated = entries.filterNot { it.id == entry.id }
-                                    if (saveVaultIndex(prefs, updated)) {
-                                        entries = updated
-                                        if (file.exists()) file.delete()
-                                        message = "Encrypted file permanently deleted."
-                                    } else message = "Couldn't update the Vault index; please retry."
+                                    val tombstone = File(vaultDir(context), "${entry.id}.deleting")
+                                    val stagedForDelete = !file.exists() || file.renameTo(tombstone)
+                                    if (!stagedForDelete) {
+                                        message = "Couldn't securely remove this encrypted file."
+                                    } else {
+                                        val updated = entries.filterNot { it.id == entry.id }
+                                        if (saveVaultIndex(prefs, updated)) {
+                                            entries = updated
+                                            if (tombstone.exists() && !tombstone.delete()) message = "Removed from Vault, but encrypted storage cleanup is pending."
+                                            else message = "Encrypted file permanently deleted."
+                                        } else {
+                                            if (tombstone.exists()) tombstone.renameTo(file)
+                                            message = "Couldn't update the Vault index; please retry."
+                                        }
+                                    }
                                 }, enabled = !busy) { Icon(Icons.Rounded.Delete, "Delete permanently", tint = Color(0xFFFFA7A7)) }
                             }
                         }
