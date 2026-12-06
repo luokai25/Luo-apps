@@ -3,7 +3,6 @@ package com.luo.apps
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -47,6 +46,27 @@ private const val RecoveryIterations = 250_000
 private const val RecoveryMaxBytes = 512L * 1024L * 1024L
 
 class VaultRecoveryActivity : ComponentActivity() {
+    private var systemPickerPending = false
+    private var needsReauthentication = false
+
+    fun setSystemPickerPending(pending: Boolean) { systemPickerPending = pending }
+
+    override fun onStop() {
+        super.onStop()
+        if (!systemPickerPending && !isChangingConfigurations) needsReauthentication = true
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (needsReauthentication) {
+            needsReauthentication = false
+            if (AppLockPrefs.hasPin(this) || AppLockPrefs.isEnabled(this)) {
+                startActivity(android.content.Intent(this, AppLockActivity::class.java).putExtra(AppLockActivity.EXTRA_TARGET, VaultRecoveryActivity::class.java.simpleName))
+                finish()
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
@@ -62,7 +82,9 @@ class VaultRecoveryActivity : ComponentActivity() {
 
 @Composable
 private fun VaultRecoveryScreen(onBack: () -> Unit) {
-    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val activityContext = androidx.compose.ui.platform.LocalContext.current
+    val context = activityContext.applicationContext
+    val recoveryActivity = activityContext as? VaultRecoveryActivity
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("Create a portable encrypted backup or restore one on this device.") }
     var showExportPrompt by remember { mutableStateOf(false) }
@@ -70,9 +92,9 @@ private fun VaultRecoveryScreen(onBack: () -> Unit) {
     var passphrase by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
     var restoreUri by remember { mutableStateOf<Uri?>(null) }
-    var reveal by remember { mutableStateOf(false) }
 
     val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        recoveryActivity?.setSystemPickerPending(false)
         val secret = passphrase
         passphrase = ""
         confirmation = ""
@@ -92,6 +114,7 @@ private fun VaultRecoveryScreen(onBack: () -> Unit) {
     }
 
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        recoveryActivity?.setSystemPickerPending(false)
         if (uri != null) {
             restoreUri = uri
             passphrase = ""
@@ -138,7 +161,7 @@ private fun VaultRecoveryScreen(onBack: () -> Unit) {
                         Text("Restore a recovery backup", color = RecoveryText, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp))
                     }
                     Text("Decrypts and verifies the entire backup before importing anything. Existing Vault items are kept; duplicate IDs are safely reassigned.", color = RecoveryMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
-                    OutlinedButton(onClick = { importPicker.launch(arrayOf("application/octet-stream", "*/*")) }, enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                    OutlinedButton(onClick = { recoveryActivity?.setSystemPickerPending(true); importPicker.launch(arrayOf("application/octet-stream", "*/*")) }, enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
                         Text("Choose backup file")
                     }
                 }
@@ -158,12 +181,12 @@ private fun VaultRecoveryScreen(onBack: () -> Unit) {
                     Text("Use at least 12 characters. A long unique phrase is best. You will need this exact phrase to restore the backup.", fontSize = 12.sp)
                     OutlinedTextField(passphrase, { passphrase = it.take(128) }, singleLine = true, label = { Text("Recovery passphrase") }, visualTransformation = PasswordVisualTransformation())
                     OutlinedTextField(confirmation, { confirmation = it.take(128) }, singleLine = true, label = { Text("Confirm passphrase") }, visualTransformation = PasswordVisualTransformation())
-                    TextButton(onClick = { reveal = !reveal }) { Text(if (reveal) "Hide passphrase fields" else "Passphrase visibility stays hidden") }
                 }
             },
             confirmButton = {
                 TextButton(enabled = passphrase.length >= 12 && passphrase == confirmation && !busy, onClick = {
                     showExportPrompt = false
+                    recoveryActivity?.setSystemPickerPending(true)
                     exportPicker.launch("Luo-Vault-Recovery.lvr")
                 }) { Text("Continue") }
             },
@@ -350,8 +373,16 @@ private fun restoreRecoveryBackup(context: Context, sourceUri: Uri, passphrase: 
                 currentPasswords += RecoveryPassword(id, item.optString("title", "Recovered credential"))
                 usedPasswordIds += id
             }
-            saveRecoveryFiles(vaultPrefs, currentFiles)
-            saveRecoveryPasswords(passwordPrefs, currentPasswords)
+            val previousFiles = vaultPrefs.getString("entries", "[]")
+            val previousPasswords = passwordPrefs.getString("entries", "[]")
+            try {
+                saveRecoveryFiles(vaultPrefs, currentFiles)
+                saveRecoveryPasswords(passwordPrefs, currentPasswords)
+            } catch (error: Throwable) {
+                vaultPrefs.edit().putString("entries", previousFiles).commit()
+                passwordPrefs.edit().putString("entries", previousPasswords).commit()
+                throw error
+            }
         } catch (error: Throwable) {
             created.forEach { it.delete() }
             throw error
