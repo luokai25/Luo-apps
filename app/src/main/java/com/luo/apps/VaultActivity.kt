@@ -309,7 +309,7 @@ private fun importVaultItems(
         uris.forEach { uri ->
             runCatching {
                 runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-                val name = queryName(context, uri)
+                val name = queryName(context, uri).take(512)
                 val id = UUID.randomUUID().toString()
                 val destination = File(vaultDir(context), "$id.lvault")
                 val input = context.contentResolver.openInputStream(uri) ?: error("Selected item is unavailable.")
