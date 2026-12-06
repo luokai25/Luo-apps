@@ -366,14 +366,30 @@ private fun restoreRecoveryBackup(context: Context, sourceUri: Uri, passphrase: 
         require(filesArray.length() + passwordsArray.length() <= 2000) { "Recovery backup has too many records." }
         val expectedPayloads = mutableSetOf("manifest.json")
         for (i in 0 until filesArray.length()) {
-            val id = filesArray.getJSONObject(i).getString("id")
+            val item = filesArray.getJSONObject(i)
+            val id = item.getString("id")
+            val name = item.getString("name")
             require(id.matches(Regex("[A-Za-z0-9-]{1,80}"))) { "Invalid file identifier in manifest." }
+            require(name.isNotBlank() && name.length <= 512) { "Invalid file name in recovery manifest." }
+            require(item.optLong("size", -1L) >= 0L) { "Invalid file size in recovery manifest." }
             require(expectedPayloads.add("payload/files/$id")) { "Duplicate file identifier in manifest." }
         }
         for (i in 0 until passwordsArray.length()) {
-            val id = passwordsArray.getJSONObject(i).getString("id")
+            val item = passwordsArray.getJSONObject(i)
+            val id = item.getString("id")
+            val title = item.getString("title")
             require(id.matches(Regex("[A-Za-z0-9-]{1,80}"))) { "Invalid password identifier in manifest." }
+            require(title.isNotBlank() && title.length <= 80) { "Invalid password title in recovery manifest." }
             require(expectedPayloads.add("payload/passwords/$id")) { "Duplicate password identifier in manifest." }
+            val recordFile = stagedEntries["payload/passwords/$id"] ?: error("Password backup payload is missing.")
+            require(recordFile.length() <= 64L * 1024L) { "Password record payload is too large." }
+            val record = JSONObject(recordFile.readText(Charsets.UTF_8))
+            require(record.getString("id") == id) { "Password record identifier does not match its manifest." }
+            require(record.getString("password").isNotBlank() && record.getString("password").length <= 512) {
+                "Password record is missing a valid password."
+            }
+            require(record.optString("username").length <= 240 && record.optString("website").length <= 240 &&
+                record.optString("notes").length <= 2000) { "Password record contains fields that exceed supported limits." }
         }
         require(stagedEntries.keys == expectedPayloads) { "Recovery archive payload does not match its manifest." }
 
