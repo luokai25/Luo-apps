@@ -1,6 +1,8 @@
 package com.luo.apps
 
 import android.content.Intent
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -30,6 +32,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import androidx.core.content.ContextCompat
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -41,6 +44,7 @@ class SettingsActivity : ComponentActivity() {
     private val executor = Executors.newSingleThreadExecutor()
     private var updateInfo by mutableStateOf<ReleaseInfo?>(null)
     private var status by mutableStateOf("Your Luo Apps collection is up to date.")
+    private var permissionSummary by mutableStateOf("")
     private var checking by mutableStateOf(false)
     private var downloading by mutableStateOf(false)
     private var pendingUpdateAvailable by mutableStateOf(false)
@@ -73,10 +77,12 @@ class SettingsActivity : ComponentActivity() {
                 LuoSettingsScreen(
                     version = BuildConfig.VERSION_NAME,
                     status = status,
+                    permissionSummary = permissionSummary,
                     checking = checking,
                     downloading = downloading,
                     update = updateInfo,
                     onBack = { finish() },
+                    onManagePermissions = ::openPermissionSettings,
                     onCheck = ::checkForUpdates,
                     onUpdate = ::downloadAndInstall,
                     onResumeInstall = ::continueInstall,
@@ -85,11 +91,13 @@ class SettingsActivity : ComponentActivity() {
                 )
             }
         }
+        permissionSummary = buildPermissionSummary()
         checkForUpdates()
     }
 
     override fun onResume() {
         super.onResume()
+        permissionSummary = buildPermissionSummary()
         val prefs = getSharedPreferences("luo_updater", MODE_PRIVATE)
         val pending = prefs.getString("pending_apk", null)
         val expectedVersion = prefs.getString("pending_version", null)
@@ -110,6 +118,36 @@ class SettingsActivity : ComponentActivity() {
             pendingUpdateAvailable = true
             status = "Luo Apps update is downloaded and ready to install."
         }
+    }
+
+    private fun hasPermission(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun buildPermissionSummary(): String {
+        val camera = if (hasPermission(Manifest.permission.CAMERA)) "Camera: Allowed" else "Camera: Off"
+        val microphone = if (hasPermission(Manifest.permission.RECORD_AUDIO)) "Microphone: Allowed" else "Microphone: Off"
+        val photos = if (Build.VERSION.SDK_INT >= 33) {
+            val images = hasPermission(Manifest.permission.READ_MEDIA_IMAGES)
+            val videos = hasPermission(Manifest.permission.READ_MEDIA_VIDEO)
+            val selected = Build.VERSION.SDK_INT >= 34 && hasPermission(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+            when {
+                images && videos -> "Photos & videos: Full"
+                selected -> "Photos & videos: Limited"
+                images -> "Photos: Allowed"
+                videos -> "Videos: Allowed"
+                else -> "Photos & videos: Off"
+            }
+        } else if (hasPermission(Manifest.permission.READ_EXTERNAL_STORAGE)) "Media: Allowed" else "Media: Off"
+        val audio = if (Build.VERSION.SDK_INT >= 33) {
+            if (hasPermission(Manifest.permission.READ_MEDIA_AUDIO)) "Music: Allowed" else "Music: Off"
+        } else if (hasPermission(Manifest.permission.READ_EXTERNAL_STORAGE)) "Music: Allowed" else "Music: Off"
+        return listOf(camera, microphone, photos, audio).distinct().joinToString(" · ")
+    }
+
+    private fun openPermissionSettings() {
+        startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.parse("package:" + packageName)
+        })
     }
 
     private fun checkForUpdates() {
@@ -198,11 +236,13 @@ class SettingsActivity : ComponentActivity() {
 private fun LuoSettingsScreen(
     version: String,
     status: String,
+    permissionSummary: String,
     checking: Boolean,
     downloading: Boolean,
     update: ReleaseInfo?,
     canResumeInstall: Boolean,
     onBack: () -> Unit,
+    onManagePermissions: () -> Unit,
     onCheck: () -> Unit,
     onUpdate: (ReleaseInfo) -> Unit,
     onResumeInstall: () -> Unit,
@@ -228,6 +268,18 @@ private fun LuoSettingsScreen(
             SettingsInfoCard(Icons.Rounded.Apps, "Luo Apps", "Version " + version, "Gallery · Camera · Music · Notes · Settings")
             Spacer(Modifier.height(12.dp))
             SettingsInfoCard(Icons.Rounded.Security, "Your privacy", "Your local media stays on your device", "Luo Apps only reads media after you grant access.")
+            Spacer(Modifier.height(12.dp))
+            SettingsInfoCard(Icons.Rounded.Security, "App permissions", "Review what Luo Apps can access", permissionSummary)
+            OutlinedButton(
+                onClick = onManagePermissions,
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(48.dp),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, Color(0x55FFFFFF))
+            ) {
+                Icon(Icons.Rounded.Security, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Manage Android permissions", color = SettingsSilver)
+            }
             Spacer(Modifier.height(12.dp))
             SettingsInfoCard(Icons.Rounded.SystemUpdateAlt, "Software updates", "Check for the newest signed version", status)
             Spacer(Modifier.height(18.dp))
