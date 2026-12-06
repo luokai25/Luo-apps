@@ -494,9 +494,9 @@ private fun AppDetailSheet(
                             Column(Modifier.padding(20.dp)) {
                                 SettingsRow("Software updates", "Check for the latest Luo Apps release", Icons.Rounded.SystemUpdateAlt, onCheckUpdates)
                                 Divider(color = Line, modifier = Modifier.padding(vertical = 14.dp))
-                                SettingsRow("App collection", "Gallery · Editor · Camera · Music", Icons.Rounded.Apps) {}
+                                SettingsRow("App collection", "Gallery · Editor · Camera · Music", Icons.Rounded.Apps)
                                 Divider(color = Line, modifier = Modifier.padding(vertical = 14.dp))
-                                SettingsRow("Privacy", "Your media stays on your device unless you share it", Icons.Rounded.Security) {}
+                                SettingsRow("Privacy", "Your media stays on your device unless you share it", Icons.Rounded.Security)
                                 if (updateMessage != null) Text(updateMessage, color = Silver, fontSize = 12.sp, modifier = Modifier.padding(top = 18.dp))
                             }
                         }
