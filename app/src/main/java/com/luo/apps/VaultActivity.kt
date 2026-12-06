@@ -1,0 +1,243 @@
+package com.luo.apps
+
+import android.content.Context
+import android.net.Uri
+import android.os.Bundle
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.provider.OpenableColumns
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import java.io.*
+import java.security.KeyStore
+import java.util.UUID
+import javax.crypto.*
+import javax.crypto.spec.GCMParameterSpec
+import org.json.JSONArray
+import org.json.JSONObject
+
+private val VaultBg = Color(0xFF090B10)
+private val VaultText = Color(0xFFE9EDF4)
+private val VaultMuted = Color(0xFFA3ADBA)
+private data class VaultEntry(val id: String, val name: String, val size: Long)
+
+class VaultActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme(background = VaultBg, surface = Color(0xFF171B22), primary = VaultText)) {
+                LuoVaultScreen(onClose = { finish() })
+            }
+        }
+    }
+}
+
+@Composable
+private fun LuoVaultScreen(onClose: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { context.getSharedPreferences("luo_vault_index", Context.MODE_PRIVATE) }
+    var entries by remember { mutableStateOf(loadVaultIndex(prefs)) }
+    var search by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("Files are encrypted on this device.") }
+    var pendingExport by remember { mutableStateOf<VaultEntry?>(null) }
+
+    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            busy = true
+            Thread {
+                val imported = mutableListOf<VaultEntry>()
+                var failed = 0
+                uris.forEach { uri ->
+                    runCatching {
+                        runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                        val name = queryName(context, uri)
+                        val id = UUID.randomUUID().toString()
+                        encryptUri(context, uri, File(vaultDir(context), "$id.lvault"))
+                        VaultEntry(id, name, File(vaultDir(context), "$id.lvault").length())
+                    }.onSuccess { imported += it }.onFailure { failed++ }
+                }
+                val merged = loadVaultIndex(prefs) + imported
+                saveVaultIndex(prefs, merged)
+                ContextCompat.getMainExecutor(context).execute {
+                    entries = merged
+                    busy = false
+                    message = "Encrypted ${imported.size} file(s); ${failed} failed."
+                }
+            }.start()
+        }
+    }
+    val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val entry = pendingExport
+        pendingExport = null
+        if (uri != null && entry != null) {
+            busy = true
+            Thread {
+                val result = runCatching { decryptToUri(context, entry, uri) }
+                ContextCompat.getMainExecutor(context).execute {
+                    busy = false
+                    message = result.fold({ "Decrypted and exported ${entry.name}." }, { "Export failed: ${it.localizedMessage ?: "file error"}" })
+                }
+            }.start()
+        }
+    }
+
+    val visible = entries.filter { it.name.contains(search, true) }
+    LuoGlassBackdrop {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 20.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onClose) { Icon(Icons.Rounded.ArrowBack, "Back", tint = VaultText) }
+                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                    Text("LUO VAULT", color = VaultText, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.4.sp)
+                    Text("Private by design", color = VaultMuted, fontSize = 11.sp)
+                }
+                IconButton(onClick = { importPicker.launch(arrayOf("*/*")) }, enabled = !busy) { Icon(Icons.Rounded.Add, "Encrypt files", tint = VaultText) }
+            }
+            LuoGlassPanel(Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Lock, null, tint = VaultText, modifier = Modifier.size(30.dp))
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text("AES-256-GCM encrypted", color = VaultText, fontWeight = FontWeight.SemiBold)
+                        Text("Stored locally · No cloud upload", color = VaultMuted, fontSize = 11.sp)
+                    }
+                    Text(entries.size.toString(), color = VaultText, fontSize = 22.sp)
+                }
+            }
+            OutlinedTextField(value = search, onValueChange = { search = it }, singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp),
+                placeholder = { Text("Search private files", color = VaultMuted) },
+                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = VaultMuted) })
+            Text("YOUR PRIVATE FILES", color = VaultMuted, fontSize = 10.sp, letterSpacing = 2.sp, modifier = Modifier.padding(vertical = 8.dp))
+            if (visible.isEmpty()) {
+                Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    Icon(Icons.Rounded.Lock, null, tint = VaultMuted, modifier = Modifier.size(48.dp))
+                    Text(if (entries.isEmpty()) "Your vault is ready" else "No matching files", color = VaultText, fontSize = 18.sp)
+                    Text(if (entries.isEmpty()) "Tap + to encrypt photos, videos and documents." else "Try another search.", color = VaultMuted, fontSize = 12.sp)
+                    if (entries.isEmpty()) Button(onClick = { importPicker.launch(arrayOf("*/*")) }, modifier = Modifier.padding(top = 14.dp)) { Text("Encrypt files") }
+                }
+            } else {
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(visible, key = { it.id }) { entry ->
+                        LuoGlassPanel(Modifier.fillMaxWidth()) {
+                            Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.InsertDriveFile, null, tint = VaultText)
+                                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                                    Text(entry.name, color = VaultText, fontSize = 13.sp, maxLines = 1)
+                                    Text(formatVaultSize(entry.size), color = VaultMuted, fontSize = 10.sp)
+                                }
+                                IconButton(onClick = { pendingExport = entry; exportPicker.launch(entry.name) }, enabled = !busy) {
+                                    Icon(Icons.Rounded.SaveAlt, "Decrypt and export", tint = VaultText)
+                                }
+                                IconButton(onClick = {
+                                    val file = File(vaultDir(context), "${entry.id}.lvault")
+                                    if (file.delete() || !file.exists()) {
+                                        entries = entries.filterNot { it.id == entry.id }
+                                        saveVaultIndex(prefs, entries)
+                                        message = "Encrypted file permanently deleted."
+                                    } else message = "Could not delete this file."
+                                }, enabled = !busy) { Icon(Icons.Rounded.Delete, "Delete permanently", tint = Color(0xFFFFA7A7)) }
+                            }
+                        }
+                    }
+                }
+            }
+            Text(message, color = VaultMuted, fontSize = 10.sp, modifier = Modifier.padding(vertical = 10.dp))
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = VaultText)
+        }
+    }
+}
+
+private fun vaultDir(context: Context) = File(context.noBackupFilesDir, "luo-vault").apply { mkdirs() }
+
+private fun vaultKey(): SecretKey {
+    val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+    (store.getKey("luo_vault_aes", null) as? SecretKey)?.let { return it }
+    val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+    generator.init(KeyGenParameterSpec.Builder("luo_vault_aes", KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+        .setKeySize(256).build())
+    return generator.generateKey()
+}
+
+private fun encryptUri(context: Context, uri: Uri, destination: File) {
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.ENCRYPT_MODE, vaultKey())
+    val iv = cipher.iv
+    try {
+        val input = context.contentResolver.openInputStream(uri) ?: error("Selected file is unavailable.")
+        input.use { source ->
+            FileOutputStream(destination).use { raw ->
+                raw.write(iv.size)
+                raw.write(iv)
+                CipherOutputStream(BufferedOutputStream(raw), cipher).use { encrypted -> source.copyTo(encrypted, 64 * 1024) }
+            }
+        }
+    } catch (error: Throwable) {
+        destination.delete()
+        throw error
+    }
+}
+
+private fun decryptToUri(context: Context, entry: VaultEntry, destination: Uri) {
+    val source = File(vaultDir(context), "${entry.id}.lvault")
+    FileInputStream(source).use { raw ->
+        val ivSize = raw.read()
+        require(ivSize in 12..16) { "Encrypted file header is invalid." }
+        val iv = ByteArray(ivSize)
+        var offset = 0
+        while (offset < ivSize) {
+            val count = raw.read(iv, offset, ivSize - offset)
+            require(count > 0) { "Encrypted file is incomplete." }
+            offset += count
+        }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, vaultKey(), GCMParameterSpec(128, iv))
+        val output = context.contentResolver.openOutputStream(destination, "wt") ?: error("Destination is not writable.")
+        output.use { out ->
+            CipherInputStream(BufferedInputStream(raw), cipher).use { decrypted -> decrypted.copyTo(out, 64 * 1024) }
+        }
+    }
+}
+
+private fun queryName(context: Context, uri: Uri): String = runCatching {
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+        if (it.moveToFirst()) it.getString(0) else null
+    }
+}.getOrNull()?.takeIf { it.isNotBlank() } ?: "Private file"
+
+private fun loadVaultIndex(prefs: android.content.SharedPreferences): List<VaultEntry> = runCatching {
+    val array = JSONArray(prefs.getString("entries", "[]"))
+    (0 until array.length()).map { i ->
+        val item = array.getJSONObject(i)
+        VaultEntry(item.getString("id"), item.getString("name"), item.optLong("size"))
+    }
+}.getOrDefault(emptyList())
+
+private fun saveVaultIndex(prefs: android.content.SharedPreferences, entries: List<VaultEntry>) {
+    val array = JSONArray()
+    entries.forEach { array.put(JSONObject().put("id", it.id).put("name", it.name).put("size", it.size)) }
+    prefs.edit().putString("entries", array.toString()).apply()
+}
+
+private fun formatVaultSize(bytes: Long) = when {
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> "${bytes / 1024} KB"
+    else -> String.format("%.1f MB", bytes / (1024f * 1024f))
+}
