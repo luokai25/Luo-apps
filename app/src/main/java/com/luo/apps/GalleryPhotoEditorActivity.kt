@@ -141,7 +141,7 @@ class GalleryPhotoEditorActivity : ComponentActivity() {
         contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
             ?: throw IllegalStateException("Could not read the original image")
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IllegalStateException("Invalid original image")
-        val memoryBudget = (Runtime.getRuntime().maxMemory() / 5L).coerceIn(16L * 1024L * 1024L, 48L * 1024L * 1024L)
+        val memoryBudget = (Runtime.getRuntime().maxMemory() / 8L).coerceIn(12L * 1024L * 1024L, 32L * 1024L * 1024L)
         var sample = 1
         while (true) {
             val width = (bounds.outWidth / sample).coerceAtLeast(1)
@@ -163,11 +163,12 @@ class GalleryPhotoEditorActivity : ComponentActivity() {
         var legacyFile: File? = null
         var rendered: Bitmap? = null
         try {
-            rendered = Bitmap.createBitmap(cropped.width, cropped.height, Bitmap.Config.ARGB_8888)
+            val outputBitmap = Bitmap.createBitmap(cropped.width, cropped.height, Bitmap.Config.ARGB_8888)
+            rendered = outputBitmap
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
                 colorFilter = ColorMatrixColorFilter(AndroidColorMatrix(adjustmentMatrix(state)))
             }
-            Canvas(rendered).drawBitmap(cropped, 0f, 0f, paint)
+            Canvas(outputBitmap).drawBitmap(cropped, 0f, 0f, paint)
             val outputStream = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val values = ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, "Luo-Edited-${System.currentTimeMillis()}.jpg")
@@ -188,11 +189,14 @@ class GalleryPhotoEditorActivity : ComponentActivity() {
                 file.outputStream()
             }
             outputStream.use {
-                if (!rendered.compress(Bitmap.CompressFormat.JPEG, 95, it)) throw IllegalStateException("Image compression failed")
+                if (!outputBitmap.compress(Bitmap.CompressFormat.JPEG, 95, it)) throw IllegalStateException("Image compression failed")
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val uri = outputUri ?: throw IllegalStateException("Missing output image")
-                contentResolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+                val published = contentResolver.update(uri, ContentValues().apply {
+                    put(MediaStore.Images.Media.IS_PENDING, 0)
+                }, null, null)
+                if (published <= 0) throw IllegalStateException("Could not finish saving the edited image")
             }
             return outputUri ?: throw IllegalStateException("Missing output image")
         } catch (failure: Throwable) {
