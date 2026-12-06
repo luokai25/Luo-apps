@@ -693,52 +693,78 @@ private fun listZipEntries(context: android.content.Context, file: DocumentFile)
 }
 
 private fun extractZipSafely(context: android.content.Context, archive: DocumentFile, destination: DocumentFile) {
-    val input = if (archive.uri.scheme == "file") File(archive.uri.path!!).inputStream() else context.contentResolver.openInputStream(archive.uri) ?: error("Cannot read archive")
-    var totalBytes = 0L
-    var entries = 0
-    input.use { source -> ZipInputStream(source).use { zip ->
-        var entry = zip.nextEntry
-        while (entry != null) {
-            entries++
-            require(entries <= 2000) { "Archive contains too many entries" }
-            val raw = entry.name.replace('\\', '/')
-            val parts = raw.split('/').filter { it.isNotBlank() && it != "." }
-            require(!raw.startsWith("/") && parts.none { it == ".." } && !raw.contains(":")) { "Unsafe archive path rejected" }
-            if (parts.isNotEmpty()) {
-                var parent = destination
-                parts.dropLast(1).forEach { segment ->
-                    parent = parent.findFile(segment)?.takeIf { it.isDirectory } ?: parent.createDirectory(segment)
-                        ?: error("Cannot create folder: " + segment)
+    val input = if (archive.uri.scheme == "file") {
+        File(archive.uri.path ?: error("Missing archive path")).inputStream()
+    } else {
+        context.contentResolver.openInputStream(archive.uri) ?: error("Cannot read archive")
+    }
+    val createdItems = mutableListOf<DocumentFile>()
+    try {
+        var totalBytes = 0L
+        var entries = 0
+        input.use { source -> ZipInputStream(source).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null) {
+                entries++
+                require(entries <= 2000) { "Archive contains too many entries" }
+                val raw = entry.name.replace('\\\\', '/')
+                val parts = raw.split('/').filter { it.isNotBlank() && it != "." }
+                require(!raw.startsWith("/") && parts.none { it == ".." || it.contains(":") || it.contains('\\u0000') }) {
+                    "Unsafe archive path rejected"
                 }
-                val name = parts.last()
-                if (entry.isDirectory) {
-                    if (parent.findFile(name) == null) parent.createDirectory(name) ?: error("Cannot create folder")
-                } else {
-                    val target = parent.createFile("application/octet-stream", name) ?: error("Cannot create file: " + name)
-                    try {
-                        val output = context.contentResolver.openOutputStream(target.uri) ?: error("Cannot write file: " + name)
+                if (parts.isNotEmpty()) {
+                    var parent = destination
+                    parts.dropLast(1).forEach { segment ->
+                        val existing = parent.findFile(segment)
+                        parent = if (existing != null) {
+                            require(existing.isDirectory) { "Archive path conflicts with an existing file: $segment" }
+                            existing
+                        } else {
+                            (parent.createDirectory(segment) ?: error("Cannot create folder: $segment"))
+                                .also { createdItems += it }
+                        }
+                    }
+                    val name = parts.last()
+                    val existing = parent.findFile(name)
+                    if (entry.isDirectory) {
+                        if (existing != null) {
+                            require(existing.isDirectory) { "Archive folder conflicts with an existing file: $name" }
+                        } else {
+                            val created = parent.createDirectory(name) ?: error("Cannot create folder: $name")
+                            createdItems += created
+                        }
+                    } else {
+                        require(existing == null) { "A file or folder already exists with this name: $name" }
+                        val target = parent.createFile("application/octet-stream", name)
+                            ?: error("Cannot create file: $name")
+                        createdItems += target
+                        val output = context.contentResolver.openOutputStream(target.uri)
+                            ?: error("Cannot write file: $name")
                         output.use { out ->
                             val buffer = ByteArray(8192)
                             var written = 0L
                             while (true) {
                                 val read = zip.read(buffer)
                                 if (read < 0) break
+                                if (read == 0) continue
                                 written += read
                                 totalBytes += read
-                                require(written <= 100L * 1024 * 1024 && totalBytes <= 500L * 1024 * 1024) { "Archive extraction size limit reached" }
+                                require(written <= 100L * 1024 * 1024 && totalBytes <= 500L * 1024 * 1024) {
+                                    "Archive extraction size limit reached"
+                                }
                                 out.write(buffer, 0, read)
                             }
                         }
-                    } catch (error: Throwable) {
-                        target.delete()
-                        throw error
                     }
                 }
+                zip.closeEntry()
+                entry = zip.nextEntry
             }
-            zip.closeEntry()
-            entry = zip.nextEntry
-        }
-    } }
+        } }
+    } catch (failure: Throwable) {
+        createdItems.asReversed().forEach { created -> runCatching { created.delete() } }
+        throw failure
+    }
 }
 
 private fun resolveCurrentFolder(context: android.content.Context, rootUri: Uri?, currentUri: Uri?): DocumentFile? {
