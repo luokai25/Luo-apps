@@ -64,6 +64,10 @@ class FilesActivity : ComponentActivity() {
 
 private data class LuoFileRow(val file: DocumentFile, val name: String, val folder: Boolean, val size: Long)
 private data class PdfPreviewState(val bitmap: Bitmap, val page: Int, val pageCount: Int)
+private val imageExtensions = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif")
+private val videoExtensions = setOf("mp4", "m4v", "3gp", "3g2", "webm", "mkv", "mov", "avi", "ts", "mts", "m2ts", "ogv")
+private val audioExtensions = setOf("mp3", "m4a", "aac", "wav", "ogg", "flac", "amr", "opus", "aiff", "aif", "mid", "midi", "wma")
+private val textExtensions = setOf("txt", "md", "csv", "tsv", "json", "xml", "html", "htm", "log", "ini", "yaml", "yml", "properties", "rtf", "kt", "java", "js", "ts", "css", "py", "sh", "sql", "gradle", "toml", "conf", "cfg", "srt", "vtt")
 
 private fun formatFileSize(bytes: Long): String {
     if (bytes < 1024L) return bytes.toString() + " B"
@@ -101,6 +105,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     var audioPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
     var audioPlaying by remember { mutableStateOf(false) }
     var audioError by remember { mutableStateOf<String?>(null) }
+    var externalOpenAvailable by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
@@ -185,10 +190,13 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
 
     fun preview(row: LuoFileRow) {
         val extension = row.name.substringAfterLast('.', "").lowercase()
-        val image = extension in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp")
-        val textFile = extension in setOf("txt", "md", "csv", "json", "xml", "html", "htm", "log", "ini", "yaml", "yml", "properties", "rtf", "kt", "java", "js", "css", "py", "sh")
+        val mime = row.file.type.orEmpty().lowercase()
+        val image = extension in imageExtensions || mime.startsWith("image/")
+        val textFile = extension in textExtensions || mime.startsWith("text/")
         val officeFile = extension in setOf("docx", "pptx", "xlsx")
-        val mediaFile = extension in setOf("mp4", "m4v", "3gp", "webm", "mp3", "m4a", "aac", "wav", "ogg", "flac")
+        val videoFile = extension in videoExtensions || mime.startsWith("video/")
+        val audioFile = extension in audioExtensions || mime.startsWith("audio/")
+        externalOpenAvailable = false
         if (image) {
             pdfPreview = null
             previewText = null
@@ -214,7 +222,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                 previewText = withContext(Dispatchers.IO) { readOfficePreview(context, row.file, extension) }
                 previewLoading = false
             }
-        } else if (mediaFile) {
+        } else if (videoFile || audioFile) {
             pdfPreview = null
             previewText = null
             previewLoading = false
@@ -228,7 +236,12 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                 previewText = withContext(Dispatchers.IO) { readTextPreview(context, row.file) }
                 previewLoading = false
             }
-        } else openFile(context, row.file)
+        } else {
+            previewTarget = row.file
+            previewText = "File type: " + (mime.ifBlank { "Unknown" }) + "\nSize: " + formatFileSize(row.size) + "\nLocation: " + (row.file.uri.path ?: row.file.uri.toString()) + "\n\nNo internal viewer is available for this format yet. You can share it or explicitly choose another Android app."
+            previewLoading = false
+            externalOpenAvailable = true
+        }
     }
 
     fun work(action: suspend () -> Unit) {
@@ -339,14 +352,14 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
         }
     }
     previewTarget?.let { target ->
-        val imagePreview = (target.type ?: "").startsWith("image/") || target.name?.substringAfterLast('.', "")?.lowercase() in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp")
+        val imagePreview = (target.type ?: "").startsWith("image/") || target.name?.substringAfterLast('.', "")?.lowercase() in imageExtensions
         AlertDialog(
             onDismissRequest = { audioPlayer?.release(); audioPlayer = null; audioPlaying = false; previewTarget = null; previewText = null; pdfPreview = null },
             title = { Text(target.name ?: "Preview", maxLines = 1) },
             text = {
                 if (imagePreview) {
                     AsyncImage(model = target.uri, contentDescription = target.name, modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp), contentScale = ContentScale.Fit)
-                } else if (target.name?.substringAfterLast('.', "")?.lowercase() in setOf("mp4", "m4v", "3gp", "webm")) {
+                } else if ((target.type ?: "").startsWith("video/") || target.name?.substringAfterLast('.', "")?.lowercase() in videoExtensions) {
                     AndroidView(modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 420.dp), factory = { vc ->
                         VideoView(vc).apply {
                             setMediaController(MediaController(vc).also { it.setAnchorView(this) })
@@ -354,7 +367,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                             setOnPreparedListener { it.isLooping = false; start() }
                         }
                     })
-                } else if (target.name?.substringAfterLast('.', "")?.lowercase() in setOf("mp3", "m4a", "aac", "wav", "ogg", "flac")) {
+                } else if ((target.type ?: "").startsWith("audio/") || target.name?.substringAfterLast('.', "")?.lowercase() in audioExtensions) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Rounded.AudioFile, null, tint = FilesSilver, modifier = Modifier.size(56.dp))
                         Text(target.name ?: "Audio", color = FilesSilver, maxLines = 2)
@@ -395,7 +408,12 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                     Text(previewText ?: "This file could not be previewed.", color = FilesSilver, fontSize = 12.sp, maxLines = 30)
                 }
             },
-            confirmButton = { TextButton(onClick = { audioPlayer?.release(); audioPlayer = null; audioPlaying = false; previewTarget = null; previewText = null; pdfPreview = null }) { Text("Close") } }
+            confirmButton = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (externalOpenAvailable) TextButton(onClick = { launchExternalFile(context, target) }) { Text("Open with another app") }
+                    TextButton(onClick = { audioPlayer?.release(); audioPlayer = null; audioPlaying = false; previewTarget = null; previewText = null; pdfPreview = null; externalOpenAvailable = false }) { Text("Close") }
+                }
+            }
         )
     }
     if (folderDialog) AlertDialog(onDismissRequest = { folderDialog = false }, title = { Text("New folder") }, text = { OutlinedTextField(folderName, { folderName = it }, singleLine = true, label = { Text("Folder name") }) }, confirmButton = {
@@ -528,7 +546,7 @@ private fun readTextPreview(context: android.content.Context, file: DocumentFile
     }.getOrElse { "Preview unavailable: " + (it.localizedMessage ?: "read error") }
 }
 
-private fun openFile(context: android.content.Context, file: DocumentFile) {
+private fun launchExternalFile(context: android.content.Context, file: DocumentFile) {
     runCatching {
         val intent = Intent(Intent.ACTION_VIEW).apply { setDataAndType(file.uri, file.type ?: "*/*"); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         context.startActivity(Intent.createChooser(intent, "Open file"))
@@ -538,9 +556,9 @@ private fun openFile(context: android.content.Context, file: DocumentFile) {
 private fun fileIcon(name: String) = when (name.substringAfterLast('.', "").lowercase()) {
     "pdf" -> Icons.Rounded.PictureAsPdf
     "doc", "docx", "txt", "rtf" -> Icons.Rounded.Description
-    "jpg", "jpeg", "png", "webp", "gif" -> Icons.Rounded.Image
-    "mp3", "wav", "m4a", "flac" -> Icons.Rounded.AudioFile
-    "mp4", "mkv", "mov" -> Icons.Rounded.VideoFile
+    "jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif" -> Icons.Rounded.Image
+    "mp3", "wav", "m4a", "flac", "aac", "ogg", "amr", "opus", "wma" -> Icons.Rounded.AudioFile
+    "mp4", "m4v", "3gp", "3g2", "webm", "mkv", "mov", "avi", "ts", "mts", "m2ts", "ogv" -> Icons.Rounded.VideoFile
     "zip", "rar", "7z" -> Icons.Rounded.FolderZip
     else -> Icons.Rounded.InsertDriveFile
 }
