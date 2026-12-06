@@ -495,13 +495,18 @@ private fun readExact(input: InputStream, size: Int): ByteArray {
     return bytes
 }
 
-private fun loadRecoveryFiles(prefs: android.content.SharedPreferences): List<RecoveryFile> = runCatching {
+private fun loadRecoveryFiles(prefs: android.content.SharedPreferences): List<RecoveryFile> {
     val array = JSONArray(prefs.getString("entries", "[]"))
-    (0 until array.length()).map {
-        val item = array.getJSONObject(it)
-        RecoveryFile(item.getString("id"), item.getString("name"), item.optLong("size"))
+    val seen = mutableSetOf<String>()
+    return (0 until array.length()).map { index ->
+        val item = array.getJSONObject(index)
+        val id = item.getString("id")
+        require(id.matches(Regex("[A-Za-z0-9-]{1,80}")) && seen.add(id)) { "Vault file index contains an invalid or duplicate ID." }
+        val name = item.getString("name")
+        require(name.isNotBlank() && name.length <= 512) { "Vault file index contains an invalid name." }
+        RecoveryFile(id, name, item.optLong("size").coerceAtLeast(0))
     }
-}.getOrDefault(emptyList())
+}
 
 private fun saveRecoveryFiles(prefs: android.content.SharedPreferences, entries: List<RecoveryFile>) {
     val array = JSONArray()
@@ -509,13 +514,18 @@ private fun saveRecoveryFiles(prefs: android.content.SharedPreferences, entries:
     check(prefs.edit().putString("entries", array.toString()).commit()) { "Couldn't save restored Vault index." }
 }
 
-private fun loadRecoveryPasswords(prefs: android.content.SharedPreferences): List<RecoveryPassword> = runCatching {
+private fun loadRecoveryPasswords(prefs: android.content.SharedPreferences): List<RecoveryPassword> {
     val array = JSONArray(prefs.getString("entries", "[]"))
-    (0 until array.length()).map {
-        val item = array.getJSONObject(it)
-        RecoveryPassword(item.getString("id"), item.getString("title"))
+    val seen = mutableSetOf<String>()
+    return (0 until array.length()).map { index ->
+        val item = array.getJSONObject(index)
+        val id = item.getString("id")
+        require(id.matches(Regex("[A-Za-z0-9-]{1,80}")) && seen.add(id)) { "Password index contains an invalid or duplicate ID." }
+        val title = item.getString("title")
+        require(title.isNotBlank() && title.length <= 80) { "Password index contains an invalid title." }
+        RecoveryPassword(id, title)
     }
-}.getOrDefault(emptyList())
+}
 
 private fun saveRecoveryPasswords(prefs: android.content.SharedPreferences, entries: List<RecoveryPassword>) {
     val array = JSONArray()
