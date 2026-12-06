@@ -118,6 +118,14 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
     val latestPlaylists by rememberUpdatedState(playlists)
     val latestFavoritesOnly by rememberUpdatedState(favoritesOnly)
     val latestFavoriteUris by rememberUpdatedState(favoriteUris)
+
+    fun persistPlaybackPosition(positionMs: Int) {
+        val safePosition = positionMs.coerceAtLeast(0)
+        savedPositionMs = safePosition
+        lastPersistedPositionMs = safePosition
+        musicPrefs.edit().putInt("last_position_ms", safePosition).apply()
+    }
+
     DisposableEffect(context) {
         var disposed = false
         val token = SessionToken(context, ComponentName(context, LuoMusicService::class.java))
@@ -190,13 +198,6 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         permissionGranted = hasAudioPermission(context)
-    }
-
-    fun persistPlaybackPosition(positionMs: Int) {
-        val safePosition = positionMs.coerceAtLeast(0)
-        savedPositionMs = safePosition
-        lastPersistedPositionMs = safePosition
-        musicPrefs.edit().putInt("last_position_ms", safePosition).apply()
     }
 
     fun toggleFavorite(track: MusicTrack) {
@@ -476,6 +477,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                         IconButton(onClick = {
                             val enabled = !shuffleEnabled
                             shuffleEnabled = enabled
+                            player?.shuffleModeEnabled = enabled
                             val currentUri = currentTrack?.uri?.toString()
                             val existing = (if (queueCustomized) queueUris else tracks.map { it.uri.toString() })
                                 .filter { uri -> tracks.any { it.uri.toString() == uri } }.distinct()
@@ -492,6 +494,11 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                         }
                         IconButton(onClick = {
                             repeatMode = (repeatMode + 1) % 3
+                            player?.repeatMode = when (repeatMode) {
+                                1 -> Player.REPEAT_MODE_ALL
+                                2 -> Player.REPEAT_MODE_ONE
+                                else -> Player.REPEAT_MODE_OFF
+                            }
                             musicPrefs.edit().putInt("repeat_mode", repeatMode).putBoolean("repeat_track", repeatMode == 2).apply()
                         }) {
                             Icon(if (repeatMode == 2) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
