@@ -215,12 +215,21 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
         val folder = resolveCurrentFolder(context, rootUri, currentUri)
         if (folder != null && uris.isNotEmpty()) scope.launch {
             busy = true
-            val results = withContext(Dispatchers.IO) { uris.map { uri -> importInto(context, uri, folder) } }
-            val count = results.count { it }
-            val failed = results.size - count
-            busy = false; refresh++
-            val message = if (failed == 0) "$count files imported" else "$count imported · $failed couldn't be imported"
-            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            try {
+                val results = withContext(Dispatchers.IO) { uris.map { uri -> importInto(context, uri, folder) } }
+                val count = results.count { it }
+                val failed = results.size - count
+                val message = if (failed == 0) "$count files imported" else "$count imported · $failed couldn't be imported"
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                Toast.makeText(context, "Import cancelled. Completed files were kept.", Toast.LENGTH_LONG).show()
+                throw cancelled
+            } catch (error: Exception) {
+                Toast.makeText(context, error.localizedMessage ?: "Import failed", Toast.LENGTH_LONG).show()
+            } finally {
+                busy = false
+                refresh++
+            }
         }
     }
 
@@ -239,13 +248,21 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
             } else {
                 scope.launch {
                     busy = true
-                    val result = withContext(Dispatchers.IO) {
-                        transferDocuments(context, sources, destination, mode == "MOVE")
+                    try {
+                        val result = withContext(Dispatchers.IO) {
+                            transferDocuments(context, sources, destination, mode == "MOVE")
+                        }
+                        selected = emptySet()
+                        Toast.makeText(context, "${result.first} completed · ${result.second} failed", Toast.LENGTH_LONG).show()
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        Toast.makeText(context, "Transfer cancelled. Completed items were kept; unfinished copies were rolled back where possible.", Toast.LENGTH_LONG).show()
+                        throw cancelled
+                    } catch (error: Exception) {
+                        Toast.makeText(context, error.localizedMessage ?: "Transfer failed", Toast.LENGTH_LONG).show()
+                    } finally {
+                        busy = false
+                        refresh++
                     }
-                    busy = false
-                    selected = emptySet()
-                    refresh++
-                    Toast.makeText(context, "${result.first} completed · ${result.second} failed", Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -885,6 +902,7 @@ private suspend fun transferDocuments(
     var failed = 0
     for (source in sources) {
         currentCoroutineContext().ensureActive()
+        var copied: DocumentFile? = null
         try {
             val sourceId = runCatching { DocumentsContract.getDocumentId(source.uri) }.getOrNull()
             val destinationId = runCatching { DocumentsContract.getTreeDocumentId(destination.uri) }.getOrNull()
@@ -892,16 +910,20 @@ private suspend fun transferDocuments(
                 (destinationId == sourceId || destinationId.startsWith(sourceId.trimEnd('/') + "/"))) {
                 error("A folder cannot be copied or moved into itself or one of its subfolders")
             }
-            val copied = copyDocumentTree(context, source, destination, 0, mutableSetOf())
+            copied = copyDocumentTree(context, source, destination, 0, mutableSetOf())
             currentCoroutineContext().ensureActive()
             if (move && !source.delete()) {
-                runCatching { copied.delete() }
+                runCatching { copied?.delete() }
+                copied = null
                 error("Couldn't remove the original item; the copied destination was rolled back")
             }
             completed++
+            copied = null
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            runCatching { copied?.delete() }
             throw cancelled
         } catch (error: Exception) {
+            runCatching { copied?.delete() }
             failed++
         }
     }
