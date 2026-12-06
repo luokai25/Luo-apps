@@ -15,7 +15,10 @@
 - [ ] Web Platform Tests harness.
 
 ## Phase 2 — CSS and layout
-- [ ] CSS tokenizer and parser.
+- [x] Initial CSS tokenizer crate with source ranges and focused tests (subset; not CSS Syntax Level 3 complete).
+- [ ] Standards-complete CSS tokenization and escape handling.
+- [ ] CSS declaration and stylesheet parser.
+- [ ] Selector parser and matching.
 - [ ] Cascade and computed style.
 - [ ] Block and inline layout, Flexbox, Grid.
 - [ ] Font shaping and text measurement.

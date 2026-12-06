@@ -1,0 +1,294 @@
+//! Experimental CSS tokenizer foundation for Luo Engine.
+//!
+//! This is intentionally a small tokenizer subset, not a complete CSS Syntax
+//! Level 3 implementation. It preserves source text and byte offsets, but does
+//! not yet decode CSS escapes, perform numeric normalization, or implement
+//! parser-level error recovery.
+
+use std::fmt;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Token {
+    pub kind: TokenKind,
+    /// Inclusive UTF-8 byte offset in the original input.
+    pub start: usize,
+    /// Exclusive UTF-8 byte offset in the original input.
+    pub end: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TokenKind {
+    Ident(String),
+    Function(String),
+    AtKeyword(String),
+    Hash(String),
+    String(String),
+    Number(String),
+    Percentage(String),
+    Dimension { number: String, unit: String },
+    Whitespace,
+    Colon,
+    Semicolon,
+    Comma,
+    OpenCurly,
+    CloseCurly,
+    OpenParen,
+    CloseParen,
+    OpenSquare,
+    CloseSquare,
+    Delim(char),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TokenizeError {
+    UnterminatedString { offset: usize },
+    NewlineInString { offset: usize },
+    UnterminatedComment { offset: usize },
+}
+
+impl fmt::Display for TokenizeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnterminatedString { offset } => write!(f, "unterminated string at byte {offset}"),
+            Self::NewlineInString { offset } => write!(f, "newline in string at byte {offset}"),
+            Self::UnterminatedComment { offset } => write!(f, "unterminated comment at byte {offset}"),
+        }
+    }
+}
+
+impl std::error::Error for TokenizeError {}
+
+/// Tokenizes common CSS syntax while retaining exact source byte ranges.
+///
+/// Comments are discarded. Consecutive whitespace is emitted as one token.
+pub fn tokenize(input: &str) -> Result<Vec<Token>, TokenizeError> {
+    let bytes = input.as_bytes();
+    let mut tokens = Vec::new();
+    let mut i = 0;
+
+    while i < bytes.len() {
+        let start = i;
+        let b = bytes[i];
+
+        if b.is_ascii_whitespace() {
+            i += 1;
+            while i < bytes.len() && bytes[i].is_ascii_whitespace() { i += 1; }
+            push(&mut tokens, TokenKind::Whitespace, start, i);
+            continue;
+        }
+
+        if bytes[i..].starts_with(b"/*") {
+            let Some(relative) = input[i + 2..].find("*/") else {
+                return Err(TokenizeError::UnterminatedComment { offset: i });
+            };
+            i = i + 2 + relative + 2;
+            continue;
+        }
+
+        if b == b'\'' || b == b'"' {
+            let quote = b;
+            i += 1;
+            let value_start = i;
+            let mut value = String::new();
+            while i < bytes.len() && bytes[i] != quote {
+                if bytes[i] == b'\n' || bytes[i] == b'\r' || bytes[i] == 0x0c {
+                    return Err(TokenizeError::NewlineInString { offset: i });
+                }
+                if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                    let next = input[i + 1..].chars().next().expect("valid UTF-8 boundary");
+                    value.push(next);
+                    i += 1 + next.len_utf8();
+                } else {
+                    let ch = input[i..].chars().next().expect("valid UTF-8 boundary");
+                    value.push(ch);
+                    i += ch.len_utf8();
+                }
+            }
+            if i >= bytes.len() {
+                let _ = value_start;
+                return Err(TokenizeError::UnterminatedString { offset: start });
+            }
+            i += 1;
+            push(&mut tokens, TokenKind::String(value), start, i);
+            continue;
+        }
+
+        if b == b'@' && would_start_ident(bytes, i + 1) {
+            i += 1;
+            let name = consume_name(input, &mut i);
+            push(&mut tokens, TokenKind::AtKeyword(name), start, i);
+            continue;
+        }
+
+        if b == b'#' && i + 1 < bytes.len() && is_name_byte(bytes[i + 1]) {
+            i += 1;
+            let name = consume_name(input, &mut i);
+            push(&mut tokens, TokenKind::Hash(name), start, i);
+            continue;
+        }
+
+        if would_start_number(bytes, i) {
+            let number = consume_number(input, &mut i);
+            if i < bytes.len() && bytes[i] == b'%' {
+                i += 1;
+                push(&mut tokens, TokenKind::Percentage(number), start, i);
+            } else if would_start_ident(bytes, i) {
+                let unit = consume_name(input, &mut i);
+                push(&mut tokens, TokenKind::Dimension { number, unit }, start, i);
+            } else {
+                push(&mut tokens, TokenKind::Number(number), start, i);
+            }
+            continue;
+        }
+
+        if would_start_ident(bytes, i) {
+            let name = consume_name(input, &mut i);
+            if i < bytes.len() && bytes[i] == b'(' {
+                i += 1;
+                push(&mut tokens, TokenKind::Function(name), start, i);
+            } else {
+                push(&mut tokens, TokenKind::Ident(name), start, i);
+            }
+            continue;
+        }
+
+        let kind = match b {
+            b':' => TokenKind::Colon,
+            b';' => TokenKind::Semicolon,
+            b',' => TokenKind::Comma,
+            b'{' => TokenKind::OpenCurly,
+            b'}' => TokenKind::CloseCurly,
+            b'(' => TokenKind::OpenParen,
+            b')' => TokenKind::CloseParen,
+            b'[' => TokenKind::OpenSquare,
+            b']' => TokenKind::CloseSquare,
+            _ => {
+                let ch = input[i..].chars().next().expect("valid UTF-8 boundary");
+                i += ch.len_utf8();
+                push(&mut tokens, TokenKind::Delim(ch), start, i);
+                continue;
+            }
+        };
+        i += 1;
+        push(&mut tokens, kind, start, i);
+    }
+
+    Ok(tokens)
+}
+
+fn push(tokens: &mut Vec<Token>, kind: TokenKind, start: usize, end: usize) {
+    tokens.push(Token { kind, start, end });
+}
+
+fn is_name_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'\\')
+}
+
+fn would_start_ident(bytes: &[u8], i: usize) -> bool {
+    if i >= bytes.len() { return false; }
+    let b = bytes[i];
+    b.is_ascii_alphabetic() || b == b'_' || b == b'-' || b >= 0x80 || b == b'\\'
+}
+
+fn would_start_number(bytes: &[u8], i: usize) -> bool {
+    if i >= bytes.len() { return false; }
+    match bytes[i] {
+        b'+' | b'-' => i + 1 < bytes.len() && (bytes[i + 1].is_ascii_digit() || (bytes[i + 1] == b'.' && i + 2 < bytes.len() && bytes[i + 2].is_ascii_digit())),
+        b'.' => i + 1 < bytes.len() && bytes[i + 1].is_ascii_digit(),
+        b'0'..=b'9' => true,
+        _ => false,
+    }
+}
+
+fn consume_number(input: &str, i: &mut usize) -> String {
+    let bytes = input.as_bytes();
+    let start = *i;
+    if *i < bytes.len() && matches!(bytes[*i], b'+' | b'-') { *i += 1; }
+    while *i < bytes.len() && bytes[*i].is_ascii_digit() { *i += 1; }
+    if *i + 1 < bytes.len() && bytes[*i] == b'.' && bytes[*i + 1].is_ascii_digit() {
+        *i += 1;
+        while *i < bytes.len() && bytes[*i].is_ascii_digit() { *i += 1; }
+    }
+    if *i < bytes.len() && matches!(bytes[*i], b'e' | b'E') {
+        let mut exp = *i + 1;
+        if exp < bytes.len() && matches!(bytes[exp], b'+' | b'-') { exp += 1; }
+        let digits = exp;
+        while exp < bytes.len() && bytes[exp].is_ascii_digit() { exp += 1; }
+        if exp > digits { *i = exp; }
+    }
+    input[start..*i].to_string()
+}
+
+fn consume_name(input: &str, i: &mut usize) -> String {
+    let bytes = input.as_bytes();
+    let start = *i;
+    while *i < bytes.len() && is_name_byte(bytes[*i]) {
+        if bytes[*i] == b'\\' && *i + 1 < bytes.len() {
+            *i += 1;
+            let ch = input[*i..].chars().next().expect("valid UTF-8 boundary");
+            *i += ch.len_utf8();
+        } else {
+            *i += 1;
+        }
+    }
+    input[start..*i].to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kinds(input: &str) -> Vec<TokenKind> {
+        tokenize(input).unwrap().into_iter().map(|token| token.kind).collect()
+    }
+
+    #[test]
+    fn tokenizes_basic_rule() {
+        assert_eq!(kinds("p { color: red; }"), vec![
+            TokenKind::Ident("p".into()), TokenKind::Whitespace, TokenKind::OpenCurly,
+            TokenKind::Whitespace, TokenKind::Ident("color".into()), TokenKind::Colon,
+            TokenKind::Whitespace, TokenKind::Ident("red".into()), TokenKind::Semicolon,
+            TokenKind::Whitespace, TokenKind::CloseCurly,
+        ]);
+    }
+
+    #[test]
+    fn tokenizes_at_rules_hashes_functions_and_dimensions() {
+        assert_eq!(kinds("@media #hero { width: calc(100% - 2px); }"), vec![
+            TokenKind::AtKeyword("media".into()), TokenKind::Whitespace, TokenKind::Hash("hero".into()),
+            TokenKind::Whitespace, TokenKind::OpenCurly, TokenKind::Whitespace,
+            TokenKind::Ident("width".into()), TokenKind::Colon, TokenKind::Whitespace,
+            TokenKind::Function("calc".into()), TokenKind::Percentage("100".into()),
+            TokenKind::Whitespace, TokenKind::Delim('-'), TokenKind::Whitespace,
+            TokenKind::Dimension { number: "2".into(), unit: "px".into() },
+            TokenKind::CloseParen, TokenKind::Semicolon, TokenKind::Whitespace, TokenKind::CloseCurly,
+        ]);
+    }
+
+    #[test]
+    fn discards_comments_and_preserves_byte_ranges() {
+        let tokens = tokenize("a/*x*/: 1").unwrap();
+        assert_eq!(tokens[0].kind, TokenKind::Ident("a".into()));
+        assert_eq!(&"a/*x*/: 1"[tokens[0].start..tokens[0].end], "a");
+        assert_eq!(tokens[1].kind, TokenKind::Colon);
+    }
+
+    #[test]
+    fn handles_quoted_strings() {
+        assert_eq!(kinds("content: \"Luo\";"), vec![
+            TokenKind::Ident("content".into()), TokenKind::Colon, TokenKind::Whitespace,
+            TokenKind::String("Luo".into()), TokenKind::Semicolon,
+        ]);
+    }
+
+    #[test]
+    fn rejects_unterminated_strings_and_comments() {
+        assert_eq!(tokenize("\"unfinished"), Err(TokenizeError::UnterminatedString { offset: 0 }));
+        assert_eq!(tokenize("/* unfinished"), Err(TokenizeError::UnterminatedComment { offset: 0 }));
+    }
+
+    #[test]
+    fn preserves_non_ascii_identifiers() {
+        assert_eq!(kinds("مرحبا"), vec![TokenKind::Ident("مرحبا".into())]);
+    }
+}

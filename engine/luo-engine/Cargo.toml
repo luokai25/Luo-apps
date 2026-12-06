@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/luo_dom"]
+members = ["crates/luo_dom", "crates/luo_css"]
 
 [workspace.package]
 version = "0.1.0"
