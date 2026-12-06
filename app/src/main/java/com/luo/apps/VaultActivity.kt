@@ -44,6 +44,29 @@ private val VaultMuted = Color(0xFFA3ADBA)
 private data class VaultEntry(val id: String, val name: String, val size: Long)
 
 class VaultActivity : ComponentActivity() {
+    private var systemPickerPending = false
+    private var needsReauthentication = false
+
+    fun setSystemPickerPending(pending: Boolean) {
+        systemPickerPending = pending
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!systemPickerPending && !isChangingConfigurations) needsReauthentication = true
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (needsReauthentication) {
+            needsReauthentication = false
+            if (AppLockPrefs.hasPin(this) || AppLockPrefs.isEnabled(this)) {
+                startActivity(Intent(this, AppLockActivity::class.java).putExtra(AppLockActivity.EXTRA_TARGET, VaultActivity::class.java.simpleName))
+                finish()
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
@@ -71,6 +94,7 @@ private fun LuoVaultScreen(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("luo_vault_index", Context.MODE_PRIVATE) }
+    val vaultActivity = context as? VaultActivity
     var entries by remember { mutableStateOf(loadVaultIndex(prefs)) }
     var search by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -96,9 +120,11 @@ private fun LuoVaultScreen(
     }
 
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        vaultActivity?.setSystemPickerPending(false)
         if (uris.isNotEmpty()) startImport(uris)
     }
     val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        vaultActivity?.setSystemPickerPending(false)
         val entry = pendingExport
         pendingExport = null
         if (uri != null && entry != null) {
@@ -125,7 +151,7 @@ private fun LuoVaultScreen(
                 IconButton(onClick = { context.startActivity(Intent(context, PasswordVaultActivity::class.java)) }, enabled = !busy) {
                     Icon(Icons.Rounded.Key, "Open password vault", tint = VaultText)
                 }
-                IconButton(onClick = { importPicker.launch(arrayOf("*/*")) }, enabled = !busy) { Icon(Icons.Rounded.Add, "Encrypt files", tint = VaultText) }
+                IconButton(onClick = { vaultActivity?.setSystemPickerPending(true); importPicker.launch(arrayOf("*/*")) }, enabled = !busy) { Icon(Icons.Rounded.Add, "Encrypt files", tint = VaultText) }
             }
             LuoGlassPanel(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -158,7 +184,7 @@ private fun LuoVaultScreen(
                     Icon(Icons.Rounded.Lock, null, tint = VaultMuted, modifier = Modifier.size(48.dp))
                     Text(if (entries.isEmpty()) "Your vault is ready" else "No matching files", color = VaultText, fontSize = 18.sp)
                     Text(if (entries.isEmpty()) "Tap + to encrypt photos, videos and documents." else "Try another search.", color = VaultMuted, fontSize = 12.sp)
-                    if (entries.isEmpty()) Button(onClick = { importPicker.launch(arrayOf("*/*")) }, modifier = Modifier.padding(top = 14.dp)) { Text("Encrypt files") }
+                    if (entries.isEmpty()) Button(onClick = { vaultActivity?.setSystemPickerPending(true); importPicker.launch(arrayOf("*/*")) }, modifier = Modifier.padding(top = 14.dp)) { Text("Encrypt files") }
                 }
             } else {
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -202,7 +228,7 @@ private fun LuoVaultScreen(
                                 }, enabled = !busy) {
                                     Icon(Icons.Rounded.Share, "Share decrypted copy", tint = VaultText)
                                 }
-                                IconButton(onClick = { pendingExport = entry; exportPicker.launch(entry.name) }, enabled = !busy) {
+                                IconButton(onClick = { pendingExport = entry; vaultActivity?.setSystemPickerPending(true); exportPicker.launch(entry.name) }, enabled = !busy) {
                                     Icon(Icons.Rounded.SaveAlt, "Decrypt and export", tint = VaultText)
                                 }
                                 IconButton(onClick = {
