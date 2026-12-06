@@ -13,25 +13,28 @@ data class ReleaseInfo(
     val version: String,
     val notes: String,
     val downloadUrl: String,
-    val expectedDigest: String?
+    val expectedDigest: String?,
+    val checksumUrl: String?
 )
 
 object UpdateManager {
     private const val RELEASE_API = "https://api.github.com/repos/luokai25/Luo-apps/releases/latest"
-    private const val CONNECT_TIMEOUT = 12000
-    private const val READ_TIMEOUT = 20000
+    private const val CONNECT_TIMEOUT = 15000
+    private const val READ_TIMEOUT = 120000
 
     fun check(context: Context): ReleaseInfo? {
         val connection = (URL(RELEASE_API).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = CONNECT_TIMEOUT
-            readTimeout = READ_TIMEOUT
+            readTimeout = 30000
             setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("User-Agent", "Luo-Apps-Android")
             setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
         }
         try {
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) return null
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) {
+                error("Update service returned HTTP ${connection.responseCode}")
+            }
             val release = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
             if (release.optBoolean("draft", false) || release.optBoolean("prerelease", false)) return null
             val tag = release.optString("tag_name").removePrefix("v").trim()
@@ -40,74 +43,126 @@ object UpdateManager {
             if (compareVersions(tag, current) <= 0) return null
 
             val assets = release.optJSONArray("assets") ?: return null
+            val apkExpectedName = "Luo-Apps-$tag.apk"
             var apkUrl: String? = null
             var digest: String? = null
+            var checksumUrl: String? = null
+            var fallbackApk: String? = null
+            var fallbackDigest: String? = null
             for (index in 0 until assets.length()) {
                 val asset = assets.optJSONObject(index) ?: continue
                 val name = asset.optString("name")
-                if (name.endsWith(".apk", ignoreCase = true)) {
-                    apkUrl = asset.optString("browser_download_url")
+                val url = asset.optString("browser_download_url")
+                if (name.equals(apkExpectedName, ignoreCase = true)) {
+                    apkUrl = url
                     digest = asset.optString("digest").takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:")
-                    break
+                } else if (name.endsWith(".apk", ignoreCase = true) && fallbackApk == null) {
+                    fallbackApk = url
+                    fallbackDigest = asset.optString("digest").takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:")
+                } else if (name.equals("$apkExpectedName.sha256", ignoreCase = true) ||
+                    name.equals("Luo-Apps-$tag.apk.sha256", ignoreCase = true)) {
+                    checksumUrl = url
                 }
             }
-            if (apkUrl.isNullOrBlank()) return null
-            return ReleaseInfo(tag, release.optString("body"), apkUrl, digest)
+            if (apkUrl == null) {
+                apkUrl = fallbackApk
+                digest = fallbackDigest
+            }
+            if (apkUrl.isNullOrBlank()) error("The latest release does not contain a Luo Apps APK")
+            return ReleaseInfo(tag, release.optString("body"), apkUrl, digest, checksumUrl)
         } finally {
             connection.disconnect()
         }
     }
 
     fun download(context: Context, release: ReleaseInfo): File {
-        val folder = File(context.cacheDir, "updates").apply { mkdirs() }
-        val target = File(folder, "LuoApps-${release.version}.apk")
+        val folder = File(context.cacheDir, "updates").apply {
+            if (!exists() && !mkdirs()) error("Cannot create the update download folder")
+        }
+        val target = File(folder, "Luo-Apps-${release.version}.apk")
+        val temporary = File(folder, "Luo-Apps-${release.version}.apk.part")
+        temporary.delete()
+
         val connection = (URL(release.downloadUrl).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = CONNECT_TIMEOUT
-            readTimeout = 60000
+            readTimeout = READ_TIMEOUT
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", "Luo-Apps-Android")
             setRequestProperty("Accept", "application/octet-stream")
+            setRequestProperty("Cache-Control", "no-cache")
         }
         try {
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) {
-                error("GitHub returned HTTP ${connection.responseCode}")
-            }
-            val temporary = File(folder, "update.tmp")
+            val response = connection.responseCode
+            if (response != HttpURLConnection.HTTP_OK) error("APK server returned HTTP $response")
+            val expectedLength = connection.contentLengthLong
             connection.inputStream.use { input ->
-                temporary.outputStream().use { output -> input.copyTo(output) }
-            }
-            if (!temporary.exists() || temporary.length() < 1024) {
-                temporary.delete()
-                error("The downloaded APK is empty or incomplete")
-            }
-            release.expectedDigest?.let { expected ->
-                val actual = sha256(temporary)
-                if (!actual.equals(expected, ignoreCase = true)) {
-                    temporary.delete()
-                    error("APK integrity verification failed")
+                temporary.outputStream().buffered().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                    }
+                    output.flush()
                 }
             }
-            if (target.exists()) target.delete()
+            if (!temporary.isFile || temporary.length() < 100_000L) {
+                error("The downloaded APK is empty or incomplete")
+            }
+            if (expectedLength > 0 && temporary.length() != expectedLength) {
+                error("The APK download was interrupted. Please retry.")
+            }
+
+            val expectedDigest = release.expectedDigest ?: release.checksumUrl?.let(::downloadChecksum)
+            if (!expectedDigest.isNullOrBlank()) {
+                val actual = sha256(temporary)
+                if (!actual.equals(expectedDigest.trim(), ignoreCase = true)) {
+                    error("APK integrity verification failed. The incomplete download was rejected.")
+                }
+            }
+
+            verifyPackage(context, temporary, release.version)
+            if (target.exists() && !target.delete()) error("Cannot replace the previous update file")
             if (!temporary.renameTo(target)) {
                 temporary.copyTo(target, overwrite = true)
                 temporary.delete()
             }
-            verifyPackage(context, target)
+            if (!target.isFile || target.length() < 100_000L) error("The verified APK could not be saved")
             return target
+        } catch (error: Throwable) {
+            temporary.delete()
+            throw error
         } finally {
             connection.disconnect()
         }
     }
 
-    private fun verifyPackage(context: Context, apk: File) {
-        val info = context.packageManager.getPackageArchiveInfo(apk.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
+    private fun downloadChecksum(url: String): String? {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = CONNECT_TIMEOUT
+            readTimeout = 30000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "Luo-Apps-Android")
+        }
+        return try {
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) return null
+            val text = connection.inputStream.bufferedReader().use { it.readText() }
+            Regex("(?i)\\b[a-f0-9]{64}\\b").find(text)?.value
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun verifyPackage(context: Context, apk: File, expectedVersion: String) {
+        val archiveFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+        val info = context.packageManager.getPackageArchiveInfo(apk.absolutePath, archiveFlags)
             ?: error("The downloaded file is not a valid Android package")
         if (info.packageName != context.packageName) error("This update belongs to a different application")
-        val installed = context.packageManager.getPackageInfo(
-            context.packageName,
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
-        )
+        if (compareVersions(info.versionName.orEmpty(), expectedVersion) < 0) {
+            error("The downloaded APK version does not match the release version")
+        }
+        val installed = context.packageManager.getPackageInfo(context.packageName, archiveFlags)
         val installedSigners: Set<String>
         val newSigners: Set<String>
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -119,15 +174,15 @@ object UpdateManager {
             @Suppress("DEPRECATION")
             newSigners = info.signatures?.map { it.toCharsString() }?.toSet().orEmpty()
         }
-        if (installedSigners.isNotEmpty() && newSigners.isNotEmpty() && installedSigners != newSigners) {
-            error("The update signature does not match this installation")
+        if (installedSigners.isEmpty() || newSigners.isEmpty() || installedSigners != newSigners) {
+            error("The update signing certificate does not match this installation")
         }
     }
 
     private fun sha256(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
-            val buffer = ByteArray(8192)
+            val buffer = ByteArray(64 * 1024)
             while (true) {
                 val read = input.read(buffer)
                 if (read < 0) break
