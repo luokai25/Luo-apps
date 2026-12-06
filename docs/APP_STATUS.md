@@ -97,6 +97,7 @@ All development work stays on the `main` branch. Luo Apps currently contains ten
 - Download/upload rates derived from total device traffic and elapsed sample time.
 - Device diagnostics for battery percentage/temperature, memory use and Android thermal status where exposed.
 - Polling follows the activity lifecycle and pauses while the screen is stopped.
+- System diagnostics are sampled on an IO dispatcher so periodic reads do not block Compose rendering; speed calculations guard unavailable/reset counters and elapsed-time edge cases.
 - Each system-service read is isolated so unavailable diagnostics can degrade gracefully.
 - Battery temperature is not CPU temperature; some devices do not expose detailed thermal readings.
 - The previously reported app-close/crash still needs a real crash trace and device reproduction before its root cause can be confirmed.
@@ -120,3 +121,14 @@ All development work stays on the `main` branch. Luo Apps currently contains ten
 - Every main-branch push triggers a signed release build and GitHub Release publication.
 - A successful CI build proves compilation and packaging only. Physical-device validation remains required for camera hardware, media permission states, playback, storage access, biometric flows, network diagnostics and Android package installation.
 - Never describe a feature as device-tested unless it has actually been exercised on a physical device.
+
+
+## Active quality audit — 2026-12-06
+
+This is an ongoing engineering audit, not a claim that every device-specific behavior has been verified.
+
+- **Fixed in source:** Luo Network diagnostic sampling moved off the UI thread; lifecycle-aware polling remains active only while the screen is started.
+- **Fixed in source:** Luo Files long-running file operations now restore the busy state in a `finally` path and rethrow coroutine cancellation instead of swallowing it.
+- **Build gate:** the signed release workflow must complete successfully for the changes above before they are considered part of a distributable APK.
+- **Device gate:** validate Network open/refresh/background/return and file import/rename/delete/archive flows on Android 12 hardware; no physical-device test is implied by a CI build.
+- **Next audit targets:** media permission edge cases, MediaPlayer lifecycle/audio focus, large-folder responsiveness, updater interruption/recovery, app-lock lifecycle, and compact-screen accessibility.
