@@ -229,7 +229,7 @@ private fun LuoHome(
     }
 
     selected?.let { app ->
-        AppDetailSheet(app = app, onClose = { selected = null }, onLaunch = {
+        AppDetailSheet(app = app, updateMessage = updateMessage, onClose = { selected = null }, onLaunch = {
             selected = null
             onOpen(app)
         }, selectedMedia = selectedMedia, onCheckUpdates = onCheckUpdates)
@@ -270,7 +270,7 @@ private fun AppOrb(app: LuoApp, size: androidx.compose.ui.unit.Dp, onClick: () -
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AppDetailSheet(app: LuoApp, onClose: () -> Unit, onLaunch: () -> Unit, selectedMedia: Uri?, onCheckUpdates: () -> Unit) {
+private fun AppDetailSheet(app: LuoApp, updateMessage: String?, onClose: () -> Unit, onLaunch: () -> Unit, selectedMedia: Uri?, onCheckUpdates: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onClose, containerColor = Color(0xFF171B22), scrimColor = Color(0x99000000), dragHandle = { BottomSheetDefaults.DragHandle(color = Muted) }) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             AppOrb(app, 82.dp) { onLaunch() }
