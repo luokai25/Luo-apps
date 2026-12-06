@@ -71,6 +71,9 @@ jobs:
             echo "LUO_KEY_PASSWORD=$KEY_PASSWORD"
           } >> "$GITHUB_ENV"
 
+      - name: Run release unit tests
+        run: gradle testReleaseUnitTest
+
       - name: Build signed release APK
         run: gradle assembleRelease
 

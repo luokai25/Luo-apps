@@ -266,11 +266,10 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
         val currentUri = controller.currentMediaItem?.mediaId ?: currentTrack?.uri?.toString()
         val available = latestTracks.associateBy { it.uri.toString() }.toMutableMap()
         currentTrack?.let { available[it.uri.toString()] = it }
-        val orderedUris = requestedUris.distinct().toMutableList()
-        if (currentUri != null && currentUri !in orderedUris) orderedUris.add(0, currentUri)
+        val orderedUris = normalizeMusicQueue(requestedUris, available.keys, currentUri)
         val queue = orderedUris.mapNotNull { available[it] }
         if (queue.isEmpty()) return
-        val selectedIndex = queue.indexOfFirst { it.uri.toString() == currentUri }.coerceAtLeast(0)
+        val selectedIndex = musicQueueSelectedIndex(orderedUris, currentUri)
         val mediaItems = queue.map { item ->
             MediaItem.Builder().setMediaId(item.uri.toString()).setUri(item.uri)
                 .setMediaMetadata(MediaMetadata.Builder().setTitle(item.title).setArtist(item.artist).setAlbumTitle(item.album).build()).build()
@@ -286,18 +285,26 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            val persistentAccess = runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                context.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
+            }.getOrDefault(false)
             val name = runCatching {
                 context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
                     if (cursor.moveToFirst()) cursor.getString(0) else null
                 }
             }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Imported audio"
             val imported = MusicTrack(uri, name.substringBeforeLast('.', name), "Imported track", "Device files", 0L)
-            val savedImports = musicPrefs.getStringSet("imported_track_uris", emptySet())?.toMutableSet() ?: mutableSetOf()
-            savedImports += uri.toString()
-            musicPrefs.edit().putStringSet("imported_track_uris", savedImports).apply()
+            if (persistentAccess) {
+                val savedImports = musicPrefs.getStringSet("imported_track_uris", emptySet())?.toMutableSet() ?: mutableSetOf()
+                savedImports += uri.toString()
+                musicPrefs.edit().putStringSet("imported_track_uris", savedImports).apply()
+            }
             if (tracks.none { it.uri == uri }) tracks = listOf(imported) + tracks
             playTrack(imported)
+            if (!persistentAccess) {
+                error = "This provider did not grant lasting access. The track can play now, but may need to be imported again after leaving the app."
+            }
         }
     }
 
@@ -863,11 +870,15 @@ private fun audioPermissionName(): String =
     if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
 
 private fun loadImportedTracks(context: android.content.Context): List<MusicTrack> {
-    val savedUris = context.getSharedPreferences("luo_music", android.content.Context.MODE_PRIVATE)
-        .getStringSet("imported_track_uris", emptySet())?.toList().orEmpty()
-    return savedUris.mapNotNull { raw ->
+    val prefs = context.getSharedPreferences("luo_music", android.content.Context.MODE_PRIVATE)
+    val savedUris = prefs.getStringSet("imported_track_uris", emptySet())?.toSet().orEmpty()
+    val validUris = linkedSetOf<String>()
+    val tracks = savedUris.mapNotNull { raw ->
         runCatching {
             val uri = Uri.parse(raw)
+            require(uri.scheme == "content" || uri.scheme == "file") { "Unsupported imported audio URI." }
+            context.contentResolver.openFileDescriptor(uri, "r")?.use { } 
+                ?: throw IllegalStateException("Imported audio is no longer accessible.")
             val name = context.contentResolver.query(
                 uri,
                 arrayOf(OpenableColumns.DISPLAY_NAME),
@@ -877,9 +888,14 @@ private fun loadImportedTracks(context: android.content.Context): List<MusicTrac
             )?.use { cursor ->
                 if (cursor.moveToFirst()) cursor.getString(0) else null
             } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Imported audio"
+            validUris += raw
             MusicTrack(uri, name.substringBeforeLast('.', name), "Imported track", "Device files", 0L)
         }.getOrNull()
     }
+    if (validUris != savedUris) {
+        prefs.edit().putStringSet("imported_track_uris", validUris).apply()
+    }
+    return tracks
 }
 
 private fun loadAudioTracks(resolver: android.content.ContentResolver): List<MusicTrack> {
