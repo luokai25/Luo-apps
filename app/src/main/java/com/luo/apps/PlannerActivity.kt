@@ -98,6 +98,7 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
     var repeatRule by remember { mutableIntStateOf(0) }
     var refresh by remember { mutableIntStateOf(0) }
     var pendingDelete by remember { mutableStateOf<LuoTask?>(null) }
+    var editingTask by remember { mutableStateOf<LuoTask?>(null) }
 
     LaunchedEffect(refresh) { tasks = withContext(Dispatchers.IO) { store.all() } }
     val today = dayStart(System.currentTimeMillis())
@@ -132,7 +133,7 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
                     Text("LUO PLANNER", color = PlannerSilver, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.4.sp)
                     Text(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date()), color = PlannerMuted, fontSize = 11.sp)
                 }
-                IconButton(onClick = { showCreate = true }) { Icon(Icons.Rounded.Add, "Add task", tint = PlannerSilver) }
+                IconButton(onClick = { editingTask = null; title = ""; detail = ""; due = dayStart(System.currentTimeMillis()) + 9 * 60 * 60 * 1000L; priority = 1; repeatRule = 0; showCreate = true }) { Icon(Icons.Rounded.Add, "Add task", tint = PlannerSilver) }
             }
             LuoGlassPanel(Modifier.fillMaxWidth(), radius = 24.dp) {
                 Column(Modifier.padding(18.dp)) {
@@ -181,7 +182,15 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
                                     refresh++
                                 }
                             }, colors = CheckboxDefaults.colors(checkedColor = PlannerSilver, checkmarkColor = PlannerBg))
-                            Column(Modifier.weight(1f).padding(start = 6.dp)) {
+                            Column(Modifier.weight(1f).padding(start = 6.dp).clickable {
+                                editingTask = task
+                                title = task.title
+                                detail = task.detail
+                                due = task.due
+                                priority = task.priority
+                                repeatRule = task.repeat
+                                showCreate = true
+                            }) {
                                 Text(task.title, color = if (task.done) PlannerMuted else PlannerSilver, fontWeight = FontWeight.Medium)
                                 if (task.detail.isNotBlank()) Text(task.detail, color = PlannerMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp))
                                 val dateLabel = when { task.due < today -> "Overdue · " + SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(task.due)); task.due < tomorrow -> "Today"; else -> SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date(task.due)) }
@@ -210,10 +219,10 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
                 }
             }
         }
-        FloatingActionButton(onClick = { showCreate = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp), containerColor = PlannerSilver, contentColor = PlannerBg) { Icon(Icons.Rounded.Add, "Add task") }
+        FloatingActionButton(onClick = { editingTask = null; title = ""; detail = ""; due = dayStart(System.currentTimeMillis()) + 9 * 60 * 60 * 1000L; priority = 1; repeatRule = 0; showCreate = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp), containerColor = PlannerSilver, contentColor = PlannerBg) { Icon(Icons.Rounded.Add, "Add task") }
     }
 
-    if (showCreate) AlertDialog(onDismissRequest = { showCreate = false }, title = { Text("Create a task") }, text = {
+    if (showCreate) AlertDialog(onDismissRequest = { showCreate = false; editingTask = null }, title = { Text(if (editingTask == null) "Create a task" else "Edit task") }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(title, { title = it }, label = { Text("What needs to get done?") }, singleLine = true)
             OutlinedTextField(detail, { detail = it }, label = { Text("Notes (optional)") }, minLines = 2)
@@ -248,11 +257,15 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
             val clean = title.trim()
             if (clean.isNotEmpty()) scope.launch {
                 val now = System.currentTimeMillis()
-                withContext(Dispatchers.IO) { store.save(LuoTask(UUID.randomUUID().toString(), clean, detail.trim(), due, priority, false, now, repeatRule)) }
-                title = ""; detail = ""; priority = 1; repeatRule = 0; due = dayStart(now) + 9 * 60 * 60 * 1000L; showCreate = false; refresh++
+                val existing = editingTask
+                withContext(Dispatchers.IO) {
+                    store.save(if (existing == null) LuoTask(UUID.randomUUID().toString(), clean, detail.trim(), due, priority, false, now, repeatRule)
+                    else existing.copy(title = clean, detail = detail.trim(), due = due, priority = priority, repeat = repeatRule))
+                }
+                title = ""; detail = ""; priority = 1; repeatRule = 0; due = dayStart(now) + 9 * 60 * 60 * 1000L; editingTask = null; showCreate = false; refresh++
             } else Toast.makeText(context, "Add a task title first", Toast.LENGTH_SHORT).show()
-        }) { Text("Save task") }
-    }, dismissButton = { TextButton(onClick = { showCreate = false }) { Text("Cancel") } })
+        }) { Text(if (editingTask == null) "Save task" else "Save changes") }
+    }, dismissButton = { TextButton(onClick = { showCreate = false; editingTask = null }) { Text("Cancel") } })
 
     pendingDelete?.let { task ->
         AlertDialog(
