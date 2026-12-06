@@ -237,6 +237,7 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - Password manager and Vault activities set FLAG_SECURE and re-authenticate after returning from the background when a Luo password is configured. Password metadata is excluded from Android backup and device transfer; encrypted record files are in no-backup app-private storage.
 - Secure file sharing decrypts to an app-private temporary cache file only after GCM authentication succeeds, shares it with a read-granted FileProvider URI, and schedules local cleanup after 15 minutes. Recipients can still copy or retain the shared content; this is not end-to-end encrypted messaging or a remote wipe.
 - Temporary shared plaintext is cleaned on next Vault start when older than one hour if the scheduled cleanup did not run.
+- Failed private-camera capture retries are tied only to the exact failed capture path; Vault no longer guesses by selecting an unrelated stale cache file.
 - Portable recovery is still not implemented. The Android Keystore key is device-bound; key loss can make the encrypted file and password stores unrecoverable.
 
 
@@ -250,7 +251,9 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - Restored records are re-encrypted under the destination device's Android Keystore key. Existing records are retained; colliding IDs are reassigned, including rewriting the encrypted password-record ID.
 - Temporary plaintext staging files are kept in app-private cache and deleted in a finally path; stale recovery workspaces older than one hour are cleaned when the Recovery screen starts.
 - Recovery screens block screenshots and require re-authentication after background return when a Luo password is configured. System document-picker round trips are explicitly exempted so the result is not lost.
-- **Verification gate:** CI compilation, archive round-trip tests, wrong-passphrase tests, corrupted/truncated archive tests, large-backup stress tests, cross-device restore tests and physical-device validation are still required. Source implementation is not yet a verified recovery workflow.
+- Vault indexes and app-lock preferences are excluded from both cloud backup and Android device transfer. The manual recovery archive is the supported migration path, avoiding orphaned metadata without its device-bound encryption key.
+- **Verification gate:** CI compilation, archive round-trip tests, wrong-passphrase tests, corrupted/truncated archive tests, large-backup stress tests, cross-device restore tests and physical-device validation are still required.
+- Recovery now rejects malformed Vault indexes instead of silently treating them as empty, and requires the staged archive payload set to match the manifest exactly. Source implementation is not yet a verified recovery workflow.
 
 
 ### Luo Vault — private browser
