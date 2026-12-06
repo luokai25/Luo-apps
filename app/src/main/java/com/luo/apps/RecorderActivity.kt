@@ -202,7 +202,7 @@ private fun LuoRecorderScreen(recording: Boolean, elapsed: Long, recordings: Lis
     var renameItem by remember { mutableStateOf<RecordingItem?>(null) }
     var renameText by remember { mutableStateOf("") }
     LaunchedEffect(recording) { while (recording) { delay(250); onTick() } }
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF273243), RecorderBg, Color(0xFF08090C))))) {
+    LuoGlassBackdrop {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 24.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Back", tint = RecorderText) }

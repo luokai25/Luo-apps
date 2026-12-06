@@ -330,7 +330,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
     }
     val currentIndex = tracks.indexOfFirst { it.uri == currentTrack?.uri }
 
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF252D3A), MusicBg, Color(0xFF08090C))))) {
+    LuoGlassBackdrop {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 22.dp), verticalAlignment = Alignment.CenterVertically) {
                 MusicIcon(Icons.Rounded.ArrowBack, "Back", onClose)
