@@ -126,7 +126,18 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
         }
     }
     LaunchedEffect(flash) { capture?.flashMode = flash }
-    LaunchedEffect(zoom) { camera?.cameraControl?.setZoomRatio(zoom) }
+    val zoomState = camera?.cameraInfo?.zoomState?.value
+    val zoomOptions = listOf(0.6f, 1f, 2f, 4f).filter { factor ->
+        zoomState == null || factor in zoomState.minZoomRatio..zoomState.maxZoomRatio
+    }
+    LaunchedEffect(camera) {
+        val limits = camera?.cameraInfo?.zoomState?.value
+        if (limits != null) zoom = zoom.coerceIn(limits.minZoomRatio, limits.maxZoomRatio)
+    }
+    LaunchedEffect(zoom, camera) {
+        val limits = camera?.cameraInfo?.zoomState?.value
+        if (limits != null) camera?.cameraControl?.setZoomRatio(zoom.coerceIn(limits.minZoomRatio, limits.maxZoomRatio))
+    }
     LaunchedEffect(mode, torch) {
         camera?.cameraControl?.enableTorch(mode == "VIDEO" && torch)
     }
@@ -144,10 +155,18 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
             put(MediaStore.Images.Media.DISPLAY_NAME, "Luo-" + System.currentTimeMillis() + ".jpg")
             put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
             put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Luo Apps")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) put(MediaStore.Images.Media.IS_PENDING, 1)
         }
         val output = ImageCapture.OutputFileOptions.Builder(context.contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values).build()
         useCapture.takePicture(output, executor, object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(result: ImageCapture.OutputFileResults) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    result.savedUri?.let { uri ->
+                        context.contentResolver.update(uri, ContentValues().apply {
+                            put(MediaStore.Images.Media.IS_PENDING, 0)
+                        }, null, null)
+                    }
+                }
                 activity.runOnUiThread { busy = false; status = "PHOTO SAVED" }
             }
             override fun onError(exception: ImageCaptureException) {
@@ -263,7 +282,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
             Spacer(Modifier.weight(1f))
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)).background(Color(0xE8090B0F)).padding(horizontal = 22.dp, vertical = 16.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    listOf(.6f, 1f, 2f, 4f).forEach { factor ->
+                    zoomOptions.forEach { factor ->
                         Surface(
                             modifier = Modifier.size(43.dp).clickable { zoom = factor },
                             shape = CircleShape,
