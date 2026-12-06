@@ -20,82 +20,89 @@ Luo Apps should feel like a cohesive, future-facing mobile environment: quick to
 Rust is a valid option for performance-critical components, but replacing Android's UI and platform integration with Rust would add complexity without a clear benefit. Keep Kotlin/Compose for Android screens, lifecycle, permissions, CameraX, MediaStore, notifications and package installation.
 
 Introduce Rust only behind a small, testable Kotlin interface when profiling proves a real bottleneck. Best candidates:
-1. Luo Editor pixel-processing pipeline: filters, curves, color transforms and batch operations.
+1. Luo Gallery Photo Studio pixel-processing pipeline: filters, curves, color transforms and batch operations.
 2. Media analysis helpers: hashing, metadata parsing or thumbnail preprocessing if profiling shows CPU pressure.
 3. Future local indexing/search algorithms where predictable performance and memory safety matter.
 
 Adoption gates:
 - Establish a Kotlin baseline with representative images/media and repeatable benchmarks.
-- Implement one isolated Rust prototype, initially the Editor pixel pipeline.
+- Implement one isolated Rust prototype, initially the Photo Studio pixel pipeline.
 - Compare output correctness, latency, peak memory, APK size, startup impact and battery use.
 - Keep a Kotlin fallback and test parity across supported ABIs.
 - Integrate Rust into release builds only if it produces a measurable net win and does not reduce device coverage or build reliability.
 
 Do not add native binaries merely to claim Rust support. The goal is a faster, safer product—not a more complicated toolchain.
 
-## App quality targets
+## Product-wide quality targets
 
 ### Luo Motion Launcher
-- Icon-only, gesture-first orbit interface that can grow to dozens of apps.
+- Keep the icon-only, gesture-first field discoverable and tappable as the suite grows.
 - Add velocity-based inertial movement, deliberate snap/focus behavior and optional reduced motion.
-- Keep app icons discoverable and tappable on compact screens, landscape phones, tablets and foldables.
-- Preserve accessibility labels and meaningful touch targets without adding visual clutter.
+- Validate touch targets and gesture behavior on compact phones, landscape phones, tablets and foldables.
+- Preserve accessibility labels without adding visual clutter.
 
-### Luo Gallery
+### Luo Gallery + Photo Studio
 - Fast paged media indexing, albums, multi-select, share and safe delete/restore flows.
 - Strong support for Android 13+ granular permissions and Android 14+ selected-media access.
 - Smooth video playback, image detail information and resilient handling of cloud-backed document URIs.
-
-### Gallery Photo Studio
 - Non-destructive edit state, accurate crop geometry after rotation, markup/text and richer color controls.
 - Export presets, quality/size controls and safe memory use for high-resolution photos.
-- Evaluate Rust for pixel processing only after Kotlin benchmarks establish the bottleneck.
 
 ### Luo Camera
 - Capability-aware resolution, aspect ratio, zoom, exposure, focus, flash and stabilization controls.
 - Reliable capture across front/rear cameras and vendor-specific CameraX implementations.
-- Clear capture feedback, fast review and predictable save destinations.
+- Clear capture feedback, fast review, sharing and predictable save destinations.
+- Validate pinch gestures, focus metering, torch rebinding, exposure range and recording finalization on real devices.
 
 ### Luo Music
 - Background playback service, media notification, lock-screen controls, audio focus and headset actions.
 - Persistent favourites, remembered imports, queue, playlists, album art and playback recovery after process recreation.
 - Respect battery restrictions and audio focus changes.
 
-### Luo Settings
+### Luo Notes
+- Rich text formatting and inline checklist controls.
+- Attachments and drawing canvas.
+- Reminders, widgets and calendar integration.
+- Encrypted export/import backup and optional cross-device sync.
+
+### Luo Files
+- Safe copy/move between folders and conflict handling.
+- Broader archive support such as RAR/7z only when a secure, maintained implementation is available.
+- Storage usage analytics, true global recent/favourites, robust paging and local indexing for very large folders.
+- Improve document previews without claiming desktop-app execution on Android.
+
+### Luo Planner (Planner + Calendar)
+- Calendar month/week/day views.
+- Reliable reminders with reboot recovery and Android notification permission handling.
+- Recurring tasks, habits, goals and subtasks.
+- Export/import backup and optional cross-device sync.
+
+### Luo Settings and updater
 - Clear privacy/permission controls, storage overview, diagnostics and accessible preferences.
 - Resumable, integrity-checked updates with clear version information and recovery from installer cancellation.
+- Test biometric and password lock recovery and accessibility paths.
+
+### Luo Recorder
+- Add recording pause/resume, waveform navigation and trim/export workflows.
+- Improve background recording controls and interruption recovery.
+- Validate microphone permission denial, audio focus, headset changes, storage exhaustion and process lifecycle.
+
+### Luo Network
+- Capture reproducible crash traces and verify behavior across Android versions and OEM network stacks.
+- Add optional per-network diagnostics where Android exposes them without requesting unnecessary permissions.
+- Keep sampling lifecycle-aware and avoid implying that battery temperature is CPU temperature.
+- Add historical usage graphs only with clear sampling windows and privacy-conscious local storage.
+
+### Luo AI and shared Luo Translate
+- Expand contextual, on-device actions without presenting Luo AI as a cloud LLM.
+- Integrate Luo Translate into supported text, document, transcription and subtitle workflows instead of adding a separate app.
+- Preserve app-lock checks and explicit consent before accessing or changing user content.
+
+## Deferred scope
+
+- Luo Scanner is deferred until its separate product direction is supplied.
+- Luo Finance is not part of the current development scope.
 
 ## Verification policy
 
 A successful signed APK build proves compilation and packaging only. It does not prove camera hardware behavior, media permissions, playback in the background, installer recovery or layout quality on every device. Keep CI builds mandatory and maintain a real-device matrix before declaring a feature fully validated.
-
-
-## Luo Notes product roadmap
-- [x] Offline-first SQLite storage and autosave
-- [x] Notes and checklists
-- [x] Tags, pinning, archive and trash recovery
-- [x] Editable folders and folder-aware search with backward-compatible migration
-- [x] Export individual notes and checklists as PDF and Word (.docx)
-- [ ] Rich text formatting and inline checklist controls
-- [ ] Attachments and drawing canvas
-- [ ] Reminders, widgets and calendar integration
-- [ ] Encrypted export/import backup and optional cross-device sync
-
-
-## Luo Files product roadmap
-- [x] Permission-scoped folder access through Android's Storage Access Framework
-- [x] Folder navigation, import, search and sorting
-- [x] Multi-select, sharing, rename, delete and ZIP creation
-- [ ] Safe copy/move between folders and conflict handling
-- [ ] ZIP extraction with traversal protection and archive validation
-- [ ] Storage usage analytics, recent files, favourites and robust paging for very large folders
-- [ ] Image/PDF preview, batch operations and optional local indexing
-
-## Luo Planner product roadmap
-- [x] Offline-first task persistence
-- [x] Today, Upcoming, All and Done task views
-- [x] Due dates, notes, priority and completion progress
-- [ ] Calendar month/week/day views
-- [ ] Reliable reminders with reboot recovery and Android notification permission handling
-- [ ] Recurring tasks, habits, goals and subtasks
-- [ ] Export/import backup and optional cross-device sync
