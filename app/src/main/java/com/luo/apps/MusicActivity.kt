@@ -29,6 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -95,6 +96,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
     var playlists by remember { mutableStateOf(loadMusicPlaylists(musicPrefs.getString("playlists_json", null))) }
     var activePlaylist by remember { mutableStateOf<String?>(null) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
+    var showQueueDialog by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
     var savedTrackUri by remember { mutableStateOf(musicPrefs.getString("last_track_uri", null)) }
     var savedPositionMs by remember { mutableIntStateOf(musicPrefs.getInt("last_position_ms", 0).coerceAtLeast(0)) }
@@ -477,6 +479,9 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                             Text(currentTrack?.title ?: "Nothing playing", color = MusicSilver, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                             Text(currentTrack?.artist ?: "Choose a track from your library", color = MusicMuted, fontSize = 10.sp, maxLines = 1)
                         }
+                        IconButton(onClick = { showQueueDialog = true }, enabled = queueTracks.isNotEmpty()) {
+                            Icon(Icons.Rounded.QueueMusic, "Open playback queue", tint = if (queueTracks.isNotEmpty()) MusicSilver else MusicMuted)
+                        }
                         currentTrack?.let { track ->
                             IconButton(onClick = { toggleFavorite(track) }) {
                                 Icon(
@@ -577,6 +582,62 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                 }
             }
             if (error != null) Text(error!!, color = Color(0xFFFFB4AB), fontSize = 11.sp, modifier = Modifier.padding(bottom = 8.dp))
+            if (showQueueDialog) {
+                AlertDialog(
+                    onDismissRequest = { showQueueDialog = false },
+                    title = { Text("Up next · ${queueTracks.size}") },
+                    text = {
+                        if (queueTracks.isEmpty()) {
+                            Text("Your playback queue is empty.")
+                        } else {
+                            LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                itemsIndexed(queueTracks, key = { _, item -> item.uri.toString() }) { index, item ->
+                                    Row(
+                                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                            .background(if (item.uri == currentTrack?.uri) Color(0x332F3A49) else Color.Transparent)
+                                            .clickable { playTrack(item) }.padding(9.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(if (item.uri == currentTrack?.uri) "NOW" else "${index + 1}", color = MusicMuted, fontSize = 9.sp, modifier = Modifier.width(34.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(item.title, color = MusicSilver, fontSize = 12.sp, maxLines = 1)
+                                            Text(item.artist, color = MusicMuted, fontSize = 10.sp, maxLines = 1)
+                                        }
+                                        IconButton(onClick = {
+                                            val updated = queueTracks.toMutableList()
+                                            if (index > 0) {
+                                                java.util.Collections.swap(updated, index, index - 1)
+                                                queueUris = updated.map { it.uri.toString() }
+                                                musicPrefs.edit().putString("queue_uris", musicStringListJson(queueUris)).apply()
+                                            }
+                                        }, enabled = index > 0) {
+                                            Icon(Icons.Rounded.KeyboardArrowUp, "Move up", tint = if (index > 0) MusicSilver else MusicMuted)
+                                        }
+                                        IconButton(onClick = {
+                                            val updated = queueTracks.toMutableList()
+                                            if (index < updated.lastIndex) {
+                                                java.util.Collections.swap(updated, index, index + 1)
+                                                queueUris = updated.map { it.uri.toString() }
+                                                musicPrefs.edit().putString("queue_uris", musicStringListJson(queueUris)).apply()
+                                            }
+                                        }, enabled = index < queueTracks.lastIndex) {
+                                            Icon(Icons.Rounded.KeyboardArrowDown, "Move down", tint = if (index < queueTracks.lastIndex) MusicSilver else MusicMuted)
+                                        }
+                                        IconButton(onClick = {
+                                            val updated = queueTracks.toMutableList().apply { removeAt(index) }
+                                            queueUris = updated.map { it.uri.toString() }
+                                            musicPrefs.edit().putString("queue_uris", musicStringListJson(queueUris)).apply()
+                                        }) {
+                                            Icon(Icons.Rounded.Close, "Remove from queue", tint = MusicMuted)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { showQueueDialog = false }) { Text("Done") } }
+                )
+            }
             if (showCreatePlaylist) {
                 AlertDialog(
                     onDismissRequest = { showCreatePlaylist = false },
