@@ -90,6 +90,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     var audioGranted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) }
     var audioPermissionAsked by remember { mutableStateOf(audioGranted) }
     var torch by remember { mutableStateOf(false) }
+    var hasFlashUnit by remember { mutableStateOf(false) }
     var flash by remember { mutableIntStateOf(ImageCapture.FLASH_MODE_AUTO) }
     var grid by remember { mutableStateOf(true) }
     var proControls by remember { mutableStateOf(false) }
@@ -140,6 +141,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     }
 
     LaunchedEffect(permitted, facing, preview) {
+        hasFlashUnit = false
         val view = preview
         val future = ProcessCameraProvider.getInstance(context)
         if (permitted && view != null) {
@@ -169,6 +171,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         camera = null
                         capture = null
                         videoCapture = null
+                        hasFlashUnit = false
                         if (hasFallbackCamera) {
                             facing = fallbackFacing
                             status = "SWITCHING TO AVAILABLE CAMERA"
@@ -181,6 +184,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                     camera = provider.bindToLifecycle(owner, selector, usePreview, useCapture, useVideo)
                     capture = useCapture
                     videoCapture = useVideo
+                    hasFlashUnit = camera?.cameraInfo?.hasFlashUnit() == true
                     camera?.cameraControl?.enableTorch(mode == "VIDEO" && torch)
                     camera?.cameraControl?.setZoomRatio(zoom)
                     val range = camera?.cameraInfo?.exposureState?.exposureCompensationRange
@@ -419,11 +423,13 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                 CamControl(
                     if (mode == "VIDEO") { if (torch) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff }
                     else when (flash) { ImageCapture.FLASH_MODE_ON -> Icons.Rounded.FlashOn; ImageCapture.FLASH_MODE_OFF -> Icons.Rounded.FlashOff; else -> Icons.Rounded.FlashAuto },
-                    if (mode == "VIDEO") "Video light" else "Flash mode"
-                ) {
-                    if (mode == "VIDEO") torch = !torch
-                    else flash = when (flash) { ImageCapture.FLASH_MODE_AUTO -> ImageCapture.FLASH_MODE_ON; ImageCapture.FLASH_MODE_ON -> ImageCapture.FLASH_MODE_OFF; else -> ImageCapture.FLASH_MODE_AUTO }
-                }
+                    if (mode == "VIDEO") "Video light" else "Flash mode",
+                    onClick = {
+                        if (mode == "VIDEO") torch = !torch
+                        else flash = when (flash) { ImageCapture.FLASH_MODE_AUTO -> ImageCapture.FLASH_MODE_ON; ImageCapture.FLASH_MODE_ON -> ImageCapture.FLASH_MODE_OFF; else -> ImageCapture.FLASH_MODE_AUTO }
+                    },
+                    enabled = hasFlashUnit
+                )
                 if (mode == "PHOTO") {
                     CamControl(Icons.Rounded.Timer, "Capture timer") { timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } }
                     Text(if (timer == 0) "TIMER OFF" else timer.toString() + "s TIMER", color = CamText, fontSize = 10.sp, letterSpacing = 1.sp)
@@ -608,9 +614,9 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
 }
 
 @Composable
-private fun CamControl(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit) {
-    Surface(modifier = Modifier.size(42.dp).clickable(onClick = onClick), shape = CircleShape, color = Color(0x77080A0E),
+private fun CamControl(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit, enabled: Boolean = true) {
+    Surface(modifier = Modifier.size(42.dp).clickable(enabled = enabled, onClick = onClick), shape = CircleShape, color = Color(0x77080A0E),
         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x55FFFFFF))) {
-        Box(contentAlignment = Alignment.Center) { Icon(icon, contentDescription = description, tint = CamText, modifier = Modifier.size(19.dp)) }
+        Box(contentAlignment = Alignment.Center) { Icon(icon, contentDescription = description, tint = if (enabled) CamText else CamMuted.copy(alpha = 0.45f), modifier = Modifier.size(19.dp)) }
     }
 }
