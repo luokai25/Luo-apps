@@ -45,7 +45,8 @@ All work stays on the main branch. Luo Apps is a collection of five dedicated An
 - SQLite schema migration preserves existing notes and assigns legacy notes to the Personal folder
 - Automatic local saving while writing and manual save on leaving the editor
 - Share notes through Android's share sheet
-- Future quality passes: richer formatting, attachments, reminders, widgets, export/backup and optional sync
+- Export individual notes and checklists as paginated PDF or editable Word (.docx) files through Android's document picker
+- Future quality passes: richer formatting, attachments, reminders, widgets, encrypted backup/import and optional sync
 
 ## Luo Settings and updater
 - Dedicated Settings activity with a scrollable small-screen layout and accurate five-app inventory

@@ -218,8 +218,17 @@ private fun writeNotePdf(output: OutputStream, note: LuoNote) {
     var page: PdfDocument.Page? = null
     var canvas: android.graphics.Canvas? = null
     var y = 0f
-    fun newPage() {
+
+    fun finishCurrentPage() {
+        val currentCanvas = canvas ?: return
+        currentCanvas.drawText("Created with Luo Notes · Page $pageNumber", margin, pageHeight - 24f, metaPaint)
         page?.let { document.finishPage(it) }
+        page = null
+        canvas = null
+    }
+
+    fun newPage() {
+        finishCurrentPage()
         pageNumber++
         page = document.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
         canvas = page!!.canvas
@@ -227,32 +236,35 @@ private fun writeNotePdf(output: OutputStream, note: LuoNote) {
         canvas!!.drawText("LUO NOTES", margin, y, metaPaint)
         y += 36f
     }
-    newPage()
-    val wrapped = mutableListOf<Pair<String, Boolean>>()
-    lines.forEachIndexed { index, line ->
-        val paint = if (index == 0) titlePaint else bodyPaint
-        if (line.isEmpty()) {
-            wrapped += "" to (index == 0)
-        } else {
-            var remaining = line
-            while (remaining.isNotEmpty()) {
-                val count = paint.breakText(remaining, true, pageWidth - margin * 2, null).coerceAtLeast(1)
-                wrapped += remaining.substring(0, count) to (index == 0)
-                remaining = remaining.substring(count).trimStart()
+
+    try {
+        newPage()
+        val wrapped = mutableListOf<Pair<String, Boolean>>()
+        lines.forEachIndexed { index, line ->
+            val paint = if (index == 0) titlePaint else bodyPaint
+            if (line.isEmpty()) {
+                wrapped += "" to (index == 0)
+            } else {
+                var remaining = line
+                while (remaining.isNotEmpty()) {
+                    val count = paint.breakText(remaining, true, pageWidth - margin * 2, null).coerceAtLeast(1)
+                    wrapped += remaining.substring(0, count) to (index == 0)
+                    remaining = remaining.substring(count).trimStart()
+                }
             }
         }
+        wrapped.forEach { (line, isTitle) ->
+            val paint = if (isTitle) titlePaint else bodyPaint
+            val lineHeight = if (isTitle) 32f else 19f
+            if (y + lineHeight > pageHeight - margin - 20f) newPage()
+            if (line.isNotEmpty()) canvas!!.drawText(line, margin, y, paint)
+            y += lineHeight
+        }
+        finishCurrentPage()
+        document.writeTo(output)
+    } finally {
+        document.close()
     }
-    wrapped.forEach { (line, isTitle) ->
-        val paint = if (isTitle) titlePaint else bodyPaint
-        val lineHeight = if (isTitle) 32f else 19f
-        if (y + lineHeight > pageHeight - margin) newPage()
-        if (line.isNotEmpty()) canvas!!.drawText(line, margin, y, paint)
-        y += lineHeight
-    }
-    canvas!!.drawText("Created with Luo Notes · Page $pageNumber", margin, pageHeight - 24f, metaPaint)
-    page?.let { document.finishPage(it) }
-    document.writeTo(output)
-    document.close()
 }
 
 private fun xmlEscape(value: String): String = value

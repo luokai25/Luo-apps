@@ -75,6 +75,7 @@ A successful signed APK build proves compilation and packaging only. It does not
 - [x] Notes and checklists
 - [x] Tags, pinning, archive and trash recovery
 - [x] Editable folders and folder-aware search with backward-compatible migration
+- [x] Export individual notes and checklists as PDF and Word (.docx)
 - [ ] Rich text formatting and inline checklist controls
 - [ ] Attachments and drawing canvas
 - [ ] Reminders, widgets and calendar integration
