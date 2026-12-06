@@ -47,6 +47,7 @@ object VaultIntents {
             val lock = Intent(context, AppLockActivity::class.java)
                 .putExtra(AppLockActivity.EXTRA_TARGET, VaultActivity::class.java.simpleName)
                 .putExtras(payload)
+                .addFlags(payload.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
             context.startActivity(lock)
         } else {
             context.startActivity(payload)
