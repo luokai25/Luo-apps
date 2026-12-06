@@ -279,3 +279,10 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - Private Camera captures remain in private cache until both encryption and the Vault index commit succeed; on an index-write failure the encrypted partial import is removed and the private capture is retained for retry.
 - Encrypted-file deletion uses a same-directory tombstone rename, commits the index change, then removes the tombstone. On startup, interrupted tombstones are restored or deleted according to the committed index state.
 - Recovery restore keeps its two metadata indexes rollback-aware and deletes newly encrypted payloads if either index commit fails.
+
+
+### Luo AI ↔ Vault access boundary
+
+- Luo AI now offers an explicit “Open private Vault” action.
+- The user must tap the action; Vault authentication is enforced when a Luo password is configured, even if the global all-app lock switch is off.
+- Luo AI does not silently enumerate, decrypt or read Vault files/passwords. Any future AI-assisted access must be separately selected and confirmed per item.
