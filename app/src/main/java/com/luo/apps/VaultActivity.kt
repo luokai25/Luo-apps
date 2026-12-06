@@ -1,6 +1,7 @@
 package com.luo.apps
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.security.keystore.KeyGenParameterSpec
@@ -125,6 +126,17 @@ private fun LuoVaultScreen(
                         Text("Stored locally · No cloud upload", color = VaultMuted, fontSize = 11.sp)
                     }
                     Text(entries.size.toString(), color = VaultText, fontSize = 22.sp)
+                }
+            }
+            if (!AppLockPrefs.hasPin(context)) {
+                LuoGlassPanel(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(13.dp)) {
+                        Text("Add an access password", color = VaultText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text("Your files are encrypted, but setting a Luo password adds an authentication gate before anyone can open Vault.", color = VaultMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+                        TextButton(onClick = { context.startActivity(Intent(context, SettingsActivity::class.java)) }, modifier = Modifier.align(Alignment.End)) {
+                            Text("Open security settings")
+                        }
+                    }
                 }
             }
             OutlinedTextField(value = search, onValueChange = { search = it }, singleLine = true,
