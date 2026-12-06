@@ -9,6 +9,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -95,7 +97,7 @@ private fun LuoAiScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     val pulse = rememberInfiniteTransition(label = "luoAssistant")
     val breathing by pulse.animateFloat(0.96f, 1.04f, infiniteRepeatable(tween(1900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "breathing")
     LuoGlassBackdrop {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                 LuoGlassIconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Back", tint = Color(0xFFF2F6FC)) }
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
