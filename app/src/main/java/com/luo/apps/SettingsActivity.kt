@@ -1,0 +1,250 @@
+package com.luo.apps
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.SystemUpdateAlt
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import java.io.File
+import java.util.concurrent.Executors
+
+private val SettingsBg = Color(0xFF090B10)
+private val SettingsSilver = Color(0xFFE9EDF4)
+private val SettingsMuted = Color(0xFFA3ADBA)
+
+class SettingsActivity : ComponentActivity() {
+    private val executor = Executors.newSingleThreadExecutor()
+    private var updateInfo by mutableStateOf<ReleaseInfo?>(null)
+    private var status by mutableStateOf("Your Luo Apps collection is up to date.")
+    private var checking by mutableStateOf(false)
+    private var downloading by mutableStateOf(false)
+
+    private val installResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        status = if (result.resultCode == RESULT_OK) "Luo Apps update installed."
+        else "The installer was closed. Your current version is unchanged."
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme(background = SettingsBg, surface = Color(0xFF171B22), primary = SettingsSilver)) {
+                LuoSettingsScreen(
+                    version = BuildConfig.VERSION_NAME,
+                    status = status,
+                    checking = checking,
+                    downloading = downloading,
+                    update = updateInfo,
+                    onBack = { finish() },
+                    onCheck = ::checkForUpdates,
+                    onUpdate = ::downloadAndInstall,
+                    onDismissUpdate = { updateInfo = null }
+                )
+            }
+        }
+        checkForUpdates()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val pending = getSharedPreferences("luo_updater", MODE_PRIVATE).getString("pending_apk", null)
+        if (!pending.isNullOrBlank() && packageManager.canRequestPackageInstalls()) {
+            installPending(File(pending))
+        } else if (!pending.isNullOrBlank()) {
+            status = "Allow Luo Apps to install updates, then return here to continue."
+        }
+    }
+
+    private fun checkForUpdates() {
+        if (checking || downloading) return
+        checking = true
+        executor.execute {
+            val result = runCatching { UpdateManager.check(this) }
+            runOnUiThread {
+                checking = false
+                result.onSuccess {
+                    updateInfo = it
+                    status = if (it == null) "Luo Apps " + BuildConfig.VERSION_NAME + " is the latest version."
+                    else "Luo Apps version " + it.version + " is ready."
+                }.onFailure {
+                    status = "Couldn't check for updates. Check your connection and try again."
+                }
+            }
+        }
+    }
+
+    private fun downloadAndInstall(release: ReleaseInfo) {
+        if (downloading) return
+        downloading = true
+        status = "Downloading Luo Apps " + release.version + "…"
+        executor.execute {
+            val result = runCatching { UpdateManager.download(this, release) }
+            runOnUiThread {
+                downloading = false
+                result.onSuccess { apk ->
+                    getSharedPreferences("luo_updater", MODE_PRIVATE).edit()
+                        .putString("pending_apk", apk.absolutePath).apply()
+                    status = "Luo Apps " + release.version + " downloaded and verified."
+                    continueInstall()
+                }.onFailure { error ->
+                    status = "Update failed: " + (error.localizedMessage ?: "Please try again.")
+                }
+            }
+        }
+    }
+
+    private fun continueInstall() {
+        val path = getSharedPreferences("luo_updater", MODE_PRIVATE).getString("pending_apk", null) ?: return
+        val apk = File(path)
+        if (!apk.exists() || apk.length() < 1024L) {
+            getSharedPreferences("luo_updater", MODE_PRIVATE).edit().remove("pending_apk").apply()
+            status = "The update file is missing or incomplete. Please download it again."
+            return
+        }
+        if (!packageManager.canRequestPackageInstalls()) {
+            status = "Allow installs from Luo Apps. Your downloaded update is saved."
+            startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                data = Uri.parse("package:" + packageName)
+            })
+            return
+        }
+        installPending(apk)
+    }
+
+    private fun installPending(apk: File) {
+        if (!apk.exists()) return
+        val uri = FileProvider.getUriForFile(this, packageName + ".provider", apk)
+        getSharedPreferences("luo_updater", MODE_PRIVATE).edit().remove("pending_apk").apply()
+        val intent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+            data = uri
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            putExtra(Intent.EXTRA_RETURN_RESULT, true)
+        }
+        runCatching { installResult.launch(intent) }.onFailure {
+            status = "Android couldn't open the package installer: " + (it.localizedMessage ?: "Please try again.")
+        }
+    }
+
+    override fun onDestroy() {
+        executor.shutdown()
+        super.onDestroy()
+    }
+}
+
+@Composable
+private fun LuoSettingsScreen(
+    version: String,
+    status: String,
+    checking: Boolean,
+    downloading: Boolean,
+    update: ReleaseInfo?,
+    onBack: () -> Unit,
+    onCheck: () -> Unit,
+    onUpdate: (ReleaseInfo) -> Unit,
+    onDismissUpdate: () -> Unit
+) {
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF242D3A), SettingsBg, Color(0xFF08090C))))) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 26.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(Modifier.size(44.dp), shape = CircleShape, color = Color(0x22FFFFFF), border = BorderStroke(1.dp, Color(0x33FFFFFF)), onClick = onBack) {
+                    Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.ArrowBack, "Back", tint = SettingsSilver) }
+                }
+                Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                    Text("LUO SETTINGS", color = SettingsSilver, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.4.sp)
+                    Text("Collection control center", color = SettingsMuted, fontSize = 11.sp)
+                }
+            }
+            Text("Your Luo.", color = SettingsSilver, fontSize = 30.sp, fontWeight = FontWeight.Light)
+            Text("One home for five dedicated apps.", color = SettingsMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+            Spacer(Modifier.height(24.dp))
+            SettingsInfoCard(Icons.Rounded.Apps, "Luo Apps", "Version " + version, "Gallery · Editor · Camera · Music · Settings")
+            Spacer(Modifier.height(12.dp))
+            SettingsInfoCard(Icons.Rounded.Security, "Your privacy", "Your local media stays on your device", "Luo Apps only reads media after you grant access.")
+            Spacer(Modifier.height(12.dp))
+            SettingsInfoCard(Icons.Rounded.SystemUpdateAlt, "Software updates", "Check for the newest signed version", status)
+            Spacer(Modifier.height(18.dp))
+            Button(
+                onClick = onCheck,
+                enabled = !checking && !downloading,
+                modifier = Modifier.fillMaxWidth().height(54.dp),
+                shape = RoundedCornerShape(18.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = SettingsSilver, contentColor = SettingsBg)
+            ) {
+                if (checking) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                else Icon(Icons.Rounded.SystemUpdateAlt, null)
+                Spacer(Modifier.width(9.dp))
+                Text(if (checking) "Checking…" else "Check for updates", fontWeight = FontWeight.SemiBold)
+            }
+            if (downloading) {
+                LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 18.dp), color = SettingsSilver, trackColor = Color(0x33FFFFFF))
+                Text("Downloading and verifying Luo Apps…", color = SettingsMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+    }
+
+    if (update != null) {
+        AlertDialog(
+            onDismissRequest = { if (!downloading) onDismissUpdate() },
+            containerColor = Color(0xFF1A1F27),
+            title = { Text("Luo Apps", color = SettingsSilver, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Rounded.SystemUpdateAlt, null, tint = SettingsSilver, modifier = Modifier.size(38.dp))
+                    Text("Version " + update.version, color = SettingsSilver, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+                    if (update.notes.isNotBlank()) Text(update.notes.take(700), color = SettingsMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { onUpdate(update) }, enabled = !downloading) {
+                    Text(if (downloading) "Downloading…" else "Update Luo Apps", color = SettingsSilver)
+                }
+            },
+            dismissButton = { TextButton(onClick = onDismissUpdate, enabled = !downloading) { Text("Later", color = SettingsMuted) } }
+        )
+    }
+}
+
+@Composable
+private fun SettingsInfoCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    detail: String
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        color = Color(0xAA171B22),
+        border = BorderStroke(1.dp, Color(0x24FFFFFF))
+    ) {
+        Row(Modifier.padding(17.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = SettingsSilver, modifier = Modifier.size(25.dp))
+            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                Text(title, color = SettingsSilver, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(subtitle, color = SettingsSilver.copy(alpha = 0.82f), fontSize = 12.sp, modifier = Modifier.padding(top = 3.dp))
+                Text(detail, color = SettingsMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
+            }
+        }
+    }
+}
