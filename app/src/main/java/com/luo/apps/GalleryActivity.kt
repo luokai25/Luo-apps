@@ -74,7 +74,20 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
     var filter by remember { mutableStateOf("ALL") }
     var selectedAlbum by remember { mutableStateOf("ALL") }
     var searchText by remember { mutableStateOf("") }
+    var sortOrder by remember { mutableStateOf("NEWEST") }
+    var favoriteUris by remember { mutableStateOf<Set<String>>(emptySet()) }
     var refreshTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        favoriteUris = context.getSharedPreferences("luo_gallery", android.content.Context.MODE_PRIVATE)
+            .getStringSet("favorites", emptySet()).orEmpty().toSet()
+    }
+    fun toggleFavorite(uri: Uri) {
+        val key = uri.toString()
+        val updated = if (key in favoriteUris) favoriteUris - key else favoriteUris + key
+        favoriteUris = updated
+        context.getSharedPreferences("luo_gallery", android.content.Context.MODE_PRIVATE)
+            .edit().putStringSet("favorites", updated.toSet()).apply()
+    }
     var permissionGranted by remember {
         mutableStateOf(hasGalleryPermission(context))
     }
@@ -110,12 +123,23 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
 
     val albums = entries.map { it.album }.filter { it.isNotBlank() }.distinct().sorted()
     val visible = entries.filter { item ->
-        val typeMatches = when (filter) { "PHOTOS" -> !item.video; "VIDEOS" -> item.video; else -> true }
+        val typeMatches = when (filter) {
+            "PHOTOS" -> !item.video
+            "VIDEOS" -> item.video
+            "FAVOURITES" -> item.uri.toString() in favoriteUris
+            else -> true
+        }
         val albumMatches = selectedAlbum == "ALL" || item.album == selectedAlbum
         val searchMatches = searchText.isBlank() || item.name.contains(searchText, ignoreCase = true) || item.album.contains(searchText, ignoreCase = true)
         typeMatches && albumMatches && searchMatches
+    }.let { media ->
+        when (sortOrder) {
+            "OLDEST" -> media.sortedBy { it.date }
+            "NAME" -> media.sortedBy { it.name.lowercase() }
+            else -> media.sortedByDescending { it.date }
+        }
     }
-    val timeline = visible.groupBy { galleryDateLabel(it.date) }
+    val timeline = if (sortOrder == "NAME") mapOf("All media" to visible) else visible.groupBy { galleryDateLabel(it.date) }
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF242D3A), GalleryBg, Color(0xFF08090C))))) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 18.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -133,9 +157,17 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
             Text("MOMENTS", color = GalleryMuted, fontSize = 10.sp, letterSpacing = 2.5.sp)
             Text("Every frame, together.", color = GallerySilver, fontSize = 27.sp, fontWeight = FontWeight.Light, modifier = Modifier.padding(top = 5.dp))
             Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("ALL", "PHOTOS", "VIDEOS").forEach { tab ->
+                listOf("ALL", "PHOTOS", "VIDEOS", "FAVOURITES").forEach { tab ->
                     FilterChip(selected = filter == tab, onClick = { filter = tab }, label = { Text(tab) })
                 }
+            }
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                contentPadding = PaddingValues(bottom = 8.dp)
+            ) {
+                item { FilterChip(selected = sortOrder == "NEWEST", onClick = { sortOrder = "NEWEST" }, label = { Text("Newest") }) }
+                item { FilterChip(selected = sortOrder == "OLDEST", onClick = { sortOrder = "OLDEST" }, label = { Text("Oldest") }) }
+                item { FilterChip(selected = sortOrder == "NAME", onClick = { sortOrder = "NAME" }, label = { Text("Name") }) }
             }
             OutlinedTextField(
                 value = searchText,
@@ -200,6 +232,21 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
                                     ) {
                                         Text(galleryDuration(item.durationMs), color = Color.White, fontSize = 9.sp)
                                         Icon(Icons.Rounded.PlayCircle, null, tint = Color.White, modifier = Modifier.size(19.dp))
+                                    }
+                                }
+                                Surface(
+                                    modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).size(30.dp)
+                                        .clickable { toggleFavorite(item.uri) },
+                                    shape = RoundedCornerShape(50),
+                                    color = Color(0x99090B10)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            if (item.uri.toString() in favoriteUris) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                            contentDescription = if (item.uri.toString() in favoriteUris) "Remove favourite" else "Add favourite",
+                                            tint = if (item.uri.toString() in favoriteUris) Color(0xFFFFD66B) else Color.White,
+                                            modifier = Modifier.size(18.dp)
+                                        )
                                     }
                                 }
                             }
