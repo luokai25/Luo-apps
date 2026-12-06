@@ -1,0 +1,447 @@
+package com.luo.apps
+
+import android.content.Context
+import android.net.Uri
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.*
+import java.security.KeyStore
+import java.util.UUID
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+import javax.crypto.Cipher
+import javax.crypto.CipherInputStream
+import javax.crypto.CipherOutputStream
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
+
+private val RecoveryBg = Color(0xFF090B10)
+private val RecoveryText = Color(0xFFE9EDF4)
+private val RecoveryMuted = Color(0xFFA3ADBA)
+private val RecoveryMagic = "LUOVLT01".toByteArray(Charsets.US_ASCII)
+private const val RecoveryIterations = 250_000
+private const val RecoveryMaxBytes = 512L * 1024L * 1024L
+
+class VaultRecoveryActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        cacheDir.listFiles()?.filter { it.name.startsWith("luo-recovery-") && System.currentTimeMillis() - it.lastModified() > 60 * 60 * 1000L }
+            ?.forEach { runCatching { it.deleteRecursively() } }
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme(background = RecoveryBg, surface = Color(0xFF171B22), primary = RecoveryText)) {
+                VaultRecoveryScreen(onBack = { finish() })
+            }
+        }
+    }
+}
+
+@Composable
+private fun VaultRecoveryScreen(onBack: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("Create a portable encrypted backup or restore one on this device.") }
+    var showExportPrompt by remember { mutableStateOf(false) }
+    var showImportPrompt by remember { mutableStateOf(false) }
+    var passphrase by remember { mutableStateOf("") }
+    var confirmation by remember { mutableStateOf("") }
+    var restoreUri by remember { mutableStateOf<Uri?>(null) }
+    var reveal by remember { mutableStateOf(false) }
+
+    val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val secret = passphrase
+        passphrase = ""
+        confirmation = ""
+        if (uri != null && secret.length >= 12) {
+            busy = true
+            Thread {
+                val result = runCatching { createRecoveryBackup(context, uri, secret) }
+                ContextCompat.getMainExecutor(context).execute {
+                    busy = false
+                    message = result.fold(
+                        { "Encrypted recovery backup created. Keep the passphrase separate from the backup file." },
+                        { "Backup failed: ${it.localizedMessage ?: "storage or encryption error"}" }
+                    )
+                }
+            }.start()
+        }
+    }
+
+    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            restoreUri = uri
+            passphrase = ""
+            showImportPrompt = true
+        }
+    }
+
+    LuoGlassBackdrop {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 20.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Back", tint = RecoveryText) }
+                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                    Text("VAULT RECOVERY", color = RecoveryText, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                    Text("Portable encrypted backup", color = RecoveryMuted, fontSize = 11.sp)
+                }
+                Icon(Icons.Rounded.Shield, null, tint = RecoveryText, modifier = Modifier.size(25.dp))
+            }
+            LuoGlassPanel(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(17.dp)) {
+                    Icon(Icons.Rounded.Security, null, tint = RecoveryText, modifier = Modifier.size(32.dp))
+                    Text("Your recovery key is your responsibility", color = RecoveryText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+                    Text(
+                        "The backup is encrypted with a passphrase you choose. Luo does not store or receive it. If you lose the passphrase, the backup cannot be restored.",
+                        color = RecoveryMuted, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 6.dp)
+                    )
+                }
+            }
+            LuoGlassPanel(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                Column(Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Backup, null, tint = RecoveryText)
+                        Text("Create recovery backup", color = RecoveryText, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp))
+                    }
+                    Text("Packages your encrypted files and password records into one passphrase-protected file that can be restored on another device.", color = RecoveryMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
+                    Button(onClick = { passphrase = ""; confirmation = ""; showExportPrompt = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                        Text("Create encrypted backup")
+                    }
+                }
+            }
+            LuoGlassPanel(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                Column(Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Restore, null, tint = RecoveryText)
+                        Text("Restore a recovery backup", color = RecoveryText, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp))
+                    }
+                    Text("Decrypts and verifies the entire backup before importing anything. Existing Vault items are kept; duplicate IDs are safely reassigned.", color = RecoveryMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
+                    OutlinedButton(onClick = { importPicker.launch(arrayOf("application/octet-stream", "*/*")) }, enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                        Text("Choose backup file")
+                    }
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Text(message, color = RecoveryMuted, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(vertical = 12.dp))
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = RecoveryText)
+        }
+    }
+
+    if (showExportPrompt) {
+        AlertDialog(
+            onDismissRequest = { showExportPrompt = false; passphrase = ""; confirmation = "" },
+            title = { Text("Set recovery passphrase") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Use at least 12 characters. A long unique phrase is best. You will need this exact phrase to restore the backup.", fontSize = 12.sp)
+                    OutlinedTextField(passphrase, { passphrase = it.take(128) }, singleLine = true, label = { Text("Recovery passphrase") }, visualTransformation = PasswordVisualTransformation())
+                    OutlinedTextField(confirmation, { confirmation = it.take(128) }, singleLine = true, label = { Text("Confirm passphrase") }, visualTransformation = PasswordVisualTransformation())
+                    TextButton(onClick = { reveal = !reveal }) { Text(if (reveal) "Hide passphrase fields" else "Passphrase visibility stays hidden") }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = passphrase.length >= 12 && passphrase == confirmation && !busy, onClick = {
+                    showExportPrompt = false
+                    exportPicker.launch("Luo-Vault-Recovery.lvr")
+                }) { Text("Continue") }
+            },
+            dismissButton = { TextButton(onClick = { showExportPrompt = false; passphrase = ""; confirmation = "" }) { Text("Cancel") } }
+        )
+    }
+
+    if (showImportPrompt) {
+        AlertDialog(
+            onDismissRequest = { showImportPrompt = false; passphrase = ""; restoreUri = null },
+            title = { Text("Restore encrypted backup") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Enter the exact recovery passphrase used when this backup was created.", fontSize = 12.sp)
+                    OutlinedTextField(passphrase, { passphrase = it.take(128) }, singleLine = true, label = { Text("Recovery passphrase") }, visualTransformation = PasswordVisualTransformation())
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = passphrase.length >= 12 && restoreUri != null && !busy, onClick = {
+                    val uri = restoreUri ?: return@TextButton
+                    val secret = passphrase
+                    showImportPrompt = false
+                    passphrase = ""
+                    restoreUri = null
+                    busy = true
+                    Thread {
+                        val result = runCatching { restoreRecoveryBackup(context, uri, secret) }
+                        ContextCompat.getMainExecutor(context).execute {
+                            busy = false
+                            message = result.fold(
+                                { "Restored ${it.first} file(s) and ${it.second} password record(s)." },
+                                { "Restore failed. The backup was not imported: ${it.localizedMessage ?: "wrong passphrase or damaged file"}" }
+                            )
+                        }
+                    }.start()
+                }) { Text("Verify and restore") }
+            },
+            dismissButton = { TextButton(onClick = { showImportPrompt = false; passphrase = ""; restoreUri = null }) { Text("Cancel") } }
+        )
+    }
+}
+
+private data class RecoveryFile(val id: String, val name: String, val size: Long)
+private data class RecoveryPassword(val id: String, val title: String)
+
+private fun createRecoveryBackup(context: Context, destination: Uri, passphrase: String) {
+    val vaultPrefs = context.getSharedPreferences("luo_vault_index", Context.MODE_PRIVATE)
+    val passwordPrefs = context.getSharedPreferences("luo_vault_password_index", Context.MODE_PRIVATE)
+    val files = loadRecoveryFiles(vaultPrefs)
+    val passwords = loadRecoveryPasswords(passwordPrefs)
+    val manifest = JSONObject().put("format", 1)
+    val fileArray = JSONArray()
+    files.forEach { fileArray.put(JSONObject().put("id", it.id).put("name", it.name).put("size", it.size)) }
+    val passwordArray = JSONArray()
+    passwords.forEach { passwordArray.put(JSONObject().put("id", it.id).put("title", it.title)) }
+    manifest.put("files", fileArray).put("passwords", passwordArray)
+
+    val salt = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+    val key = recoveryKey(passphrase, salt)
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.ENCRYPT_MODE, key)
+    val iv = cipher.iv
+    val output = context.contentResolver.openOutputStream(destination, "wt") ?: error("Backup destination is not writable.")
+    output.use { raw ->
+        raw.write(RecoveryMagic)
+        raw.write(salt)
+        raw.write(iv.size)
+        raw.write(iv)
+        val encrypted = CipherOutputStream(raw, cipher)
+        ZipOutputStream(BufferedOutputStream(encrypted)).use { zip ->
+            zip.putNextEntry(ZipEntry("manifest.json"))
+            zip.write(manifest.toString().toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+            files.forEach { entry ->
+                val source = File(File(context.noBackupFilesDir, "luo-vault"), "${entry.id}.lvault")
+                require(source.isFile) { "Vault file is missing: ${entry.name}" }
+                zip.putNextEntry(ZipEntry("payload/files/${entry.id}"))
+                copyDeviceDecrypted(context, source, zip)
+                zip.closeEntry()
+            }
+            passwords.forEach { entry ->
+                val source = File(File(context.noBackupFilesDir, "luo-vault/passwords"), "${entry.id}.lvpwd")
+                require(source.isFile) { "Password record is missing: ${entry.title}" }
+                zip.putNextEntry(ZipEntry("payload/passwords/${entry.id}"))
+                copyDeviceDecrypted(context, source, zip)
+                zip.closeEntry()
+            }
+        }
+    }
+}
+
+private fun restoreRecoveryBackup(context: Context, sourceUri: Uri, passphrase: String): Pair<Int, Int> {
+    val staging = File.createTempFile("luo-recovery-", ".dir", context.cacheDir).apply {
+        delete()
+        mkdirs()
+    }
+    val zipFile = File(staging, "recovery.zip")
+    try {
+        val input = context.contentResolver.openInputStream(sourceUri) ?: error("Backup file cannot be opened.")
+        input.use { raw ->
+            val magic = readExact(raw, RecoveryMagic.size)
+            require(magic.contentEquals(RecoveryMagic)) { "This is not a supported Luo Vault recovery file." }
+            val salt = readExact(raw, 16)
+            val ivSize = raw.read()
+            require(ivSize in 12..16) { "Recovery header is damaged." }
+            val iv = readExact(raw, ivSize)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, recoveryKey(passphrase, salt), GCMParameterSpec(128, iv))
+            FileOutputStream(zipFile).use { out ->
+                CipherInputStream(BufferedInputStream(raw), cipher).use { decrypted -> decrypted.copyTo(out, 64 * 1024) }
+            }
+        }
+
+        val stagedEntries = mutableMapOf<String, File>()
+        var totalBytes = 0L
+        ZipInputStream(BufferedInputStream(FileInputStream(zipFile))).use { zip ->
+            var entry = zip.nextEntry
+            var count = 0
+            while (entry != null) {
+                count++
+                require(count <= 2500) { "Recovery archive contains too many entries." }
+                require(!entry.isDirectory) { "Unexpected directory entry in recovery archive." }
+                val name = entry.name
+                require(name == "manifest.json" || name.matches(Regex("payload/(files|passwords)/[A-Za-z0-9-]{1,80}"))) {
+                    "Recovery archive contains an unsafe path."
+                }
+                require(!stagedEntries.containsKey(name)) { "Recovery archive contains duplicate entries." }
+                val stagedFile = File.createTempFile("item-", ".stage", staging)
+                FileOutputStream(stagedFile).use { out ->
+                    val buffer = ByteArray(64 * 1024)
+                    var read: Int
+                    while (zip.read(buffer).also { read = it } >= 0) {
+                        totalBytes += read
+                        require(totalBytes <= RecoveryMaxBytes) { "Recovery backup exceeds the 512 MB safety limit." }
+                        out.write(buffer, 0, read)
+                    }
+                }
+                stagedEntries[name] = stagedFile
+                zip.closeEntry()
+                entry = zip.nextEntry
+            }
+        }
+
+        val manifestFile = stagedEntries["manifest.json"] ?: error("Recovery manifest is missing.")
+        require(manifestFile.length() <= 2L * 1024L * 1024L) { "Recovery manifest is too large." }
+        val manifest = JSONObject(manifestFile.readText(Charsets.UTF_8))
+        require(manifest.optInt("format") == 1) { "Unsupported recovery backup version." }
+        val filesArray = manifest.optJSONArray("files") ?: JSONArray()
+        val passwordsArray = manifest.optJSONArray("passwords") ?: JSONArray()
+        require(filesArray.length() + passwordsArray.length() <= 2000) { "Recovery backup has too many records." }
+
+        val vaultPrefs = context.getSharedPreferences("luo_vault_index", Context.MODE_PRIVATE)
+        val passwordPrefs = context.getSharedPreferences("luo_vault_password_index", Context.MODE_PRIVATE)
+        val currentFiles = loadRecoveryFiles(vaultPrefs).toMutableList()
+        val currentPasswords = loadRecoveryPasswords(passwordPrefs).toMutableList()
+        val usedFileIds = currentFiles.map { it.id }.toMutableSet()
+        val usedPasswordIds = currentPasswords.map { it.id }.toMutableSet()
+        val created = mutableListOf<File>()
+        try {
+            for (i in 0 until filesArray.length()) {
+                val item = filesArray.getJSONObject(i)
+                val oldId = item.getString("id")
+                require(oldId.matches(Regex("[A-Za-z0-9-]{1,80}"))) { "Invalid file identifier." }
+                val staged = stagedEntries["payload/files/$oldId"] ?: error("Backup payload is missing for ${item.optString("name")}.")
+                var id = oldId
+                if (id in usedFileIds) id = UUID.randomUUID().toString()
+                val destination = File(File(context.noBackupFilesDir, "luo-vault").apply { mkdirs() }, "$id.lvault")
+                encryptForDevice(context, staged, destination)
+                created += destination
+                currentFiles += RecoveryFile(id, item.optString("name", "Recovered file"), destination.length())
+                usedFileIds += id
+            }
+            for (i in 0 until passwordsArray.length()) {
+                val item = passwordsArray.getJSONObject(i)
+                val oldId = item.getString("id")
+                require(oldId.matches(Regex("[A-Za-z0-9-]{1,80}"))) { "Invalid password record identifier." }
+                val staged = stagedEntries["payload/passwords/$oldId"] ?: error("Password backup payload is missing.")
+                var id = oldId
+                if (id in usedPasswordIds) id = UUID.randomUUID().toString()
+                val destinationDir = File(context.noBackupFilesDir, "luo-vault/passwords").apply { mkdirs() }
+                val destination = File(destinationDir, "$id.lvpwd")
+                encryptForDevice(context, staged, destination)
+                created += destination
+                currentPasswords += RecoveryPassword(id, item.optString("title", "Recovered credential"))
+                usedPasswordIds += id
+            }
+            saveRecoveryFiles(vaultPrefs, currentFiles)
+            saveRecoveryPasswords(passwordPrefs, currentPasswords)
+        } catch (error: Throwable) {
+            created.forEach { it.delete() }
+            throw error
+        }
+        return (filesArray.length() to passwordsArray.length())
+    } finally {
+        staging.deleteRecursively()
+    }
+}
+
+private fun copyDeviceDecrypted(context: Context, source: File, destination: OutputStream) {
+    FileInputStream(source).use { raw ->
+        val ivSize = raw.read()
+        require(ivSize in 12..16) { "An encrypted Vault record has an invalid header." }
+        val iv = readExact(raw, ivSize)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, deviceVaultKey(), GCMParameterSpec(128, iv))
+        CipherInputStream(BufferedInputStream(raw), cipher).use { decrypted -> decrypted.copyTo(destination, 64 * 1024) }
+    }
+}
+
+private fun encryptForDevice(context: Context, source: File, destination: File) {
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.ENCRYPT_MODE, deviceVaultKey())
+    try {
+        FileInputStream(source).use { input ->
+            FileOutputStream(destination).use { raw ->
+                raw.write(cipher.iv.size)
+                raw.write(cipher.iv)
+                CipherOutputStream(raw, cipher).use { encrypted -> input.copyTo(encrypted, 64 * 1024) }
+            }
+        }
+    } catch (error: Throwable) {
+        destination.delete()
+        throw error
+    }
+}
+
+private fun deviceVaultKey(): SecretKey {
+    val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+    (store.getKey("luo_vault_aes", null) as? SecretKey)?.let { return it }
+    val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+    generator.init(android.security.keystore.KeyGenParameterSpec.Builder(
+        "luo_vault_aes", KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+    ).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build())
+    return generator.generateKey()
+}
+
+private fun recoveryKey(passphrase: String, salt: ByteArray): SecretKey {
+    val spec = PBEKeySpec(passphrase.toCharArray(), salt, RecoveryIterations, 256)
+    val bytes = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+    spec.clearPassword()
+    return SecretKeySpec(bytes, "AES")
+}
+
+private fun readExact(input: InputStream, size: Int): ByteArray {
+    val bytes = ByteArray(size)
+    var offset = 0
+    while (offset < size) {
+        val count = input.read(bytes, offset, size - offset)
+        require(count > 0) { "Recovery file is incomplete." }
+        offset += count
+    }
+    return bytes
+}
+
+private fun loadRecoveryFiles(prefs: android.content.SharedPreferences): List<RecoveryFile> = runCatching {
+    val array = JSONArray(prefs.getString("entries", "[]"))
+    (0 until array.length()).map {
+        val item = array.getJSONObject(it)
+        RecoveryFile(item.getString("id"), item.getString("name"), item.optLong("size"))
+    }
+}.getOrDefault(emptyList())
+
+private fun saveRecoveryFiles(prefs: android.content.SharedPreferences, entries: List<RecoveryFile>) {
+    val array = JSONArray()
+    entries.forEach { array.put(JSONObject().put("id", it.id).put("name", it.name).put("size", it.size)) }
+    check(prefs.edit().putString("entries", array.toString()).commit()) { "Couldn't save restored Vault index." }
+}
+
+private fun loadRecoveryPasswords(prefs: android.content.SharedPreferences): List<RecoveryPassword> = runCatching {
+    val array = JSONArray(prefs.getString("entries", "[]"))
+    (0 until array.length()).map {
+        val item = array.getJSONObject(it)
+        RecoveryPassword(item.getString("id"), item.getString("title"))
+    }
+}.getOrDefault(emptyList())
+
+private fun saveRecoveryPasswords(prefs: android.content.SharedPreferences, entries: List<RecoveryPassword>) {
+    val array = JSONArray()
+    entries.forEach { array.put(JSONObject().put("id", it.id).put("title", it.title)) }
+    check(prefs.edit().putString("entries", array.toString()).commit()) { "Couldn't save restored password index." }
+}
