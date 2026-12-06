@@ -51,9 +51,9 @@ Add these four values under **GitHub repository → Settings → Secrets and var
 On Windows PowerShell, copy the Base64 value without printing it to the terminal:
 
 ```powershell
-[Convert]::ToBase64String([IO.File]::ReadAllBytes(".\\luo-release.jks")) | Set-Clipboard
+[Convert]::ToBase64String([IO.File]::ReadAllBytes(".\luo-release.jks")) | Set-Clipboard
 ```
 
 Paste that clipboard value directly into the `LUO_KEYSTORE_BASE64` secret. Do not commit or share the keystore or its passwords. Back up the keystore offline: losing it prevents signing compatible updates for this app ID.
 
-**Important:** the automatic release workflow intentionally fails rather than publishing an unsigned or inconsistently signed APK until all four secrets exist. The existing debug APK is for testing only and is not a substitute for the permanent release signing key.
+**Important:** the automatic release workflow intentionally fails rather than publishing an unsigned or inconsistently signed APK until all four secrets exist. The existing debug APK is for testing only and is not a substitute for the permanent release signing key. Because earlier debug builds use a different signing certificate, uninstall any previously installed debug build before installing the first signed GitHub Release. After that first signed install, future releases will update in place.
