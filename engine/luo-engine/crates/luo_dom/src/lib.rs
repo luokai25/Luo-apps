@@ -3,6 +3,10 @@
 //! This is a deliberately limited fragment parser, not an HTML5 parser.
 //! It must not be used to render untrusted production web content.
 
+pub mod tokenizer;
+
+pub use tokenizer::{tokenize, Token, TokenizeError};
+
 use std::fmt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -162,22 +166,13 @@ fn append_child(parent: &mut Node, child: Node) {
 }
 
 fn parse_start_tag(input: &str) -> Result<(String, Vec<(String, String)>), ParseError> {
-    let mut chars = input.char_indices().peekable();
-    let mut tag_end = 0;
-    while let Some((index, ch)) = chars.peek().copied() {
-        if ch.is_whitespace() {
-            break;
-        }
-        tag_end = index + ch.len_utf8();
-        chars.next();
-    }
-    let tag = input[..tag_end].to_ascii_lowercase();
+    let mut parts = input.splitn(2, char::is_whitespace);
+    let tag = parts.next().unwrap_or("").to_ascii_lowercase();
     if tag.is_empty() || !tag.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-') {
         return Err(ParseError::MalformedTag);
     }
-
     let mut attributes = Vec::new();
-    let mut rest = input[tag_end..].trim();
+    let mut rest = parts.next().unwrap_or("").trim();
     while !rest.is_empty() {
         let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
         let token = &rest[..end];

@@ -1,0 +1,307 @@
+//! A small, explicit HTML-like tokenizer foundation.
+//!
+//! This is not the HTML Living Standard tokenizer. It deliberately omits
+//! character-reference decoding, raw-text states, script-data states,
+//! foreign-content states, and several error-recovery rules.
+
+use std::fmt;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Token {
+    Doctype(String),
+    StartTag {
+        name: String,
+        attributes: Vec<(String, String)>,
+        self_closing: bool,
+    },
+    EndTag { name: String },
+    Comment(String),
+    Text(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TokenizeError {
+    UnterminatedComment,
+    UnterminatedTag,
+    MalformedTag,
+}
+
+impl fmt::Display for TokenizeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnterminatedComment => write!(f, "unterminated comment"),
+            Self::UnterminatedTag => write!(f, "unterminated tag"),
+            Self::MalformedTag => write!(f, "malformed tag"),
+        }
+    }
+}
+
+impl std::error::Error for TokenizeError {}
+
+/// Tokenizes a deliberately limited HTML-like input into structural tokens.
+///
+/// Text is preserved as UTF-8. Attribute values are not entity-decoded.
+/// Malformed constructs return an error rather than attempting full HTML
+/// parser error recovery.
+pub fn tokenize(input: &str) -> Result<Vec<Token>, TokenizeError> {
+    let bytes = input.as_bytes();
+    let mut tokens = Vec::new();
+    let mut cursor = 0;
+
+    while cursor < bytes.len() {
+        let rest = &bytes[cursor..];
+
+        if rest.starts_with(b"<!--") {
+            let comment_start = cursor + 4;
+            let relative_end = input[comment_start..]
+                .find("-->")
+                .ok_or(TokenizeError::UnterminatedComment)?;
+            let comment_end = comment_start + relative_end;
+            tokens.push(Token::Comment(input[comment_start..comment_end].to_string()));
+            cursor = comment_end + 3;
+            continue;
+        }
+
+        if starts_with_ignore_ascii_case(rest, b"<!doctype") {
+            let end = find_tag_end(bytes, cursor + 2)?;
+            tokens.push(Token::Doctype(input[cursor + 2..end].trim().to_string()));
+            cursor = end + 1;
+            continue;
+        }
+
+        if rest.starts_with(b"</") {
+            let end = find_tag_end(bytes, cursor + 2)?;
+            let raw_name = input[cursor + 2..end].trim();
+            let name = raw_name
+                .split_whitespace()
+                .next()
+                .filter(|value| !value.is_empty())
+                .ok_or(TokenizeError::MalformedTag)?
+                .to_ascii_lowercase();
+            if !valid_name(&name) {
+                return Err(TokenizeError::MalformedTag);
+            }
+            tokens.push(Token::EndTag { name });
+            cursor = end + 1;
+            continue;
+        }
+
+        if rest.first() == Some(&b'<')
+            && rest.get(1).is_some_and(u8::is_ascii_alphabetic)
+        {
+            let end = find_tag_end(bytes, cursor + 1)?;
+            let (name, attributes, self_closing) =
+                parse_start_tag(&input[cursor + 1..end])?;
+            tokens.push(Token::StartTag {
+                name,
+                attributes,
+                self_closing,
+            });
+            cursor = end + 1;
+            continue;
+        }
+
+        if rest.first() == Some(&b'<') {
+            tokens.push(Token::Text("<".to_string()));
+            cursor += 1;
+            continue;
+        }
+
+        let next = rest.iter().position(|byte| *byte == b'<').unwrap_or(rest.len());
+        tokens.push(Token::Text(input[cursor..cursor + next].to_string()));
+        cursor += next;
+    }
+
+    Ok(tokens)
+}
+
+fn starts_with_ignore_ascii_case(value: &[u8], prefix: &[u8]) -> bool {
+    value.len() >= prefix.len() && value[..prefix.len()].eq_ignore_ascii_case(prefix)
+}
+
+fn find_tag_end(bytes: &[u8], mut cursor: usize) -> Result<usize, TokenizeError> {
+    let mut quote = None;
+    while cursor < bytes.len() {
+        let byte = bytes[cursor];
+        match (quote, byte) {
+            (Some(active), current) if active == current => quote = None,
+            (None, b'\'') | (None, b'"') => quote = Some(byte),
+            (None, b'>') => return Ok(cursor),
+            _ => {}
+        }
+        cursor += 1;
+    }
+    Err(TokenizeError::UnterminatedTag)
+}
+
+fn parse_start_tag(raw: &str) -> Result<(String, Vec<(String, String)>, bool), TokenizeError> {
+    let bytes = raw.as_bytes();
+    let mut cursor = 0;
+
+    skip_spaces(bytes, &mut cursor);
+    let name_start = cursor;
+    while cursor < bytes.len()
+        && !bytes[cursor].is_ascii_whitespace()
+        
+    {
+        cursor += 1;
+    }
+    let name = raw[name_start..cursor].to_ascii_lowercase();
+    if !valid_name(&name) {
+        return Err(TokenizeError::MalformedTag);
+    }
+
+    let mut attributes = Vec::new();
+    let mut self_closing = false;
+
+    while cursor < bytes.len() {
+        skip_spaces(bytes, &mut cursor);
+        if cursor >= bytes.len() {
+            break;
+        }
+        if bytes[cursor] == b'/' {
+            self_closing = true;
+            cursor += 1;
+            skip_spaces(bytes, &mut cursor);
+            if cursor != bytes.len() {
+                return Err(TokenizeError::MalformedTag);
+            }
+            break;
+        }
+
+        let attr_start = cursor;
+        while cursor < bytes.len()
+            && !bytes[cursor].is_ascii_whitespace()
+            && !matches!(bytes[cursor], b'=' | b'/')
+        {
+            cursor += 1;
+        }
+        if attr_start == cursor {
+            return Err(TokenizeError::MalformedTag);
+        }
+        let attr_name = raw[attr_start..cursor].to_ascii_lowercase();
+
+        skip_spaces(bytes, &mut cursor);
+        let value = if cursor < bytes.len() && bytes[cursor] == b'=' {
+            cursor += 1;
+            skip_spaces(bytes, &mut cursor);
+            if cursor >= bytes.len() {
+                String::new()
+            } else if matches!(bytes[cursor], b'\'' | b'"') {
+                let quote = bytes[cursor];
+                cursor += 1;
+                let value_start = cursor;
+                while cursor < bytes.len() && bytes[cursor] != quote {
+                    cursor += 1;
+                }
+                if cursor >= bytes.len() {
+                    return Err(TokenizeError::UnterminatedTag);
+                }
+                let value = raw[value_start..cursor].to_string();
+                cursor += 1;
+                value
+            } else {
+                let value_start = cursor;
+                while cursor < bytes.len()
+                    && !bytes[cursor].is_ascii_whitespace()
+                    && bytes[cursor] != b'/'
+                {
+                    cursor += 1;
+                }
+                raw[value_start..cursor].to_string()
+            }
+        } else {
+            String::new()
+        };
+
+        attributes.push((attr_name, value));
+    }
+
+    Ok((name, attributes, self_closing))
+}
+
+fn skip_spaces(bytes: &[u8], cursor: &mut usize) {
+    while *cursor < bytes.len() && bytes[*cursor].is_ascii_whitespace() {
+        *cursor += 1;
+    }
+}
+
+fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b':' | b'_'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tokenizes_tags_text_and_attributes() {
+        let tokens = tokenize(r#"<a href="https://example.test/a b" disabled>Hi</a>"#).unwrap();
+        assert_eq!(
+            tokens,
+            vec![
+                Token::StartTag {
+                    name: "a".into(),
+                    attributes: vec![
+                        ("href".into(), "https://example.test/a b".into()),
+                        ("disabled".into(), String::new()),
+                    ],
+                    self_closing: false,
+                },
+                Token::Text("Hi".into()),
+                Token::EndTag { name: "a".into() },
+            ]
+        );
+    }
+
+    #[test]
+    fn tokenizes_comments_and_doctypes() {
+        let tokens = tokenize("<!DOCTYPE html><!-- note -->").unwrap();
+        assert_eq!(
+            tokens,
+            vec![
+                Token::Doctype("DOCTYPE html".into()),
+                Token::Comment(" note ".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn preserves_utf8_text() {
+        assert_eq!(
+            tokenize("مرحبا Luo").unwrap(),
+            vec![Token::Text("مرحبا Luo".into())]
+        );
+    }
+
+    #[test]
+    fn recognizes_self_closing_tags() {
+        assert_eq!(
+            tokenize("<img src=x />").unwrap(),
+            vec![Token::StartTag {
+                name: "img".into(),
+                attributes: vec![("src".into(), "x".into())],
+                self_closing: true,
+            }]
+        );
+    }
+
+    #[test]
+    fn reports_unterminated_comment() {
+        assert_eq!(
+            tokenize("<!-- unfinished"),
+            Err(TokenizeError::UnterminatedComment)
+        );
+    }
+
+    #[test]
+    fn reports_unterminated_tag() {
+        assert_eq!(
+            tokenize("<div"),
+            Err(TokenizeError::UnterminatedTag)
+        );
+    }
+}
