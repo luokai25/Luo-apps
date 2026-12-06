@@ -119,8 +119,11 @@ class GalleryPhotoEditorActivity : ComponentActivity() {
                 LuoEditorScreen(
                     source = source,
                     onBack = { finish() },
-                    onSave = { bitmap, state ->
-                        val output = withContext(Dispatchers.IO) { exportEditedImage(bitmap, state) }
+                    onSave = { state ->
+                        val output = withContext(Dispatchers.IO) {
+                            val fullResolution = decodeExportBitmap(source)
+                            try { exportEditedImage(fullResolution, state) } finally { fullResolution.recycle() }
+                        }
                         val result = android.content.Intent().apply {
                             data = output
                             addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -133,56 +136,74 @@ class GalleryPhotoEditorActivity : ComponentActivity() {
         }
     }
 
+    private fun decodeExportBitmap(uri: Uri): Bitmap {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            ?: throw IllegalStateException("Could not read the original image")
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IllegalStateException("Invalid original image")
+        val memoryBudget = (Runtime.getRuntime().maxMemory() / 5L).coerceIn(16L * 1024L * 1024L, 48L * 1024L * 1024L)
+        var sample = 1
+        while (true) {
+            val width = (bounds.outWidth / sample).coerceAtLeast(1)
+            val height = (bounds.outHeight / sample).coerceAtLeast(1)
+            val estimatedBytes = width.toLong() * height.toLong() * 4L
+            if (maxOf(width, height) <= 4096 && estimatedBytes <= memoryBudget) break
+            sample *= 2
+        }
+        val options = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
+        return contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+            ?: throw IllegalStateException("Could not decode the original image")
+    }
+
     private fun exportEditedImage(source: Bitmap, state: EditState): Uri {
         val rotationMatrix = Matrix().apply { postRotate(state.rotation) }
         val rotated = Bitmap.createBitmap(source, 0, 0, source.width, source.height, rotationMatrix, true)
         val cropped = cropToRatio(rotated, state.cropRatio, state.cropX, state.cropY)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        paint.colorFilter = ColorMatrixColorFilter(AndroidColorMatrix(adjustmentMatrix(state)))
-
-        val outputUri: Uri
-        val outputStream: java.io.OutputStream
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val values = ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, "Luo-Edited-${System.currentTimeMillis()}.jpg")
-                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Luo Apps")
-                put(MediaStore.Images.Media.IS_PENDING, 1)
-            }
-            outputUri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                ?: throw IllegalStateException("Could not create the edited image")
-            outputStream = contentResolver.openOutputStream(outputUri)
-                ?: throw IllegalStateException("Could not open the edited image")
-        } else {
-            val folder = File(getExternalFilesDir(Environment.DIRECTORY_PICTURES), "Luo Apps").apply { mkdirs() }
-            val file = File(folder, "Luo-Edited-${System.currentTimeMillis()}.jpg")
-            outputUri = FileProvider.getUriForFile(this, "$packageName.provider", file)
-            outputStream = file.outputStream()
-        }
-
+        var outputUri: Uri? = null
+        var legacyFile: File? = null
+        var rendered: Bitmap? = null
         try {
-            val rendered = Bitmap.createBitmap(cropped.width, cropped.height, Bitmap.Config.ARGB_8888)
+            rendered = Bitmap.createBitmap(cropped.width, cropped.height, Bitmap.Config.ARGB_8888)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                colorFilter = ColorMatrixColorFilter(AndroidColorMatrix(adjustmentMatrix(state)))
+            }
             Canvas(rendered).drawBitmap(cropped, 0f, 0f, paint)
-            outputStream.use {
-                if (!rendered.compress(Bitmap.CompressFormat.JPEG, 95, it)) {
-                    throw IllegalStateException("Image compression failed")
+            val outputStream = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, "Luo-Edited-${System.currentTimeMillis()}.jpg")
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Luo Apps")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
                 }
+                val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IllegalStateException("Could not create the edited image")
+                outputUri = uri
+                contentResolver.openOutputStream(uri)
+                    ?: throw IllegalStateException("Could not open the edited image")
+            } else {
+                val folder = File(getExternalFilesDir(Environment.DIRECTORY_PICTURES), "Luo Apps").apply { mkdirs() }
+                val file = File(folder, "Luo-Edited-${System.currentTimeMillis()}.jpg")
+                legacyFile = file
+                outputUri = FileProvider.getUriForFile(this, "$packageName.provider", file)
+                file.outputStream()
             }
-            rendered.recycle()
+            outputStream.use {
+                if (!rendered.compress(Bitmap.CompressFormat.JPEG, 95, it)) throw IllegalStateException("Image compression failed")
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                contentResolver.update(outputUri, ContentValues().apply {
-                    put(MediaStore.Images.Media.IS_PENDING, 0)
-                }, null, null)
+                val uri = outputUri ?: throw IllegalStateException("Missing output image")
+                contentResolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
             }
+            return outputUri ?: throw IllegalStateException("Missing output image")
         } catch (failure: Throwable) {
-            runCatching { outputStream.close() }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) contentResolver.delete(outputUri, null, null)
+            outputUri?.let { uri -> runCatching { contentResolver.delete(uri, null, null) } }
+            runCatching { legacyFile?.delete() }
             throw failure
         } finally {
+            rendered?.recycle()
             if (cropped !== rotated) cropped.recycle()
             if (rotated !== source) rotated.recycle()
         }
-        return outputUri
     }
 }
 
@@ -190,7 +211,7 @@ class GalleryPhotoEditorActivity : ComponentActivity() {
 private fun LuoEditorScreen(
     source: Uri,
     onBack: () -> Unit,
-    onSave: suspend (Bitmap, EditState) -> Unit
+    onSave: suspend (EditState) -> Unit
 ) {
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var edit by remember { mutableStateOf(EditState()) }
@@ -381,7 +402,7 @@ private fun LuoEditorScreen(
                 saving = true
                 error = null
                 scope.launch {
-                    runCatching { onSave(image, edit) }
+                    runCatching { onSave(edit) }
                         .onFailure { error = "Could not save this edit. Please try again." }
                     saving = false
                 }
