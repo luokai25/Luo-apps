@@ -35,9 +35,11 @@ class LuoAiActivity : ComponentActivity() {
                         "Planner" -> PlannerActivity::class.java
                         "Network" -> NetworkActivity::class.java
                         "Notes" -> NotesActivity::class.java
+                        "Vault" -> VaultActivity::class.java
                         else -> SettingsActivity::class.java
                     }
-                    if (target != "Settings" && AppLockPrefs.isEnabled(this)) {
+                    val requiresVaultLock = target == "Vault" && AppLockPrefs.hasPin(this)
+                    if (target != "Settings" && (AppLockPrefs.isEnabled(this) || requiresVaultLock)) {
                         startActivity(Intent(this, AppLockActivity::class.java).putExtra(AppLockActivity.EXTRA_TARGET, activity.simpleName))
                     } else {
                         startActivity(Intent(this, activity))
@@ -87,7 +89,8 @@ private fun LuoAiScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         LuoAiAction("Plan your day", "Tasks and calendar", Icons.Rounded.CalendarMonth, "Planner"),
         LuoAiAction("Check your network", "Connection and device health", Icons.Rounded.Wifi, "Network"),
         LuoAiAction("Write a note", "Save an idea quickly", Icons.Rounded.StickyNote2, "Notes"),
-        LuoAiAction("App protection", "Password and fingerprint", Icons.Rounded.Security, "Settings")
+        LuoAiAction("App protection", "Password and fingerprint", Icons.Rounded.Security, "Settings"),
+        LuoAiAction("Open private Vault", "Encrypted files, passwords and recovery", Icons.Rounded.Lock, "Vault")
     )
     val pulse = rememberInfiniteTransition(label = "luoAssistant")
     val breathing by pulse.animateFloat(0.96f, 1.04f, infiniteRepeatable(tween(1900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "breathing")
