@@ -345,6 +345,10 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         if (event.hasError()) {
                             privateFile.delete()
                             status = "PRIVATE VIDEO FAILED · TRY AGAIN"
+                        } else if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            status = "PRIVATE VIDEO · ENCRYPTING IN VAULT"
+                            VaultIntents.openPrivateFile(context, privateFile)
+                            pendingPrivateVideoFile = null
                         } else {
                             pendingPrivateVideoFile = privateFile
                             status = "PRIVATE VIDEO READY · TAP LOCK TO SECURE"
