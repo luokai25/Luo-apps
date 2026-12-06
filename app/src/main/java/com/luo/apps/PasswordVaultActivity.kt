@@ -345,23 +345,26 @@ private fun PasswordEditorDialog(
     )
 }
 
-private fun recoverPasswordFileTransactions(context: Context) = synchronized(PasswordVaultFileLock) {
-    val directory = passwordVaultDir(context)
-    val prefs = context.getSharedPreferences("luo_vault_password_index", Context.MODE_PRIVATE)
-    val indexed = runCatching { loadPasswordMeta(prefs).map { it.id }.toSet() }.getOrNull() ?: return
-    directory.listFiles()?.forEach { file ->
-        when {
-            file.name.endsWith(".deleting") -> {
-                val id = file.name.removeSuffix(".deleting")
-                val original = File(directory, "$id.lvpwd")
-                if (id in indexed && !original.exists()) file.renameTo(original) else file.delete()
+private fun recoverPasswordFileTransactions(context: Context) {
+    synchronized(PasswordVaultFileLock) {
+        val directory = passwordVaultDir(context)
+        val prefs = context.getSharedPreferences("luo_vault_password_index", Context.MODE_PRIVATE)
+        val indexed = runCatching { loadPasswordMeta(prefs).map { it.id }.toSet() }.getOrNull()
+            ?: return@synchronized
+        directory.listFiles()?.forEach { file ->
+            when {
+                file.name.endsWith(".deleting") -> {
+                    val id = file.name.removeSuffix(".deleting")
+                    val original = File(directory, "$id.lvpwd")
+                    if (id in indexed && !original.exists()) file.renameTo(original) else file.delete()
+                }
+                file.name.endsWith(".previous") -> {
+                    val id = file.name.removeSuffix(".previous")
+                    val original = File(directory, "$id.lvpwd")
+                    if (!original.exists()) file.renameTo(original) else file.delete()
+                }
+                file.name.endsWith(".stage") -> file.delete()
             }
-            file.name.endsWith(".previous") -> {
-                val id = file.name.removeSuffix(".previous")
-                val original = File(directory, "$id.lvpwd")
-                if (!original.exists()) file.renameTo(original) else file.delete()
-            }
-            file.name.endsWith(".stage") -> file.delete()
         }
     }
 }
