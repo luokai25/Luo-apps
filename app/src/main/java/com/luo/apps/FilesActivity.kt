@@ -886,8 +886,9 @@ private suspend fun importInto(context: android.content.Context, uri: Uri, folde
         val name = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
             ?.takeIf { it.isNotBlank() } ?: "Imported-" + System.currentTimeMillis()
+        val safeName = uniqueSafeDocumentName(name, folder.listFiles().mapNotNull { it.name }.toSet())
         val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
-        val target = folder.createFile(mime, name) ?: error("Cannot create destination")
+        val target = folder.createFile(mime, safeName) ?: error("Cannot create destination")
         try {
             context.contentResolver.openInputStream(uri)?.use { input ->
                 context.contentResolver.openOutputStream(target.uri)?.use { output ->
@@ -966,16 +967,7 @@ private suspend fun copyDocumentTree(
     require(depth <= 64) { "Folder nesting is too deep to copy safely" }
     require(visited.add(source.uri.toString())) { "A folder loop was detected" }
     val sourceName = source.name?.takeIf { it.isNotBlank() } ?: "Copied item"
-    val existingNames = destination.listFiles().mapNotNull { it.name }.toMutableSet()
-    var targetName = sourceName
-    if (targetName in existingNames) {
-        val dot = if (!source.isDirectory) sourceName.lastIndexOf('.') else -1
-        val base = if (dot > 0) sourceName.substring(0, dot) else sourceName
-        val extension = if (dot > 0) sourceName.substring(dot) else ""
-        var suffix = 1
-        do { targetName = "$base ($suffix)$extension"; suffix++ } while (targetName in existingNames && suffix < 10000)
-        require(targetName !in existingNames) { "Couldn't create a unique destination name" }
-    }
+    val targetName = uniqueSafeDocumentName(sourceName, destination.listFiles().mapNotNull { it.name }.toSet())
     val target = (if (source.isDirectory) destination.createDirectory(targetName)
         else destination.createFile(source.type ?: "application/octet-stream", targetName))
         ?: error("Couldn't create $targetName")
