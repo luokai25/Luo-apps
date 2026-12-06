@@ -70,8 +70,13 @@ class VaultActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        val now = System.currentTimeMillis()
         cacheDir.listFiles()?.filter { it.name.startsWith("vault-verified-") }?.forEach { runCatching { it.delete() } }
-        File(cacheDir, "vault-share").listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 60 * 60 * 1000L }?.forEach { runCatching { it.delete() } }
+        cacheDir.listFiles()?.filter {
+            it.isFile && (it.name.startsWith("luo-private-capture-") || it.name.startsWith("vault-verified-")) &&
+                now - it.lastModified() > 24 * 60 * 60 * 1000L
+        }?.forEach { runCatching { it.delete() } }
+        File(cacheDir, "vault-share").listFiles()?.filter { now - it.lastModified() > 60 * 60 * 1000L }?.forEach { runCatching { it.delete() } }
         val vaultPrefs = getSharedPreferences("luo_vault_index", MODE_PRIVATE)
         val indexedEntries = loadVaultIndex(vaultPrefs)
         val indexedIds = indexedEntries.map { it.id }.toSet()
