@@ -48,6 +48,7 @@ import javax.crypto.spec.GCMParameterSpec
 private val PasswordBg = Color(0xFF090B10)
 private val PasswordText = Color(0xFFE9EDF4)
 private val PasswordMuted = Color(0xFFA3ADBA)
+private val PasswordVaultFileLock = Any()
 private data class PasswordMeta(val id: String, val title: String)
 private data class PasswordRecord(
     val id: String,
@@ -111,7 +112,7 @@ private fun PasswordVaultScreen(onBack: () -> Unit) {
         if (busy) return
         busy = true
         Thread {
-            val result = runCatching {
+            val result = runCatching { synchronized(PasswordVaultFileLock) {
                 val directory = passwordVaultDir(context)
                 val file = File(directory, "${record.id}.lvpwd")
                 val staged = File.createTempFile("password-", ".stage", directory)
@@ -138,7 +139,7 @@ private fun PasswordVaultScreen(onBack: () -> Unit) {
                     staged.delete()
                     if (movedPrevious && previous.exists() && !file.exists()) previous.renameTo(file)
                 }
-            }
+            } }
             ContextCompat.getMainExecutor(context).execute {
                 busy = false
                 result.onSuccess {
@@ -167,6 +168,7 @@ private fun PasswordVaultScreen(onBack: () -> Unit) {
     }
 
     fun deleteRecord(record: PasswordRecord) {
+        synchronized(PasswordVaultFileLock) {
         val directory = passwordVaultDir(context)
         val file = File(directory, "${record.id}.lvpwd")
         val tombstone = File(directory, "${record.id}.deleting")
@@ -184,6 +186,7 @@ private fun PasswordVaultScreen(onBack: () -> Unit) {
         } else {
             if (tombstone.exists()) tombstone.renameTo(file)
             message = "Couldn't update the password index; credential was restored."
+        }
         }
     }
 
@@ -342,7 +345,7 @@ private fun PasswordEditorDialog(
     )
 }
 
-private fun recoverPasswordFileTransactions(context: Context) {
+private fun recoverPasswordFileTransactions(context: Context) = synchronized(PasswordVaultFileLock) {
     val directory = passwordVaultDir(context)
     val prefs = context.getSharedPreferences("luo_vault_password_index", Context.MODE_PRIVATE)
     val indexed = runCatching { loadPasswordMeta(prefs).map { it.id }.toSet() }.getOrNull() ?: return
