@@ -53,6 +53,7 @@ class RecorderActivity : ComponentActivity() {
     private var elapsed by mutableLongStateOf(0L)
     private var recordings by mutableStateOf<List<RecordingItem>>(emptyList())
     private var playingUri by mutableStateOf<android.net.Uri?>(null)
+    private var activePlayerUri by mutableStateOf<android.net.Uri?>(null)
     private var preparingUri by mutableStateOf<android.net.Uri?>(null)
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startRecording() else Toast.makeText(this, "Microphone permission is required to record.", Toast.LENGTH_LONG).show()
@@ -179,7 +180,7 @@ class RecorderActivity : ComponentActivity() {
 
     private fun playRecording(item: RecordingItem) {
         if (preparingUri == item.uri) return
-        if (playingUri == item.uri) {
+        if (activePlayerUri == item.uri) {
             val active = player ?: return
             runCatching {
                 if (active.isPlaying) {
@@ -201,6 +202,7 @@ class RecorderActivity : ComponentActivity() {
             player?.release()
             player = null
             playingUri = null
+            activePlayerUri = null
             preparingUri = item.uri
             val next = MediaPlayer()
             player = next
@@ -210,9 +212,11 @@ class RecorderActivity : ComponentActivity() {
                     preparingUri = null
                     runCatching {
                         media.start()
+                        activePlayerUri = item.uri
                         playingUri = item.uri
                     }.onFailure {
                         playingUri = null
+                        activePlayerUri = null
                         runCatching { media.release() }
                         if (player === media) player = null
                         Toast.makeText(this, "Couldn't play this recording.", Toast.LENGTH_SHORT).show()
@@ -224,6 +228,7 @@ class RecorderActivity : ComponentActivity() {
             next.setOnCompletionListener { media ->
                 if (player === media) {
                     playingUri = null
+                    activePlayerUri = null
                     preparingUri = null
                     player = null
                 }
@@ -244,13 +249,14 @@ class RecorderActivity : ComponentActivity() {
             runCatching { player?.release() }
             player = null
             playingUri = null
+            activePlayerUri = null
             preparingUri = null
             Toast.makeText(this, "Couldn't play this recording.", Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun deleteRecording(item: RecordingItem) {
-        if (playingUri == item.uri || preparingUri == item.uri) { player?.release(); player = null; playingUri = null; preparingUri = null }
+        if (playingUri == item.uri || activePlayerUri == item.uri || preparingUri == item.uri) { player?.release(); player = null; playingUri = null; activePlayerUri = null; preparingUri = null }
         contentResolver.delete(item.uri, null, null)
         loadRecordings()
     }
@@ -264,6 +270,10 @@ class RecorderActivity : ComponentActivity() {
     override fun onDestroy() {
         if (recording) stopRecording()
         player?.release()
+        player = null
+        playingUri = null
+        activePlayerUri = null
+        preparingUri = null
         super.onDestroy()
     }
 }
