@@ -192,26 +192,27 @@ private fun LuoHome(
             Spacer(Modifier.weight(1f))
             Box(Modifier.fillMaxWidth().height(310.dp), contentAlignment = Alignment.Center) {
                 Box(Modifier.size(270.dp).alpha(0.45f).background(Brush.radialGradient(listOf(Color(0x337F8FA3), Color.Transparent)), CircleShape))
-                if (!introDone) {
-                    LuoApp.entries.forEachIndexed { index, app ->
-                        val angle = (index * 72f) * (Math.PI / 180f)
-                        val radius = (1f - intro.value) * 110f
-                        Box(Modifier.offset(x = (kotlin.math.cos(angle) * radius).dp, y = (kotlin.math.sin(angle) * radius).dp).scale(0.6f + intro.value * 0.4f)) {
-                            AppOrb(app, 66.dp) { selected = app }
-                        }
+                LuoApp.entries.forEachIndexed { index, app ->
+                    val angle = (index * 72f - 90f) * (Math.PI / 180f)
+                    val radius = 180f - (intro.value * 68f)
+                    Box(
+                        Modifier.offset(
+                            x = (kotlin.math.cos(angle) * radius).dp,
+                            y = (kotlin.math.sin(angle) * radius).dp
+                        ).scale(0.72f + intro.value * 0.28f)
+                    ) {
+                        AppOrb(app, 66.dp) { selected = app }
                     }
-                } else {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                            AppOrb(LuoApp.Gallery, 72.dp) { selected = LuoApp.Gallery }
-                            AppOrb(LuoApp.Editor, 72.dp) { selected = LuoApp.Editor }
-                        }
-                        Spacer(Modifier.height(18.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                            AppOrb(LuoApp.Camera, 72.dp) { selected = LuoApp.Camera }
-                            AppOrb(LuoApp.Music, 72.dp) { selected = LuoApp.Music }
-                            AppOrb(LuoApp.Settings, 72.dp) { selected = LuoApp.Settings }
-                        }
+                }
+                Surface(
+                    modifier = Modifier.size(82.dp),
+                    shape = CircleShape,
+                    color = Color(0x2EFFFFFF),
+                    border = BorderStroke(1.dp, Color(0x66FFFFFF)),
+                    shadowElevation = 22.dp
+                ) {
+                    Box(Modifier.background(Brush.linearGradient(listOf(Color(0x66FFFFFF), Color(0x08000000)))), contentAlignment = Alignment.Center) {
+                        Text("L", color = Silver, fontSize = 34.sp, fontWeight = FontWeight.Light, letterSpacing = (-2).sp)
                     }
                 }
             }
