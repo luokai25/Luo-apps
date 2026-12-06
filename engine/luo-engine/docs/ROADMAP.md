@@ -1,0 +1,54 @@
+# Luo Engine + Luo Browser Roadmap
+
+## Phase 0 — Foundation
+- [x] Establish repository location inside Luo Apps.
+- [x] Define independent engine/browser boundaries.
+- [x] Create third-party source and license intake policy.
+- [x] Add initial DOM/parser crate and tests.
+- [ ] Confirm Rust CI passes on GitHub.
+
+## Phase 1 — HTML and DOM
+- [ ] Explicit-state HTML tokenizer.
+- [ ] Standards-aligned tree construction and error recovery.
+- [ ] DOM node types, attributes, mutation, traversal.
+- [ ] Events and document lifecycle.
+- [ ] Web Platform Tests harness.
+
+## Phase 2 — CSS and layout
+- [ ] CSS tokenizer and parser.
+- [ ] Cascade and computed style.
+- [ ] Block and inline layout, Flexbox, Grid.
+- [ ] Font shaping and text measurement.
+- [ ] Layout and paint regression tests.
+
+## Phase 3 — JavaScript and Web APIs
+- [ ] Evaluate JS runtime candidates and license compatibility.
+- [ ] Define runtime adapter and host bindings.
+- [ ] DOM bindings, events, timers, fetch, promises.
+- [ ] Test262 integration.
+
+## Phase 4 — Networking and security
+- [ ] URL parser and origin model.
+- [ ] HTTP(S), TLS validation, redirects, cache, cookies.
+- [ ] Typed IPC and process separation.
+- [ ] Renderer sandbox and site isolation.
+- [ ] CSP, permissions, quotas, crash recovery.
+
+## Phase 5 — Rendering and media
+- [ ] Display list, raster and compositor.
+- [ ] GPU acceleration where supported.
+- [ ] Image, font, audio and video pipelines.
+- [ ] Memory, battery and performance budgets.
+
+## Phase 6 — Luo Browser
+- [ ] Android host shell and engine embedding.
+- [ ] Tabs, navigation, history, bookmarks, downloads.
+- [ ] Profiles, private mode, permissions and tracking protection.
+- [ ] Accessibility, touch, keyboard and autofill.
+- [ ] Windows and Linux host shells.
+
+## Phase 7 — Compatibility and evolution
+- [ ] Continuous WPT and Test262.
+- [ ] Real-site compatibility matrix.
+- [ ] Security review and fuzzing.
+- [ ] Replace third-party components only when Luo alternatives demonstrate measurable correctness and performance.
