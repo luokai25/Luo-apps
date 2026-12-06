@@ -13,6 +13,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.*
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import java.util.concurrent.TimeUnit
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -129,7 +132,23 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
 
     Box(Modifier.fillMaxSize().background(CamBg)) {
         if (permitted) {
-            AndroidView(factory = { ctx -> PreviewView(ctx).also { it.scaleType = PreviewView.ScaleType.FILL_CENTER; preview = it } }, modifier = Modifier.fillMaxSize())
+            AndroidView(
+                factory = { ctx -> PreviewView(ctx).also { it.scaleType = PreviewView.ScaleType.FILL_CENTER; preview = it } },
+                modifier = Modifier.fillMaxSize().pointerInput(camera) {
+                    detectTapGestures { point ->
+                        val view = preview
+                        val activeCamera = camera
+                        if (view != null && activeCamera != null) {
+                            val meteringPoint = view.meteringPointFactory.createPoint(point.x, point.y)
+                            val action = FocusMeteringAction.Builder(meteringPoint)
+                                .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                                .build()
+                            activeCamera.cameraControl.startFocusAndMetering(action)
+                            status = "FOCUSING"
+                        }
+                    }
+                }
+            )
             if (grid) Canvas(Modifier.fillMaxSize()) {
                 val w = size.width / 3f
                 val h = size.height / 3f
@@ -181,7 +200,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                     Text(if (exposure > 0) "+" + exposure else exposure.toString(), color = CamText, fontSize = 11.sp)
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(status, color = CamMuted, fontSize = 9.sp, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+                    Text(status + " · TAP TO FOCUS", color = CamMuted, fontSize = 8.sp, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
                     Box(Modifier.size(76.dp).border(3.dp, CamText, CircleShape).padding(6.dp).clip(CircleShape)
                         .background(if (busy) CamMuted else CamText).clickable(enabled = permitted && !busy) {
                             if (timer == 0) takePhoto() else countdown = timer
