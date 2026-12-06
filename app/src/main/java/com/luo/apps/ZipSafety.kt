@@ -7,7 +7,7 @@ package com.luo.apps
  */
 internal fun normalizeZipEntryPath(entryName: String): List<String> {
     require(entryName.isNotEmpty() && entryName.length <= 4096) { "Archive path is too long" }
-    val normalized = entryName.replace('\\\\', '/')
+    val normalized = entryName.replace('\\', '/')
     require(!normalized.startsWith('/')) { "Absolute archive paths are not allowed" }
     val segments = normalized.split('/').filter { it.isNotEmpty() && it != "." }
     require(segments.size <= 64) { "Archive folder nesting is too deep" }
