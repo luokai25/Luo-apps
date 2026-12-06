@@ -297,31 +297,38 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                 return
             }
             val privateOutput = ImageCapture.OutputFileOptions.Builder(privateFile).build()
-            useCapture.takePicture(privateOutput, executor, object : ImageCapture.OnImageSavedCallback {
-                override fun onImageSaved(result: ImageCapture.OutputFileResults) {
-                    ContextCompat.getMainExecutor(context).execute {
-                        busy = false
-                        if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                            val opened = runCatching { VaultIntents.openPrivateFile(context, privateFile) }.isSuccess
-                            if (opened) {
-                                status = "PRIVATE PHOTO · OPENED IN VAULT"
+            try {
+                useCapture.takePicture(privateOutput, executor, object : ImageCapture.OnImageSavedCallback {
+                    override fun onImageSaved(result: ImageCapture.OutputFileResults) {
+                        ContextCompat.getMainExecutor(context).execute {
+                            busy = false
+                            if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                val opened = runCatching { VaultIntents.openPrivateFile(context, privateFile) }.isSuccess
+                                if (opened) {
+                                    status = "PRIVATE PHOTO · OPENED IN VAULT"
+                                } else {
+                                    pendingPrivatePhotoFile = privateFile
+                                    status = "PRIVATE PHOTO READY · TAP LOCK TO SECURE"
+                                }
                             } else {
+                                // Don't launch Vault unexpectedly after the Camera screen has left.
                                 pendingPrivatePhotoFile = privateFile
                                 status = "PRIVATE PHOTO READY · TAP LOCK TO SECURE"
                             }
-                        } else {
-                            // Don't launch Vault unexpectedly after the Camera screen has left.
-                            pendingPrivatePhotoFile = privateFile
-                            status = "PRIVATE PHOTO READY · TAP LOCK TO SECURE"
                         }
                     }
-                }
-                override fun onError(exception: ImageCaptureException) {
-                    privateFile.delete()
-                    clearPendingPrivateCapture(context, PENDING_PRIVATE_PHOTO, privateFile)
-                    ContextCompat.getMainExecutor(context).execute { busy = false; status = "PRIVATE CAPTURE FAILED · TRY AGAIN" }
-                }
-            })
+                    override fun onError(exception: ImageCaptureException) {
+                        privateFile.delete()
+                        clearPendingPrivateCapture(context, PENDING_PRIVATE_PHOTO, privateFile)
+                        ContextCompat.getMainExecutor(context).execute { busy = false; status = "PRIVATE CAPTURE FAILED · TRY AGAIN" }
+                    }
+                })
+            } catch (_: Exception) {
+                privateFile.delete()
+                clearPendingPrivateCapture(context, PENDING_PRIVATE_PHOTO, privateFile)
+                busy = false
+                status = "PRIVATE CAPTURE COULD NOT START · TRY AGAIN"
+            }
             return
         }
         val values = ContentValues().apply {
@@ -333,53 +340,58 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
             }
         }
         val output = ImageCapture.OutputFileOptions.Builder(context.contentResolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values).build()
-        useCapture.takePicture(output, executor, object : ImageCapture.OnImageSavedCallback {
-            override fun onImageSaved(result: ImageCapture.OutputFileResults) {
-                val savedUri = result.savedUri
-                val published = savedUri != null && (
-                    Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
-                        runCatching {
-                            context.contentResolver.update(savedUri, ContentValues().apply {
-                                put(MediaStore.Images.Media.IS_PENDING, 0)
-                            }, null, null) > 0
-                        }.getOrDefault(false)
-                    )
-                if (!published) {
-                    savedUri?.let { uri -> runCatching { context.contentResolver.delete(uri, null, null) } }
-                    ContextCompat.getMainExecutor(context).execute {
-                        busy = false
-                        status = "PHOTO SAVE FAILED · TRY AGAIN"
-                    }
-                    return
-                }
-                ContextCompat.getMainExecutor(context).execute {
-                    lastPhotoUri = savedUri
-                    busy = false
-                    status = "PHOTO SAVED"
-                }
-            }
-            override fun onError(exception: ImageCaptureException) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    runCatching {
-                        val cursor = context.contentResolver.query(
-                            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                            arrayOf(MediaStore.Images.Media._ID),
-                            MediaStore.Images.Media.DISPLAY_NAME + " = ? AND " + MediaStore.Images.Media.IS_PENDING + " = 1",
-                            arrayOf(values.getAsString(MediaStore.Images.Media.DISPLAY_NAME)),
-                            null
+        try {
+            useCapture.takePicture(output, executor, object : ImageCapture.OnImageSavedCallback {
+                override fun onImageSaved(result: ImageCapture.OutputFileResults) {
+                    val savedUri = result.savedUri
+                    val published = savedUri != null && (
+                        Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+                            runCatching {
+                                context.contentResolver.update(savedUri, ContentValues().apply {
+                                    put(MediaStore.Images.Media.IS_PENDING, 0)
+                                }, null, null) > 0
+                            }.getOrDefault(false)
                         )
-                        cursor?.use {
-                            val idColumn = it.getColumnIndex(MediaStore.Images.Media._ID)
-                            if (idColumn >= 0) while (it.moveToNext()) {
-                                val failedUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, it.getLong(idColumn))
-                                context.contentResolver.delete(failedUri, null, null)
+                    if (!published) {
+                        savedUri?.let { uri -> runCatching { context.contentResolver.delete(uri, null, null) } }
+                        ContextCompat.getMainExecutor(context).execute {
+                            busy = false
+                            status = "PHOTO SAVE FAILED · TRY AGAIN"
+                        }
+                        return
+                    }
+                    ContextCompat.getMainExecutor(context).execute {
+                        lastPhotoUri = savedUri
+                        busy = false
+                        status = "PHOTO SAVED"
+                    }
+                }
+                override fun onError(exception: ImageCaptureException) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        runCatching {
+                            val cursor = context.contentResolver.query(
+                                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                                arrayOf(MediaStore.Images.Media._ID),
+                                MediaStore.Images.Media.DISPLAY_NAME + " = ? AND " + MediaStore.Images.Media.IS_PENDING + " = 1",
+                                arrayOf(values.getAsString(MediaStore.Images.Media.DISPLAY_NAME)),
+                                null
+                            )
+                            cursor?.use {
+                                val idColumn = it.getColumnIndex(MediaStore.Images.Media._ID)
+                                if (idColumn >= 0) while (it.moveToNext()) {
+                                    val failedUri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, it.getLong(idColumn))
+                                    context.contentResolver.delete(failedUri, null, null)
+                                }
                             }
                         }
                     }
+                    ContextCompat.getMainExecutor(context).execute { busy = false; status = "CAPTURE FAILED · TRY AGAIN" }
                 }
-                ContextCompat.getMainExecutor(context).execute { busy = false; status = "CAPTURE FAILED · TRY AGAIN" }
-            }
-        })
+            })
+        } catch (_: Exception) {
+            busy = false
+            status = "PHOTO COULD NOT START · TRY AGAIN"
+        }
     }
 
     fun startVideoRecording() {
