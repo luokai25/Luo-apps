@@ -670,7 +670,8 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                                             if (index < updated.lastIndex) {
                                                 java.util.Collections.swap(updated, index, index + 1)
                                                 queueUris = updated.map { it.uri.toString() }
-                                                musicPrefs.edit().putString("queue_uris", musicStringListJson(queueUris)).apply()
+                                                queueCustomized = true
+                                                musicPrefs.edit().putString("queue_uris", musicStringListJson(queueUris)).putBoolean("queue_customized", true).apply()
                                             }
                                         }, enabled = index < queueTracks.lastIndex) {
                                             Icon(Icons.Rounded.KeyboardArrowDown, "Move down", tint = if (index < queueTracks.lastIndex) MusicSilver else MusicMuted)
