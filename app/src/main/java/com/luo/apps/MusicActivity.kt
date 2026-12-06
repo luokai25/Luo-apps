@@ -286,9 +286,15 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
             abandonAudioFocus()
             player?.let { active ->
                 if (prepared) runCatching { musicPrefs.edit().putInt("last_position_ms", active.currentPosition.coerceAtLeast(0)).apply() }
-                active.release()
+                runCatching { active.setOnPreparedListener(null) }
+                runCatching { active.setOnCompletionListener(null) }
+                runCatching { active.setOnErrorListener(null) }
+                runCatching { active.release() }
             }
             player = null
+            playing = false
+            prepared = false
+            loading = false
         }
     }
 
