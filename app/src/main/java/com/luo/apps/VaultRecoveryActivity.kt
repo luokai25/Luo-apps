@@ -237,6 +237,7 @@ private fun createRecoveryBackup(context: Context, destination: Uri, passphrase:
     val passwordPrefs = context.getSharedPreferences("luo_vault_password_index", Context.MODE_PRIVATE)
     val files = loadRecoveryFiles(vaultPrefs)
     val passwords = loadRecoveryPasswords(passwordPrefs)
+    require(files.size + passwords.size <= 2000) { "Vault contains too many records for one recovery backup." }
     val manifest = JSONObject().put("format", 1)
     val fileArray = JSONArray()
     files.forEach { fileArray.put(JSONObject().put("id", it.id).put("name", it.name).put("size", it.size)) }
@@ -244,7 +245,12 @@ private fun createRecoveryBackup(context: Context, destination: Uri, passphrase:
     passwords.forEach { passwordArray.put(JSONObject().put("id", it.id).put("title", it.title)) }
     manifest.put("files", fileArray).put("passwords", passwordArray)
 
-    var estimatedBytes = files.sumOf { it.size }
+    var estimatedBytes = 0L
+    files.forEach { entry ->
+        val source = File(File(context.noBackupFilesDir, "luo-vault"), "${entry.id}.lvault")
+        require(source.isFile) { "Vault file is missing: ${entry.name}" }
+        estimatedBytes += source.length()
+    }
     passwords.forEach { entry ->
         val record = File(File(context.noBackupFilesDir, "luo-vault/passwords"), "${entry.id}.lvpwd")
         require(record.isFile) { "Password record is missing: ${entry.title}" }
@@ -390,7 +396,13 @@ private fun restoreRecoveryBackup(context: Context, sourceUri: Uri, passphrase: 
                 if (id in usedPasswordIds) id = UUID.randomUUID().toString()
                 val destinationDir = File(context.noBackupFilesDir, "luo-vault/passwords").apply { mkdirs() }
                 val destination = File(destinationDir, "$id.lvpwd")
-                encryptForDevice(context, staged, destination)
+                val recordJson = JSONObject(staged.readText(Charsets.UTF_8))
+                    .put("id", id)
+                    .put("title", item.optString("title", "Recovered credential").take(80))
+                val normalizedRecord = File.createTempFile("password-record-", ".stage", staging)
+                normalizedRecord.writeText(recordJson.toString(), Charsets.UTF_8)
+                encryptForDevice(context, normalizedRecord, destination)
+                normalizedRecord.delete()
                 created += destination
                 currentPasswords += RecoveryPassword(id, item.optString("title", "Recovered credential").take(80))
                 usedPasswordIds += id
@@ -457,7 +469,9 @@ private fun recoveryKey(passphrase: String, salt: ByteArray): SecretKey {
     val spec = PBEKeySpec(passphrase.toCharArray(), salt, RecoveryIterations, 256)
     val bytes = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
     spec.clearPassword()
-    return SecretKeySpec(bytes, "AES")
+    val key = SecretKeySpec(bytes, "AES")
+    bytes.fill(0)
+    return key
 }
 
 private fun readExact(input: InputStream, size: Int): ByteArray {
