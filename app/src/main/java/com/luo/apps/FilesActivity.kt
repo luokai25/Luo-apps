@@ -68,6 +68,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var sort by remember { mutableStateOf("NAME") }
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var confirmDelete by remember { mutableStateOf(false) }
     var folderDialog by remember { mutableStateOf(false) }
     var folderName by remember { mutableStateOf("") }
     var renameTarget by remember { mutableStateOf<DocumentFile?>(null) }
@@ -111,7 +112,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     val visible = rows.filter { it.name.contains(query, true) }.let { list ->
         when (sort) { "SIZE" -> list.sortedByDescending { it.size }; "RECENT" -> list.sortedByDescending { it.file.lastModified() }; else -> list }
     }
-    val currentFolder = rootUri?.let { DocumentFile.fromTreeUri(context, it) }?.let { findFolder(it, currentUri) }
+    val currentFolder = remember(rootUri, currentUri) { rootUri?.let { DocumentFile.fromTreeUri(context, it) }?.let { findFolder(it, currentUri) } }
 
     fun work(action: suspend () -> Unit) {
         scope.launch {
@@ -165,7 +166,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                             val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply { type = "*/*"; putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(chosen.map { it.file.uri })); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                             runCatching { context.startActivity(Intent.createChooser(intent, "Share files")) }
                         }) { Icon(Icons.Rounded.Share, "Share", tint = FilesSilver) }
-                        IconButton(onClick = { val chosen = visible.filter { it.file.uri.toString() in selected }; work { chosen.forEach { if (!it.file.delete()) error("Could not delete " + it.name) } } }) { Icon(Icons.Rounded.Delete, "Delete", tint = Color(0xFFFF8D8D)) }
+                        IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Rounded.Delete, "Delete", tint = Color(0xFFFF8D8D)) }
                         IconButton(onClick = {
                             val chosen = visible.filter { it.file.uri.toString() in selected && !it.folder }
                             val folder = currentFolder
@@ -212,6 +213,22 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     if (folderDialog) AlertDialog(onDismissRequest = { folderDialog = false }, title = { Text("New folder") }, text = { OutlinedTextField(folderName, { folderName = it }, singleLine = true, label = { Text("Folder name") }) }, confirmButton = {
         TextButton(onClick = { val name = folderName.trim(); if (name.isNotEmpty()) work { currentFolder?.createDirectory(name) ?: error("Could not create folder") }; folderName = ""; folderDialog = false }) { Text("Create") }
     }, dismissButton = { TextButton(onClick = { folderDialog = false }) { Text("Cancel") } })
+    if (confirmDelete) {
+        val count = visible.count { it.file.uri.toString() in selected }
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete " + count + " item(s)?") },
+            text = { Text("This permanently removes the selected files and folders from the chosen storage location. This action cannot be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val chosen = visible.filter { it.file.uri.toString() in selected }
+                    confirmDelete = false
+                    work { chosen.forEach { if (!it.file.delete()) error("Could not delete " + it.name) } }
+                }) { Text("Delete", color = Color(0xFFFF8D8D)) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+        )
+    }
     renameTarget?.let { target -> AlertDialog(onDismissRequest = { renameTarget = null }, title = { Text("Rename item") }, text = { OutlinedTextField(renameValue, { renameValue = it }, singleLine = true) }, confirmButton = {
         TextButton(onClick = { val name = renameValue.trim(); if (name.isNotEmpty()) work { if (!target.renameTo(name)) error("Rename isn't supported by this provider") }; renameTarget = null }) { Text("Rename") }
     }, dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Cancel") } }) }
