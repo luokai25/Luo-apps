@@ -96,7 +96,8 @@ class MainActivity : ComponentActivity() {
             LuoApp.Ai -> LuoAiActivity::class.java
             LuoApp.Vault -> VaultActivity::class.java
         }
-        if (app != LuoApp.Settings && AppLockPrefs.isEnabled(this)) {
+        val requiresVaultLock = app == LuoApp.Vault && AppLockPrefs.hasPin(this)
+        if (app != LuoApp.Settings && (AppLockPrefs.isEnabled(this) || requiresVaultLock)) {
             startActivity(Intent(this, AppLockActivity::class.java).putExtra(AppLockActivity.EXTRA_TARGET, target.simpleName))
         } else {
             startActivity(Intent(this, target))
