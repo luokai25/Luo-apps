@@ -190,7 +190,18 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
                         items(dayItems, key = { it.uri.toString() }) { item ->
                             Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(13.dp)).background(Color(0xFF171B22)).clickable { selected = item }) {
                                 AsyncImage(model = item.uri, contentDescription = item.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                if (item.video) Icon(Icons.Rounded.PlayCircle, null, tint = Color.White, modifier = Modifier.align(Alignment.BottomEnd).padding(7.dp).size(22.dp))
+                                if (item.video) {
+                                    Row(
+                                        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
+                                            .padding(horizontal = 7.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(galleryDuration(item.durationMs), color = Color.White, fontSize = 9.sp)
+                                        Icon(Icons.Rounded.PlayCircle, null, tint = Color.White, modifier = Modifier.size(19.dp))
+                                    }
+                                }
                             }
                         }
                     }
@@ -324,4 +335,13 @@ private fun galleryDateLabel(timestampSeconds: Long): String {
         today.minusDays(1) -> "Yesterday"
         else -> date.format(DateTimeFormatter.ofPattern("MMMM d, yyyy"))
     }
+}
+
+private fun galleryDuration(milliseconds: Long): String {
+    val totalSeconds = (milliseconds / 1000L).coerceAtLeast(0L)
+    val seconds = totalSeconds % 60
+    val minutes = (totalSeconds / 60) % 60
+    val hours = totalSeconds / 3600
+    return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds)
+    else "%d:%02d".format(totalSeconds / 60, seconds)
 }
