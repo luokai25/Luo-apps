@@ -88,6 +88,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     var capture by remember { mutableStateOf<ImageCapture?>(null) }
     var videoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
     var recording by remember { mutableStateOf<Recording?>(null) }
+    var status by remember { mutableStateOf("READY") }
     val audioPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         audioGranted = it
         audioPermissionAsked = true
@@ -95,7 +96,6 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     }
     var preview by remember { mutableStateOf<PreviewView?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("READY") }
 
     DisposableEffect(Unit) { onDispose { recording?.stop(); executor.shutdown() } }
 
