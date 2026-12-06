@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -535,19 +536,71 @@ private fun NoteEditor(
                 cursorColor = NotesText
             )
         )
-        OutlinedTextField(
-            value = note.body,
-            onValueChange = { value -> onChange { it.copy(body = value) } },
-            modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 4.dp),
-            placeholder = { Text(if (note.kind == "CHECKLIST") "Add tasks… Use [ ] and [x] to track them." else "Start writing…", color = NotesMuted) },
-            textStyle = androidx.compose.ui.text.TextStyle(color = NotesText, fontSize = 16.sp, lineHeight = 25.sp),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = NotesText, unfocusedTextColor = NotesText,
-                focusedBorderColor = Color.Transparent, unfocusedBorderColor = Color.Transparent,
-                cursorColor = NotesText
+        if (note.kind == "CHECKLIST") {
+            val checklistLines = note.body.lines()
+            Column(
+                Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                checklistLines.forEachIndexed { index, line ->
+                    val trimmed = line.trimStart()
+                    val hasMarker = trimmed.startsWith("[ ]") || trimmed.startsWith("[x]", ignoreCase = true)
+                    val checked = trimmed.startsWith("[x]", ignoreCase = true)
+                    val label = if (hasMarker) trimmed.drop(3).trimStart() else trimmed
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = checked,
+                            onCheckedChange = { checkedNow ->
+                                val lines = note.body.lines().toMutableList()
+                                val prefix = if (checkedNow) "[x] " else "[ ] "
+                                lines[index] = prefix + label
+                                onChange { it.copy(body = lines.joinToString("\n")) }
+                            },
+                            colors = CheckboxDefaults.colors(
+                                checkedColor = NotesText,
+                                uncheckedColor = NotesMuted,
+                                checkmarkColor = NotesBg
+                            )
+                        )
+                        OutlinedTextField(
+                            value = label,
+                            onValueChange = { value ->
+                                val lines = note.body.lines().toMutableList()
+                                lines[index] = (if (checked) "[x] " else "[ ] ") + value
+                                onChange { it.copy(body = lines.joinToString("\n")) }
+                            },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            placeholder = { Text("Task ${index + 1}", color = NotesMuted) },
+                            textStyle = androidx.compose.ui.text.TextStyle(
+                                color = if (checked) NotesMuted else NotesText,
+                                fontSize = 14.sp,
+                                textDecoration = if (checked) androidx.compose.ui.text.style.TextDecoration.LineThrough else null
+                            ),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = NotesText, unfocusedTextColor = NotesText,
+                                focusedBorderColor = Color(0x22FFFFFF), unfocusedBorderColor = Color.Transparent,
+                                cursorColor = NotesText
+                            )
+                        )
+                    }
+                }
+            }
+        } else {
+            OutlinedTextField(
+                value = note.body,
+                onValueChange = { value -> onChange { it.copy(body = value) } },
+                modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 4.dp),
+                placeholder = { Text("Start writing…", color = NotesMuted) },
+                textStyle = androidx.compose.ui.text.TextStyle(color = NotesText, fontSize = 16.sp, lineHeight = 25.sp),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = NotesText, unfocusedTextColor = NotesText,
+                    focusedBorderColor = Color.Transparent, unfocusedBorderColor = Color.Transparent,
+                    cursorColor = NotesText
+                )
             )
-        )
+        }
         if (note.kind == "CHECKLIST") {
             TextButton(
                 onClick = { onChange { it.copy(body = it.body + if (it.body.isBlank()) "[ ] " else "\n[ ] ") } },
