@@ -114,13 +114,7 @@ private fun LuoVaultScreen(
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("Files are encrypted on this device.") }
     var pendingExport by remember { mutableStateOf<VaultEntry?>(null) }
-    var retryPrivateFilePath by remember {
-        mutableStateOf(
-            initialPrivateFilePath ?: context.cacheDir.listFiles()
-                ?.firstOrNull { it.isFile && it.name.startsWith("luo-private-capture-") }
-                ?.absolutePath
-        )
-    }
+    var retryPrivateFilePath by remember { mutableStateOf(initialPrivateFilePath) }
     var secureToolsExpanded by remember { mutableStateOf(false) }
 
     fun startImport(uris: List<Uri>, textTitle: String? = null, textBody: String? = null, privateFilePath: String? = null) {
