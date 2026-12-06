@@ -40,16 +40,24 @@ private data class VaultEntry(val id: String, val name: String, val size: Long)
 class VaultActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val incomingUris = intent.getStringArrayListExtra(VaultIntents.EXTRA_URIS).orEmpty().mapNotNull { runCatching { Uri.parse(it) }.getOrNull() }
+        val incomingTitle = intent.getStringExtra(VaultIntents.EXTRA_TEXT_TITLE)
+        val incomingBody = intent.getStringExtra(VaultIntents.EXTRA_TEXT_BODY)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = VaultBg, surface = Color(0xFF171B22), primary = VaultText)) {
-                LuoVaultScreen(onClose = { finish() })
+                LuoVaultScreen(onClose = { finish() }, initialUris = incomingUris, initialTextTitle = incomingTitle, initialTextBody = incomingBody)
             }
         }
     }
 }
 
 @Composable
-private fun LuoVaultScreen(onClose: () -> Unit) {
+private fun LuoVaultScreen(
+    onClose: () -> Unit,
+    initialUris: List<Uri> = emptyList(),
+    initialTextTitle: String? = null,
+    initialTextBody: String? = null
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("luo_vault_index", Context.MODE_PRIVATE) }
     var entries by remember { mutableStateOf(loadVaultIndex(prefs)) }
@@ -58,30 +66,24 @@ private fun LuoVaultScreen(onClose: () -> Unit) {
     var message by remember { mutableStateOf("Files are encrypted on this device.") }
     var pendingExport by remember { mutableStateOf<VaultEntry?>(null) }
 
-    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) {
-            busy = true
-            Thread {
-                val imported = mutableListOf<VaultEntry>()
-                var failed = 0
-                uris.forEach { uri ->
-                    runCatching {
-                        runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-                        val name = queryName(context, uri)
-                        val id = UUID.randomUUID().toString()
-                        encryptUri(context, uri, File(vaultDir(context), "$id.lvault"))
-                        VaultEntry(id, name, File(vaultDir(context), "$id.lvault").length())
-                    }.onSuccess { imported += it }.onFailure { failed++ }
-                }
-                val merged = loadVaultIndex(prefs) + imported
-                saveVaultIndex(prefs, merged)
-                ContextCompat.getMainExecutor(context).execute {
-                    entries = merged
-                    busy = false
-                    message = "Encrypted ${imported.size} file(s); ${failed} failed."
-                }
-            }.start()
+    fun startImport(uris: List<Uri>, textTitle: String? = null, textBody: String? = null) {
+        if (busy || (uris.isEmpty() && textTitle == null)) return
+        busy = true
+        importVaultItems(context, prefs, uris, textTitle, textBody) { merged, importedCount, failed ->
+            entries = merged
+            busy = false
+            message = "Secured ${importedCount} item(s); ${failed} failed."
         }
+    }
+
+    LaunchedEffect(initialUris, initialTextTitle, initialTextBody) {
+        if (initialUris.isNotEmpty() || initialTextTitle != null) {
+            startImport(initialUris, initialTextTitle, initialTextBody)
+        }
+    }
+
+    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) startImport(uris)
     }
     val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val entry = pendingExport
@@ -163,6 +165,43 @@ private fun LuoVaultScreen(onClose: () -> Unit) {
     }
 }
 
+private fun importVaultItems(
+    context: Context,
+    prefs: android.content.SharedPreferences,
+    uris: List<Uri>,
+    textTitle: String?,
+    textBody: String?,
+    onComplete: (List<VaultEntry>, Int, Int) -> Unit
+) {
+    Thread {
+        val imported = mutableListOf<VaultEntry>()
+        var failed = 0
+        uris.forEach { uri ->
+            runCatching {
+                runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                val name = queryName(context, uri)
+                val id = UUID.randomUUID().toString()
+                val destination = File(vaultDir(context), "$id.lvault")
+                val input = context.contentResolver.openInputStream(uri) ?: error("Selected item is unavailable.")
+                input.use { encryptInputStream(it, destination) }
+                VaultEntry(id, name, destination.length())
+            }.onSuccess { imported += it }.onFailure { failed++ }
+        }
+        if (textTitle != null) {
+            runCatching {
+                val id = UUID.randomUUID().toString()
+                val destination = File(vaultDir(context), "$id.lvault")
+                val bytes = (textBody.orEmpty()).toByteArray(Charsets.UTF_8)
+                ByteArrayInputStream(bytes).use { encryptInputStream(it, destination) }
+                VaultEntry(id, if (textTitle.endsWith(".txt", true)) textTitle else "$textTitle.txt", destination.length())
+            }.onSuccess { imported += it }.onFailure { failed++ }
+        }
+        val merged = loadVaultIndex(prefs) + imported
+        saveVaultIndex(prefs, merged)
+        ContextCompat.getMainExecutor(context).execute { onComplete(merged, imported.size, failed) }
+    }.start()
+}
+
 private fun vaultDir(context: Context) = File(context.noBackupFilesDir, "luo-vault").apply { mkdirs() }
 
 private fun vaultKey(): SecretKey {
@@ -177,17 +216,19 @@ private fun vaultKey(): SecretKey {
 }
 
 private fun encryptUri(context: Context, uri: Uri, destination: File) {
+    val input = context.contentResolver.openInputStream(uri) ?: error("Selected file is unavailable.")
+    input.use { encryptInputStream(it, destination) }
+}
+
+private fun encryptInputStream(source: InputStream, destination: File) {
     val cipher = Cipher.getInstance("AES/GCM/NoPadding")
     cipher.init(Cipher.ENCRYPT_MODE, vaultKey())
     val iv = cipher.iv
     try {
-        val input = context.contentResolver.openInputStream(uri) ?: error("Selected file is unavailable.")
-        input.use { source ->
-            FileOutputStream(destination).use { raw ->
-                raw.write(iv.size)
-                raw.write(iv)
-                CipherOutputStream(BufferedOutputStream(raw), cipher).use { encrypted -> source.copyTo(encrypted, 64 * 1024) }
-            }
+        FileOutputStream(destination).use { raw ->
+            raw.write(iv.size)
+            raw.write(iv)
+            CipherOutputStream(BufferedOutputStream(raw), cipher).use { encrypted -> source.copyTo(encrypted, 64 * 1024) }
         }
     } catch (error: Throwable) {
         destination.delete()
