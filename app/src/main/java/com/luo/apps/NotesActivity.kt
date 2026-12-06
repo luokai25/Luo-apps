@@ -5,8 +5,13 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.content.Intent
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,6 +40,9 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.OutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -167,6 +175,115 @@ private class NotesStore(context: Context) : SQLiteOpenHelper(context, "luo_note
     }
 }
 
+
+private fun exportFileName(note: LuoNote, extension: String): String {
+    val base = note.title.trim().ifBlank { "Luo Note" }
+        .replace(Regex("[\\\\/:*?\\"<>|]"), "_")
+        .take(70)
+    return "$base.$extension"
+}
+
+private fun noteExportText(note: LuoNote): List<String> {
+    val lines = mutableListOf<String>()
+    lines += note.title.ifBlank { "Untitled note" }
+    lines += ""
+    lines += "Folder: ${note.folder.ifBlank { "Personal" }}"
+    if (note.tags.isNotBlank()) lines += "Tags: ${note.tags}"
+    lines += "Updated: " + SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(note.updatedAt))
+    lines += ""
+    if (note.kind == "CHECKLIST") {
+        note.body.lines().filter { it.isNotBlank() }.forEach { raw ->
+            val trimmed = raw.trim()
+            val done = trimmed.startsWith("[x]", true)
+            val label = if (trimmed.startsWith("[ ]") || done) trimmed.drop(3).trim() else trimmed
+            lines += (if (done) "☑ " else "☐ ") + label
+        }
+    } else {
+        lines += note.body
+    }
+    return lines
+}
+
+private fun writeNotePdf(output: OutputStream, note: LuoNote) {
+    val document = PdfDocument()
+    val pageWidth = 595
+    val pageHeight = 842
+    val margin = 48f
+    val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.rgb(38, 45, 56); textSize = 12f }
+    val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.rgb(20, 27, 38); textSize = 24f; typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD) }
+    val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.rgb(105, 116, 130); textSize = 9f }
+    val lines = noteExportText(note)
+    var pageNumber = 0
+    var page: PdfDocument.Page? = null
+    var canvas: android.graphics.Canvas? = null
+    var y = 0f
+    fun newPage() {
+        page?.let { document.finishPage(it) }
+        pageNumber++
+        page = document.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
+        canvas = page!!.canvas
+        y = margin
+        canvas!!.drawText("LUO NOTES", margin, y, metaPaint)
+        y += 36f
+    }
+    newPage()
+    val wrapped = mutableListOf<Pair<String, Boolean>>()
+    lines.forEachIndexed { index, line ->
+        val paint = if (index == 0) titlePaint else bodyPaint
+        if (line.isEmpty()) {
+            wrapped += "" to (index == 0)
+        } else {
+            var remaining = line
+            while (remaining.isNotEmpty()) {
+                val count = paint.breakText(remaining, true, pageWidth - margin * 2, null).coerceAtLeast(1)
+                wrapped += remaining.substring(0, count) to (index == 0)
+                remaining = remaining.substring(count).trimStart()
+            }
+        }
+    }
+    wrapped.forEach { (line, isTitle) ->
+        val paint = if (isTitle) titlePaint else bodyPaint
+        val lineHeight = if (isTitle) 32f else 19f
+        if (y + lineHeight > pageHeight - margin) newPage()
+        if (line.isNotEmpty()) canvas!!.drawText(line, margin, y, paint)
+        y += lineHeight
+    }
+    canvas!!.drawText("Created with Luo Notes · Page $pageNumber", margin, pageHeight - 24f, metaPaint)
+    page?.let { document.finishPage(it) }
+    document.writeTo(output)
+    document.close()
+}
+
+private fun xmlEscape(value: String): String = value
+    .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    .replace("\\"", "&quot;").replace("'", "&apos;")
+
+private fun writeNoteDocx(output: OutputStream, note: LuoNote) {
+    val paragraphs = noteExportText(note).joinToString("") { line ->
+        val text = if (line.isEmpty()) "" else xmlEscape(line)
+        "<w:p><w:r><w:t xml:space=\"preserve\">$text</w:t></w:r></w:p>"
+    }
+    ZipOutputStream(output).use { zip ->
+        fun entry(name: String, content: String) {
+            zip.putNextEntry(ZipEntry(name))
+            zip.write(content.toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+        }
+        entry("[Content_Types].xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+<Default Extension="xml" ContentType="application/xml"/>
+<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>""")
+        entry("_rels/.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>""")
+        entry("word/document.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>$paragraphs<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"/></w:sectPr></w:body></w:document>""")
+    }
+}
+
 class NotesActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -198,6 +315,32 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
     var search by remember { mutableStateOf("") }
     var draft by remember { mutableStateOf<LuoNote?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
+    var pendingExportNote by remember { mutableStateOf<LuoNote?>(null) }
+
+    val pdfExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        val noteToExport = pendingExportNote
+        pendingExportNote = null
+        if (uri != null && noteToExport != null) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching { context.contentResolver.openOutputStream(uri)?.use { writeNotePdf(it, noteToExport) } ?: error("Unable to open destination") }
+                }
+                Toast.makeText(context, if (result.isSuccess) "PDF created successfully" else "Couldn't create PDF", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    val wordExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.wordprocessingml.document")) { uri ->
+        val noteToExport = pendingExportNote
+        pendingExportNote = null
+        if (uri != null && noteToExport != null) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching { context.contentResolver.openOutputStream(uri)?.use { writeNoteDocx(it, noteToExport) } ?: error("Unable to open destination") }
+                }
+                Toast.makeText(context, if (result.isSuccess) "Word document created successfully" else "Couldn't create Word document", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     DisposableEffect(store) { onDispose { store.close() } }
 
@@ -401,6 +544,14 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
                     }
                     context.startActivity(Intent.createChooser(share, "Share note"))
                 },
+                onExportPdf = {
+                    pendingExportNote = current
+                    pdfExporter.launch(exportFileName(current, "pdf"))
+                },
+                onExportWord = {
+                    pendingExportNote = current
+                    wordExporter.launch(exportFileName(current, "docx"))
+                },
                 onArchive = {
                     val changed = current.copy(archived = !current.archived, updatedAt = System.currentTimeMillis())
                     scope.launch {
@@ -487,6 +638,8 @@ private fun NoteEditor(
     onChange: ((LuoNote) -> LuoNote) -> Unit,
     onBack: () -> Unit,
     onShare: () -> Unit,
+    onExportPdf: () -> Unit,
+    onExportWord: () -> Unit,
     onArchive: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -511,6 +664,8 @@ private fun NoteEditor(
                 var menuOpen by remember { mutableStateOf(false) }
                 IconButton(onClick = { menuOpen = true }) { Icon(Icons.Rounded.MoreVert, "More actions", tint = NotesText) }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(text = { Text("Export as PDF") }, onClick = { menuOpen = false; onExportPdf() }, leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, null) })
+                    DropdownMenuItem(text = { Text("Export as Word (.docx)") }, onClick = { menuOpen = false; onExportWord() }, leadingIcon = { Icon(Icons.Rounded.Description, null) })
                     DropdownMenuItem(text = { Text(if (note.archived) "Unarchive" else "Archive") }, onClick = { menuOpen = false; onArchive() })
                     DropdownMenuItem(text = { Text("Move to trash") }, onClick = { menuOpen = false; onDelete() })
                 }
