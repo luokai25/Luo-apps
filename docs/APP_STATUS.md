@@ -17,9 +17,11 @@ All work is kept on `main`.
 
 ### Luo Editor
 - Native in-app image editor
-- Original, monochrome, and warm filters
+- Original, monochrome, and warm looks
+- Exposure, contrast, and saturation sliders with live preview
 - 90-degree rotation controls
-- Reset controls and JPEG export
+- Undo/redo history and reset-all control
+- High-quality JPEG export
 - Image decoding is downsampled to a 2048-pixel longest edge to limit memory use
 
 ### Luo Camera
@@ -46,7 +48,7 @@ All work is kept on `main`.
 ## Next development targets
 1. Finish and verify CI builds; test the APK on physical Android devices
 2. Upgrade Gallery to a native album/timeline browser with thumbnails and video playback
-3. Expand Editor with crop, exposure, contrast, saturation, undo/redo, and export quality controls
+3. Expand Editor with crop, precision adjustments, richer looks, and export quality controls
 4. Build Luo Camera's own capture UI, zoom, timer, flash, and front/rear camera controls
 5. Build a native Luo Music player with library scanning, queue, background playback, and notifications
 6. Add settings for theme, privacy, storage, and update preferences
