@@ -377,7 +377,18 @@ private fun importVaultItems(
         val saved = saveVaultIndex(prefs, merged)
         ContextCompat.getMainExecutor(context).execute {
             if (saved) {
-                privateFileToDelete?.delete()
+                privateFileToDelete?.let { privateFile ->
+                    runCatching { privateFile.delete() }
+                    val cameraPrefs = context.getSharedPreferences(CAMERA_PRIVATE_PREFS, Context.MODE_PRIVATE)
+                    val edit = cameraPrefs.edit()
+                    if (cameraPrefs.getString(PENDING_PRIVATE_PHOTO, null) == privateFile.absolutePath) {
+                        edit.remove(PENDING_PRIVATE_PHOTO)
+                    }
+                    if (cameraPrefs.getString(PENDING_PRIVATE_VIDEO, null) == privateFile.absolutePath) {
+                        edit.remove(PENDING_PRIVATE_VIDEO)
+                    }
+                    edit.apply()
+                }
                 onComplete(merged, imported.size, failed)
             } else {
                 imported.forEach { File(vaultDir(context), "${it.id}.lvault").delete() }
