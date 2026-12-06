@@ -616,22 +616,27 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                 TextButton(enabled = !editorSaving, onClick = {
                     scope.launch {
                         editorSaving = true
-                        val result = runCatching {
+                        val saveError = try {
                             withContext(Dispatchers.IO) {
                                 val bytes = editorContent.toByteArray(Charsets.UTF_8)
                                 require(bytes.size <= 512 * 1024) { "Text editor limit is 512 KB." }
                                 context.contentResolver.openOutputStream(target.uri, "wt")?.use { it.write(bytes) }
                                     ?: error("Couldn't open this file for writing")
                             }
+                            null
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            error
                         }
                         editorSaving = false
-                        if (result.isSuccess) {
+                        if (saveError == null) {
                             previewText = editorContent
                             editorOpen = false
                             Toast.makeText(context, "File saved", Toast.LENGTH_SHORT).show()
                             refresh++
                         } else {
-                            Toast.makeText(context, "Couldn't save file: " + (result.exceptionOrNull()?.localizedMessage ?: "write error"), Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, "Couldn't save file: " + (saveError.localizedMessage ?: "write error"), Toast.LENGTH_LONG).show()
                         }
                     }
                 }) { Text(if (editorSaving) "Saving…" else "Save changes") }
