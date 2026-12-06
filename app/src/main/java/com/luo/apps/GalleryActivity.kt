@@ -297,7 +297,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
                     }
                     Surface(
                         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                        color = Color(0x221FFFFFFF),
+                        color = Color(0x22FFFFFF),
                         shape = RoundedCornerShape(14.dp),
                         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x22FFFFFF))
                     ) {
