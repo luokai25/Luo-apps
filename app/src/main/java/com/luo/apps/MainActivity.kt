@@ -167,8 +167,8 @@ private fun LuoHome(onOpen: (LuoApp) -> Unit) {
         val apps = LuoApp.entries
         val appsPerRing = 8
         val ringCount = ((apps.size + appsPerRing - 1) / appsPerRing).coerceAtLeast(1)
-        val radiusX = with(density) { (minSide * 0.43f).dp.toPx() }
-        val radiusY = with(density) { (minSide * 0.35f).dp.toPx() }
+        val radiusX = with(density) { (minSide * 0.34f).dp.toPx() }
+        val radiusY = with(density) { (minSide * 0.28f).dp.toPx() }
         val orbSize = (minSide * if (apps.size > 8) 0.16f else 0.205f).coerceIn(54f, 88f).dp
         val orbitScale = animatedZoom * ambient
 
