@@ -75,6 +75,8 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var entries by remember { mutableStateOf<List<GalleryEntry>>(emptyList()) }
     var selected by remember { mutableStateOf<GalleryEntry?>(null) }
+    var multiSelectMode by remember { mutableStateOf(false) }
+    var selectedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
     var deleteConfirmation by remember { mutableStateOf<GalleryEntry?>(null) }
     var pendingDelete by remember { mutableStateOf<GalleryEntry?>(null) }
     var filter by remember { mutableStateOf("ALL") }
@@ -244,10 +246,69 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
                 }
                 Column(Modifier.weight(1f).padding(start = 13.dp)) {
                     Text("LUO GALLERY", color = GallerySilver, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.5.sp)
-                    Text("Your visual world", color = GalleryMuted, fontSize = 11.sp)
+                    Text(if (multiSelectMode) "${selectedUris.size} selected" else "Your visual world", color = GalleryMuted, fontSize = 11.sp)
+                }
+                IconButton(onClick = {
+                    multiSelectMode = !multiSelectMode
+                    selectedUris = emptySet()
+                }) {
+                    Icon(if (multiSelectMode) Icons.Rounded.Close else Icons.Rounded.Checklist, if (multiSelectMode) "Exit selection" else "Select multiple", tint = GallerySilver)
                 }
                 IconButton(onClick = { importPicker.launch(arrayOf("image/*", "video/*")) }) {
                     Icon(Icons.Rounded.Add, "Import media", tint = GallerySilver)
+                }
+            }
+            if (multiSelectMode) {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(onClick = {
+                        selectedUris = if (selectedUris.size == visible.size) emptySet() else visible.map { it.uri.toString() }.toSet()
+                    }, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Rounded.SelectAll, null)
+                        Spacer(Modifier.width(5.dp))
+                        Text(if (visible.isNotEmpty() && selectedUris.size == visible.size) "Clear" else "Select all")
+                    }
+                    OutlinedButton(
+                        enabled = selectedUris.isNotEmpty(),
+                        onClick = {
+                            val chosen = entries.filter { it.uri.toString() in selectedUris }
+                            if (chosen.isNotEmpty()) {
+                                val share = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                                    type = if (chosen.all { it.video }) "video/*" else if (chosen.all { !it.video }) "image/*" else "*/*"
+                                    putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(chosen.map { it.uri }))
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(share, "Share ${chosen.size} items"))
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.Share, null)
+                        Spacer(Modifier.width(5.dp))
+                        Text("Share")
+                    }
+                    OutlinedButton(
+                        enabled = selectedUris.isNotEmpty(),
+                        onClick = {
+                            val updated = favoriteUris.toMutableSet()
+                            val chosenKeys = selectedUris
+                            if (chosenKeys.all { it in updated }) updated.removeAll(chosenKeys)
+                            else updated.addAll(chosenKeys)
+                            favoriteUris = updated.toSet()
+                            context.getSharedPreferences("luo_gallery", android.content.Context.MODE_PRIVATE)
+                                .edit().putStringSet("favorites", updated.toSet()).apply()
+                            selectedUris = emptySet()
+                            Toast.makeText(context, "Favourites updated", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.Star, null)
+                        Spacer(Modifier.width(5.dp))
+                        Text("Favourite")
+                    }
                 }
             }
             Text("MOMENTS", color = GalleryMuted, fontSize = 10.sp, letterSpacing = 2.5.sp)
@@ -316,8 +377,29 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
                                 modifier = Modifier.fillMaxWidth().padding(top = 13.dp, bottom = 5.dp))
                         }
                         items(dayItems, key = { it.uri.toString() }) { item ->
-                            Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(13.dp)).background(Color(0xFF171B22)).clickable { selected = item }) {
+                            Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(13.dp)).background(Color(0xFF171B22)).clickable {
+                                if (multiSelectMode) {
+                                    val key = item.uri.toString()
+                                    selectedUris = if (key in selectedUris) selectedUris - key else selectedUris + key
+                                } else selected = item
+                            }) {
                                 AsyncImage(model = item.uri, contentDescription = item.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                if (multiSelectMode) {
+                                    Surface(
+                                        modifier = Modifier.align(Alignment.TopStart).padding(5.dp).size(27.dp),
+                                        shape = RoundedCornerShape(50),
+                                        color = if (item.uri.toString() in selectedUris) GallerySilver else Color(0x99090B10)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                if (item.uri.toString() in selectedUris) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                                contentDescription = if (item.uri.toString() in selectedUris) "Selected" else "Not selected",
+                                                tint = if (item.uri.toString() in selectedUris) GalleryBg else Color.White,
+                                                modifier = Modifier.size(19.dp)
+                                            )
+                                        }
+                                    }
+                                }
                                 if (item.video) {
                                     Row(
                                         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
