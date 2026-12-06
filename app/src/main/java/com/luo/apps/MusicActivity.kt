@@ -109,13 +109,19 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> player?.setVolume(0.2f, 0.2f)
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                     resumeAfterFocusGain = playing
-                    runCatching { player?.pause() }
+                    player?.let { active ->
+                        runCatching { active.pause() }
+                        runCatching { musicPrefs.edit().putInt("last_position_ms", active.currentPosition.coerceAtLeast(0)).apply() }
+                    }
                     playing = false
                 }
                 AudioManager.AUDIOFOCUS_LOSS -> {
                     resumeAfterFocusGain = false
                     audioFocusRequest = null
-                    runCatching { player?.pause() }
+                    player?.let { active ->
+                        runCatching { active.pause() }
+                        runCatching { musicPrefs.edit().putInt("last_position_ms", active.currentPosition.coerceAtLeast(0)).apply() }
+                    }
                     playing = false
                 }
             }
@@ -230,6 +236,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                 prepared = false
                 runCatching { failedPlayer.release() }
                 if (player === failedPlayer) player = null
+                abandonAudioFocus()
                 true
             }
             next.prepareAsync()
