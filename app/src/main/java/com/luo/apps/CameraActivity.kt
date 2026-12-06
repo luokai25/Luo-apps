@@ -163,6 +163,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                     camera = provider.bindToLifecycle(owner, selector, usePreview, useCapture, useVideo)
                     capture = useCapture
                     videoCapture = useVideo
+                    camera?.cameraControl?.enableTorch(mode == "VIDEO" && torch)
                     camera?.cameraControl?.setZoomRatio(zoom)
                     val range = camera?.cameraInfo?.exposureState?.exposureCompensationRange
                     if (range != null) camera?.cameraControl?.setExposureCompensationIndex(exposure.coerceIn(range.lower, range.upper))
