@@ -413,7 +413,7 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
         val current = draft
         if (current == null) {
             Column(
-                Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
                     .padding(horizontal = 18.dp)
             ) {
                 Row(
@@ -694,7 +694,7 @@ private fun NoteEditor(
     onDelete: () -> Unit
 ) {
     Column(
-        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
             .background(NotesBg).padding(horizontal = 18.dp)
     ) {
         Row(
