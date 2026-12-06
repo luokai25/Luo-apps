@@ -24,6 +24,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -352,7 +353,9 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
             (playlistUris == null || track.uri.toString() in playlistUris) &&
             (search.isBlank() || track.title.contains(search, true) || track.artist.contains(search, true) || track.album.contains(search, true))
     }
-    val currentIndex = tracks.indexOfFirst { it.uri == currentTrack?.uri }
+    val queueTracks = queueUris.mapNotNull { uri -> tracks.firstOrNull { it.uri.toString() == uri } }
+        .let { if (it.isEmpty()) tracks else it }
+    val queueIndex = queueTracks.indexOfFirst { it.uri == currentTrack?.uri }
 
     LuoGlassBackdrop {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 20.dp)) {
@@ -376,7 +379,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                     focusedBorderColor = Color(0x66FFFFFF), unfocusedBorderColor = Color(0x35FFFFFF), cursorColor = MusicSilver)
             )
 
-            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 FilterChip(selected = !favoritesOnly && activePlaylist == null, onClick = { favoritesOnly = false; activePlaylist = null }, label = { Text("ALL") })
                 FilterChip(selected = favoritesOnly, onClick = { favoritesOnly = true; activePlaylist = null }, label = { Text("FAVOURITES") })
                 playlists.keys.forEach { name ->
@@ -483,10 +486,11 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                             }
                         }
                         IconButton(onClick = {
-                            shuffleEnabled = !shuffleEnabled
+                            val enabled = !shuffleEnabled
+                            shuffleEnabled = enabled
                             val ordered = queueUris.ifEmpty { tracks.map { it.uri.toString() } }
-                            queueUris = if (shuffleEnabled) ordered.shuffled() else tracks.map { it.uri.toString() }
-                            musicPrefs.edit().putBoolean("shuffle_enabled", shuffleEnabled)
+                            queueUris = if (enabled) ordered.shuffled() else tracks.map { it.uri.toString() }
+                            musicPrefs.edit().putBoolean("shuffle_enabled", enabled)
                                 .putString("queue_uris", musicStringListJson(queueUris)).apply()
                         }) {
                             Icon(Icons.Rounded.Shuffle, "Toggle shuffle", tint = if (shuffleEnabled) MusicSilver else MusicMuted)
@@ -508,7 +512,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                         Text(timeLabel(duration.toLong()), color = MusicMuted, fontSize = 9.sp)
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { if (currentIndex > 0) playTrack(tracks[currentIndex - 1]) }, enabled = currentIndex > 0) {
+                        IconButton(onClick = { if (queueIndex > 0) playTrack(queueTracks[queueIndex - 1]) }, enabled = queueIndex > 0) {
                             Icon(Icons.Rounded.SkipPrevious, "Previous track", tint = if (currentIndex > 0) MusicSilver else MusicMuted)
                         }
                         MusicIcon(Icons.Rounded.Replay10, "Back ten seconds") {
@@ -544,7 +548,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                                 persistPlaybackPosition(target)
                             }
                         }
-                        IconButton(onClick = { if (currentIndex >= 0 && currentIndex < tracks.lastIndex) playTrack(tracks[currentIndex + 1]) }, enabled = currentIndex >= 0 && currentIndex < tracks.lastIndex) {
+                        IconButton(onClick = { if (queueIndex >= 0 && queueIndex < queueTracks.lastIndex) playTrack(queueTracks[queueIndex + 1]) }, enabled = queueIndex >= 0 && queueIndex < queueTracks.lastIndex) {
                             Icon(Icons.Rounded.SkipNext, "Next track", tint = if (currentIndex >= 0 && currentIndex < tracks.lastIndex) MusicSilver else MusicMuted)
                         }
                     }
