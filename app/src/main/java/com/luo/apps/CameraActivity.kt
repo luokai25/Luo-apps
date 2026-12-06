@@ -301,6 +301,19 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         ) { Box(contentAlignment = Alignment.Center) { Text(if (factor == 1f) "1×" else factor.toString() + "×", color = if (zoom == factor) CamBg else CamText, fontSize = 12.sp) } }
                     }
                 }
+                val zoomMinimum = zoomState?.minZoomRatio ?: 1f
+                val zoomMaximum = zoomState?.maxZoomRatio?.coerceAtLeast(zoomMinimum + 0.01f) ?: 2f
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("ZOOM", color = CamMuted, fontSize = 10.sp)
+                    Slider(
+                        value = zoom.coerceIn(zoomMinimum, zoomMaximum),
+                        onValueChange = { zoom = it },
+                        valueRange = zoomMinimum..zoomMaximum,
+                        enabled = zoomState != null,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text("%.1f×".format(zoom), color = CamText, fontSize = 11.sp)
+                }
                 val supportedExposure = camera?.cameraInfo?.exposureState?.exposureCompensationRange
                 val evMinimum = supportedExposure?.lower?.toFloat() ?: -3f
                 val evMaximum = supportedExposure?.upper?.toFloat() ?: 3f
