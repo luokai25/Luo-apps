@@ -257,10 +257,9 @@ private fun writeNotePdf(output: OutputStream, note: LuoNote) {
 
 private fun xmlEscape(value: String): String = value
     .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    .replace("\\"", "&quot;").replace("'", "&apos;")
 
 private fun writeNoteDocx(output: OutputStream, note: LuoNote) {
-    val paragraphs = noteExportText(note).flatMap { it.split("\\n") }.mapIndexed { index, line ->
+    val paragraphs = noteExportText(note).flatMap { it.split('\n') }.mapIndexed { index, line ->
         val text = xmlEscape(line)
         val runProperties = if (index == 0) "<w:rPr><w:b/><w:sz w:val=\"32\"/></w:rPr>" else ""
         "<w:p><w:r>$runProperties<w:t xml:space=\"preserve\">$text</w:t></w:r></w:p>"
