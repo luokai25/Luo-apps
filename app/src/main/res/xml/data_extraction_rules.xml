@@ -2,12 +2,18 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="updates/" />
+        <!-- Never upload or transfer plaintext captures waiting for Vault encryption. -->
+        <exclude domain="file" path="private-captures/" />
+        <exclude domain="sharedpref" path="camera_private_captures.xml" />
         <exclude domain="sharedpref" path="luo_vault_index.xml" />
         <exclude domain="sharedpref" path="luo_vault_password_index.xml" />
         <exclude domain="sharedpref" path="luo_app_lock.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="updates/" />
+        <!-- Never upload or transfer plaintext captures waiting for Vault encryption. -->
+        <exclude domain="file" path="private-captures/" />
+        <exclude domain="sharedpref" path="camera_private_captures.xml" />
         <exclude domain="sharedpref" path="luo_vault_index.xml" />
         <exclude domain="sharedpref" path="luo_vault_password_index.xml" />
         <exclude domain="sharedpref" path="luo_app_lock.xml" />
