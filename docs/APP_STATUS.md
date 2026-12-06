@@ -9,7 +9,8 @@ All work stays on the main branch. Luo Apps is a collection of dedicated Android
 - Pinch to zoom the app field in and out
 - Icons respond with depth, scale, soft ambient motion and haptic feedback
 - App positions are generated from the app collection rather than fixed row layouts; up to eight icons occupy each concentric orbit, allowing future collections to expand across multiple rings
-- Orbit radii are constrained to remain inside narrow phone viewports
+- Safe drawing insets keep the icon field clear of status bars, navigation areas and display cutouts
+- Pressing an app icon produces a spring-based compression/rebound response
 - No visible title, captions, page indicators, search field or extra launcher controls
 - Tapping an icon opens its dedicated full-screen app interface
 
@@ -51,12 +52,18 @@ All work stays on the main branch. Luo Apps is a collection of dedicated Android
 - Preserves pending update state if the installer is canceled or cannot open, with a resume-install action
 
 ## Next quality passes
-- Launcher: dynamic app registry, multi-ring navigation for large collections, velocity-based inertial motion, edge wrapping, focus magnification, accessibility semantics and reduced-motion support
+- Launcher: dynamic app registry, multi-ring navigation for large collections, velocity-based inertial motion, focus magnification, accessibility semantics and reduced-motion support
 - Gallery: favourites, multi-select, share/delete, richer video controls and robust permission recovery
 - Editor: non-destructive edit model, interactive crop overlay, text/markup, curves and export sizing
 - Camera: manual-control capability detection, aspect ratios, stabilization and capture settings
 - Music: foreground playback service, notification/lock-screen controls, queue, playlists and album art
 - Settings: storage overview, privacy shortcuts, preferences and resilient update recovery
+
+## Engineering direction
+- Kotlin/Jetpack Compose remains the Android UI and platform-integration layer
+- Rust is being evaluated for isolated performance-critical image/media processing, gated by benchmarks and a Kotlin fallback
+- Cross-device layout, permissions, memory and hardware capability handling are explicit quality requirements
+- See docs/ENGINEERING_ROADMAP.md for the Rust adoption gates and product-wide quality strategy
 
 ## Verification
 Every main-branch push must pass the signed release build. Physical-device validation is still required for camera hardware, media permission states and Android package installation.

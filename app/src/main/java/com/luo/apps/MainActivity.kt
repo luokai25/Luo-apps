@@ -8,15 +8,19 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -34,10 +38,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.cos
@@ -151,6 +155,7 @@ private fun LuoHome(onOpen: (LuoApp) -> Unit) {
 
     BoxWithConstraints(
         Modifier.fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
             .background(Brush.linearGradient(listOf(Color(0xFF202A38), Ink, Color(0xFF08090C))))
             .pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoomChange, _ ->
@@ -172,7 +177,6 @@ private fun LuoHome(onOpen: (LuoApp) -> Unit) {
         val orbSize = (minSide * if (apps.size > 8) 0.16f else 0.205f).coerceIn(54f, 88f).dp
         val orbitScale = animatedZoom * ambient
 
-        // Soft orbital halo: decorative only, never competes with the app icons.
         Box(
             Modifier.size((minSide * 0.78f).dp)
                 .graphicsLayer {
@@ -237,12 +241,33 @@ private fun AppOrb(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "appOrbPress"
+    )
+
     Surface(
-        modifier = modifier.size(size).clickable(onClick = onClick),
+        modifier = modifier
+            .size(size)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            ),
         shape = CircleShape,
-        color = Color(0x32FFFFFF),
-        border = BorderStroke(1.dp, Color(0x70FFFFFF)),
-        shadowElevation = 22.dp
+        color = if (pressed) Color(0x66FFFFFF) else Color(0x32FFFFFF),
+        border = BorderStroke(1.dp, if (pressed) Color(0xCCFFFFFF) else Color(0x70FFFFFF)),
+        shadowElevation = if (pressed) 12.dp else 22.dp
     ) {
         Box(
             Modifier.background(Brush.linearGradient(listOf(Color(0x66FFFFFF), Color(0x10000000)))),
