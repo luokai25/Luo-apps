@@ -11,6 +11,9 @@ import android.os.ParcelFileDescriptor
 import android.provider.Settings
 import java.io.File
 import android.widget.Toast
+import android.widget.VideoView
+import android.widget.MediaController
+import android.media.MediaPlayer
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -35,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -94,6 +98,9 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     var previewText by remember { mutableStateOf<String?>(null) }
     var previewLoading by remember { mutableStateOf(false) }
     var pdfPreview by remember { mutableStateOf<PdfPreviewState?>(null) }
+    var audioPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+    var audioPlaying by remember { mutableStateOf(false) }
+    var audioError by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
@@ -180,6 +187,8 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
         val extension = row.name.substringAfterLast('.', "").lowercase()
         val image = extension in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp")
         val textFile = extension in setOf("txt", "md", "csv", "json", "xml", "html", "htm", "log", "ini", "yaml", "yml", "properties", "rtf", "kt", "java", "js", "css", "py", "sh")
+        val officeFile = extension in setOf("docx", "pptx", "xlsx")
+        val mediaFile = extension in setOf("mp4", "m4v", "3gp", "webm", "mp3", "m4a", "aac", "wav", "ogg", "flac")
         if (image) {
             pdfPreview = null
             previewText = null
@@ -196,6 +205,20 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                 previewLoading = false
                 if (result == null) previewText = "Luo Files couldn't render this PDF. The file may be encrypted, damaged, or unsupported."
             }
+        } else if (officeFile) {
+            pdfPreview = null
+            previewTarget = row.file
+            previewText = null
+            previewLoading = true
+            scope.launch {
+                previewText = withContext(Dispatchers.IO) { readOfficePreview(context, row.file, extension) }
+                previewLoading = false
+            }
+        } else if (mediaFile) {
+            pdfPreview = null
+            previewText = null
+            previewLoading = false
+            previewTarget = row.file
         } else if (textFile) {
             pdfPreview = null
             previewTarget = row.file
@@ -318,11 +341,37 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     previewTarget?.let { target ->
         val imagePreview = (target.type ?: "").startsWith("image/") || target.name?.substringAfterLast('.', "")?.lowercase() in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp")
         AlertDialog(
-            onDismissRequest = { previewTarget = null; previewText = null },
+            onDismissRequest = { audioPlayer?.release(); audioPlayer = null; audioPlaying = false; previewTarget = null; previewText = null; pdfPreview = null },
             title = { Text(target.name ?: "Preview", maxLines = 1) },
             text = {
                 if (imagePreview) {
                     AsyncImage(model = target.uri, contentDescription = target.name, modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp), contentScale = ContentScale.Fit)
+                } else if (target.name?.substringAfterLast('.', "")?.lowercase() in setOf("mp4", "m4v", "3gp", "webm")) {
+                    AndroidView(modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 420.dp), factory = { vc ->
+                        VideoView(vc).apply {
+                            setMediaController(MediaController(vc).also { it.setAnchorView(this) })
+                            setVideoURI(target.uri)
+                            setOnPreparedListener { it.isLooping = false; start() }
+                        }
+                    })
+                } else if (target.name?.substringAfterLast('.', "")?.lowercase() in setOf("mp3", "m4a", "aac", "wav", "ogg", "flac")) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Rounded.AudioFile, null, tint = FilesSilver, modifier = Modifier.size(56.dp))
+                        Text(target.name ?: "Audio", color = FilesSilver, maxLines = 2)
+                        Button(onClick = {
+                            if (audioPlayer?.isPlaying == true) {
+                                audioPlayer?.pause(); audioPlaying = false
+                            } else runCatching {
+                                if (audioPlayer == null) audioPlayer = MediaPlayer().apply {
+                                    setDataSource(context, target.uri)
+                                    setOnCompletionListener { audioPlaying = false }
+                                    prepare()
+                                }
+                                audioPlayer?.start(); audioPlaying = true; audioError = null
+                            }.onFailure { audioError = it.localizedMessage ?: "Unable to play audio" }
+                        }) { Icon(if (audioPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null); Text(if (audioPlaying) "Pause" else "Play") }
+                        audioError?.let { Text(it, color = Color(0xFFFF8D8D), fontSize = 11.sp) }
+                    }
                 } else if (target.name?.substringAfterLast('.', "")?.equals("pdf", true) == true && pdfPreview != null) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         androidx.compose.foundation.Image(bitmap = pdfPreview!!.bitmap.asImageBitmap(), contentDescription = "PDF page " + (pdfPreview!!.page + 1), modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp), contentScale = ContentScale.Fit)
@@ -346,7 +395,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                     Text(previewText ?: "This file could not be previewed.", color = FilesSilver, fontSize = 12.sp, maxLines = 30)
                 }
             },
-            confirmButton = { TextButton(onClick = { previewTarget = null; previewText = null; pdfPreview = null }) { Text("Close") } }
+            confirmButton = { TextButton(onClick = { audioPlayer?.release(); audioPlayer = null; audioPlaying = false; previewTarget = null; previewText = null; pdfPreview = null }) { Text("Close") } }
         )
     }
     if (folderDialog) AlertDialog(onDismissRequest = { folderDialog = false }, title = { Text("New folder") }, text = { OutlinedTextField(folderName, { folderName = it }, singleLine = true, label = { Text("Folder name") }) }, confirmButton = {
@@ -423,6 +472,42 @@ private fun importInto(context: android.content.Context, uri: Uri, folder: Docum
         context.contentResolver.openInputStream(uri)?.use { input -> context.contentResolver.openOutputStream(target.uri)?.use { output -> input.copyTo(output) } ?: error("Cannot write destination") } ?: error("Cannot read source")
         true
     }.getOrElse { target.delete(); false }
+}
+
+private fun readOfficePreview(context: android.content.Context, file: DocumentFile, extension: String): String {
+    return runCatching {
+        val source = if (file.uri.scheme == "file") File(file.uri.path!!).inputStream() else context.contentResolver.openInputStream(file.uri) ?: error("Cannot read file")
+        source.use { input ->
+            java.util.zip.ZipInputStream(input).use { zip ->
+                val result = StringBuilder()
+                var entry = zip.nextEntry
+                var count = 0
+                while (entry != null && count < 30 && result.length < 100000) {
+                    val wanted = when (extension) {
+                        "docx" -> entry.name == "word/document.xml"
+                        "pptx" -> entry.name.startsWith("ppt/slides/slide") && entry.name.endsWith(".xml")
+                        "xlsx" -> entry.name == "xl/sharedStrings.xml" || (entry.name.startsWith("xl/worksheets/sheet") && entry.name.endsWith(".xml"))
+                        else -> false
+                    }
+                    if (wanted) {
+                        val xml = zip.readBytes().toString(Charsets.UTF_8)
+                        val regex = Regex("<(?:w:t|a:t|t|v)(?:\\s[^>]*)?>(.*?)</(?:w:t|a:t|t|v)>", setOf(RegexOption.DOT_MATCHES_ALL))
+                        regex.findAll(xml).forEach { match ->
+                            val value = match.groupValues[1].replace(Regex("<[^>]+>"), "")
+                                .replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+                                .replace("&quot;", "\\\"").replace("&apos;", "'")
+                            if (value.isNotBlank()) result.append(value).append(if (extension == "xlsx") " | " else "\n")
+                        }
+                        result.append("\n")
+                        count++
+                    }
+                    zip.closeEntry()
+                    entry = zip.nextEntry
+                }
+                if (result.isBlank()) "No readable text was found in this Office file." else result.toString().take(100000)
+            }
+        }
+    }.getOrElse { "Office preview unavailable: " + (it.localizedMessage ?: "invalid document") }
 }
 
 private fun readTextPreview(context: android.content.Context, file: DocumentFile): String {
