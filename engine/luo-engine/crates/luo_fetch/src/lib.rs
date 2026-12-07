@@ -27,6 +27,10 @@ pub struct FetchConfig {
     pub request_timeout: Duration,
     pub max_body_bytes: u64,
     pub user_agent: String,
+    #[cfg(test)]
+    test_connect_addr: Option<SocketAddr>,
+    #[cfg(test)]
+    test_root_cert_pem: Option<String>,
 }
 
 impl Default for FetchConfig {
@@ -36,6 +40,10 @@ impl Default for FetchConfig {
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
             max_body_bytes: 2 * 1024 * 1024,
             user_agent: "LuoBot/0.1 (+https://luo.local/bot)".to_owned(),
+            #[cfg(test)]
+            test_connect_addr: None,
+            #[cfg(test)]
+            test_root_cert_pem: None,
         }
     }
 }
@@ -110,6 +118,44 @@ fn validate_response_content_type(
     }
 }
 
+async fn resolve_fetch_addresses(
+    target: &CrawlerTarget,
+    config: &FetchConfig,
+    is_ip_literal: bool,
+) -> Result<luo_crawler::ResolvedAddressSet, FetchError> {
+    #[cfg(test)]
+    if config.test_connect_addr.is_some() {
+        // Test-only routing uses a documentation-range public address to
+        // exercise the exact production pinning path, then overrides only the
+        // socket destination below. This hook does not exist in release builds.
+        return validate_resolved_addresses_for_host(
+            target.host(),
+            [IpAddr::V4(std::net::Ipv4Addr::new(93, 184, 216, 34))],
+        )
+        .map_err(|_| FetchError::UnsafeDnsAnswer);
+    }
+
+    if is_ip_literal {
+        let literal = target.host()
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .parse::<IpAddr>()
+            .map_err(|_| FetchError::InvalidUrl)?;
+        validate_resolved_addresses([literal]).map_err(|_| FetchError::UnsafeDnsAnswer)
+    } else {
+        let resolved = timeout(
+            config.connect_timeout,
+            lookup_host((target.host(), target.port())),
+        )
+        .await
+        .map_err(|_| FetchError::DnsTimeout)?
+        .map_err(|_| FetchError::DnsResolutionFailed)?;
+        let ips = resolved.map(|address| address.ip()).collect::<Vec<_>>();
+        validate_resolved_addresses_for_host(target.host(), ips)
+            .map_err(|_| FetchError::UnsafeDnsAnswer)
+    }
+}
+
 /// Resolve and validate every DNS answer, pin one vetted IP in reqwest, and fetch
 /// exactly one HTTPS hop. Environment proxies are disabled to prevent proxy-side
 /// DNS resolution from bypassing the pinned destination. Rustls verifies the TLS
@@ -125,25 +171,7 @@ async fn fetch_once_with_types(
 
     let is_ip_literal = target.host().starts_with('[')
         || target.host().parse::<IpAddr>().is_ok();
-    let addresses = if is_ip_literal {
-        let literal = target.host()
-            .trim_start_matches('[')
-            .trim_end_matches(']')
-            .parse::<IpAddr>()
-            .map_err(|_| FetchError::InvalidUrl)?;
-        validate_resolved_addresses([literal]).map_err(|_| FetchError::UnsafeDnsAnswer)?
-    } else {
-        let resolved = timeout(
-            config.connect_timeout,
-            lookup_host((target.host(), target.port())),
-        )
-        .await
-        .map_err(|_| FetchError::DnsTimeout)?
-        .map_err(|_| FetchError::DnsResolutionFailed)?;
-        let ips = resolved.map(|address| address.ip()).collect::<Vec<_>>();
-        validate_resolved_addresses_for_host(target.host(), ips)
-            .map_err(|_| FetchError::UnsafeDnsAnswer)?
-    };
+    let addresses = resolve_fetch_addresses(&target, config, is_ip_literal).await?;
 
     let plan = plan_pinned_connection(&target, &addresses)
         .map_err(|_| FetchError::UnsafeDnsAnswer)?;
@@ -157,7 +185,16 @@ async fn fetch_once_with_types(
 
     if !is_ip_literal {
         let pinned = [SocketAddr::new(plan.connect_ip(), plan.port())];
+        #[cfg(test)]
+        let pinned = config.test_connect_addr.map(|address| [address]).unwrap_or(pinned);
         builder = builder.resolve_to_addrs(target.host(), &pinned);
+    }
+
+    #[cfg(test)]
+    if let Some(pem) = &config.test_root_cert_pem {
+        let certificate = reqwest::Certificate::from_pem(pem.as_bytes())
+            .map_err(|error| FetchError::Transport(error.to_string()))?;
+        builder = builder.add_root_certificate(certificate);
     }
 
     let client = builder.build()
