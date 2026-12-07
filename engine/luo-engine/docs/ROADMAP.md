@@ -18,7 +18,7 @@
 - [x] Initial CSS tokenizer crate with source ranges and focused tests (subset; not CSS Syntax Level 3 complete).
 - [ ] Standards-complete CSS tokenization and escape handling.
 - [x] Initial bounded CSS declaration-list parser with malformed-declaration recovery and `!important` recognition (property-specific validation and stylesheet parsing remain pending).
-- [ ] Selector parser and matching.
+- [x] Initial bounded selector parser and DOM matching for type/universal, ID, class, attribute existence/equality, selector lists, and descendant/child/sibling combinators (pseudo-classes, pseudo-elements, namespaces, attribute flags, and browser-complete selector semantics remain pending).
 - [ ] Cascade and computed style.
 - [ ] Block and inline layout, Flexbox, Grid.
 - [ ] Font shaping and text measurement.
