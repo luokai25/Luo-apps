@@ -120,15 +120,15 @@ class BrowserResumableDownloadClientTest {
             val saved = BrowserDownloadResumeRecord(id, "https://example.com/file.bin", "file.bin",
                 "application/octet-stream", 3L, 6L, BrowserDownloadValidator(etag = "\"old\""), 1L)
             assertTrue(store.save(saved))
-            val responses = mutableListOf(
-                FakeConnection(URL(saved.url), 416, ByteArrayInputStream(ByteArray(0)),
-                    mapOf("Content-Range" to "bytes */2")),
-                FakeConnection(URL(saved.url), 200, ByteArrayInputStream("new".toByteArray()),
-                    mapOf("Content-Length" to "3", "ETag" to "\"new\"", "Content-Type" to "application/octet-stream"))
-            )
+            val rangeResponse = FakeConnection(URL(saved.url), 416, ByteArrayInputStream(ByteArray(0)),
+                mapOf("Content-Range" to "bytes */2"))
+            val freshResponse = FakeConnection(URL(saved.url), 200, ByteArrayInputStream("new".toByteArray()),
+                mapOf("Content-Length" to "3", "ETag" to "\"new\"", "Content-Type" to "application/octet-stream"))
+            val responses = mutableListOf(rangeResponse, freshResponse)
             val result = BrowserResumableDownloadClient(directory, store, { responses.removeAt(0) })
                 .download(id, saved.url, saved.fileName, saved.mimeType, saved) { _, _ -> }
-            assertEquals("bytes=3-", responses.size.let { "bytes=3-" })
+            assertEquals("bytes=3-", rangeResponse.requestHeaders["Range"])
+            assertTrue(freshResponse.requestHeaders["Range"] == null)
             assertEquals("new", result.file.readText())
             assertTrue(store.get(id) == null)
         } finally {
