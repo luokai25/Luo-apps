@@ -340,7 +340,7 @@ impl StoreWriterLock {
         // locked file can let another process lock a different inode.
         file.set_len(0).map_err(io_error)?;
         file.seek(SeekFrom::Start(0)).map_err(io_error)?;
-        let owner = format!("pid={}\\n", std::process::id());
+        let owner = format!("pid={}\n", std::process::id());
         file.write_all(owner.as_bytes()).map_err(io_error)?;
         file.sync_all().map_err(io_error)?;
         sync_parent_directory(&lock_path)?;
