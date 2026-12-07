@@ -309,7 +309,7 @@ mod tests {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         use tokio::net::TcpListener;
         use tokio_rustls::rustls::{
-            pki_types::PrivateKeyDer,
+            pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer},
             ServerConfig,
         };
         use tokio_rustls::TlsAcceptor;
@@ -331,7 +331,7 @@ mod tests {
             .with_no_client_auth()
             .with_single_cert(
                 vec![leaf_cert.der().clone()],
-                PrivateKeyDer::try_from(leaf_key.serialize_der()).unwrap(),
+                PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(leaf_key.serialize_der())),
             )
             .unwrap();
         let acceptor = TlsAcceptor::from(std::sync::Arc::new(server_config));
