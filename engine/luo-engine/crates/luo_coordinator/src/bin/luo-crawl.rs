@@ -7,13 +7,15 @@
 //! budgets and robots cache are intentionally process-local in this first MVP.
 
 use std::env;
+use std::fs::OpenOptions;
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use luo_coordinator::{CoordinatorError, CrawlCoordinator, CrawlDecision, CrawlQueue};
-use luo_crawler::{CrawlBudget, CrawlBudgetConfig, HostScheduler, SchedulerConfig};
+use luo_crawler::{validate_crawl_url, CrawlBudget, CrawlBudgetConfig, HostScheduler, SchedulerConfig};
 use luo_fetch::FetchConfig;
 use luo_search::PersistentSearchIndex;
 
@@ -22,6 +24,36 @@ async fn main() {
     if let Err(error) = run().await {
         eprintln!("Luo crawler stopped: {error}");
         std::process::exit(1);
+    }
+}
+
+fn pin_seed_origin(data_dir: &std::path::Path, seed: &str) -> Result<(), String> {
+    let target = validate_crawl_url(seed).map_err(|_| "seed URL is not a valid HTTPS crawl URL".to_owned())?;
+    if !target.is_https() {
+        return Err("seed URL must use HTTPS".to_owned());
+    }
+    let origin = format!("https://{}:{}", target.host(), target.port());
+    let lock_path = data_dir.join("origin.lock");
+    match OpenOptions::new().write(true).create_new(true).open(&lock_path) {
+        Ok(mut file) => {
+            if let Err(error) = file.write_all(origin.as_bytes()).and_then(|()| file.sync_all()) {
+                let _ = std::fs::remove_file(&lock_path);
+                return Err(format!("cannot persist seed origin lock: {error}"));
+            }
+            Ok(())
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            let stored = std::fs::read_to_string(&lock_path)
+                .map_err(|error| format!("cannot read seed origin lock: {error}"))?;
+            if stored == origin {
+                Ok(())
+            } else {
+                Err(format!(
+                    "data directory is pinned to {stored}; refusing seed origin {origin}"
+                ))
+            }
+        }
+        Err(error) => Err(format!("cannot create seed origin lock: {error}")),
     }
 }
 
@@ -48,6 +80,7 @@ async fn run() -> Result<(), String> {
     }
 
     std::fs::create_dir_all(&data_dir).map_err(|error| error.to_string())?;
+    pin_seed_origin(&data_dir, &seed)?;
     let index = PersistentSearchIndex::open(data_dir.join("search.idx"))
         .map_err(|error| format!("{error:?}"))?;
     let mut queue = CrawlQueue::open(data_dir.join("frontier.queue"))
