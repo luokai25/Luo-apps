@@ -175,7 +175,7 @@ internal object BrowserDownloadPolicy {
             .substringAfterLast('/')
             .substringAfterLast('\\')
             .map {
-                if (it.isISOControl() || Character.getType(it) == Character.FORMAT || it in "<>:\"|?*") '_' else it
+                if (it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() || it in "<>:\"|?*") '_' else it
             }
             .joinToString("")
             .trim().trim('.').take(120)
