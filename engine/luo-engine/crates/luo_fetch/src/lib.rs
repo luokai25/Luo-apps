@@ -16,6 +16,9 @@ use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 use tokio::net::lookup_host;
 use tokio::time::timeout;
+#[cfg(all(feature = "test-util", not(debug_assertions)))]
+compile_error!("the luo_fetch test-util feature is forbidden in release builds");
+
 
 const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
@@ -27,10 +30,10 @@ pub struct FetchConfig {
     pub request_timeout: Duration,
     pub max_body_bytes: u64,
     pub user_agent: String,
-    #[cfg(test)]
-    test_connect_addr: Option<SocketAddr>,
-    #[cfg(test)]
-    test_root_cert_der: Option<Vec<u8>>,
+    #[cfg(any(test, feature = "test-util"))]
+    pub test_connect_addr: Option<SocketAddr>,
+    #[cfg(any(test, feature = "test-util"))]
+    pub test_root_cert_der: Option<Vec<u8>>,
 }
 
 impl Default for FetchConfig {
@@ -40,9 +43,9 @@ impl Default for FetchConfig {
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
             max_body_bytes: 2 * 1024 * 1024,
             user_agent: "LuoBot/0.1 (+https://luo.local/bot)".to_owned(),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-util"))]
             test_connect_addr: None,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-util"))]
             test_root_cert_der: None,
         }
     }
@@ -123,7 +126,7 @@ async fn resolve_fetch_addresses(
     config: &FetchConfig,
     is_ip_literal: bool,
 ) -> Result<luo_crawler::ResolvedAddressSet, FetchError> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     if config.test_connect_addr.is_some() {
         // Test-only routing uses a documentation-range public address to
         // exercise the exact production pinning path, then overrides only the
@@ -185,12 +188,12 @@ async fn fetch_once_with_types(
 
     if !is_ip_literal {
         let pinned = [SocketAddr::new(plan.connect_ip(), plan.port())];
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-util"))]
         let pinned = config.test_connect_addr.map(|address| [address]).unwrap_or(pinned);
         builder = builder.resolve_to_addrs(target.host(), &pinned);
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     if let Some(der) = &config.test_root_cert_der {
         let certificate = reqwest::Certificate::from_der(der)
             .map_err(|error| FetchError::Transport(error.to_string()))?;
