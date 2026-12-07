@@ -802,6 +802,67 @@ mod tests {
     }
 
     #[test]
+    fn handles_all_contour_start_and_end_curve_combinations() {
+        let on = |x, y| GlyphPoint { x, y, on_curve: true };
+        let off = |x, y| GlyphPoint { x, y, on_curve: false };
+
+        // First off-curve, last on-curve: start at the last point.
+        let mut commands = Vec::new();
+        append_contour_commands(&[off(4, 8), on(12, 0)], &mut commands).unwrap();
+        assert_eq!(commands[0], PathCommand::MoveTo { x: 12, y: 0 });
+        assert_eq!(commands[1], PathCommand::QuadraticTo {
+            control_x: 4, control_y: 8, x: 12, y: 0
+        });
+        assert_eq!(commands.last(), Some(&PathCommand::Close));
+
+        // First on-curve, last off-curve: close with a quadratic segment.
+        commands.clear();
+        append_contour_commands(&[on(0, 0), off(4, 8)], &mut commands).unwrap();
+        assert_eq!(commands[0], PathCommand::MoveTo { x: 0, y: 0 });
+        assert_eq!(commands[1], PathCommand::QuadraticTo {
+            control_x: 4, control_y: 8, x: 0, y: 0
+        });
+
+        // Both endpoints off-curve: their implied midpoint is the start.
+        commands.clear();
+        append_contour_commands(&[off(0, 0), off(10, 0)], &mut commands).unwrap();
+        assert_eq!(commands[0], PathCommand::MoveTo { x: 5, y: 0 });
+        assert_eq!(commands.iter().filter(|command| matches!(command, PathCommand::QuadraticTo { .. })).count(), 2);
+        assert_eq!(commands.last(), Some(&PathCommand::Close));
+    }
+
+    #[test]
+    fn handles_degenerate_one_and_two_point_contours_without_panicking() {
+        let on = |x, y| GlyphPoint { x, y, on_curve: true };
+        let off = |x, y| GlyphPoint { x, y, on_curve: false };
+        let mut commands = Vec::new();
+
+        append_contour_commands(&[on(3, -2)], &mut commands).unwrap();
+        assert_eq!(commands, vec![
+            PathCommand::MoveTo { x: 3, y: -2 },
+            PathCommand::LineTo { x: 3, y: -2 },
+            PathCommand::Close,
+        ]);
+
+        commands.clear();
+        append_contour_commands(&[off(3, -2)], &mut commands).unwrap();
+        assert_eq!(commands, vec![
+            PathCommand::MoveTo { x: 3, y: -2 },
+            PathCommand::QuadraticTo { control_x: 3, control_y: -2, x: 3, y: -2 },
+            PathCommand::Close,
+        ]);
+
+        commands.clear();
+        append_contour_commands(&[on(0, 0), on(8, 0)], &mut commands).unwrap();
+        assert_eq!(commands, vec![
+            PathCommand::MoveTo { x: 0, y: 0 },
+            PathCommand::LineTo { x: 8, y: 0 },
+            PathCommand::LineTo { x: 0, y: 0 },
+            PathCommand::Close,
+        ]);
+    }
+
+    #[test]
     fn rejects_composite_outline_until_component_expansion_exists() {
         let glyph = [0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0];
         assert_eq!(parse_simple_glyph_outline(&glyph), Err(FontError::CompositeOutlineUnsupported));
