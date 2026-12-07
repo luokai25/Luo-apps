@@ -212,6 +212,19 @@ pub fn parse_fragment(input: &str) -> Result<Node, ParseError> {
                 }
             }
             Token::EndTag { name } => {
+                match name.as_str() {
+                    "ul" | "ol" => close_open_element(&mut stack, "li"),
+                    "dl" => {
+                        close_open_element(&mut stack, "dt");
+                        close_open_element(&mut stack, "dd");
+                    }
+                    "select" => {
+                        close_open_element(&mut stack, "option");
+                        close_open_element(&mut stack, "optgroup");
+                    }
+                    _ => {}
+                }
+
                 if matches!(name.as_str(), "p" | "li" | "dt" | "dd" | "option" | "optgroup")
                     || is_heading(&name)
                 {
