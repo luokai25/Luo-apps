@@ -607,12 +607,34 @@ fn validate_cmap_subtable(cmap: &[u8], offset: usize, glyph_count: u16) -> Resul
 
                 let range_word = range_offsets + index * 2;
                 let range_offset = usize::from(read_u16(cmap, range_word)?);
-                if range_offset != 0 {
+                let glyph_array_base = if range_offset == 0 {
+                    None
+                } else {
                     let first_glyph = range_word.checked_add(range_offset).ok_or(FontError::OffsetOverflow)?;
-                    let glyph_count = usize::from(end_code - start_code) + 1;
-                    let last_glyph_end = first_glyph.checked_add(glyph_count.checked_mul(2)
+                    let entries = usize::from(end_code - start_code) + 1;
+                    let last_glyph_end = first_glyph.checked_add(entries.checked_mul(2)
                         .ok_or(FontError::OffsetOverflow)?).ok_or(FontError::OffsetOverflow)?;
                     if first_glyph < glyph_array_start || last_glyph_end > subtable_end || range_offset % 2 != 0 {
+                        return Err(FontError::InvalidCoreTable(*b"cmap"));
+                    }
+                    Some(first_glyph)
+                };
+
+                // Resolve every codepoint mapping, including idDelta and the
+                // glyph-array indirection. A zero glyph remains the .notdef
+                // mapping and is valid; all nonzero results must exist.
+                let delta = read_u16(cmap, start_codes + segments * 2 + index * 2)?;
+                for codepoint in start_code..=end_code {
+                    let raw_glyph = if let Some(base) = glyph_array_base {
+                        let entry_index = usize::from(codepoint - start_code);
+                        let glyph_offset = base.checked_add(entry_index.checked_mul(2)
+                            .ok_or(FontError::OffsetOverflow)?).ok_or(FontError::OffsetOverflow)?;
+                        read_u16(cmap, glyph_offset)?
+                    } else {
+                        codepoint
+                    };
+                    let glyph = if raw_glyph == 0 { 0 } else { raw_glyph.wrapping_add(delta) };
+                    if glyph != 0 && glyph >= glyph_count {
                         return Err(FontError::InvalidCoreTable(*b"cmap"));
                     }
                 }
@@ -854,6 +876,52 @@ mod tests {
         cmap[22..24].copy_from_slice(&0xFFFFu16.to_be_bytes());
         cmap[28..30].copy_from_slice(&u16::MAX.to_be_bytes());
         assert_eq!(validate_cmap_subtable(&cmap, 0, 10), Err(FontError::InvalidCoreTable(*b"cmap")));
+    }
+
+
+    #[test]
+    fn validates_format_4_resolved_glyph_ids() {
+        // One mapped codepoint plus the mandatory terminal segment.
+        let mut cmap = vec![0u8; 36];
+        cmap[0..2].copy_from_slice(&4u16.to_be_bytes());
+        cmap[2..4].copy_from_slice(&36u16.to_be_bytes());
+        cmap[6..8].copy_from_slice(&4u16.to_be_bytes());
+        cmap[14..16].copy_from_slice(&0x0041u16.to_be_bytes());
+        cmap[16..18].copy_from_slice(&0xFFFFu16.to_be_bytes());
+        cmap[20..22].copy_from_slice(&0x0041u16.to_be_bytes());
+        cmap[22..24].copy_from_slice(&0xFFFFu16.to_be_bytes());
+        // Delta maps U+0041 to glyph 1 and U+FFFF to glyph 0.
+        cmap[24..26].copy_from_slice(&0xFFC0u16.to_be_bytes());
+        cmap[26..28].copy_from_slice(&1u16.to_be_bytes());
+        assert_eq!(validate_cmap_subtable(&cmap, 0, 2), Ok(()));
+
+        // A direct-delta mapping to a nonexistent glyph is invalid.
+        cmap[24..26].copy_from_slice(&0xFFC1u16.to_be_bytes());
+        assert_eq!(validate_cmap_subtable(&cmap, 0, 2), Err(FontError::InvalidCoreTable(*b"cmap")));
+    }
+
+    #[test]
+    fn validates_format_4_indirect_glyph_ids_after_delta() {
+        // The first segment's idRangeOffset points at a one-entry glyph array.
+        let mut cmap = vec![0u8; 38];
+        cmap[0..2].copy_from_slice(&4u16.to_be_bytes());
+        cmap[2..4].copy_from_slice(&38u16.to_be_bytes());
+        cmap[6..8].copy_from_slice(&4u16.to_be_bytes());
+        cmap[14..16].copy_from_slice(&0x0041u16.to_be_bytes());
+        cmap[16..18].copy_from_slice(&0xFFFFu16.to_be_bytes());
+        cmap[20..22].copy_from_slice(&0x0041u16.to_be_bytes());
+        cmap[22..24].copy_from_slice(&0xFFFFu16.to_be_bytes());
+        cmap[24..26].copy_from_slice(&0u16.to_be_bytes());
+        cmap[26..28].copy_from_slice(&1u16.to_be_bytes());
+        cmap[28..30].copy_from_slice(&4u16.to_be_bytes());
+        cmap[30..32].copy_from_slice(&0u16.to_be_bytes());
+        cmap[32..34].copy_from_slice(&0u16.to_be_bytes());
+        cmap[34..36].copy_from_slice(&1u16.to_be_bytes());
+        cmap[36..38].copy_from_slice(&0u16.to_be_bytes());
+        assert_eq!(validate_cmap_subtable(&cmap, 0, 2), Ok(()));
+        // Change glyph-array value to an invalid glyph ID.
+        cmap[36..38].copy_from_slice(&2u16.to_be_bytes());
+        assert_eq!(validate_cmap_subtable(&cmap, 0, 2), Err(FontError::InvalidCoreTable(*b"cmap")));
     }
 
     #[test]
