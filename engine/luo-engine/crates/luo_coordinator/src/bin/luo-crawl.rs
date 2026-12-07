@@ -1,0 +1,98 @@
+//! First runnable Luo Search crawler.
+//!
+//! Usage:
+//!   cargo run --release -p luo_coordinator --bin luo-crawl -- <seed-https-url> <data-dir> <crawler-product-token>
+//!
+//! The process runs until Ctrl+C. Queue and index state are durable; crawl
+//! budgets and robots cache are intentionally process-local in this first MVP.
+
+use std::env;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use luo_crawler::{CrawlBudget, CrawlBudgetConfig, HostScheduler, SchedulerConfig};
+use luo_fetch::FetchConfig;
+use luo_search::PersistentSearchIndex;
+use luo_coordinator::{CrawlCoordinator, CrawlQueue};
+
+#[tokio::main]
+async fn main() {
+    if let Err(error) = run().await {
+        eprintln!("Luo crawler stopped: {error}");
+        std::process::exit(1);
+    }
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let mut args = env::args().skip(1);
+    let seed = args.next().ok_or("missing seed URL")?;
+    let data_dir = PathBuf::from(args.next().ok_or("missing data directory")?);
+    let product_token = args.next().ok_or("missing crawler product token")?;
+    if args.next().is_some() {
+        return Err("unexpected extra arguments".into());
+    }
+    if !seed.starts_with("https://") {
+        return Err("seed URL must use HTTPS".into());
+    }
+    if product_token.trim().is_empty()
+        || product_token.len() > 64
+        || !product_token.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    {
+        return Err("crawler product token must be 1-64 ASCII letters, digits, '-' or '_'".into());
+    }
+
+    std::fs::create_dir_all(&data_dir)?;
+    let index = PersistentSearchIndex::open(data_dir.join("search.idx"))?;
+    let mut queue = CrawlQueue::open(data_dir.join("frontier.queue"))?;
+    let inserted = queue.try_enqueue(seed, 0)?;
+    if inserted {
+        println!("Seed queued. Durable frontier now contains {} pending URLs.", queue.len());
+    } else {
+        println!("Seed already known. Resuming durable frontier with {} pending URLs.", queue.len());
+    }
+
+    let mut scheduler = HostScheduler::new(SchedulerConfig {
+        max_global_in_flight: 1,
+        max_per_host_in_flight: 1,
+        default_delay_ms: 1_000,
+    })?;
+    let mut budget = CrawlBudget::new(CrawlBudgetConfig {
+        max_pages: 100,
+        max_pages_per_host: 100,
+        max_page_bytes: 2 * 1024 * 1024,
+        max_total_bytes: 100 * 1024 * 1024,
+        max_redirects: 5,
+    })?;
+    let mut fetch_config = FetchConfig::default();
+    fetch_config.max_body_bytes = 2 * 1024 * 1024;
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let signal_stop = Arc::clone(&stop);
+    tokio::spawn(async move {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            signal_stop.store(true, Ordering::Release);
+        }
+    });
+
+    println!("Luo Search crawler started.");
+    println!("Index: {}", data_dir.join("search.idx").display());
+    println!("Frontier: {}", data_dir.join("frontier.queue").display());
+    println!("Scope: HTTPS; one request at a time; 1s host politeness delay; 100-page process budget.");
+    println!("Press Ctrl+C to stop safely.");
+
+    let result = {
+        let mut coordinator = CrawlCoordinator::new(
+            &index,
+            &mut scheduler,
+            &mut budget,
+            &mut queue,
+            fetch_config,
+        );
+        coordinator.run_worker(&product_token, &stop, Duration::from_secs(2)).await
+    };
+    result?;
+    println!("Stopped. {} pages indexed; {} bytes fetched in this process.", budget.pages(), budget.total_bytes());
+    Ok(())
+}
