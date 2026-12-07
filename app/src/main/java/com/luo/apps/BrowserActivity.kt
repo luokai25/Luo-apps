@@ -137,10 +137,10 @@ private fun LuoBrowserHome(onBack: () -> Unit) {
             if (showTools) {
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        BrowserTool(Icons.Rounded.Bookmarks, "Bookmarks") { message = "Bookmarks are planned for the browser foundation." }
-                        BrowserTool(Icons.Rounded.History, "History") { message = "History is not active in this preview." }
-                        BrowserTool(Icons.Rounded.Download, "Downloads") { message = "Downloads are not active in this preview." }
-                        BrowserTool(Icons.Rounded.Settings, "Settings") { message = "Browser settings are coming with the browser host." }
+                        BrowserTool(Icons.Rounded.Bookmarks, "Bookmarks", Modifier.weight(1f)) { message = "Bookmarks are planned for the browser foundation." }
+                        BrowserTool(Icons.Rounded.History, "History", Modifier.weight(1f)) { message = "History is not active in this preview." }
+                        BrowserTool(Icons.Rounded.Download, "Downloads", Modifier.weight(1f)) { message = "Downloads are not active in this preview." }
+                        BrowserTool(Icons.Rounded.Settings, "Settings", Modifier.weight(1f)) { message = "Browser settings are coming with the browser host." }
                     }
                 }
             }
@@ -227,9 +227,9 @@ private fun BrowserIconButton(icon: androidx.compose.ui.graphics.vector.ImageVec
 }
 
 @Composable
-private fun BrowserTool(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+private fun BrowserTool(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(
-        Modifier.weight(1f).clip(RoundedCornerShape(15.dp)).background(Color(0xFF172333))
+        modifier.clip(RoundedCornerShape(15.dp)).background(Color(0xFF172333))
             .clickable(onClick = onClick).padding(vertical = 13.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(7.dp)
