@@ -1,0 +1,14 @@
+[package]
+name = "luo_pipeline"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Bounded first-party HTML ingestion pipeline for Luo Search"
+
+[dependencies]
+luo_crawler = { path = "../luo_crawler" }
+luo_dom = { path = "../luo_dom" }
+luo_search = { path = "../luo_search" }
+
+[lints]
+workspace = true
