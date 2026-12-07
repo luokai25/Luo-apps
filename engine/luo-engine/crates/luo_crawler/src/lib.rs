@@ -1379,7 +1379,14 @@ mod tests {
     fn robots_policy_fails_closed_for_oversized_document() {
         let huge = "x".repeat(MAX_ROBOTS_BYTES + 1);
         let policy = RobotsPolicy::parse(&huge, "LuoBot");
+        assert!(policy.is_deny_all());
         assert!(!policy.can_fetch("https://example.com/private"));
+    }
+
+    #[test]
+    fn robots_policy_reports_missing_identity_as_fail_closed() {
+        let policy = RobotsPolicy::parse("User-agent: *\\nDisallow: /private", " ");
+        assert!(policy.is_deny_all());
     }
 
     #[test]
