@@ -979,13 +979,13 @@ mod tests {
         let mut budget = CrawlBudget::new(luo_crawler::CrawlBudgetConfig {
             max_pages: 10,
             max_pages_per_host: 10,
-            max_page_bytes: 1_000_000,
+            max_page_bytes: 1_200_000,
             max_total_bytes: 1_500_000,
             max_redirects: 5,
         }).unwrap();
         let base = FetchConfig::default();
         let first = bounded_page_fetch_config(&base, &budget).unwrap();
-        assert_eq!(first.max_body_bytes, 1_000_000);
+        assert_eq!(first.max_body_bytes, 1_200_000);
         budget.record_page("example.org", 1_100_000).unwrap();
         let second = bounded_page_fetch_config(&base, &budget).unwrap();
         assert_eq!(second.max_body_bytes, 400_000);
