@@ -9,4 +9,7 @@
     <exclude domain="sharedpref" path="luo_app_lock.xml" />
     <!-- Browser history and bookmarks are local browsing data, not backup content. -->
     <exclude domain="sharedpref" path="luo_browser_library.xml" />
+    <!-- Resumable download URLs and metadata are device-local browsing data. -->
+    <exclude domain="sharedpref" path="luo_browser_downloads.xml" />
+    <exclude domain="file" path="downloads/" />
 </full-backup-content>
