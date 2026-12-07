@@ -172,6 +172,7 @@ impl SearchIndex {
             file.write_all(&snapshot).map_err(io_error)?;
             file.sync_all().map_err(io_error)?;
             fs::rename(&temporary, destination).map_err(io_error)?;
+            sync_parent_directory(destination)?;
             Ok(())
         })();
         if write_result.is_err() {
@@ -401,9 +402,19 @@ fn compact_locked(
     index: &SearchIndex,
 ) -> Result<(), StoreError> {
     index.save_to(snapshot_path).map_err(StoreError::Persistence)?;
-    let file = OpenOptions::new().create(true).write(true).truncate(true)
-        .open(wal_file_path).map_err(|error| StoreError::Persistence(io_error(error)))?;
+    let (file, created) = match OpenOptions::new().write(true).create_new(true).open(wal_file_path) {
+        Ok(file) => (file, true),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => (
+            OpenOptions::new().write(true).truncate(true).open(wal_file_path)
+                .map_err(|error| StoreError::Persistence(io_error(error)))?,
+            false,
+        ),
+        Err(error) => return Err(StoreError::Persistence(io_error(error))),
+    };
     file.sync_all().map_err(|error| StoreError::Persistence(io_error(error)))?;
+    if created {
+        sync_parent_directory(wal_file_path).map_err(StoreError::Persistence)?;
+    }
     Ok(())
 }
 
@@ -471,8 +482,21 @@ fn append_wal_record(path: &Path, payload: &[u8]) -> Result<(), PersistenceError
     if payload.len() > MAX_WAL_RECORD_BYTES {
         return Err(PersistenceError::WalRecordTooLarge);
     }
-    let mut file = OpenOptions::new().create(true).truncate(false).read(true).write(true)
-        .open(path).map_err(io_error)?;
+    let (mut file, created) = match OpenOptions::new().write(true).read(true).create_new(true).open(path) {
+        Ok(file) => (file, true),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => (
+            OpenOptions::new().truncate(false).read(true).write(true).open(path).map_err(io_error)?,
+            false,
+        ),
+        Err(error) => return Err(io_error(error)),
+    };
+    if created {
+        if let Err(error) = sync_parent_directory(path) {
+            drop(file);
+            let _ = fs::remove_file(path);
+            return Err(error);
+        }
+    }
     let start = file.seek(SeekFrom::End(0)).map_err(io_error)?;
     let record_size = 20u64.checked_add(payload.len() as u64)
         .ok_or(PersistenceError::WalTooLarge)?;
@@ -530,6 +554,12 @@ fn replay_wal(path: &Path, index: &mut SearchIndex) -> Result<(), PersistenceErr
         offset = record_end;
     }
     Ok(())
+}
+
+fn sync_parent_directory(path: &Path) -> Result<(), PersistenceError> {
+    let parent = path.parent().filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    File::open(parent).and_then(|directory| directory.sync_all()).map_err(io_error)
 }
 
 fn io_error(error: std::io::Error) -> PersistenceError {
