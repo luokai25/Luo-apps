@@ -81,8 +81,10 @@ async fn run() -> Result<(), String> {
         max_redirects: 5,
     })
     .map_err(|error| format!("{error:?}"))?;
-    let mut fetch_config = FetchConfig::default();
-    fetch_config.user_agent = format!("{product_token}/0.1 (+https://luo.local/bot)");
+    let fetch_config = FetchConfig {
+        user_agent: format!("{product_token}/0.1 (+https://luo.local/bot)"),
+        ..FetchConfig::default()
+    };
 
     let stop = Arc::new(AtomicBool::new(false));
     let signal_stop = Arc::clone(&stop);
