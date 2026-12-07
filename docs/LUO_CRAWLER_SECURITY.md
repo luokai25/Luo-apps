@@ -51,3 +51,8 @@ The fetcher must not have access to cloud metadata services, loopback services, 
 - HTML extraction and document-type sandboxing
 
 No network requests are made by the current crate. Luo Search must not claim public-web crawling or search results are live until those components are implemented, deployed, and tested.
+
+
+## Resolving document references
+
+`resolve_crawl_reference(final_response_url, raw_reference)` resolves a raw link or canonical candidate against the final response URL and then runs the same HTTP(S), credential, host, and IP-literal validation as a direct crawl target. It rejects unsupported schemes and unsafe destinations after resolution. This is still only URL-level validation: the future network fetcher must validate the complete DNS answer set, pin a vetted IP for the connection, preserve the original hostname for TLS SNI/Host, and repeat the process after redirects.
