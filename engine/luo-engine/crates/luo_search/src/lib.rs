@@ -304,7 +304,7 @@ pub struct PersistentSearchIndex {
     // instances/processes from interleaving WAL writes or compacting each
     // other's snapshots. A stale lock after an unclean process death fails
     // closed and requires operator verification before removal.
-    _writer_lock: Option<StoreWriterLock>,
+    _writer_lock: StoreWriterLock,
     index: std::sync::Mutex<SearchIndex>,
 }
 
@@ -314,13 +314,13 @@ struct StoreWriterLock {
 }
 
 impl StoreWriterLock {
-    fn acquire(snapshot_path: &Path) -> Result<Option<Self>, PersistenceError> {
+    fn acquire(snapshot_path: &Path) -> Result<Self, PersistenceError> {
         let mut lock_path = snapshot_path.as_os_str().to_os_string();
         lock_path.push(".lock");
         let lock_path = PathBuf::from(lock_path);
         match OpenOptions::new().write(true).create_new(true).open(&lock_path) {
             Ok(mut file) => {
-                let owner = format!("pid={}\\n", std::process::id());
+                let owner = format!("pid={}\n", std::process::id());
                 if let Err(error) = file.write_all(owner.as_bytes()).and_then(|_| file.sync_all()) {
                     let _ = fs::remove_file(&lock_path);
                     return Err(io_error(error));
@@ -330,9 +330,9 @@ impl StoreWriterLock {
                     let _ = fs::remove_file(&lock_path);
                     return Err(error);
                 }
-                Ok(Some(Self { path: lock_path, file: Some(file) }))
+                Ok(Self { path: lock_path, file: Some(file) })
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(io_error(error)),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                 Err(PersistenceError::Io("search index already has a writer lock; verify no writer is active before removing a stale lock".into()))
             }
