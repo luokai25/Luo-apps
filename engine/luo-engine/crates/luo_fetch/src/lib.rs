@@ -69,6 +69,7 @@ pub enum FetchError {
     InvalidResponse(FetchResponseError),
     UnsupportedContentType,
     MissingContentType,
+    DuplicateContentType,
     BodyReadFailed(String),
 }
 
@@ -174,6 +175,9 @@ async fn fetch_once_with_types(
     let header_refs = header_pairs.iter()
         .map(|(name, value)| (name.as_str(), value.as_str()))
         .collect::<Vec<_>>();
+    if header_pairs.iter().filter(|(name, _)| name.eq_ignore_ascii_case("content-type")).count() > 1 {
+        return Err(FetchError::DuplicateContentType);
+    }
     let metadata = inspect_fetch_response(status.as_u16(), &header_refs, config.max_body_bytes)
         .map_err(FetchError::InvalidResponse)?;
 
