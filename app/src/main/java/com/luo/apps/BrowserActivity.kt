@@ -44,17 +44,17 @@ private val BrowserMuted = Color(0xFF91A0B4)
 private val BrowserAccent = Color(0xFF80C8E8)
 private const val MAX_TABS = 50
 
-private data class BrowserTab(val id: Int, val title: String = "New tab", val address: String = "")
+private data class BrowserTab(val id: Int, val title: String = "New tab", val address: String = "", val history: NavigationHistory = NavigationHistory())
 
 class BrowserActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { LuoBrowserHome(onBack = ::finish) }
+        setContent { LuoBrowserHome() }
     }
 }
 
 @Composable
-private fun LuoBrowserHome(onBack: () -> Unit) {
+private fun LuoBrowserHome() {
     val tabs = remember { mutableStateListOf(BrowserTab(1)) }
     var activeTabId by remember { mutableIntStateOf(1) }
     var nextTabId by remember { mutableIntStateOf(2) }
@@ -267,8 +267,8 @@ private fun LuoBrowserHome(onBack: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            BrowserBottomAction(Icons.Rounded.ArrowBack, "Back", onBack)
-            BrowserBottomAction(Icons.Rounded.ArrowForward, "Forward") { message = "No page to move forward to yet." }
+            BrowserBottomAction(Icons.Rounded.ArrowBack, "Back", enabled = activeTab.history.canGoBack) { updateActiveTab { it.copy(history = it.history.back()) } }
+            BrowserBottomAction(Icons.Rounded.ArrowForward, "Forward", enabled = activeTab.history.canGoForward) { updateActiveTab { it.copy(history = it.history.forward()) } }
             BrowserBottomAction(Icons.Rounded.Refresh, "Refresh") { message = "Nothing to refresh in preview mode." }
             Surface(onClick = { showTabOverview = true }, shape = RoundedCornerShape(12.dp), color = Color(0xFF203044)) {
                 Text("${tabs.size}", color = BrowserText, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
@@ -337,6 +337,6 @@ private fun BrowserShortcut(title: String, subtitle: String, glyph: String, modi
 }
 
 @Composable
-private fun BrowserBottomAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick) { Icon(icon, contentDescription = label, tint = BrowserText, modifier = Modifier.size(20.dp)) }
+private fun BrowserBottomAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled) { Icon(icon, contentDescription = label, tint = if (enabled) BrowserText else BrowserMuted.copy(alpha = 0.35f), modifier = Modifier.size(20.dp)) }
 }
