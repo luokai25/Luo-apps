@@ -21,13 +21,13 @@
 - [x] Initial bounded CSS declaration-list parser with malformed-declaration recovery and `!important` recognition (property-specific validation and stylesheet parsing remain pending).
 - [x] Initial bounded selector parser and DOM matching for type/universal, ID, class, attribute existence/equality, selector lists, and descendant/child/sibling combinators (pseudo-classes, pseudo-elements, namespaces, attribute flags, and browser-complete selector semantics remain pending).
 - [x] Initial author cascade with selector specificity, source order, `!important`, inline-style priority, and case-sensitive custom properties (origins/layers/animations remain pending).
-- [x] First computed-style stage: inherited-property propagation, a bounded initial-value registry, CSS-wide `inherit`/`initial`/`unset`, and custom-property inheritance; `revert`, `var()`, property validation, and property-specific computed values remain pending.
-- [x] Initial length conversion for `px`, `em`, `rem`, `vw`, and `vh`, with finite-number checks and percentages kept unresolved until a property-specific percentage basis is available.
+- [x] First computed-style stage: inherited-property propagation, a bounded initial-value registry, CSS-wide `inherit`/`initial`/`unset`, and custom-property inheritance; bounded `var()` substitution with nested fallbacks and cyclic/missing-reference fallback handling is implemented; `revert`, full invalid-at-computed-value semantics, property validation, and property-specific computed values remain pending.
+- [x] Initial length conversion for `px`, `em`, `rem`, `vw`, and `vh`, with finite-number checks and percentages kept unresolved until a property-specific percentage basis is available; the first layout pass resolves width and box-edge percentages, while height percentages remain auto without a definite containing height.
 - [x] First block-flow layout tree and box model (block stacking, width/height, margins, padding, borders, display:none).
 - [x] Initial approximate text wrapping and layout-tree construction with explicit parent computed-style callback; font metrics are provisional, not shaped text.
 - [ ] Standards-complete inline formatting, margin collapsing, floats, positioning, tables, Flexbox, Grid.
 - [ ] Font shaping and text measurement.
-- [x] Initial layout geometry and malformed viewport regression tests.
+- [x] Initial layout geometry, box-sizing, percentage resolution, malformed viewport, and wrapping regression tests.
 - [ ] Layout and paint regression tests against browser reference engines.
 
 ## Phase 3 — JavaScript and Web APIs

@@ -40,7 +40,7 @@ Luo Engine must treat every remote document, script, stylesheet, image, font, me
 
 ### 5. Resource-exhaustion resistance
 - Every parser and decoder needs bounded work and memory.
-- Bound nesting, token count, CSS selector complexity, DOM size, layout iterations, script execution, timers, network concurrency, redirects, decompression ratio, and per-origin storage.
+- Bound nesting, token count, CSS selector complexity, DOM size, layout iterations, script execution, timers, network concurrency, redirects, decompression ratio, and per-origin storage. The initial layout tree caps node count at 100,000 and depth at 512; viewport and computed geometry must be finite.
 - Cancellation must propagate through parsing, fetch, decode, layout, and script tasks.
 - Renderer crashes or timeouts must be recoverable without taking down browser UI or other isolated sites.
 
