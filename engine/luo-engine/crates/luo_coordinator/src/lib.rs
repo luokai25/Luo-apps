@@ -6,7 +6,7 @@
 //! each destination's robots policy before following it.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -512,7 +512,14 @@ impl CrawlQueue {
         temp_name.push(format!(".tmp-{}-{sequence}", std::process::id()));
         let temp_path = PathBuf::from(temp_name);
         let result = (|| {
-            let mut file = File::create(&temp_path).map_err(|error| QueueError::Io(error.to_string()))?;
+            // create_new prevents following a pre-existing symlink at the
+            // predictable temporary path if the queue directory is writable
+            // by another local principal.
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temp_path)
+                .map_err(|error| QueueError::Io(error.to_string()))?;
             file.write_all(&bytes).map_err(|error| QueueError::Io(error.to_string()))?;
             file.sync_all().map_err(|error| QueueError::Io(error.to_string()))?;
             fs::rename(&temp_path, path).map_err(|error| QueueError::Io(error.to_string()))?;
