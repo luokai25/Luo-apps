@@ -65,10 +65,12 @@ class BrowserTabStorageLifecycleTest {
         assertTrue(lifecycle.beginNavigation(20))
         val first = lifecycle.commitDocument(20, "https://top.example")!!
         val handle = lifecycle.registerCommittedFrame(
-            20, first, "child", "https://top.example", "https://frame.example/path"
+            20, first, "child", "https://frame.example/path"
         )!!
         assertEquals(1, lifecycle.activeFrameHandleCount())
-        assertTrue(lifecycle.resolveFrame(handle, 20, first) != null)
+        val identity = lifecycle.resolveFrame(handle, 20, first)!!
+        assertEquals(WebOrigin.fromHttpUrl("https://top.example"), identity.topLevelOrigin)
+        assertEquals(WebOrigin.fromHttpUrl("https://frame.example"), identity.frameOrigin)
 
         assertTrue(lifecycle.beginNavigation(20))
         assertEquals(0, lifecycle.activeFrameHandleCount())
@@ -82,12 +84,12 @@ class BrowserTabStorageLifecycleTest {
         assertTrue(lifecycle.openTab(21))
         val forged = BrowserStorageSessionManager.DocumentToken("caller-token")
         assertNull(lifecycle.registerCommittedFrame(
-            21, forged, "main", "https://a.example", "https://a.example"
+            21, forged, "main", "https://a.example"
         ))
         assertTrue(lifecycle.beginNavigation(21))
         val token = lifecycle.commitDocument(21, "https://a.example")!!
         val handle = lifecycle.registerCommittedFrame(
-            21, token, "main", "https://a.example", "https://a.example"
+            21, token, "main", "https://a.example"
         )!!
         assertTrue(lifecycle.resolveFrame(handle, 21, token) != null)
         assertTrue(lifecycle.closeTab(21))
@@ -101,12 +103,25 @@ class BrowserTabStorageLifecycleTest {
         assertTrue(lifecycle.beginNavigation(22))
         val token = lifecycle.commitDocument(22, "https://a.example")!!
         val handle = lifecycle.registerCommittedFrame(
-            22, token, "main", "https://a.example", "https://a.example"
+            22, token, "main", "https://a.example"
         )!!
         assertTrue(lifecycle.beginNavigation(22))
         assertNull(lifecycle.resolveFrame(handle, 22, token))
         assertNull(lifecycle.registerCommittedFrame(
-            22, token, "late", "https://a.example", "https://a.example"
+            22, token, "late", "https://late.example"
         ))
+    }
+
+    @Test fun registeredFrameAlwaysUsesHostRecordedTopLevelOrigin() {
+        val lifecycle = BrowserTabStorageLifecycle()
+        assertTrue(lifecycle.openTab(23))
+        assertTrue(lifecycle.beginNavigation(23))
+        val token = lifecycle.commitDocument(23, "https://trusted-top.example/final")!!
+        val handle = lifecycle.registerCommittedFrame(
+            23, token, "child", "https://child.example/document"
+        )!!
+        val identity = lifecycle.resolveFrame(handle, 23, token)!!
+        assertEquals(WebOrigin.fromHttpUrl("https://trusted-top.example"), identity.topLevelOrigin)
+        assertFalse(identity.topLevelOrigin == WebOrigin.fromHttpUrl("https://attacker.example"))
     }
 }

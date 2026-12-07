@@ -10,9 +10,14 @@ internal class BrowserTabStorageLifecycle(
     private val sessions: BrowserStorageSessionManager = BrowserStorageSessionManager(),
     private val frames: BrowserFrameRegistry = BrowserFrameRegistry()
 ) {
+    private data class ActiveDocument(
+        val token: BrowserStorageSessionManager.DocumentToken,
+        val committedUrl: String
+    )
+
     private val openTabs = LinkedHashSet<Long>()
     private val pendingNavigation = HashSet<Long>()
-    private val activeDocuments = HashMap<Long, BrowserStorageSessionManager.DocumentToken>()
+    private val activeDocuments = HashMap<Long, ActiveDocument>()
 
     fun createPrivateSession(): BrowserStorageSessionManager.PrivateSessionHandle =
         sessions.createPrivateSession()
@@ -33,7 +38,7 @@ internal class BrowserTabStorageLifecycle(
     fun beginNavigation(tabId: Long): Boolean {
         if (tabId !in openTabs) return false
         if (!sessions.beginNavigation(tabId)) return false
-        activeDocuments.remove(tabId)?.let { frames.revokeDocument(tabId, it) }
+        activeDocuments.remove(tabId)?.let { frames.revokeDocument(tabId, it.token) }
         pendingNavigation.add(tabId)
         return true
     }
@@ -47,28 +52,29 @@ internal class BrowserTabStorageLifecycle(
         if (tabId !in openTabs || tabId !in pendingNavigation) return null
         val token = sessions.commitDocument(tabId, committedUrl)
         if (token != null) {
-            activeDocuments[tabId] = token
+            activeDocuments[tabId] = ActiveDocument(token, committedUrl)
             pendingNavigation.remove(tabId)
         }
         return token
     }
 
     /**
-     * Host-only bridge for a frame that has independently completed a validated commit.
-     * This is not a renderer callback API and must never be exposed to page script.
+     * Host-only bridge for a frame whose final URL was independently observed at commit.
+     * The top-level URL is never accepted from this call's caller: it is taken from the
+     * exact document URL recorded by commitDocument. Never expose this method to page script.
      */
     @Synchronized
     fun registerCommittedFrame(
         tabId: Long,
         documentToken: BrowserStorageSessionManager.DocumentToken,
         frameId: String,
-        topLevelUrl: String,
         committedFrameUrl: String
     ): BrowserFrameRegistry.FrameHandle? {
         if (tabId !in openTabs || tabId in pendingNavigation) return null
-        if (activeDocuments[tabId] !== documentToken) return null
+        val active = activeDocuments[tabId] ?: return null
+        if (active.token !== documentToken) return null
         return frames.registerCommittedFrame(
-            tabId, documentToken, frameId, topLevelUrl, committedFrameUrl
+            tabId, documentToken, frameId, active.committedUrl, committedFrameUrl
         )
     }
 
@@ -79,7 +85,8 @@ internal class BrowserTabStorageLifecycle(
         documentToken: BrowserStorageSessionManager.DocumentToken
     ): BrowserFrameRegistry.FrameIdentity? {
         if (tabId !in openTabs || tabId in pendingNavigation) return null
-        if (activeDocuments[tabId] !== documentToken) return null
+        val active = activeDocuments[tabId] ?: return null
+        if (active.token !== documentToken) return null
         return frames.resolve(handle, tabId, documentToken)
     }
 
