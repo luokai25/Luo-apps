@@ -480,6 +480,9 @@ impl CrawlQueue {
             file.write_all(&bytes).map_err(|error| QueueError::Io(error.to_string()))?;
             file.sync_all().map_err(|error| QueueError::Io(error.to_string()))?;
             fs::rename(&temp_path, path).map_err(|error| QueueError::Io(error.to_string()))?;
+            File::open(parent)
+                .and_then(|directory| directory.sync_all())
+                .map_err(|error| QueueError::Io(error.to_string()))?;
             Ok(())
         })();
         if result.is_err() { let _ = fs::remove_file(&temp_path); }
