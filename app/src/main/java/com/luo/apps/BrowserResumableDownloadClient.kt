@@ -174,16 +174,6 @@ internal class BrowserResumableDownloadClient(
                     java.io.RandomAccessFile(partial, "rw").use { it.setLength(0L) }
                     written = 0L
                 }
-                if (activeValidator != null) {
-                    store.save(BrowserDownloadResumeRecord(
-                        id, BrowserDownloadPolicy.validateHttpsUrl(url), activeName, activeMime,
-                        written.coerceAtLeast(1L), total, activeValidator!!, System.currentTimeMillis()
-                    ).takeIf { written > 0L } ?: BrowserDownloadResumeRecord(
-                        id, BrowserDownloadPolicy.validateHttpsUrl(url), activeName, activeMime,
-                        1L, total?.takeIf { it >= 1L }, activeValidator!!, System.currentTimeMillis()
-                    ))
-                }
-
                 var nextCheckpoint = written + CHECKPOINT_BYTES
                 BufferedInputStream(request.inputStream).use { input ->
                     FileOutputStream(partial, append).use { output ->
