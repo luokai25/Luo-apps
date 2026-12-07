@@ -51,23 +51,39 @@ impl From<IngestionError> for CoordinatorError {
 #[derive(Clone)]
 pub struct OriginRobotsPolicy {
     host: String,
+    port: u16,
+    is_https: bool,
     policy: RobotsPolicy,
 }
 
 impl OriginRobotsPolicy {
     pub fn bind(origin_url: &str, policy: RobotsPolicy) -> Result<Self, CoordinatorError> {
         let target = validate_crawl_url(origin_url).map_err(|_| CoordinatorError::InvalidUrl)?;
-        Ok(Self { host: target.host().to_owned(), policy })
+        Ok(Self {
+            host: target.host().to_owned(),
+            port: target.port(),
+            is_https: target.is_https(),
+            policy,
+        })
     }
 
     pub fn can_fetch(&self, url: &str) -> bool {
         validate_crawl_url(url)
-            .map(|target| target.host() == self.host && self.policy.can_fetch(target.canonical_url()))
+            .map(|target| {
+                target.host() == self.host
+                    && target.port() == self.port
+                    && target.is_https() == self.is_https
+                    && self.policy.can_fetch(target.canonical_url())
+            })
             .unwrap_or(false)
     }
 
     pub fn crawl_delay_ms(&self) -> Option<u64> { self.policy.crawl_delay_ms() }
     pub fn host(&self) -> &str { &self.host }
+
+    fn origin_key(&self) -> String {
+        format!("{}://{}:{}", if self.is_https { "https" } else { "http" }, self.host, self.port)
+    }
 
     /// Build a host-bound policy from robots.txt bytes after the caller has
     /// fetched them using the secure transport path.
@@ -115,7 +131,10 @@ pub async fn retrieve_robots_policy(
 
     loop {
         let current = tracker.current().canonical_url().to_owned();
-        if tracker.current().host() != origin.host() {
+        if tracker.current().host() != origin.host()
+            || tracker.current().port() != origin.port()
+            || !tracker.current().is_https()
+        {
             return Ok(OriginRobotsPolicy::deny_all(&robots_url)?);
         }
         match fetch_robots_once(&current, &robots_config).await {
@@ -133,7 +152,10 @@ pub async fn retrieve_robots_policy(
                 let Ok(next) = tracker.follow(&location) else {
                     return Ok(OriginRobotsPolicy::deny_all(&robots_url)?);
                 };
-                if next.host() != origin.host() {
+                if next.host() != origin.host()
+                    || next.port() != origin.port()
+                    || !next.is_https()
+                {
                     return Ok(OriginRobotsPolicy::deny_all(&robots_url)?);
                 }
             }
@@ -163,16 +185,16 @@ impl RobotsPolicyCache {
         let Some(expires_at) = now_ms.checked_add(ttl_ms) else { return false };
         if ttl_ms == 0 { return false; }
         self.entries.retain(|_, (_, expiry)| *expiry > now_ms);
-        let host = policy.host().to_owned();
-        if !self.entries.contains_key(&host) && self.entries.len() >= MAX_ROBOTS_CACHE_ENTRIES {
+        let key = policy.origin_key();
+        if !self.entries.contains_key(&key) && self.entries.len() >= MAX_ROBOTS_CACHE_ENTRIES {
             return false;
         }
-        self.entries.insert(host, (policy, expires_at));
+        self.entries.insert(key, (policy, expires_at));
         true
     }
 
     pub fn get(&mut self, host: &str, now_ms: u64) -> Option<&OriginRobotsPolicy> {
-        let key = host.trim_end_matches('.').to_ascii_lowercase();
+        let key = host.trim_end_matches('/').to_ascii_lowercase();
         if self.entries.get(&key).is_some_and(|(_, expiry)| *expiry <= now_ms) {
             self.entries.remove(&key);
         }
@@ -262,7 +284,7 @@ impl<'a> CrawlCoordinator<'a> {
         let tracker = RedirectTracker::new(url, MAX_REDIRECTS)
             .map_err(|_| CoordinatorError::InvalidUrl)?;
         let origin_host = tracker.current().host().to_owned();
-        if robots.host() != origin_host {
+        if !robots.can_fetch(tracker.current().canonical_url()) {
             return Err(CoordinatorError::RobotsDenied);
         }
         if !robots.can_fetch(tracker.current().canonical_url()) {
@@ -393,6 +415,8 @@ mod tests {
         assert!(!bound.can_fetch("https://example.org/private/page"));
         assert!(bound.can_fetch("https://example.org/public"));
         assert!(!bound.can_fetch("https://other.example/public"));
+        assert!(!bound.can_fetch("https://example.org:8443/public"));
+        assert!(!bound.can_fetch("http://example.org/public"));
     }
 
     #[test]
