@@ -285,6 +285,7 @@ pub struct CrawlQueue {
     path: Option<PathBuf>,
     records: VecDeque<QueueRecord>,
     known: HashSet<String>,
+    active_count: usize,
 }
 
 impl Default for CrawlQueue {
@@ -293,7 +294,7 @@ impl Default for CrawlQueue {
 
 impl CrawlQueue {
     pub fn new() -> Self {
-        Self { path: None, records: VecDeque::new(), known: HashSet::new() }
+        Self { path: None, records: VecDeque::new(), known: HashSet::new(), active_count: 0 }
     }
 
     /// Open a durable frontier. In-flight leases are returned to pending on
@@ -354,6 +355,7 @@ impl CrawlQueue {
             || self.known.len().saturating_add(additions.len()) > MAX_KNOWN_URLS {
             return Err(QueueError::CapacityReached);
         }
+        let added_count = additions.len();
 
         if self.path.is_some() {
             let mut candidate = self.clone();
@@ -361,6 +363,7 @@ impl CrawlQueue {
                 candidate.known.insert(record.url.clone());
                 candidate.records.push_back(record);
             }
+            candidate.active_count += added_count;
             candidate.persist()?;
             *self = candidate;
         } else {
@@ -368,8 +371,9 @@ impl CrawlQueue {
                 self.known.insert(record.url.clone());
                 self.records.push_back(record);
             }
+            self.active_count += added_count;
         }
-        Ok(batch_seen.len().min(MAX_KNOWN_URLS.saturating_sub(self.known.len())))
+        Ok(added_count)
     }
 
     /// Compatibility helper for in-memory callers. Persistent callers should
@@ -384,14 +388,18 @@ impl CrawlQueue {
         let Some(index) = self.records.iter().position(|record|
             record.status == QueueStatus::Pending && record.retry_at_ms <= now_ms
         ) else { return Ok(None) };
-        let mut candidate = self.clone();
-        let record = candidate.records.get_mut(index).ok_or(QueueError::InvalidFormat)?;
-        record.status = QueueStatus::InFlight;
+        let record = self.records.get(index).ok_or(QueueError::InvalidFormat)?;
         let lease = QueueLease {
             url: record.url.clone(), depth: record.depth, attempts: record.attempts,
         };
-        candidate.persist()?;
-        *self = candidate;
+        if self.path.is_some() {
+            let mut candidate = self.clone();
+            candidate.records.get_mut(index).ok_or(QueueError::InvalidFormat)?.status = QueueStatus::InFlight;
+            candidate.persist()?;
+            *self = candidate;
+        } else {
+            self.records.get_mut(index).ok_or(QueueError::InvalidFormat)?.status = QueueStatus::InFlight;
+        }
         Ok(Some(lease))
     }
 
@@ -401,10 +409,16 @@ impl CrawlQueue {
         let Some(index) = self.records.iter().position(|record|
             record.url == url && record.status == QueueStatus::InFlight
         ) else { return Ok(false) };
-        let mut candidate = self.clone();
-        candidate.records.get_mut(index).ok_or(QueueError::InvalidFormat)?.status = QueueStatus::Complete;
-        candidate.persist()?;
-        *self = candidate;
+        if self.path.is_some() {
+            let mut candidate = self.clone();
+            candidate.records.get_mut(index).ok_or(QueueError::InvalidFormat)?.status = QueueStatus::Complete;
+            candidate.active_count = candidate.active_count.saturating_sub(1);
+            candidate.persist()?;
+            *self = candidate;
+        } else {
+            self.records.get_mut(index).ok_or(QueueError::InvalidFormat)?.status = QueueStatus::Complete;
+            self.active_count = self.active_count.saturating_sub(1);
+        }
         Ok(true)
     }
 
@@ -414,17 +428,24 @@ impl CrawlQueue {
         let Some(index) = self.records.iter().position(|record|
             record.url == url && record.status == QueueStatus::InFlight
         ) else { return Ok(false) };
-        let mut candidate = self.clone();
-        let record = candidate.records.get_mut(index).ok_or(QueueError::InvalidFormat)?;
-        record.attempts = record.attempts.saturating_add(1);
-        record.retry_at_ms = retry_at_ms;
-        record.status = if record.attempts >= MAX_QUEUE_RETRY_ATTEMPTS {
-            QueueStatus::Complete
+        if self.path.is_some() {
+            let mut candidate = self.clone();
+            let record = candidate.records.get_mut(index).ok_or(QueueError::InvalidFormat)?;
+            record.attempts = record.attempts.saturating_add(1);
+            record.retry_at_ms = retry_at_ms;
+            let completed = record.attempts >= MAX_QUEUE_RETRY_ATTEMPTS;
+            record.status = if completed { QueueStatus::Complete } else { QueueStatus::Pending };
+            if completed { candidate.active_count = candidate.active_count.saturating_sub(1); }
+            candidate.persist()?;
+            *self = candidate;
         } else {
-            QueueStatus::Pending
-        };
-        candidate.persist()?;
-        *self = candidate;
+            let record = self.records.get_mut(index).ok_or(QueueError::InvalidFormat)?;
+            record.attempts = record.attempts.saturating_add(1);
+            record.retry_at_ms = retry_at_ms;
+            let completed = record.attempts >= MAX_QUEUE_RETRY_ATTEMPTS;
+            record.status = if completed { QueueStatus::Complete } else { QueueStatus::Pending };
+            if completed { self.active_count = self.active_count.saturating_sub(1); }
+        }
         Ok(true)
     }
 
@@ -496,7 +517,7 @@ impl CrawlQueue {
         let mut cursor = 8usize;
         let count = queue_read_u32(bytes, &mut cursor, checksum_offset)? as usize;
         if count > MAX_KNOWN_URLS { return Err(QueueError::TooLarge); }
-        let mut queue = Self { path: Some(path), records: VecDeque::new(), known: HashSet::new() };
+        let mut queue = Self { path: Some(path), records: VecDeque::new(), known: HashSet::new(), active_count: 0 };
         for _ in 0..count {
             let status = match *bytes.get(cursor).ok_or(QueueError::InvalidFormat)? {
                 0 => QueueStatus::Pending,
@@ -523,7 +544,9 @@ impl CrawlQueue {
             queue.records.push_back(QueueRecord { url, depth, attempts, retry_at_ms, status });
         }
         if cursor != checksum_offset { return Err(QueueError::InvalidFormat); }
-        if queue.records.iter().filter(|record| record.status != QueueStatus::Complete).count() > MAX_QUEUE_ITEMS {
+        queue.active_count = queue.records.iter()
+            .filter(|record| record.status != QueueStatus::Complete).count();
+        if queue.active_count > MAX_QUEUE_ITEMS {
             return Err(QueueError::TooLarge);
         }
         Ok(queue)
