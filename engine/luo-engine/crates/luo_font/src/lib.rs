@@ -972,8 +972,8 @@ mod tests {
         let mut cmap = vec![0u8; 24];
         cmap[0..2].copy_from_slice(&10u16.to_be_bytes());
         cmap[4..8].copy_from_slice(&24u32.to_be_bytes());
-        cmap[12..16].copy_from_slice(&0x10_FFFFu32.to_be_bytes());
-        cmap[16..20].copy_from_slice(&1u32.to_be_bytes());
+        cmap[12..16].copy_from_slice(&0x10_FFFEu32.to_be_bytes());
+        cmap[16..20].copy_from_slice(&2u32.to_be_bytes());
         cmap[20..22].copy_from_slice(&1u16.to_be_bytes());
         cmap[22..24].copy_from_slice(&0u16.to_be_bytes());
         assert_eq!(validate_cmap_subtable(&cmap, 0, 2), Ok(()));
