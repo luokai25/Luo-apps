@@ -915,12 +915,12 @@ mod tests {
         cmap[26..28].copy_from_slice(&1u16.to_be_bytes());
         cmap[28..30].copy_from_slice(&4u16.to_be_bytes());
         cmap[30..32].copy_from_slice(&0u16.to_be_bytes());
-        cmap[32..34].copy_from_slice(&0u16.to_be_bytes());
-        cmap[34..36].copy_from_slice(&1u16.to_be_bytes());
+        cmap[32..34].copy_from_slice(&1u16.to_be_bytes());
+        cmap[34..36].copy_from_slice(&0u16.to_be_bytes());
         cmap[36..38].copy_from_slice(&0u16.to_be_bytes());
         assert_eq!(validate_cmap_subtable(&cmap, 0, 2), Ok(()));
-        // Change glyph-array value to an invalid glyph ID.
-        cmap[36..38].copy_from_slice(&2u16.to_be_bytes());
+        // Change the actual glyph-array entry to an invalid glyph ID.
+        cmap[32..34].copy_from_slice(&2u16.to_be_bytes());
         assert_eq!(validate_cmap_subtable(&cmap, 0, 2), Err(FontError::InvalidCoreTable(*b"cmap")));
     }
 
