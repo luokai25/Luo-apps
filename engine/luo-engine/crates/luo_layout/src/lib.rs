@@ -1044,7 +1044,6 @@ pub mod paint {
             assert_eq!(&frame.rgba[12..16], &[0, 0, 0, 0]);
         }
 
-        #[test]
         struct TestFont;
         impl GlyphProvider for TestFont {
             fn glyph(&self, ch: char) -> Option<GlyphBitmap<'_>> {
