@@ -26,7 +26,10 @@ internal class NavigationController {
         }
     }
 
-    /** Records a page only after the host confirms a successful HTTP(S) load. */
+    /**
+     * Commits a direct address-bar URL only when that exact URL loaded.
+     * Redirects must use commitValidatedRedirects so they cannot bypass chain policy.
+     */
     fun commit(
         history: NavigationHistory,
         intent: NavigationIntent,
@@ -34,6 +37,31 @@ internal class NavigationController {
         title: String = committedUrl
     ): NavigationHistory? {
         if (intent is NavigationIntent.Reject) return null
+        if (intent is NavigationIntent.OpenUrl && intent.url != committedUrl) return null
+        return commitCanonical(history, committedUrl, title)
+    }
+
+    fun commitValidatedRedirects(
+        history: NavigationHistory,
+        intent: NavigationIntent,
+        redirects: List<String>,
+        title: String,
+        redirectPolicy: RedirectChainPolicy = RedirectChainPolicy()
+    ): NavigationHistory? {
+        val initialUrl = when (intent) {
+            is NavigationIntent.OpenUrl -> intent.url
+            else -> return null
+        }
+        val decision = redirectPolicy.validate(initialUrl, redirects)
+        if (!decision.allowed) return null
+        return commitCanonical(history, decision.finalUrl ?: return null, title)
+    }
+
+    private fun commitCanonical(
+        history: NavigationHistory,
+        committedUrl: String,
+        title: String
+    ): NavigationHistory? {
         if (committedUrl.length !in 1..NavigationEntry.MAX_URL_LENGTH) return null
         if (title.length > NavigationEntry.MAX_TITLE_LENGTH) return null
         val parsed = parseBrowserAddress(committedUrl)

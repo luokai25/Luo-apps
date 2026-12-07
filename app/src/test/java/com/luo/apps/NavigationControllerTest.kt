@@ -36,6 +36,31 @@ class NavigationControllerTest {
         assertEquals(0, history.entries.size)
     }
 
+    @Test fun directUrlCannotCommitUnexpectedRedirectDestination() {
+        val history = NavigationHistory()
+        val intent = controller.prepare("https://start.example")
+        assertNull(controller.commit(history, intent, "https://attacker.example"))
+        assertEquals(0, history.entries.size)
+    }
+
+    @Test fun validatedRedirectChainCanCommitFinalDestination() {
+        val history = NavigationHistory()
+        val intent = controller.prepare("https://start.example")
+        val committed = controller.commitValidatedRedirects(
+            history, intent, listOf("https://final.example/page"), "Final"
+        )
+        assertEquals("https://final.example/page", committed?.current?.url)
+    }
+
+    @Test fun unsafeRedirectChainCannotCommit() {
+        val history = NavigationHistory()
+        val intent = controller.prepare("https://start.example")
+        assertNull(controller.commitValidatedRedirects(
+            history, intent, listOf("http://downgrade.example"), "Unsafe"
+        ))
+        assertEquals(0, history.entries.size)
+    }
+
     @Test fun searchOnlyEntersHistoryAfterResolvedPageIsCommitted() {
         val history = NavigationHistory()
         val intent = controller.prepare("search phrase")
