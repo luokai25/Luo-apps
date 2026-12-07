@@ -61,12 +61,10 @@ internal object BrowserDownloadResumePolicy {
         if (contentLength != null && contentLength != expectedBytes) {
             return BrowserResumeDecision.Restart("The response length does not match Content-Range.")
         }
-        val validatorChanged = if (!savedValidator.etag.isNullOrBlank()) {
-            !responseEtag.isNullOrBlank() && responseEtag.trim() != savedValidator.etag.trim()
-        } else {
-            !responseLastModified.isNullOrBlank() && responseLastModified.trim() != savedValidator.lastModified?.trim()
-        }
-        if (validatorChanged) {
+        val current = validator(responseEtag, responseLastModified)
+        val expectedValidator = ifRange
+        val actualValidator = current?.ifRangeValue()
+        if (actualValidator != null && actualValidator != expectedValidator) {
             return BrowserResumeDecision.Restart("The remote file changed since the partial download.")
         }
         // If the server omits the validator on a 206, the original If-Range condition
