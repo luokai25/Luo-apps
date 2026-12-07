@@ -326,7 +326,7 @@ impl StoreWriterLock {
             .map_err(io_error)?;
 
         file.try_lock().map_err(|error| {
-            PersistenceError::Io(format!("could not acquire search index writer lock: {error}"))
+            PersistenceError::Io(format!("could not acquire search index writer lock: {error:?}"))
         })?;
 
         // The OS releases this advisory lock automatically when the process
