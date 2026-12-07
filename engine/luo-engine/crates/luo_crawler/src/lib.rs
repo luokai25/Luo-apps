@@ -4,7 +4,7 @@
 //! each hostname, reject every non-public answer, pin the vetted address for the connection,
 //! preserve the original hostname for TLS SNI/Host, and repeat validation after every redirect.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use url::{Host, Url};
 
@@ -387,6 +387,61 @@ fn is_public_ip(address: IpAddr) -> bool {
     }
 }
 
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RedirectError {
+    InvalidStartUrl,
+    InvalidLocation,
+    TooManyRedirects,
+    RedirectLoop,
+    InsecureDowngrade,
+}
+
+/// Tracks a redirect chain and validates every destination before it can be fetched.
+/// The HTTP layer must still resolve and pin the destination's DNS answers separately.
+pub struct RedirectTracker {
+    current: CrawlerTarget,
+    max_redirects: u8,
+    redirects_followed: u8,
+    visited: HashSet<String>,
+}
+
+impl RedirectTracker {
+    pub fn new(start_url: &str, max_redirects: u8) -> Result<Self, RedirectError> {
+        if max_redirects > 10 { return Err(RedirectError::TooManyRedirects); }
+        let current = validate_crawl_url(start_url).map_err(|_| RedirectError::InvalidStartUrl)?;
+        let mut visited = HashSet::new();
+        visited.insert(current.canonical_url().to_owned());
+        Ok(Self { current, max_redirects, redirects_followed: 0, visited })
+    }
+
+    pub fn current(&self) -> &CrawlerTarget { &self.current }
+    pub fn redirects_followed(&self) -> u8 { self.redirects_followed }
+
+    pub fn follow(&mut self, location: &str) -> Result<&CrawlerTarget, RedirectError> {
+        if self.redirects_followed >= self.max_redirects {
+            return Err(RedirectError::TooManyRedirects);
+        }
+        if location.trim().is_empty() || location.len() > MAX_URL_BYTES
+            || location.chars().any(char::is_control) {
+            return Err(RedirectError::InvalidLocation);
+        }
+        let base = Url::parse(self.current.canonical_url()).map_err(|_| RedirectError::InvalidLocation)?;
+        let joined = base.join(location).map_err(|_| RedirectError::InvalidLocation)?;
+        let next = validate_crawl_url(joined.as_str()).map_err(|_| RedirectError::InvalidLocation)?;
+        if self.current.is_https() && !next.is_https() {
+            return Err(RedirectError::InsecureDowngrade);
+        }
+        if !self.visited.insert(next.canonical_url().to_owned()) {
+            return Err(RedirectError::RedirectLoop);
+        }
+
+        self.current = next;
+        self.redirects_followed += 1;
+        Ok(&self.current)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CrawlBudgetConfig {
     pub max_pages: usize,
@@ -572,6 +627,41 @@ mod tests {
     use super::*;
 
 
+
+
+    #[test]
+    fn redirect_tracker_resolves_relative_locations_and_tracks_chain() {
+        let mut tracker = RedirectTracker::new("https://example.com/a/start", 3).unwrap();
+        let next = tracker.follow("../next").unwrap();
+        assert_eq!(next.canonical_url(), "https://example.com/next");
+        assert_eq!(tracker.redirects_followed(), 1);
+        let next = tracker.follow("https://other.example/path").unwrap();
+        assert_eq!(next.host(), "other.example");
+        assert_eq!(tracker.redirects_followed(), 2);
+    }
+
+    #[test]
+    fn redirect_tracker_rejects_downgrades_credentials_and_local_targets() {
+        let mut tracker = RedirectTracker::new("https://example.com/", 3).unwrap();
+        assert_eq!(tracker.follow("http://example.com/plain"), Err(RedirectError::InsecureDowngrade));
+        assert_eq!(tracker.follow("https://user:pass@example.com/"), Err(RedirectError::InvalidLocation));
+        assert_eq!(tracker.follow("http://127.0.0.1/"), Err(RedirectError::InvalidLocation));
+        assert_eq!(tracker.redirects_followed(), 0);
+    }
+
+    #[test]
+    fn redirect_tracker_detects_loops_and_enforces_hop_limit() {
+        let mut tracker = RedirectTracker::new("https://example.com/start", 1).unwrap();
+        assert_eq!(tracker.follow("/start"), Err(RedirectError::RedirectLoop));
+        assert_eq!(tracker.follow("/next").unwrap().canonical_url(), "https://example.com/next");
+        assert_eq!(tracker.follow("/last"), Err(RedirectError::TooManyRedirects));
+    }
+
+    #[test]
+    fn redirect_tracker_rejects_unsafe_start_and_excessive_configuration() {
+        assert!(matches!(RedirectTracker::new("file:///etc/passwd", 2), Err(RedirectError::InvalidStartUrl)));
+        assert_eq!(RedirectTracker::new("https://example.com/", 11).err(), Some(RedirectError::TooManyRedirects));
+    }
 
     #[test]
     fn dns_policy_accepts_only_complete_public_answer_sets() {
