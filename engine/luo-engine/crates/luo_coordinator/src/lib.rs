@@ -333,11 +333,20 @@ impl CrawlQueue {
         }
         let mut file = File::open(&path).map_err(|error| QueueError::Io(error.to_string()))?;
         let metadata = file.metadata().map_err(|error| QueueError::Io(error.to_string()))?;
-        if metadata.len() as usize > MAX_QUEUE_FILE_BYTES {
+        if metadata.len() > MAX_QUEUE_FILE_BYTES as u64 {
             return Err(QueueError::TooLarge);
         }
-        let mut bytes = Vec::with_capacity(metadata.len() as usize);
-        file.read_to_end(&mut bytes).map_err(|error| QueueError::Io(error.to_string()))?;
+        // Bound the actual read as well as the metadata preflight: another
+        // process must not be able to grow/replace the file between stat and
+        // read and force an unbounded allocation.
+        let capacity = usize::try_from(metadata.len()).map_err(|_| QueueError::TooLarge)?;
+        let mut bytes = Vec::with_capacity(capacity);
+        file.take(MAX_QUEUE_FILE_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|error| QueueError::Io(error.to_string()))?;
+        if bytes.len() > MAX_QUEUE_FILE_BYTES {
+            return Err(QueueError::TooLarge);
+        }
         let mut queue = Self::decode(path, &bytes)?;
         let mut recovered = false;
         for record in &mut queue.records {
