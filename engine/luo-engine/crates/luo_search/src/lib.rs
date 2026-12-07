@@ -308,6 +308,26 @@ impl PersistentSearchIndex {
         Ok(())
     }
 
+    /// Apply a group of removals and replacements as one durable transaction.
+    /// If validation or persistence fails, the current in-memory snapshot is unchanged.
+    pub fn apply_batch(
+        &self,
+        upserts: &[SearchDocument],
+        removals: &[String],
+    ) -> Result<(), StoreError> {
+        let mut current = self.index.lock().map_err(|_| StoreError::LockPoisoned)?;
+        let mut candidate = current.clone();
+        for id in removals {
+            candidate.remove(id);
+        }
+        for document in upserts {
+            candidate.upsert(document.clone()).map_err(StoreError::Index)?;
+        }
+        candidate.save_to(&self.path).map_err(StoreError::Persistence)?;
+        *current = candidate;
+        Ok(())
+    }
+
     /// Commit a deletion to disk before publishing the deletion to readers.
     pub fn remove(&self, id: &str) -> Result<bool, StoreError> {
         let mut current = self.index.lock().map_err(|_| StoreError::LockPoisoned)?;
@@ -457,6 +477,51 @@ mod tests {
         assert_eq!(reopened.len().unwrap(), 1);
         assert_eq!(reopened.search("rendering", 5).unwrap()[0].id, "one");
         assert!(reopened.search("private", 5).unwrap().is_empty());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn batch_transaction_commits_multiple_changes_with_one_snapshot() {
+        let path = std::env::temp_dir().join(format!("luo-search-{}-batch.idx", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let store = PersistentSearchIndex::open(&path).unwrap();
+        store.upsert(doc("old", "Old page", "obsolete content")).unwrap();
+        store.apply_batch(
+            &[doc("new-a", "Luo Browser", "rendering engine"), doc("new-b", "Luo Search", "first party index")],
+            &["old".to_owned()],
+        ).unwrap();
+        assert_eq!(store.len().unwrap(), 2);
+        drop(store);
+        let reopened = PersistentSearchIndex::open(&path).unwrap();
+        assert!(reopened.search("obsolete", 5).unwrap().is_empty());
+        assert_eq!(reopened.search("rendering", 5).unwrap()[0].id, "new-a");
+        assert_eq!(reopened.search("first party", 5).unwrap()[0].id, "new-b");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn invalid_batch_keeps_previous_snapshot_and_memory_unchanged() {
+        let path = std::env::temp_dir().join(format!("luo-search-{}-invalid-batch.idx", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let store = PersistentSearchIndex::open(&path).unwrap();
+        store.upsert(doc("stable", "Stable page", "known searchable content")).unwrap();
+        let invalid = SearchDocument {
+            id: "bad".into(),
+            url: "http://not-https.test/".into(),
+            title: "Invalid".into(),
+            snippet: String::new(),
+            body: "should not be committed".into(),
+        };
+        assert!(matches!(
+            store.apply_batch(&[doc("temporary", "Temporary", "new data"), invalid], &["stable".into()]),
+            Err(StoreError::Index(IndexError::InvalidUrl))
+        ));
+        assert_eq!(store.len().unwrap(), 1);
+        assert_eq!(store.search("known", 5).unwrap()[0].id, "stable");
+        drop(store);
+        let reopened = PersistentSearchIndex::open(&path).unwrap();
+        assert_eq!(reopened.search("known", 5).unwrap()[0].id, "stable");
+        assert!(reopened.search("temporary", 5).unwrap().is_empty());
         let _ = std::fs::remove_file(&path);
     }
 
