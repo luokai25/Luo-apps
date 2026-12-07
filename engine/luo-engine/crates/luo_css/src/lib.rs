@@ -462,12 +462,371 @@ fn is_whitespace(kind: &TokenKind) -> bool {
     matches!(kind, TokenKind::Whitespace)
 }
 
+
+const MAX_SELECTOR_GROUPS: usize = 256;
+const MAX_SELECTOR_COMPOUNDS: usize = 256;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SelectorList {
+    pub selectors: Vec<ComplexSelector>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComplexSelector {
+    pub compounds: Vec<CompoundSelector>,
+    /// Each combinator joins compounds[i] to compounds[i + 1].
+    pub combinators: Vec<Combinator>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CompoundSelector {
+    pub type_name: Option<String>,
+    pub simples: Vec<SimpleSelector>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SimpleSelector {
+    Id(String),
+    Class(String),
+    AttributeExists(String),
+    AttributeEquals(String, String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Combinator {
+    Descendant,
+    Child,
+    AdjacentSibling,
+    GeneralSibling,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SelectorError {
+    Tokenize(TokenizeError),
+    InvalidSelector { offset: usize },
+    TooManySelectorGroups { max: usize },
+    TooManySelectorCompounds { max: usize },
+}
+
+impl fmt::Display for SelectorError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Tokenize(error) => write!(f, "selector tokenization failed: {error}"),
+            Self::InvalidSelector { offset } => write!(f, "invalid selector near byte {offset}"),
+            Self::TooManySelectorGroups { max } => write!(f, "selector group limit exceeded ({max})"),
+            Self::TooManySelectorCompounds { max } => write!(f, "selector compound limit exceeded ({max})"),
+        }
+    }
+}
+
+impl std::error::Error for SelectorError {}
+
+impl From<TokenizeError> for SelectorError {
+    fn from(error: TokenizeError) -> Self {
+        Self::Tokenize(error)
+    }
+}
+
+/// Parses a useful selector subset: type, universal, ID, class, attribute
+/// existence/equality, selector lists, and descendant/child/sibling combinators.
+/// Pseudo-classes, pseudo-elements, namespaces, and attribute flags are not
+/// implemented yet.
+pub fn parse_selector_list(input: &str) -> Result<SelectorList, SelectorError> {
+    let tokens = tokenize(input)?;
+    let mut groups: Vec<Vec<Token>> = Vec::new();
+    let mut current = Vec::new();
+    for token in tokens {
+        if matches!(token.kind, TokenKind::Comma) {
+            if current.is_empty() {
+                return Err(SelectorError::InvalidSelector { offset: token.start });
+            }
+            groups.push(std::mem::take(&mut current));
+        } else {
+            current.push(token);
+        }
+    }
+    if current.is_empty() {
+        if groups.is_empty() {
+            return Err(SelectorError::InvalidSelector { offset: 0 });
+        }
+        return Err(SelectorError::InvalidSelector { offset: input.len() });
+    }
+    groups.push(current);
+    if groups.len() > MAX_SELECTOR_GROUPS {
+        return Err(SelectorError::TooManySelectorGroups { max: MAX_SELECTOR_GROUPS });
+    }
+
+    let mut selectors = Vec::with_capacity(groups.len());
+    for group in groups {
+        selectors.push(parse_complex_selector(&group)?);
+    }
+    Ok(SelectorList { selectors })
+}
+
+fn parse_complex_selector(tokens: &[Token]) -> Result<ComplexSelector, SelectorError> {
+    let mut cursor = 0;
+    skip_selector_whitespace(tokens, &mut cursor);
+    let mut compounds = vec![parse_compound_selector(tokens, &mut cursor)?];
+    let mut combinators = Vec::new();
+
+    loop {
+        let had_whitespace = skip_selector_whitespace(tokens, &mut cursor);
+        if cursor == tokens.len() { break; }
+
+        let combinator = match &tokens[cursor].kind {
+            TokenKind::Delim('>') => {
+                cursor += 1;
+                skip_selector_whitespace(tokens, &mut cursor);
+                Combinator::Child
+            }
+            TokenKind::Delim('+') => {
+                cursor += 1;
+                skip_selector_whitespace(tokens, &mut cursor);
+                Combinator::AdjacentSibling
+            }
+            TokenKind::Delim('~') => {
+                cursor += 1;
+                skip_selector_whitespace(tokens, &mut cursor);
+                Combinator::GeneralSibling
+            }
+            _ if had_whitespace => Combinator::Descendant,
+            _ => return Err(selector_error_at(tokens, cursor)),
+        };
+
+        if cursor >= tokens.len() {
+            return Err(selector_error_at(tokens, cursor.saturating_sub(1)));
+        }
+        combinators.push(combinator);
+        compounds.push(parse_compound_selector(tokens, &mut cursor)?);
+        if compounds.len() > MAX_SELECTOR_COMPOUNDS {
+            return Err(SelectorError::TooManySelectorCompounds { max: MAX_SELECTOR_COMPOUNDS });
+        }
+    }
+
+    if compounds.len() != combinators.len() + 1 {
+        return Err(selector_error_at(tokens, cursor.saturating_sub(1)));
+    }
+    Ok(ComplexSelector { compounds, combinators })
+}
+
+fn parse_compound_selector(tokens: &[Token], cursor: &mut usize) -> Result<CompoundSelector, SelectorError> {
+    let mut compound = CompoundSelector::default();
+    if *cursor >= tokens.len() {
+        return Err(selector_error_at(tokens, cursor.saturating_sub(1)));
+    }
+
+    match &tokens[*cursor].kind {
+        TokenKind::Ident(name) => {
+            compound.type_name = Some(name.to_ascii_lowercase());
+            *cursor += 1;
+        }
+        TokenKind::Delim('*') => *cursor += 1,
+        _ => {}
+    }
+
+    loop {
+        if *cursor >= tokens.len() { break; }
+        match &tokens[*cursor].kind {
+            TokenKind::Hash(value) => {
+                compound.simples.push(SimpleSelector::Id(value.clone()));
+                *cursor += 1;
+            }
+            TokenKind::Delim('.') => {
+                let offset = tokens[*cursor].start;
+                *cursor += 1;
+                match tokens.get(*cursor).map(|token| &token.kind) {
+                    Some(TokenKind::Ident(value)) => {
+                        compound.simples.push(SimpleSelector::Class(value.clone()));
+                        *cursor += 1;
+                    }
+                    _ => return Err(SelectorError::InvalidSelector { offset }),
+                }
+            }
+            TokenKind::OpenSquare => {
+                let offset = tokens[*cursor].start;
+                *cursor += 1;
+                skip_selector_whitespace(tokens, cursor);
+                let name = match tokens.get(*cursor).map(|token| &token.kind) {
+                    Some(TokenKind::Ident(value)) => value.clone(),
+                    _ => return Err(SelectorError::InvalidSelector { offset }),
+                };
+                *cursor += 1;
+                skip_selector_whitespace(tokens, cursor);
+                if matches!(tokens.get(*cursor).map(|token| &token.kind), Some(TokenKind::CloseSquare)) {
+                    *cursor += 1;
+                    compound.simples.push(SimpleSelector::AttributeExists(name));
+                    continue;
+                }
+                if !matches!(tokens.get(*cursor).map(|token| &token.kind), Some(TokenKind::Delim('='))) {
+                    return Err(SelectorError::InvalidSelector { offset });
+                }
+                *cursor += 1;
+                skip_selector_whitespace(tokens, cursor);
+                let value = match tokens.get(*cursor).map(|token| &token.kind) {
+                    Some(TokenKind::Ident(value)) | Some(TokenKind::String(value)) => value.clone(),
+                    _ => return Err(SelectorError::InvalidSelector { offset }),
+                };
+                *cursor += 1;
+                skip_selector_whitespace(tokens, cursor);
+                if !matches!(tokens.get(*cursor).map(|token| &token.kind), Some(TokenKind::CloseSquare)) {
+                    return Err(SelectorError::InvalidSelector { offset });
+                }
+                *cursor += 1;
+                compound.simples.push(SimpleSelector::AttributeEquals(name, value));
+            }
+            _ => break,
+        }
+    }
+
+    if compound.type_name.is_none() && compound.simples.is_empty() {
+        return Err(selector_error_at(tokens, *cursor));
+    }
+    Ok(compound)
+}
+
+fn skip_selector_whitespace(tokens: &[Token], cursor: &mut usize) -> bool {
+    let start = *cursor;
+    while *cursor < tokens.len() && is_whitespace(&tokens[*cursor].kind) { *cursor += 1; }
+    *cursor > start
+}
+
+fn selector_error_at(tokens: &[Token], index: usize) -> SelectorError {
+    SelectorError::InvalidSelector { offset: tokens.get(index).map_or(0, |token| token.start) }
+}
+
+/// Matches an element. Ancestors are ordered outermost-to-parent; previous
+/// siblings are ordered first-to-immediately-previous.
+pub fn matches_selector(
+    selector: &ComplexSelector,
+    element: &luo_dom::Node,
+    ancestors: &[&luo_dom::Node],
+    previous_siblings: &[&luo_dom::Node],
+) -> bool {
+    if selector.compounds.is_empty() { return false; }
+    matches_selector_at(selector, selector.compounds.len() - 1, element, ancestors, previous_siblings)
+}
+
+fn matches_selector_at(
+    selector: &ComplexSelector,
+    index: usize,
+    element: &luo_dom::Node,
+    ancestors: &[&luo_dom::Node],
+    previous_siblings: &[&luo_dom::Node],
+) -> bool {
+    if !matches_compound_selector(&selector.compounds[index], element) { return false; }
+    if index == 0 { return true; }
+
+    match selector.combinators[index - 1] {
+        Combinator::Child => ancestors.last().is_some_and(|parent| {
+            matches_selector_at(selector, index - 1, parent, &ancestors[..ancestors.len().saturating_sub(1)], &[])
+        }),
+        Combinator::Descendant => ancestors.iter().enumerate().rev().any(|(i, ancestor)| {
+            matches_selector_at(selector, index - 1, ancestor, &ancestors[..i], &[])
+        }),
+        Combinator::AdjacentSibling => previous_siblings.last().is_some_and(|sibling| {
+            matches_compound_selector(&selector.compounds[index - 1], sibling)
+        }),
+        Combinator::GeneralSibling => previous_siblings.iter().rev().any(|sibling| {
+            matches_compound_selector(&selector.compounds[index - 1], sibling)
+        }),
+    }
+}
+
+fn matches_compound_selector(compound: &CompoundSelector, node: &luo_dom::Node) -> bool {
+    let (tag, attributes) = match node {
+        luo_dom::Node::Element { tag, attributes, .. } => (tag, attributes),
+        luo_dom::Node::Document { .. } | luo_dom::Node::Text(_) => return false,
+    };
+    if compound.type_name.as_ref().is_some_and(|name| !tag.eq_ignore_ascii_case(name)) {
+        return false;
+    }
+    compound.simples.iter().all(|simple| match simple {
+        SimpleSelector::Id(value) => attributes.iter().any(|(name, actual)| name.eq_ignore_ascii_case("id") && actual == value),
+        SimpleSelector::Class(value) => attributes.iter().any(|(name, actual)| {
+            name.eq_ignore_ascii_case("class") && actual.split_ascii_whitespace().any(|class| class == value)
+        }),
+        SimpleSelector::AttributeExists(name) => attributes.iter().any(|(actual, _)| actual.eq_ignore_ascii_case(name)),
+        SimpleSelector::AttributeEquals(name, value) => attributes.iter().any(|(actual, actual_value)| {
+            actual.eq_ignore_ascii_case(name) && actual_value == value
+        }),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn kinds(input: &str) -> Vec<TokenKind> {
         tokenize(input).unwrap().into_iter().map(|token| token.kind).collect()
+    }
+
+
+    fn element(tag: &str, attributes: &[(&str, &str)]) -> luo_dom::Node {
+        luo_dom::Node::Element {
+            tag: tag.into(),
+            attributes: attributes.iter().map(|(name, value)| ((*name).into(), (*value).into())).collect(),
+            children: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn parses_selector_lists_and_compounds() {
+        let parsed = parse_selector_list("main#app.shell, p.note[data-kind=lead]").unwrap();
+        assert_eq!(parsed.selectors.len(), 2);
+        assert_eq!(parsed.selectors[0].compounds[0].type_name.as_deref(), Some("main"));
+        assert_eq!(parsed.selectors[0].compounds[0].simples.len(), 2);
+        assert_eq!(parsed.selectors[1].compounds[0].simples.len(), 2);
+    }
+
+    #[test]
+    fn parses_all_supported_combinators() {
+        let parsed = parse_selector_list("main p > a + span ~ em").unwrap();
+        assert_eq!(parsed.selectors[0].combinators, vec![
+            Combinator::Descendant, Combinator::Child,
+            Combinator::AdjacentSibling, Combinator::GeneralSibling,
+        ]);
+    }
+
+    #[test]
+    fn rejects_malformed_selectors_and_trailing_combinators() {
+        assert!(parse_selector_list("div >").is_err());
+        assert!(parse_selector_list(".").is_err());
+        assert!(parse_selector_list("[class]").is_ok());
+        assert!(parse_selector_list("[class^=x]").is_err());
+        assert!(parse_selector_list("div,,p").is_err());
+    }
+
+    #[test]
+    fn matches_type_id_class_and_attribute_selectors() {
+        let node = element("button", &[("id", "save"), ("class", "primary wide"), ("disabled", "")]);
+        let selectors = parse_selector_list("button#save.primary.wide[disabled]").unwrap();
+        assert!(matches_selector(&selectors.selectors[0], &node, &[], &[]));
+        let wrong = parse_selector_list("button#cancel").unwrap();
+        assert!(!matches_selector(&wrong.selectors[0], &node, &[], &[]));
+    }
+
+    #[test]
+    fn matches_child_and_descendant_combinators() {
+        let root = element("main", &[("id", "root")]);
+        let section = element("section", &[]);
+        let paragraph = element("p", &[("class", "lead")]);
+        let ancestors = [&root, &section];
+        let child = parse_selector_list("section > p.lead").unwrap();
+        let descendant = parse_selector_list("#root p.lead").unwrap();
+        assert!(matches_selector(&child.selectors[0], &paragraph, &ancestors, &[]));
+        assert!(matches_selector(&descendant.selectors[0], &paragraph, &ancestors, &[]));
+    }
+
+    #[test]
+    fn matches_adjacent_and_general_sibling_combinators() {
+        let previous = element("h2", &[("class", "title")]);
+        let previous_two = element("div", &[]);
+        let current = element("p", &[]);
+        let siblings = [&previous_two, &previous];
+        let adjacent = parse_selector_list(".title + p").unwrap();
+        let general = parse_selector_list("div ~ p").unwrap();
+        assert!(matches_selector(&adjacent.selectors[0], &current, &[], &siblings));
+        assert!(matches_selector(&general.selectors[0], &current, &[], &siblings));
     }
 
     #[test]
