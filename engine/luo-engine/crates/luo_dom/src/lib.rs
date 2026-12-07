@@ -172,9 +172,9 @@ impl From<TokenizeError> for ParseError {
 
 /// Parses the supported HTML-like fragment subset using the tokenizer.
 ///
-/// Comments and doctypes are currently discarded. Closing tags must match
-/// the most recently opened non-void element. This strict stack behavior is
-/// intentionally simpler than the HTML Living Standard tree builder.
+/// Comments and doctypes are currently discarded. This limited tree builder
+/// implements a small set of implied end-tag rules, but it is not the HTML
+/// Living Standard tree builder and does not implement insertion modes.
 pub fn parse_fragment(input: &str) -> Result<Node, ParseError> {
     let tokens = tokenize(input)?;
     let mut stack = vec![Node::Document { children: Vec::new() }];
@@ -262,13 +262,13 @@ pub fn parse_fragment(input: &str) -> Result<Node, ParseError> {
         }
     }
 
-    if stack.len() > 1 {
-        let node = stack.pop().expect("non-root element was checked");
-        let tag = match &node {
-            Node::Element { tag, .. } => tag.clone(),
-            Node::Document { .. } | Node::Text(_) => unreachable!("only elements are pushed"),
-        };
-        return Err(ParseError::UnclosedElement(tag));
+    // HTML parsing closes remaining open elements at end-of-file.
+    while stack.len() > 1 {
+        let completed = stack.pop().expect("non-root element was checked");
+        append_child(
+            stack.last_mut().expect("document root is always present"),
+            completed,
+        );
     }
 
     Ok(stack.pop().expect("document root is always present"))
@@ -483,11 +483,11 @@ mod tests {
     }
 
     #[test]
-    fn rejects_unclosed_elements() {
-        assert_eq!(
-            parse_fragment("<section>text"),
-            Err(ParseError::UnclosedElement("section".into()))
-        );
+    fn closes_remaining_open_elements_at_end_of_file() {
+        let document = parse_fragment("<section><p><strong>text").unwrap();
+        assert_eq!(document.text_content(), "text");
+        assert!(document.find_first("section").is_some());
+        assert!(document.find_first("strong").is_some());
     }
 
     #[test]
