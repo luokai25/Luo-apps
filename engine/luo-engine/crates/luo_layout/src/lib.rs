@@ -657,7 +657,16 @@ pub mod paint {
         if depth > MAX_PAINT_DEPTH {
             return Err(PaintError::DepthExceeded { max: MAX_PAINT_DEPTH });
         }
-        if node.kind != layout.kind || node.children.len() != layout.children.len() {
+        if node.kind != layout.kind {
+            return Err(PaintError::TreeShapeMismatch);
+        }
+        // The current block-flow layout flattens inline descendants into the
+        // parent's text lines. Only visible block-level DOM children receive
+        // corresponding child LayoutBoxes.
+        let layout_children: Vec<&LayoutNode> = node.children.iter()
+            .filter(|child| !super::is_display_none(&child.style) && super::is_block_level(child))
+            .collect();
+        if layout_children.len() != layout.children.len() {
             return Err(PaintError::TreeShapeMismatch);
         }
         validate_rect(layout.rect)?;
@@ -695,7 +704,7 @@ pub mod paint {
             })?;
         }
 
-        for (child, child_layout) in node.children.iter().zip(&layout.children) {
+        for (child, child_layout) in layout_children.into_iter().zip(&layout.children) {
             paint_node(child, child_layout, depth + 1, commands)?;
         }
         Ok(())
