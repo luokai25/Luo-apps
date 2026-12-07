@@ -4,7 +4,7 @@
 //! each hostname, reject every non-public answer, pin the vetted address for the connection,
 //! preserve the original hostname for TLS SNI/Host, and repeat validation after every redirect.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::{Ipv4Addr, Ipv6Addr};
 use url::{Host, Url};
 
 const MAX_URL_BYTES: usize = 8_192;
@@ -90,7 +90,7 @@ fn is_public_domain_candidate(domain: &str) -> bool {
     let domain = domain.trim_end_matches('.');
     if domain.is_empty() || !domain.contains('.') { return false; }
     let lower = domain.to_ascii_lowercase();
-    if lower == "localhost"
+    !(lower == "localhost"
         || lower.ends_with(".localhost")
         || lower.ends_with(".local")
         || lower.ends_with(".internal")
@@ -98,11 +98,7 @@ fn is_public_domain_candidate(domain: &str) -> bool {
         || lower.ends_with(".home")
         || lower.ends_with(".test")
         || lower.ends_with(".example")
-        || lower.ends_with(".invalid")
-    {
-        return false;
-    }
-    true
+        || lower.ends_with(".invalid"))
 }
 
 fn is_public_ipv4(ip: Ipv4Addr) -> bool {
