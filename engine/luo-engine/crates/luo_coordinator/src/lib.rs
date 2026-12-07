@@ -1067,6 +1067,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn first_crawler_only_queues_same_origin_https_links() {
+        let origin = CrawlOrigin {
+            host: "example.org".to_owned(),
+            port: 443,
+            is_https: true,
+        };
+        assert!(is_same_origin_url("https://example.org/next", &origin));
+        assert!(!is_same_origin_url("https://www.example.org/next", &origin));
+        assert!(!is_same_origin_url("https://example.net/next", &origin));
+        assert!(!is_same_origin_url("http://example.org/next", &origin));
+        assert!(!is_same_origin_url("https://example.org:8443/next", &origin));
+        assert!(!is_same_origin_url("file:///etc/passwd", &origin));
+    }
+
+    #[test]
     fn per_request_body_limit_shrinks_with_remaining_crawl_budget() {
         let mut budget = CrawlBudget::new(luo_crawler::CrawlBudgetConfig {
             max_pages: 10,
