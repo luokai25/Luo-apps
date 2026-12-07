@@ -46,6 +46,16 @@ pub enum IndexError {
     InvalidQuery,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PersistenceError {
+    Io(String),
+    InvalidFormat,
+    UnsupportedVersion,
+    ChecksumMismatch,
+    SnapshotTooLarge,
+    Index(IndexError),
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 struct TermFrequency {
     title: u32,
@@ -354,6 +364,40 @@ mod tests {
             snippet: format!("Snippet for {title}"),
             body: body.into(),
         }
+    }
+
+    #[test]
+    fn snapshot_round_trip_preserves_searchable_documents() {
+        let path = std::env::temp_dir().join(format!("luo-search-{}-roundtrip.idx", std::process::id()));
+        let mut index = SearchIndex::new();
+        index.upsert(doc("one", "Luo Browser", "independent engine")).unwrap();
+        index.upsert(doc("two", "Luo Notes", "private writing")).unwrap();
+        index.save_to(&path).unwrap();
+
+        let restored = SearchIndex::load_from(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(restored.len(), 2);
+        assert_eq!(restored.search("independent", 10).unwrap()[0].id, "one");
+        assert_eq!(restored.search("private", 10).unwrap()[0].id, "two");
+    }
+
+    #[test]
+    fn snapshot_rejects_corruption_and_trailing_data() {
+        let path = std::env::temp_dir().join(format!("luo-search-{}-corrupt.idx", std::process::id()));
+        let mut index = SearchIndex::new();
+        index.upsert(doc("one", "Luo Browser", "independent engine")).unwrap();
+        index.save_to(&path).unwrap();
+
+        let mut bytes = std::fs::read(&path).unwrap();
+        let last = bytes.len() - 1;
+        bytes[last] ^= 0x01;
+        std::fs::write(&path, &bytes).unwrap();
+        assert!(matches!(SearchIndex::load_from(&path), Err(PersistenceError::ChecksumMismatch)));
+
+        bytes.push(0);
+        std::fs::write(&path, &bytes).unwrap();
+        assert!(matches!(SearchIndex::load_from(&path), Err(PersistenceError::InvalidFormat)));
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
