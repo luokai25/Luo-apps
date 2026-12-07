@@ -574,6 +574,7 @@ fn validate_cmap_subtable(cmap: &[u8], offset: usize, glyph_count: u16) -> Resul
                 previous_end = Some(end);
             }
         }
+        8 => validate_cmap_format_8(cmap, offset, length, glyph_count)?,
         14 => validate_cmap_format_14(cmap, offset, length, glyph_count)?,
         2 => {
             let mut max_key = 0usize;
@@ -757,6 +758,57 @@ fn validate_cmap_subtable(cmap: &[u8], offset: usize, glyph_count: u16) -> Resul
     Ok(())
 }
 
+
+fn validate_cmap_format_8(cmap: &[u8], offset: usize, length: usize, glyph_count: u16) -> Result<(), FontError> {
+    let invalid = || FontError::InvalidCoreTable(*b"cmap");
+    if read_u16(cmap, offset + 2)? != 0 {
+        return Err(invalid());
+    }
+    // Fixed header: 12 bytes, 8 KiB bitmap, then the group count.
+    let groups_count = usize::try_from(read_u32(cmap, offset + 8204)?)
+        .map_err(|_| FontError::OffsetOverflow)?;
+    let expected = 8208usize.checked_add(
+        groups_count.checked_mul(12).ok_or(FontError::OffsetOverflow)?
+    ).ok_or(FontError::OffsetOverflow)?;
+    if expected != length {
+        return Err(invalid());
+    }
+
+    let groups_start = offset.checked_add(8208).ok_or(FontError::OffsetOverflow)?;
+    let mut previous_end = None;
+    for index in 0..groups_count {
+        let record = groups_start.checked_add(index.checked_mul(12).ok_or(FontError::OffsetOverflow)?)
+            .ok_or(FontError::OffsetOverflow)?;
+        let start = read_u32(cmap, record)?;
+        let end = read_u32(cmap, record + 4)?;
+        let start_glyph = read_u32(cmap, record + 8)?;
+        if start > end || previous_end.is_some_and(|previous| start <= previous)
+            || start_glyph.checked_add(end - start)
+                .is_none_or(|last_glyph| last_glyph >= u32::from(glyph_count)) {
+            return Err(invalid());
+        }
+        previous_end = Some(end);
+
+        // Keep mixed-width codes as packed integers; do not treat them as
+        // Unicode scalar values. Cross-check the is32 lead-word bitmap.
+        if end <= 0xFFFF {
+            for word in start..=end {
+                let byte = cmap[offset + 12 + (word / 8) as usize];
+                let mask = 1u8 << (7 - (word % 8));
+                if byte & mask != 0 { return Err(invalid()); }
+            }
+        } else if start > 0xFFFF {
+            for word in (start >> 16)..=(end >> 16) {
+                let byte = cmap[offset + 12 + (word / 8) as usize];
+                let mask = 1u8 << (7 - (word % 8));
+                if byte & mask == 0 { return Err(invalid()); }
+            }
+        } else {
+            return Err(invalid());
+        }
+    }
+    Ok(())
+}
 
 fn read_u24(bytes: &[u8], offset: usize) -> Result<u32, FontError> {
     let s = bytes.get(offset..offset.checked_add(3).ok_or(FontError::OffsetOverflow)?)
@@ -1086,6 +1138,64 @@ mod tests {
         cmap[24..26].copy_from_slice(&1u16.to_be_bytes());
         cmap[26..28].copy_from_slice(&1u16.to_be_bytes());
         assert_eq!(validate_cmap_subtable(&cmap, 0, 2), Ok(()));
+    }
+
+    #[test]
+    fn validates_format_8_mixed_width_groups_and_bitmap() {
+        let mut cmap = vec![0u8; 8220];
+        cmap[0..2].copy_from_slice(&8u16.to_be_bytes());
+        cmap[4..8].copy_from_slice(&8220u32.to_be_bytes());
+        cmap[8204..8208].copy_from_slice(&1u32.to_be_bytes());
+        cmap[8208..8212].copy_from_slice(&0x41u32.to_be_bytes());
+        cmap[8212..8216].copy_from_slice(&0x42u32.to_be_bytes());
+        cmap[8216..8220].copy_from_slice(&1u32.to_be_bytes());
+        assert_eq!(validate_cmap_subtable(&cmap, 0, 3), Ok(()));
+
+        cmap[12 + (0x41 / 8)] |= 1 << (7 - (0x41 % 8));
+        assert_eq!(validate_cmap_subtable(&cmap, 0, 3), Err(FontError::InvalidCoreTable(*b"cmap")));
+    }
+
+    #[test]
+    fn validates_format_8_32_bit_group_lead_words() {
+        let mut cmap = vec![0u8; 8220];
+        cmap[0..2].copy_from_slice(&8u16.to_be_bytes());
+        cmap[4..8].copy_from_slice(&8220u32.to_be_bytes());
+        cmap[8204..8208].copy_from_slice(&1u32.to_be_bytes());
+        cmap[8208..8212].copy_from_slice(&0xD800_DC00u32.to_be_bytes());
+        cmap[8212..8216].copy_from_slice(&0xD800_DC01u32.to_be_bytes());
+        cmap[8216..8220].copy_from_slice(&1u32.to_be_bytes());
+        let lead_word = 0xD800usize;
+        cmap[12 + lead_word / 8] |= 1 << (7 - (lead_word % 8));
+        assert_eq!(validate_cmap_subtable(&cmap, 0, 3), Ok(()));
+
+        cmap[12 + lead_word / 8] = 0;
+        assert_eq!(validate_cmap_subtable(&cmap, 0, 3), Err(FontError::InvalidCoreTable(*b"cmap")));
+    }
+
+    #[test]
+    fn rejects_malformed_format_8_headers_groups_and_glyph_ranges() {
+        let mut cmap = vec![0u8; 8220];
+        cmap[0..2].copy_from_slice(&8u16.to_be_bytes());
+        cmap[4..8].copy_from_slice(&8220u32.to_be_bytes());
+        cmap[8204..8208].copy_from_slice(&1u32.to_be_bytes());
+        cmap[8208..8212].copy_from_slice(&0x41u32.to_be_bytes());
+        cmap[8212..8216].copy_from_slice(&0x42u32.to_be_bytes());
+        cmap[8216..8220].copy_from_slice(&1u32.to_be_bytes());
+
+        cmap[2..4].copy_from_slice(&1u16.to_be_bytes());
+        assert_eq!(validate_cmap_subtable(&cmap, 0, 3), Err(FontError::InvalidCoreTable(*b"cmap")));
+        cmap[2..4].fill(0);
+
+        cmap[8212..8216].copy_from_slice(&0x40u32.to_be_bytes());
+        assert_eq!(validate_cmap_subtable(&cmap, 0, 3), Err(FontError::InvalidCoreTable(*b"cmap")));
+        cmap[8212..8216].copy_from_slice(&0x42u32.to_be_bytes());
+
+        cmap[8216..8220].copy_from_slice(&2u32.to_be_bytes());
+        assert_eq!(validate_cmap_subtable(&cmap, 0, 3), Err(FontError::InvalidCoreTable(*b"cmap")));
+
+        cmap[8216..8220].copy_from_slice(&1u32.to_be_bytes());
+        cmap[4..8].copy_from_slice(&8219u32.to_be_bytes());
+        assert_eq!(validate_cmap_subtable(&cmap, 0, 3), Err(FontError::InvalidCoreTable(*b"cmap")));
     }
 
     #[test]
