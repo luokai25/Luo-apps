@@ -306,7 +306,6 @@ mod tests {
 
     #[tokio::test]
     async fn fetcher_downloads_html_over_pinned_local_https() {
-        use std::io::Cursor;
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         use tokio::net::TcpListener;
         use tokio_rustls::rustls::{
@@ -315,18 +314,25 @@ mod tests {
         };
         use tokio_rustls::TlsAcceptor;
 
-        const CERT: &str = include_str!("../tests/fixtures/luo-test-cert.pem");
-        const KEY: &str = include_str!("../tests/fixtures/luo-test-key.pem");
-        let certs = rustls_pemfile::certs(&mut Cursor::new(CERT))
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap();
-        let mut keys = rustls_pemfile::pkcs8_private_keys(&mut Cursor::new(KEY))
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap();
-        let key = PrivateKeyDer::Pkcs8(keys.remove(0));
+        // Build a proper test CA and a separate CA-signed server leaf. The
+        // private keys exist only in memory and are never stored in the repo.
+        let mut ca_params = rcgen::CertificateParams::new(Vec::new()).unwrap();
+        ca_params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        let ca_key = rcgen::KeyPair::generate().unwrap();
+        let ca_cert = ca_params.self_signed(&ca_key).unwrap();
+
+        let mut leaf_params =
+            rcgen::CertificateParams::new(vec!["example.com".to_owned()]).unwrap();
+        leaf_params.is_ca = rcgen::IsCa::NoCa;
+        let leaf_key = rcgen::KeyPair::generate().unwrap();
+        let leaf_cert = leaf_params.signed_by(&leaf_key, &ca_cert, &ca_key).unwrap();
+
         let server_config = ServerConfig::builder()
             .with_no_client_auth()
-            .with_single_cert(certs, key)
+            .with_single_cert(
+                vec![leaf_cert.der().clone()],
+                PrivateKeyDer::try_from(leaf_key.serialize_der()).unwrap(),
+            )
             .unwrap();
         let acceptor = TlsAcceptor::from(std::sync::Arc::new(server_config));
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
@@ -344,14 +350,14 @@ mod tests {
                     break;
                 }
                 request.extend_from_slice(&buffer[..count]);
-                if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                if request.windows(4).any(|window| window == b"\\r\\n\\r\\n") {
                     break;
                 }
             }
             assert!(request.starts_with(b"GET /page HTTP/1.1"));
             let body = b"<html><title>Luo TLS</title><body>first crawl</body></html>";
             let headers = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                "HTTP/1.1 200 OK\\r\\nContent-Type: text/html; charset=utf-8\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n\\r\\n",
                 body.len()
             );
             stream.write_all(headers.as_bytes()).await.unwrap();
@@ -361,7 +367,7 @@ mod tests {
 
         let config = FetchConfig {
             test_connect_addr: Some(address),
-            test_root_cert_pem: Some(CERT.to_owned()),
+            test_root_cert_der: Some(ca_cert.der().as_ref().to_vec()),
             ..FetchConfig::default()
         };
         let outcome = fetch_once(&url, &config).await.unwrap();
