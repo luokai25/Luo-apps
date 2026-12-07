@@ -12,7 +12,7 @@ use luo_crawler::{
     validate_crawl_url, CrawlBudget, CrawlBudgetError, HostScheduler, RedirectTracker,
     RobotsPolicy, SchedulerError, StartDecision,
 };
-use luo_fetch::{fetch_once, FetchConfig, FetchError, FetchOutcome};
+use luo_fetch::{fetch_once, fetch_robots_once, FetchConfig, FetchError, FetchOutcome};
 use luo_pipeline::{ingest_html_page, IngestionError, PreparedPage};
 use luo_search::PersistentSearchIndex;
 
@@ -83,6 +83,62 @@ impl OriginRobotsPolicy {
     /// Fail-closed policy for unavailable, malformed, or unsafe robots retrieval.
     pub fn deny_all(robots_url: &str) -> Result<Self, CoordinatorError> {
         Self::bind(robots_url, RobotsPolicy::parse("", ""))
+    }
+}
+
+/// Retrieve robots.txt for one HTTPS origin using the same pinned transport
+/// as page fetches. Redirects are bounded and must remain on the exact host.
+/// Any retrieval, decoding, or redirect failure produces a deny-all policy.
+pub async fn retrieve_robots_policy(
+    origin_url: &str,
+    config: &FetchConfig,
+    crawler_product_token: &str,
+) -> Result<OriginRobotsPolicy, CoordinatorError> {
+    let origin = validate_crawl_url(origin_url)
+        .map_err(|_| CoordinatorError::InvalidUrl)?;
+    if !origin.is_https() {
+        return Err(CoordinatorError::InvalidUrl);
+    }
+    let authority = if origin.port() == 443 {
+        origin.host().to_owned()
+    } else {
+        format!("{}:{}", origin.host(), origin.port())
+    };
+    let robots_url = format!("https://{authority}/robots.txt");
+    let mut tracker = RedirectTracker::new(&robots_url, 3)
+        .map_err(|_| CoordinatorError::InvalidUrl)?;
+    let mut robots_config = config.clone();
+    robots_config.max_body_bytes = robots_config.max_body_bytes.min(512 * 1024);
+    if robots_config.max_body_bytes == 0 {
+        return Ok(OriginRobotsPolicy::deny_all(&robots_url)?);
+    }
+
+    loop {
+        let current = tracker.current().canonical_url().to_owned();
+        if tracker.current().host() != origin.host() {
+            return Ok(OriginRobotsPolicy::deny_all(&robots_url)?);
+        }
+        match fetch_robots_once(&current, &robots_config).await {
+            Ok(FetchOutcome::Page { body, .. }) => {
+                let Ok(text) = str::from_utf8(&body) else {
+                    return Ok(OriginRobotsPolicy::deny_all(&robots_url)?);
+                };
+                return OriginRobotsPolicy::from_robots_text(
+                    &robots_url,
+                    text,
+                    crawler_product_token,
+                );
+            }
+            Ok(FetchOutcome::Redirect { location, .. }) => {
+                let Ok(next) = tracker.follow(&location) else {
+                    return Ok(OriginRobotsPolicy::deny_all(&robots_url)?);
+                };
+                if next.host() != origin.host() {
+                    return Ok(OriginRobotsPolicy::deny_all(&robots_url)?);
+                }
+            }
+            Err(_) => return Ok(OriginRobotsPolicy::deny_all(&robots_url)?),
+        }
     }
 }
 
