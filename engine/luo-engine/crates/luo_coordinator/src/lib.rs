@@ -941,6 +941,9 @@ impl<'a> CrawlCoordinator<'a> {
                 }
                 Ok(Some(_)) => {}
                 Err(CoordinatorError::Queue(error)) => return Err(CoordinatorError::Queue(error)),
+                // Budget exhaustion is a terminal worker condition. Retrying
+                // the same URL forever would only churn the durable frontier.
+                Err(error @ CoordinatorError::CrawlBudget(_)) => return Err(error),
                 Err(_) => tokio::time::sleep(idle_poll).await,
             }
         }
