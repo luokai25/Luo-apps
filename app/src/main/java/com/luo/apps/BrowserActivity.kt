@@ -214,6 +214,7 @@ class BrowserActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         restoreBrowserDownloads()
         setContent { LuoBrowserHome(this) }
     }

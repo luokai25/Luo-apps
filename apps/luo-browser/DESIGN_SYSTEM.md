@@ -35,7 +35,7 @@ Luo Browser should feel like a premium instrument for exploring the web: calm, p
 ## Current implementation boundary
 The Android app now contains a **first working browser host** backed by Android System WebView. It can navigate HTTPS pages, run the JavaScript required by modern websites, maintain multiple in-memory WebView tabs, and provide back/forward/reload controls. This uses the device's installed WebView provider; it is not yet rendered by Luo Engine.
 
-The initial host explicitly disables file and content-provider access, file-origin cross-access, mixed content, third-party cookies, geolocation, web permission grants, file chooser access, pop-up windows, and native JavaScript bridges. It requires HTTPS, cancels TLS certificate errors, enables Android Safe Browsing, and blocks unsafe schemes and HTTPS-to-HTTP navigation. JavaScript remains enabled for site compatibility, so the browser still requires ongoing hardening and testing. Do not describe this milestone as a complete or vulnerability-free browser.
+The initial host explicitly disables file and content-provider access, file-origin cross-access, mixed content, third-party cookies, geolocation, web permission grants, file chooser access, pop-up windows, and native JavaScript bridges. WebView remote debugging is enabled only in debug builds and disabled in release builds. It requires HTTPS, cancels TLS certificate errors, enables Android Safe Browsing, and blocks unsafe schemes and HTTPS-to-HTTP navigation. JavaScript remains enabled for site compatibility, so the browser still requires ongoing hardening and testing. Do not describe this milestone as a complete or vulnerability-free browser.
 
 ## Next implementation milestones
 1. Tab overview with real tab model and lifecycle.
