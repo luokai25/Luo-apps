@@ -731,7 +731,7 @@ mod tests {
             (b"maxp", { let mut v = vec![0u8; 6]; v[4..6].copy_from_slice(&2u16.to_be_bytes()); v }),
             (b"hhea", { let mut v = vec![0u8; 36]; v[34..36].copy_from_slice(&1u16.to_be_bytes()); v }),
             (b"hmtx", vec![0u8; 6]),
-            (b"cmap", { let mut v = vec![0u8; 36]; v[2..4].copy_from_slice(&1u16.to_be_bytes()); v[4..6].copy_from_slice(&3u16.to_be_bytes()); v[6..8].copy_from_slice(&1u16.to_be_bytes()); v[8..12].copy_from_slice(&12u32.to_be_bytes()); v[12..14].copy_from_slice(&4u16.to_be_bytes()); v[14..16].copy_from_slice(&24u16.to_be_bytes()); v[18..20].copy_from_slice(&2u16.to_be_bytes()); v }),
+            (b"cmap", { let mut v = vec![0u8; 36]; v[2..4].copy_from_slice(&1u16.to_be_bytes()); v[4..6].copy_from_slice(&3u16.to_be_bytes()); v[6..8].copy_from_slice(&1u16.to_be_bytes()); v[8..12].copy_from_slice(&12u32.to_be_bytes()); v[12..14].copy_from_slice(&4u16.to_be_bytes()); v[14..16].copy_from_slice(&24u16.to_be_bytes()); v[18..20].copy_from_slice(&2u16.to_be_bytes()); v[26..28].copy_from_slice(&u16::MAX.to_be_bytes()); v[30..32].copy_from_slice(&u16::MAX.to_be_bytes()); v[32..34].copy_from_slice(&1u16.to_be_bytes()); v }),
             (b"loca", vec![0u8; 6]),
             (b"glyf", vec![0u8; 1]),
         ];
@@ -782,11 +782,11 @@ mod tests {
         assert_eq!(validate_cmap_subtable(&cmap, 0, 10), Ok(()));
 
         // Segments may not overlap or appear out of order.
-        cmap[20..22].copy_from_slice(&0x0040u16.to_be_bytes());
+        cmap[22..24].copy_from_slice(&0x0041u16.to_be_bytes());
         assert_eq!(validate_cmap_subtable(&cmap, 0, 10), Err(FontError::InvalidCoreTable(*b"cmap")));
 
         // Restore and make the nonzero glyph-array offset point outside the subtable.
-        cmap[20..22].copy_from_slice(&0x0041u16.to_be_bytes());
+        cmap[22..24].copy_from_slice(&0xFFFFu16.to_be_bytes());
         cmap[28..30].copy_from_slice(&u16::MAX.to_be_bytes());
         assert_eq!(validate_cmap_subtable(&cmap, 0, 10), Err(FontError::InvalidCoreTable(*b"cmap")));
     }
