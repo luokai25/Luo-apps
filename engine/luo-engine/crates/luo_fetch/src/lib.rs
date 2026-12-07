@@ -204,7 +204,7 @@ async fn fetch_once_with_types(
         .header(ACCEPT_ENCODING, "identity")
         .send()
         .await
-        .map_err(|error| FetchError::Transport(error.to_string()))?;
+        .map_err(|error| FetchError::Transport(format!("{error:?}")))?;
 
     let status = response.status();
     let header_pairs = response.headers().iter()
