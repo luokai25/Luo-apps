@@ -149,7 +149,7 @@ mod tests {
 
         let mut index = SearchIndex::new();
         index.upsert(prepared.document).unwrap();
-        assert_eq!(index.search("first-party", 5).unwrap()[0].id, "page-1");
+        assert_eq!(index.search("Independent", 5).unwrap()[0].id, "page-1");
     }
 
     #[test]
