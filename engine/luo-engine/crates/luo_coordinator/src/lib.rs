@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use luo_crawler::{
     validate_crawl_url, CrawlBudget, CrawlBudgetError, HostScheduler, RedirectTracker,
-    RobotsPolicy, SchedulerError, StartDecision,
+    RobotsPolicy, ReservationDecision, SchedulerError, StartDecision,
 };
 use luo_fetch::{fetch_once, fetch_robots_once, FetchConfig, FetchError, FetchOutcome};
 use luo_pipeline::{ingest_html_page, IngestionError, PreparedPage};
@@ -574,21 +574,22 @@ impl<'a> CrawlCoordinator<'a> {
         if let Some(delay) = robots.crawl_delay_ms() {
             self.scheduler.set_host_delay(&origin_host, delay)?;
         }
-        match self.scheduler.try_start(&origin_host, now_ms)? {
-            StartDecision::Started => {}
-            StartDecision::WaitUntil(retry_at_ms) => {
+        let reservation = match self.scheduler.reserve(&origin_host, now_ms)? {
+            ReservationDecision::Started(reservation) => reservation,
+            ReservationDecision::Deferred(StartDecision::WaitUntil(retry_at_ms)) => {
                 return Ok(CrawlDecision::Deferred { retry_at_ms });
             }
-            StartDecision::AtGlobalCapacity | StartDecision::AtHostCapacity => {
+            ReservationDecision::Deferred(StartDecision::AtGlobalCapacity)
+            | ReservationDecision::Deferred(StartDecision::AtHostCapacity) => {
                 return Ok(CrawlDecision::Deferred { retry_at_ms: now_ms.saturating_add(250) });
             }
-        }
+            ReservationDecision::Deferred(StartDecision::Started) => {
+                return Err(CoordinatorError::Scheduler(SchedulerError::InvalidConfiguration));
+            }
+        };
 
-        let result = self.fetch_and_index(tracker, robots, origin_host.clone(), document_id.into()).await;
-        let released = self.scheduler.finish(&origin_host);
-        if !released {
-            return Err(CoordinatorError::Scheduler(SchedulerError::InvalidConfiguration));
-        }
+        let result = self.fetch_and_index(tracker, robots, origin_host, document_id.into()).await;
+        drop(reservation);
         result
     }
 
