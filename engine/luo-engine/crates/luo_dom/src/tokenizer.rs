@@ -187,6 +187,7 @@ fn parse_start_tag(raw: &str) -> Result<ParsedStartTag, TokenizeError> {
     }
 
     let mut attributes = Vec::new();
+    let mut parsed_attribute_count = 0usize;
     while cursor < bytes.len() {
         skip_spaces(bytes, &mut cursor);
         if cursor >= bytes.len() {
@@ -204,6 +205,13 @@ fn parse_start_tag(raw: &str) -> Result<ParsedStartTag, TokenizeError> {
             return Err(TokenizeError::MalformedTag);
         }
         let attr_name = raw[attr_start..cursor].to_ascii_lowercase();
+        if !valid_attribute_name(&attr_name) {
+            return Err(TokenizeError::MalformedTag);
+        }
+        parsed_attribute_count += 1;
+        if parsed_attribute_count > MAX_ATTRIBUTES_PER_TAG {
+            return Err(TokenizeError::TooManyAttributes);
+        }
 
         skip_spaces(bytes, &mut cursor);
         let value = if cursor < bytes.len() && bytes[cursor] == b'=' {
@@ -235,10 +243,10 @@ fn parse_start_tag(raw: &str) -> Result<ParsedStartTag, TokenizeError> {
             String::new()
         };
 
-        if attributes.len() >= MAX_ATTRIBUTES_PER_TAG {
-            return Err(TokenizeError::TooManyAttributes);
+        // HTML drops later duplicate attributes; keep the first value.
+        if !attributes.iter().any(|(existing, _)| existing == &attr_name) {
+            attributes.push((attr_name, value));
         }
-        attributes.push((attr_name, value));
     }
 
     Ok(ParsedStartTag {
@@ -259,6 +267,13 @@ fn valid_name(name: &str) -> bool {
         && name
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b':' | b'_'))
+}
+
+fn valid_attribute_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name
+            .bytes()
+            .any(|byte| matches!(byte, b'\\0' | b'"' | b'\\'' | b'<' | b'>' | b'/' | b'='))
 }
 
 #[cfg(test)]
@@ -283,6 +298,24 @@ mod tests {
                 Token::EndTag { name: "a".into() },
             ]
         );
+    }
+
+    #[test]
+    fn keeps_first_duplicate_attribute_case_insensitively() {
+        assert_eq!(
+            tokenize("<a ID=first id=second>").unwrap()[0],
+            Token::StartTag {
+                name: "a".into(),
+                attributes: vec![("id".into(), "first".into())],
+                self_closing: false,
+            }
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_attribute_name_delimiters() {
+        assert_eq!(tokenize("<a bad/name=x>"), Err(TokenizeError::MalformedTag));
+        assert_eq!(tokenize("<a bad<name=x>"), Err(TokenizeError::MalformedTag));
     }
 
     #[test]
