@@ -27,6 +27,8 @@ const MAX_REDIRECTS: u8 = 5;
 const MAX_QUEUE_FILE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_QUEUE_DEPTH: u16 = 64;
 const MAX_QUEUE_RETRY_ATTEMPTS: u16 = 12;
+const ROBOTS_CACHE_TTL_MS: u64 = 10 * 60 * 1_000;
+const DEFAULT_POLITE_DELAY_MS: u64 = 1_000;
 const QUEUE_MAGIC: &[u8; 8] = b"LUOQ0001";
 static QUEUE_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -425,6 +427,27 @@ impl CrawlQueue {
         Ok(true)
     }
 
+    /// Defer a leased item without consuming a retry attempt (for politeness
+    /// delays and scheduler capacity). The lease remains recoverable on restart.
+    pub fn defer(&mut self, url: &str, retry_at_ms: u64) -> Result<bool, QueueError> {
+        let Some(index) = self.records.iter().position(|record|
+            record.url == url && record.status == QueueStatus::InFlight
+        ) else { return Ok(false) };
+        if self.path.is_some() {
+            let mut candidate = self.clone();
+            let record = candidate.records.get_mut(index).ok_or(QueueError::InvalidFormat)?;
+            record.retry_at_ms = retry_at_ms;
+            record.status = QueueStatus::Pending;
+            candidate.persist()?;
+            *self = candidate;
+        } else {
+            let record = self.records.get_mut(index).ok_or(QueueError::InvalidFormat)?;
+            record.retry_at_ms = retry_at_ms;
+            record.status = QueueStatus::Pending;
+        }
+        Ok(true)
+    }
+
     /// Return a failed lease to pending with an explicit retry time. After the
     /// bounded attempt count, the URL is marked complete to stop infinite loops.
     pub fn retry(&mut self, url: &str, retry_at_ms: u64) -> Result<bool, QueueError> {
@@ -610,6 +633,7 @@ pub struct CrawlCoordinator<'a> {
     budget: &'a mut CrawlBudget,
     queue: &'a mut CrawlQueue,
     fetch_config: FetchConfig,
+    robots_cache: RobotsPolicyCache,
 }
 
 impl<'a> CrawlCoordinator<'a> {
@@ -623,7 +647,7 @@ impl<'a> CrawlCoordinator<'a> {
         fetch_config.max_body_bytes = fetch_config.max_body_bytes
             .min(budget.max_page_bytes() as u64)
             .min(budget.remaining_total_bytes());
-        Self { index, scheduler, budget, queue, fetch_config }
+        Self { index, scheduler, budget, queue, fetch_config, robots_cache: RobotsPolicyCache::new() }
     }
 
     /// Crawl one HTTPS URL using a caller-supplied robots policy for its origin.
@@ -679,7 +703,55 @@ impl<'a> CrawlCoordinator<'a> {
     ) -> Result<Option<CrawlDecision>, CoordinatorError> {
         let Some(lease) = self.queue.claim_next(now_ms)? else { return Ok(None) };
         let url = lease.url.clone();
-        let robots = retrieve_robots_policy(&url, &self.fetch_config, crawler_product_token).await?;
+        let origin = validate_crawl_url(&url).map_err(|_| CoordinatorError::InvalidUrl)?;
+        let cache_key = format!("https://{}:{}", origin.host(), origin.port());
+        let robots = if let Some(policy) = self.robots_cache.get(&cache_key, now_ms).cloned() {
+            policy
+        } else {
+            let reservation = match self.scheduler.reserve(origin.host(), now_ms)? {
+                ReservationDecision::Started(reservation) => reservation,
+                ReservationDecision::Deferred(StartDecision::WaitUntil(retry_at_ms)) => {
+                    self.queue.defer(&url, retry_at_ms)?;
+                    return Ok(Some(CrawlDecision::Deferred { retry_at_ms }));
+                }
+                ReservationDecision::Deferred(StartDecision::AtGlobalCapacity)
+                | ReservationDecision::Deferred(StartDecision::AtHostCapacity) => {
+                    let retry_at_ms = now_ms.saturating_add(250);
+                    self.queue.defer(&url, retry_at_ms)?;
+                    return Ok(Some(CrawlDecision::Deferred { retry_at_ms }));
+                }
+                ReservationDecision::Deferred(StartDecision::Started) => {
+                    return Err(CoordinatorError::Scheduler(SchedulerError::InvalidConfiguration));
+                }
+            };
+            let retrieved = retrieve_robots_policy(&url, &self.fetch_config, crawler_product_token).await;
+            drop(reservation);
+            let policy = match retrieved {
+                Ok(policy) => policy,
+                Err(error) => {
+                    self.queue.retry(&url, now_ms.saturating_add(retry_delay_ms(lease.attempts)))?;
+                    return Err(error);
+                }
+            };
+            self.scheduler.set_host_delay(
+                origin.host(),
+                policy.crawl_delay_ms().unwrap_or(DEFAULT_POLITE_DELAY_MS),
+            )?;
+            let cacheable = self.robots_cache.insert(policy.clone(), now_ms, ROBOTS_CACHE_TTL_MS);
+            if !cacheable {
+                self.queue.retry(&url, now_ms.saturating_add(retry_delay_ms(lease.attempts)))?;
+                return Err(CoordinatorError::Scheduler(SchedulerError::InvalidConfiguration));
+            }
+            if !policy.can_fetch(&url) {
+                self.queue.acknowledge(&url)?;
+                return Ok(Some(CrawlDecision::SkippedRobots { url }));
+            }
+            let delay = policy.crawl_delay_ms().unwrap_or(DEFAULT_POLITE_DELAY_MS)
+                .max(DEFAULT_POLITE_DELAY_MS);
+            let retry_at_ms = now_ms.saturating_add(delay);
+            self.queue.defer(&url, retry_at_ms)?;
+            return Ok(Some(CrawlDecision::Deferred { retry_at_ms }));
+        };
         let document_id = stable_document_id(&url);
         match self.crawl_one(&url, &robots, now_ms, document_id).await {
             Ok(decision @ CrawlDecision::Indexed { .. }) => {
