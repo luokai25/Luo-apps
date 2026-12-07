@@ -238,6 +238,9 @@ pub async fn fetch_with_redirects(
             FetchOutcome::Redirect { location, .. } => {
                 tracker.follow(&location).map_err(|_| FetchError::InvalidUrl)?;
             }
+            FetchOutcome::RobotsStatus { .. } => {
+                return Err(FetchError::InvalidResponse(FetchResponseError::InvalidStatus));
+            }
         }
     }
 }
