@@ -606,7 +606,7 @@ fn validate_cmap_subtable(cmap: &[u8], offset: usize, glyph_count: u16) -> Resul
             }
 
             let mut mapping_work = 0usize;
-            for index in 0..subheader_count {
+            for (index, is_used) in used_subheaders.iter().copied().enumerate() {
                 let subheader = subheaders_start.checked_add(index.checked_mul(8)
                     .ok_or(FontError::OffsetOverflow)?).ok_or(FontError::OffsetOverflow)?;
                 let first_code = usize::from(read_u16(cmap, subheader)?);
@@ -628,7 +628,7 @@ fn validate_cmap_subtable(cmap: &[u8], offset: usize, glyph_count: u16) -> Resul
                     return Err(FontError::InvalidCoreTable(*b"cmap"));
                 }
 
-                if !used_subheaders[index] {
+                if !is_used {
                     continue;
                 }
                 mapping_work = mapping_work.checked_add(entry_count).ok_or(FontError::OffsetOverflow)?;
