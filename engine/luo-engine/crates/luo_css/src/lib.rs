@@ -422,20 +422,27 @@ fn parse_declaration_segment(segment: &[Token]) -> Option<Declaration> {
     }
 
     let mut important = false;
-    if value_end >= value_start + 2
-        && matches!(&meaningful[value_end - 2].kind, TokenKind::Delim('!'))
+    if value_end > value_start
         && matches!(
             &meaningful[value_end - 1].kind,
             TokenKind::Ident(word) if word.eq_ignore_ascii_case("important")
         )
     {
-        important = true;
-        value_end -= 2;
-        while value_end > value_start && is_whitespace(&meaningful[value_end - 1].kind) {
-            value_end -= 1;
+        let mut bang_index = value_end - 1;
+        while bang_index > value_start && is_whitespace(&meaningful[bang_index - 1].kind) {
+            bang_index -= 1;
         }
-        if value_start == value_end {
-            return None;
+        if bang_index > value_start
+            && matches!(&meaningful[bang_index - 1].kind, TokenKind::Delim('!'))
+        {
+            important = true;
+            value_end = bang_index - 1;
+            while value_end > value_start && is_whitespace(&meaningful[value_end - 1].kind) {
+                value_end -= 1;
+            }
+            if value_start == value_end {
+                return None;
+            }
         }
     }
 
@@ -464,8 +471,6 @@ mod tests {
     }
 
     #[test]
-
-    #[test]
     fn parses_basic_declaration_list() {
         let declarations = parse_declarations("color: red; margin: 0 2px").unwrap();
         assert_eq!(declarations.len(), 2);
@@ -483,6 +488,14 @@ mod tests {
         assert!(declarations[0].important);
         assert_eq!(declarations[0].value.len(), 1);
         assert_eq!(declarations[0].value[0].kind, TokenKind::Ident("red".into()));
+    }
+
+    #[test]
+    fn allows_whitespace_between_important_marker_and_keyword() {
+        let declarations = parse_declarations("color: red !   important").unwrap();
+        assert_eq!(declarations.len(), 1);
+        assert!(declarations[0].important);
+        assert_eq!(declarations[0].value.len(), 1);
     }
 
     #[test]
@@ -518,6 +531,7 @@ mod tests {
         );
     }
 
+    #[test]
     fn tokenizes_basic_rule() {
         assert_eq!(kinds("p { color: red; }"), vec![
             TokenKind::Ident("p".into()), TokenKind::Whitespace, TokenKind::OpenCurly,
