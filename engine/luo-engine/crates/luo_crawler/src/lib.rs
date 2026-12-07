@@ -342,9 +342,245 @@ fn robots_pattern_matches(pattern: &str, path: &str) -> bool {
     token_index == tokens.len()
 }
 
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CrawlBudgetConfig {
+    pub max_pages: usize,
+    pub max_pages_per_host: usize,
+    pub max_page_bytes: usize,
+    pub max_total_bytes: u64,
+    pub max_redirects: u8,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CrawlBudgetError {
+    InvalidConfiguration,
+    InvalidHost,
+    TotalPagesReached,
+    HostPagesReached,
+    PageBytesExceeded,
+    TotalBytesExceeded,
+    RedirectLimitReached,
+}
+
+pub struct CrawlBudget {
+    config: CrawlBudgetConfig,
+    pages: usize,
+    total_bytes: u64,
+    host_pages: HashMap<String, usize>,
+}
+
+impl CrawlBudget {
+    pub fn new(config: CrawlBudgetConfig) -> Result<Self, CrawlBudgetError> {
+        if config.max_pages == 0 || config.max_pages > 1_000_000
+            || config.max_pages_per_host == 0 || config.max_pages_per_host > 10_000
+            || config.max_page_bytes == 0 || config.max_page_bytes > 50 * 1024 * 1024
+            || config.max_total_bytes == 0 || config.max_total_bytes > 10 * 1024 * 1024 * 1024
+            || config.max_redirects > 10 {
+            return Err(CrawlBudgetError::InvalidConfiguration);
+        }
+        Ok(Self { config, pages: 0, total_bytes: 0, host_pages: HashMap::new() })
+    }
+
+    /// Charge a successfully fetched page atomically against global and per-host budgets.
+    pub fn record_page(&mut self, host: &str, body_bytes: usize) -> Result<(), CrawlBudgetError> {
+        if host.trim().is_empty() { return Err(CrawlBudgetError::InvalidHost); }
+        if body_bytes > self.config.max_page_bytes { return Err(CrawlBudgetError::PageBytesExceeded); }
+        if self.pages >= self.config.max_pages { return Err(CrawlBudgetError::TotalPagesReached); }
+        let key = host.to_ascii_lowercase();
+        let host_count = self.host_pages.get(&key).copied().unwrap_or(0);
+        if host_count >= self.config.max_pages_per_host {
+            return Err(CrawlBudgetError::HostPagesReached);
+        }
+        let bytes = u64::try_from(body_bytes).map_err(|_| CrawlBudgetError::TotalBytesExceeded)?;
+        let new_total = self.total_bytes.checked_add(bytes)
+            .ok_or(CrawlBudgetError::TotalBytesExceeded)?;
+        if new_total > self.config.max_total_bytes {
+            return Err(CrawlBudgetError::TotalBytesExceeded);
+        }
+
+        self.pages += 1;
+        self.total_bytes = new_total;
+        *self.host_pages.entry(key).or_default() += 1;
+        Ok(())
+    }
+
+    pub fn check_redirects(&self, redirect_hops: u8) -> Result<(), CrawlBudgetError> {
+        if redirect_hops > self.config.max_redirects {
+            Err(CrawlBudgetError::RedirectLimitReached)
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn pages(&self) -> usize { self.pages }
+    pub fn total_bytes(&self) -> u64 { self.total_bytes }
+    pub fn pages_for_host(&self, host: &str) -> usize {
+        self.host_pages.get(&host.to_ascii_lowercase()).copied().unwrap_or(0)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SchedulerConfig {
+    pub max_global_in_flight: usize,
+    pub max_per_host_in_flight: usize,
+    pub default_delay_ms: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SchedulerError {
+    InvalidConfiguration,
+    InvalidHost,
+    DelayTooLong,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartDecision {
+    Started,
+    WaitUntil(u64),
+    AtGlobalCapacity,
+    AtHostCapacity,
+}
+
+#[derive(Clone, Debug, Default)]
+struct HostScheduleState {
+    in_flight: usize,
+    next_allowed_at_ms: u64,
+    delay_ms: u64,
+}
+
+/// Deterministic politeness scheduler. The worker/queue owner must serialize mutations.
+pub struct HostScheduler {
+    config: SchedulerConfig,
+    global_in_flight: usize,
+    hosts: HashMap<String, HostScheduleState>,
+}
+
+impl HostScheduler {
+    pub fn new(config: SchedulerConfig) -> Result<Self, SchedulerError> {
+        if config.max_global_in_flight == 0 || config.max_global_in_flight > 1_000
+            || config.max_per_host_in_flight == 0 || config.max_per_host_in_flight > 100
+            || config.max_per_host_in_flight > config.max_global_in_flight
+            || config.default_delay_ms > 3_600_000 {
+            return Err(SchedulerError::InvalidConfiguration);
+        }
+        Ok(Self { config, global_in_flight: 0, hosts: HashMap::new() })
+    }
+
+    pub fn set_host_delay(&mut self, host: &str, delay_ms: u64) -> Result<(), SchedulerError> {
+        if host.trim().is_empty() { return Err(SchedulerError::InvalidHost); }
+        if delay_ms > 3_600_000 { return Err(SchedulerError::DelayTooLong); }
+        let state = self.hosts.entry(host.to_ascii_lowercase()).or_insert_with(|| {
+            HostScheduleState { delay_ms: self.config.default_delay_ms, ..HostScheduleState::default() }
+        });
+        state.delay_ms = delay_ms;
+        Ok(())
+    }
+
+    pub fn try_start(&mut self, host: &str, now_ms: u64) -> Result<StartDecision, SchedulerError> {
+        if host.trim().is_empty() { return Err(SchedulerError::InvalidHost); }
+        if self.global_in_flight >= self.config.max_global_in_flight {
+            return Ok(StartDecision::AtGlobalCapacity);
+        }
+        let state = self.hosts.entry(host.to_ascii_lowercase()).or_insert_with(|| {
+            HostScheduleState { delay_ms: self.config.default_delay_ms, ..HostScheduleState::default() }
+        });
+        if state.in_flight >= self.config.max_per_host_in_flight {
+            return Ok(StartDecision::AtHostCapacity);
+        }
+        if now_ms < state.next_allowed_at_ms {
+            return Ok(StartDecision::WaitUntil(state.next_allowed_at_ms));
+        }
+
+        state.in_flight += 1;
+        state.next_allowed_at_ms = now_ms.saturating_add(state.delay_ms);
+        self.global_in_flight += 1;
+        Ok(StartDecision::Started)
+    }
+
+    pub fn finish(&mut self, host: &str) -> bool {
+        let Some(state) = self.hosts.get_mut(&host.to_ascii_lowercase()) else { return false };
+        if state.in_flight == 0 { return false; }
+        state.in_flight -= 1;
+        self.global_in_flight = self.global_in_flight.saturating_sub(1);
+        true
+    }
+
+    pub fn global_in_flight(&self) -> usize { self.global_in_flight }
+    pub fn host_in_flight(&self, host: &str) -> usize {
+        self.hosts.get(&host.to_ascii_lowercase()).map(|state| state.in_flight).unwrap_or(0)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+
+    #[test]
+    fn crawl_budget_charges_only_valid_pages_and_enforces_host_limits() {
+        let mut budget = CrawlBudget::new(CrawlBudgetConfig {
+            max_pages: 3,
+            max_pages_per_host: 1,
+            max_page_bytes: 100,
+            max_total_bytes: 150,
+            max_redirects: 4,
+        }).unwrap();
+        budget.record_page("Example.COM", 80).unwrap();
+        assert_eq!(budget.pages(), 1);
+        assert_eq!(budget.total_bytes(), 80);
+        assert_eq!(budget.record_page("example.com", 1), Err(CrawlBudgetError::HostPagesReached));
+        assert_eq!(budget.record_page("other.example", 101), Err(CrawlBudgetError::PageBytesExceeded));
+        budget.record_page("other.example", 70).unwrap();
+        assert_eq!(budget.record_page("third.example", 1), Err(CrawlBudgetError::TotalBytesExceeded));
+        assert_eq!(budget.pages(), 2);
+    }
+
+    #[test]
+    fn crawl_budget_bounds_configuration_and_redirect_hops() {
+        let invalid = CrawlBudgetConfig {
+            max_pages: 0, max_pages_per_host: 1, max_page_bytes: 10,
+            max_total_bytes: 10, max_redirects: 2,
+        };
+        assert_eq!(CrawlBudget::new(invalid).err(), Some(CrawlBudgetError::InvalidConfiguration));
+        let budget = CrawlBudget::new(CrawlBudgetConfig {
+            max_pages: 10, max_pages_per_host: 2, max_page_bytes: 100,
+            max_total_bytes: 500, max_redirects: 2,
+        }).unwrap();
+        assert!(budget.check_redirects(2).is_ok());
+        assert_eq!(budget.check_redirects(3), Err(CrawlBudgetError::RedirectLimitReached));
+    }
+
+    #[test]
+    fn host_scheduler_enforces_delay_and_concurrency_without_sleeping() {
+        let mut scheduler = HostScheduler::new(SchedulerConfig {
+            max_global_in_flight: 3,
+            max_per_host_in_flight: 2,
+            default_delay_ms: 0,
+        }).unwrap();
+        scheduler.set_host_delay("example.com", 1_000).unwrap();
+        assert_eq!(scheduler.try_start("example.com", 10).unwrap(), StartDecision::Started);
+        assert_eq!(scheduler.try_start("EXAMPLE.COM", 10).unwrap(), StartDecision::WaitUntil(1_010));
+        assert!(scheduler.finish("example.com"));
+        assert_eq!(scheduler.try_start("example.com", 1_010).unwrap(), StartDecision::Started);
+        assert_eq!(scheduler.host_in_flight("example.com"), 1);
+        assert_eq!(scheduler.global_in_flight(), 1);
+    }
+
+    #[test]
+    fn host_scheduler_enforces_global_and_per_host_capacity() {
+        let mut scheduler = HostScheduler::new(SchedulerConfig {
+            max_global_in_flight: 2,
+            max_per_host_in_flight: 2,
+            default_delay_ms: 0,
+        }).unwrap();
+        assert_eq!(scheduler.try_start("a.example", 0).unwrap(), StartDecision::Started);
+        assert_eq!(scheduler.try_start("a.example", 0).unwrap(), StartDecision::Started);
+        assert_eq!(scheduler.try_start("a.example", 0).unwrap(), StartDecision::AtGlobalCapacity);
+        assert_eq!(scheduler.try_start("b.example", 0).unwrap(), StartDecision::AtGlobalCapacity);
+        assert!(scheduler.finish("a.example"));
+        assert_eq!(scheduler.try_start("b.example", 0).unwrap(), StartDecision::Started);
+    }
 
     #[test]
     fn robots_policy_selects_specific_agent_group_and_honors_precedence() {
