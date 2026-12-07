@@ -1,6 +1,7 @@
 package com.luo.apps
 
 import java.security.SecureRandom
+import java.util.IdentityHashMap
 
 /**
  * Host-owned registry for committed frame identities.
@@ -29,8 +30,8 @@ internal class BrowserFrameRegistry(
         val frameOrigin: WebOrigin
     )
 
-    private val records = HashMap<String, Record>()
-    private val frameKeys = HashMap<FrameKey, String>()
+    private val records = IdentityHashMap<FrameHandle, Record>()
+    private val frameKeys = HashMap<FrameKey, FrameHandle>()
 
     private data class FrameKey(val tabId: Long, val documentToken: BrowserStorageSessionManager.DocumentToken, val frameId: String)
 
@@ -49,10 +50,10 @@ internal class BrowserFrameRegistry(
         val key = FrameKey(tabId, documentToken, frameId)
         if (key in frameKeys) return null
 
-        val handleValue = randomToken()
-        records[handleValue] = Record(tabId, documentToken, frameId, top, frame)
-        frameKeys[key] = handleValue
-        return FrameHandle(handleValue)
+        val handle = FrameHandle(randomToken())
+        records[handle] = Record(tabId, documentToken, frameId, top, frame)
+        frameKeys[key] = handle
+        return handle
     }
 
     /** Resolves only a live handle bound to the exact tab and committed document. */
@@ -63,32 +64,32 @@ internal class BrowserFrameRegistry(
         documentToken: BrowserStorageSessionManager.DocumentToken
     ): FrameIdentity? {
         if (tabId <= 0L) return null
-        val record = records[handle.value] ?: return null
+        val record = records[handle] ?: return null
         if (record.tabId != tabId || record.documentToken !== documentToken) return null
         return FrameIdentity(record.tabId, record.frameId, record.topLevelOrigin, record.frameOrigin)
     }
 
     @Synchronized
     fun revokeDocument(tabId: Long, documentToken: BrowserStorageSessionManager.DocumentToken): Int {
-        val keys = records.filterValues {
-            it.tabId == tabId && it.documentToken === documentToken
-        }.keys.toList()
-        keys.forEach(::removeRecord)
-        return keys.size
+        val handles = records.entries.filter {
+            it.value.tabId == tabId && it.value.documentToken === documentToken
+        }.map { it.key }
+        handles.forEach(::removeRecord)
+        return handles.size
     }
 
     @Synchronized
     fun revokeTab(tabId: Long): Int {
-        val keys = records.filterValues { it.tabId == tabId }.keys.toList()
-        keys.forEach(::removeRecord)
-        return keys.size
+        val handles = records.entries.filter { it.value.tabId == tabId }.map { it.key }
+        handles.forEach(::removeRecord)
+        return handles.size
     }
 
     @Synchronized
     fun activeHandleCount(): Int = records.size
 
-    private fun removeRecord(handleValue: String) {
-        val record = records.remove(handleValue) ?: return
+    private fun removeRecord(handle: FrameHandle) {
+        val record = records.remove(handle) ?: return
         frameKeys.remove(FrameKey(record.tabId, record.documentToken, record.frameId))
     }
 

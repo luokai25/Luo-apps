@@ -76,4 +76,17 @@ class BrowserFrameRegistryTest {
         assertEquals(1, registry.revokeDocument(9, original))
     }
 
+
+    @Test fun copiedFrameHandleValueCannotImpersonateOriginalCapability() {
+        val registry = BrowserFrameRegistry()
+        val token = BrowserStorageSessionManager.DocumentToken("document-capability")
+        val original = registry.registerCommittedFrame(
+            10, token, "child", "https://shop.example", "https://cdn.example"
+        )!!
+        val copied = BrowserFrameRegistry.FrameHandle(original.value)
+
+        assertNull(registry.resolve(copied, 10, token))
+        assertTrue(registry.resolve(original, 10, token) != null)
+    }
+
 }
