@@ -9,8 +9,8 @@ use std::collections::{HashSet, VecDeque};
 use std::str;
 
 use luo_crawler::{
-    CrawlBudget, CrawlBudgetError, HostScheduler, RedirectTracker, RobotsPolicy,
-    SchedulerError, StartDecision,
+    validate_crawl_url, CrawlBudget, CrawlBudgetError, HostScheduler, RedirectTracker,
+    RobotsPolicy, SchedulerError, StartDecision,
 };
 use luo_fetch::{fetch_once, FetchConfig, FetchError, FetchOutcome};
 use luo_pipeline::{ingest_html_page, IngestionError, PreparedPage};
@@ -42,6 +42,30 @@ impl From<FetchError> for CoordinatorError {
 }
 impl From<IngestionError> for CoordinatorError {
     fn from(value: IngestionError) -> Self { Self::Ingestion(value) }
+}
+
+/// A robots policy explicitly bound to the host whose robots.txt produced it.
+/// The caller is responsible for obtaining and parsing the policy from that origin;
+/// this wrapper prevents accidentally reusing one host's policy for another host.
+pub struct OriginRobotsPolicy {
+    host: String,
+    policy: RobotsPolicy,
+}
+
+impl OriginRobotsPolicy {
+    pub fn bind(origin_url: &str, policy: RobotsPolicy) -> Result<Self, CoordinatorError> {
+        let target = validate_crawl_url(origin_url).map_err(|_| CoordinatorError::InvalidUrl)?;
+        Ok(Self { host: target.host().to_owned(), policy })
+    }
+
+    pub fn can_fetch(&self, url: &str) -> bool {
+        validate_crawl_url(url)
+            .map(|target| target.host() == self.host && self.policy.can_fetch(target.canonical_url()))
+            .unwrap_or(false)
+    }
+
+    pub fn crawl_delay_ms(&self) -> Option<u64> { self.policy.crawl_delay_ms() }
+    pub fn host(&self) -> &str { &self.host }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,13 +135,16 @@ impl<'a> CrawlCoordinator<'a> {
     pub async fn crawl_one(
         &mut self,
         url: &str,
-        robots: &RobotsPolicy,
+        robots: &OriginRobotsPolicy,
         now_ms: u64,
         document_id: impl Into<String>,
     ) -> Result<CrawlDecision, CoordinatorError> {
         let tracker = RedirectTracker::new(url, MAX_REDIRECTS)
             .map_err(|_| CoordinatorError::InvalidUrl)?;
         let origin_host = tracker.current().host().to_owned();
+        if robots.host() != origin_host {
+            return Err(CoordinatorError::RobotsDenied);
+        }
         if !robots.can_fetch(tracker.current().canonical_url()) {
             return Err(CoordinatorError::RobotsDenied);
         }
