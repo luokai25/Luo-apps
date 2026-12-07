@@ -356,7 +356,7 @@ mod tests {
                         break;
                     }
                     request.extend_from_slice(&buffer[..count]);
-                    if request.windows(4).any(|window| window == b"\\r\\n\\r\\n") {
+                    if request.windows(4).any(|window| window == b"\r\n\r\n") {
                         break;
                     }
                 }
@@ -366,7 +366,7 @@ mod tests {
                     if request_line.starts_with("GET /robots.txt ") {
                         (
                             "text/plain; charset=utf-8",
-                            b"User-agent: LuoBot\\nAllow: /\\nDisallow: /private\\n",
+                            b"User-agent: LuoBot\nAllow: /\nDisallow: /private\n",
                         )
                     } else if request_line.starts_with("GET /page ") {
                         (
@@ -377,7 +377,7 @@ mod tests {
                         panic!("unexpected local test request: {request_line}");
                     };
                 let headers = format!(
-                    "HTTP/1.1 200 OK\\r\\nContent-Type: {content_type}\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n\\r\\n",
+                    "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                     body.len()
                 );
                 stream.write_all(headers.as_bytes()).await.unwrap();
