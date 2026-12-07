@@ -1094,7 +1094,7 @@ mod tests {
 
     #[test]
     fn important_declarations_beat_normal_declarations() {
-        let node = element("p", &[]);
+        let node = element("p", &[("id", "target")]);
         let rules = vec![
             rule("#target", "color: red", 1),
             rule("p", "color: blue !important", 2),
