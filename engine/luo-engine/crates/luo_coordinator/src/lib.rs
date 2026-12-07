@@ -741,7 +741,7 @@ mod tests {
     fn queue_does_not_exceed_memory_bound() {
         let mut queue = CrawlQueue::new();
         for index in 0..MAX_QUEUE_ITEMS {
-            assert!(queue.enqueue(format!("https://host.example/{index}")));
+            assert!(queue.enqueue(format!("https://host-example.com/{index}")));
         }
         assert!(!queue.enqueue("https://overflow.example/".into()));
         assert_eq!(queue.len(), MAX_QUEUE_ITEMS);
@@ -751,10 +751,10 @@ mod tests {
     fn queue_bounds_total_deduplication_state_after_items_are_popped() {
         let mut queue = CrawlQueue::new();
         for index in 0..MAX_KNOWN_URLS {
-            assert!(queue.enqueue(format!("https://bounded.example/{index}")));
+            assert!(queue.enqueue(format!("https://bounded-example.com/{index}")));
             assert!(queue.pop().is_some());
         }
-        assert!(!queue.enqueue("https://bounded.example/overflow".into()));
+        assert!(!queue.enqueue("https://bounded-example.com/overflow".into()));
         assert!(queue.is_empty());
     }
 
