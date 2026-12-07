@@ -283,127 +283,7 @@ impl RobotsPolicy {
         for rule in &self.rules {
             if !robots_pattern_matches(&rule.pattern, &request_path) { continue; }
             let specificity = rule.pattern.chars()
-                .filter(|character| *character != '*' && *character != '
-mod tests {
-    use super::*;
-
-
-    #[test]
-    fn robots_policy_selects_specific_agent_group_and_honors_precedence() {
-        let robots = "User-agent: *\\nDisallow: /private\\n\\nUser-agent: LuoBot\\nDisallow: /private\\nAllow: /private/public\\n";
-        let policy = RobotsPolicy::parse(robots, "LuoBot");
-        assert!(!policy.can_fetch("https://example.com/private/page"));
-        assert!(policy.can_fetch("https://example.com/private/public/page"));
-        assert!(policy.can_fetch("https://example.com/open"));
-    }
-
-    #[test]
-    fn robots_policy_supports_wildcards_end_anchors_and_query_strings() {
-        let robots = "User-agent: Luo\\nDisallow: /search*secret$\\nDisallow: /account?token=\\n";
-        let policy = RobotsPolicy::parse(robots, "LuoCrawler");
-        assert!(!policy.can_fetch("https://example.com/search?q=secret"));
-        assert!(policy.can_fetch("https://example.com/search?q=secret&more=1"));
-        assert!(!policy.can_fetch("https://example.com/account?token="));
-        assert!(policy.can_fetch("https://example.com/account?other=1"));
-    }
-
-    #[test]
-    fn robots_policy_combines_equally_specific_groups_and_allow_wins_ties() {
-        let robots = "User-agent: Luo\\nDisallow: /shared\\n\\nUser-agent: LuoBot\\nAllow: /shared\\n";
-        let policy = RobotsPolicy::parse(robots, "LuoBot");
-        assert!(policy.can_fetch("https://example.com/shared"));
-    }
-
-    #[test]
-    fn robots_policy_parses_bounded_crawl_delay_and_safe_sitemaps() {
-        let robots = "User-agent: *\\nCrawl-delay: 1.25\\nSitemap: https://example.com/sitemap.xml\\nSitemap: http://127.0.0.1/private.xml\\n";
-        let policy = RobotsPolicy::parse(robots, "LuoBot");
-        assert_eq!(policy.crawl_delay_ms(), Some(1_250));
-        assert_eq!(policy.sitemaps(), &["https://example.com/sitemap.xml".to_owned()]);
-    }
-
-    #[test]
-    fn robots_policy_defaults_to_allow_and_rejects_invalid_target_urls() {
-        let policy = RobotsPolicy::parse("User-agent: OtherBot\\nDisallow: /\\n", "LuoBot");
-        assert!(policy.can_fetch("https://example.com/"));
-        assert!(!policy.can_fetch("file:///etc/passwd"));
-    }
-
-    #[test]
-    fn robots_policy_ignores_oversized_document_and_limits_rules() {
-        let huge = "x".repeat(MAX_ROBOTS_BYTES + 1);
-        let policy = RobotsPolicy::parse(&huge, "LuoBot");
-        assert!(policy.can_fetch("https://example.com/private"));
-    }
-
-    #[test]
-    fn canonicalizes_safe_https_and_removes_fragment() {
-        let target = validate_crawl_url("HTTPS://Example.COM:443/a/../b?q=1#section").unwrap();
-        assert_eq!(target.canonical_url(), "https://example.com/b?q=1");
-        assert_eq!(target.host(), "example.com");
-        assert_eq!(target.port(), 443);
-        assert!(target.is_https());
-    }
-
-    #[test]
-    fn accepts_safe_http_but_reports_transport() {
-        let target = validate_crawl_url("http://example.org/page").unwrap();
-        assert!(!target.is_https());
-        assert_eq!(target.port(), 80);
-    }
-
-    #[test]
-    fn rejects_non_web_schemes_and_credentials() {
-        assert_eq!(validate_crawl_url("file:///etc/passwd"), Err(UrlSafetyError::UnsupportedScheme));
-        assert_eq!(validate_crawl_url("ftp://example.com/file"), Err(UrlSafetyError::UnsupportedScheme));
-        assert_eq!(validate_crawl_url("https://user:secret@example.com/"), Err(UrlSafetyError::CredentialsNotAllowed));
-    }
-
-    #[test]
-    fn rejects_local_and_special_use_domains() {
-        for host in ["localhost", "printer.local", "service.internal", "router.lan",
-            "dev.test", "sample.example", "invalid.invalid", "singlelabel"] {
-            let url = format!("https://{host}/");
-            assert_eq!(validate_crawl_url(&url), Err(UrlSafetyError::UnsafeHost), "{host}");
-        }
-    }
-
-    #[test]
-    fn rejects_private_loopback_link_local_and_reserved_ipv4() {
-        for ip in ["0.0.0.0", "10.0.0.1", "100.64.0.1", "127.0.0.1",
-            "169.254.169.254", "172.16.0.1", "192.168.1.1", "192.0.2.1",
-            "198.18.0.1", "203.0.113.1", "224.0.0.1", "255.255.255.255"] {
-            let url = format!("https://{ip}/");
-            assert_eq!(validate_crawl_url(&url), Err(UrlSafetyError::UnsafeHost), "{ip}");
-        }
-    }
-
-    #[test]
-    fn rejects_non_global_ipv6_and_accepts_global_unicast() {
-        for ip in ["[::1]", "[::]", "[fc00::1]", "[fe80::1]", "[ff02::1]",
-            "[2001:db8::1]", "[2002:0808:0808::1]"] {
-            let url = format!("https://{ip}/");
-            assert_eq!(validate_crawl_url(&url), Err(UrlSafetyError::UnsafeHost), "{ip}");
-        }
-        assert!(validate_crawl_url("https://[2606:4700:4700::1111]/").is_ok());
-    }
-
-    #[test]
-    fn parser_normalizes_nonstandard_ipv4_forms_before_policy_check() {
-        for host in ["127.1", "0x7f000001", "0177.0.0.1"] {
-            let url = format!("http://{host}/");
-            assert_eq!(validate_crawl_url(&url), Err(UrlSafetyError::UnsafeHost), "{host}");
-        }
-    }
-
-    #[test]
-    fn rejects_empty_oversized_and_control_character_inputs() {
-        assert_eq!(validate_crawl_url("  "), Err(UrlSafetyError::Empty));
-        assert_eq!(validate_crawl_url(&"a".repeat(MAX_URL_BYTES + 1)), Err(UrlSafetyError::TooLong));
-        assert_eq!(validate_crawl_url("https://example.com/\nheader"), Err(UrlSafetyError::InvalidUrl));
-    }
-}
-)
+                .filter(|character| *character != '*' && *character != '$')
                 .count();
             match winning {
                 None => winning = Some((specificity, rule.allow)),
@@ -429,13 +309,16 @@ fn robots_pattern_matches(pattern: &str, path: &str) -> bool {
     // This greedy wildcard matcher is linear-time and avoids attacker-controlled DP allocations.
     let mut tokens = raw_pattern.as_bytes().to_vec();
     if !anchored { tokens.push(b'*'); }
+
     let text = path.as_bytes();
     let mut token_index = 0usize;
     let mut text_index = 0usize;
     let mut last_star = None;
     let mut star_text_index = 0usize;
+
     while text_index < text.len() {
-        if token_index < tokens.len() && (tokens[token_index] == b'*' || tokens[token_index] == text[text_index]) {
+        if token_index < tokens.len()
+            && (tokens[token_index] == b'*' || tokens[token_index] == text[text_index]) {
             if tokens[token_index] == b'*' {
                 last_star = Some(token_index);
                 token_index += 1;
@@ -452,13 +335,64 @@ fn robots_pattern_matches(pattern: &str, path: &str) -> bool {
             return false;
         }
     }
-    while token_index < tokens.len() && tokens[token_index] == b'*' { token_index += 1; }
+
+    while token_index < tokens.len() && tokens[token_index] == b'*' {
+        token_index += 1;
+    }
     token_index == tokens.len()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn robots_policy_selects_specific_agent_group_and_honors_precedence() {
+        let robots = "User-agent: *\nDisallow: /private\n\nUser-agent: LuoBot\nDisallow: /private\nAllow: /private/public\n";
+        let policy = RobotsPolicy::parse(robots, "LuoBot");
+        assert!(!policy.can_fetch("https://example.com/private/page"));
+        assert!(policy.can_fetch("https://example.com/private/public/page"));
+        assert!(policy.can_fetch("https://example.com/open"));
+    }
+
+    #[test]
+    fn robots_policy_supports_wildcards_end_anchors_and_query_strings() {
+        let robots = "User-agent: Luo\nDisallow: /search*secret$\nDisallow: /account?token=\n";
+        let policy = RobotsPolicy::parse(robots, "LuoCrawler");
+        assert!(!policy.can_fetch("https://example.com/search?q=secret"));
+        assert!(policy.can_fetch("https://example.com/search?q=secret&more=1"));
+        assert!(!policy.can_fetch("https://example.com/account?token="));
+        assert!(policy.can_fetch("https://example.com/account?other=1"));
+    }
+
+    #[test]
+    fn robots_policy_combines_equally_specific_groups_and_allow_wins_ties() {
+        let robots = "User-agent: Luo\nDisallow: /shared\n\nUser-agent: LuoBot\nAllow: /shared\n";
+        let policy = RobotsPolicy::parse(robots, "LuoBot");
+        assert!(policy.can_fetch("https://example.com/shared"));
+    }
+
+    #[test]
+    fn robots_policy_parses_bounded_crawl_delay_and_safe_sitemaps() {
+        let robots = "User-agent: *\nCrawl-delay: 1.25\nSitemap: https://example.com/sitemap.xml\nSitemap: http://127.0.0.1/private.xml\n";
+        let policy = RobotsPolicy::parse(robots, "LuoBot");
+        assert_eq!(policy.crawl_delay_ms(), Some(1_250));
+        assert_eq!(policy.sitemaps(), &["https://example.com/sitemap.xml".to_owned()]);
+    }
+
+    #[test]
+    fn robots_policy_defaults_to_allow_and_rejects_invalid_target_urls() {
+        let policy = RobotsPolicy::parse("User-agent: OtherBot\nDisallow: /\n", "LuoBot");
+        assert!(policy.can_fetch("https://example.com/"));
+        assert!(!policy.can_fetch("file:///etc/passwd"));
+    }
+
+    #[test]
+    fn robots_policy_ignores_oversized_document() {
+        let huge = "x".repeat(MAX_ROBOTS_BYTES + 1);
+        let policy = RobotsPolicy::parse(&huge, "LuoBot");
+        assert!(policy.can_fetch("https://example.com/private"));
+    }
 
     #[test]
     fn canonicalizes_safe_https_and_removes_fragment() {
