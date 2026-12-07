@@ -179,7 +179,7 @@ impl SearchIndex {
         if version != SNAPSHOT_VERSION {
             return Err(PersistenceError::UnsupportedVersion);
         }
-        let payload_len = read_u64(&bytes, 12)? as usize;
+        let payload_len = usize::try_from(read_u64(&bytes, 12)?).map_err(|_| PersistenceError::SnapshotTooLarge)?;
         let expected_checksum = read_u64(&bytes, 20)?;
         if payload_len > MAX_SNAPSHOT_BYTES || bytes.len() != 28 + payload_len {
             return Err(PersistenceError::InvalidFormat);
@@ -283,7 +283,7 @@ fn read_u64(bytes: &[u8], offset: usize) -> Result<u64, PersistenceError> {
 
 fn take_u32(bytes: &[u8], cursor: &mut usize) -> Result<u32, PersistenceError> {
     let value = read_u32(bytes, *cursor)?;
-    *cursor = cursor.checked_add(4).ok_or(PersistenceError::InvalidFormat)?;
+    *cursor = (*cursor).checked_add(4).ok_or(PersistenceError::InvalidFormat)?;
     Ok(value)
 }
 
