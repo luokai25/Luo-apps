@@ -422,104 +422,38 @@ mod tests {
 }
 
 fn robots_pattern_matches(pattern: &str, path: &str) -> bool {
-    let anchored = pattern.ends_with('
-mod tests {
-    use super::*;
-
-    #[test]
-    fn canonicalizes_safe_https_and_removes_fragment() {
-        let target = validate_crawl_url("HTTPS://Example.COM:443/a/../b?q=1#section").unwrap();
-        assert_eq!(target.canonical_url(), "https://example.com/b?q=1");
-        assert_eq!(target.host(), "example.com");
-        assert_eq!(target.port(), 443);
-        assert!(target.is_https());
-    }
-
-    #[test]
-    fn accepts_safe_http_but_reports_transport() {
-        let target = validate_crawl_url("http://example.org/page").unwrap();
-        assert!(!target.is_https());
-        assert_eq!(target.port(), 80);
-    }
-
-    #[test]
-    fn rejects_non_web_schemes_and_credentials() {
-        assert_eq!(validate_crawl_url("file:///etc/passwd"), Err(UrlSafetyError::UnsupportedScheme));
-        assert_eq!(validate_crawl_url("ftp://example.com/file"), Err(UrlSafetyError::UnsupportedScheme));
-        assert_eq!(validate_crawl_url("https://user:secret@example.com/"), Err(UrlSafetyError::CredentialsNotAllowed));
-    }
-
-    #[test]
-    fn rejects_local_and_special_use_domains() {
-        for host in ["localhost", "printer.local", "service.internal", "router.lan",
-            "dev.test", "sample.example", "invalid.invalid", "singlelabel"] {
-            let url = format!("https://{host}/");
-            assert_eq!(validate_crawl_url(&url), Err(UrlSafetyError::UnsafeHost), "{host}");
-        }
-    }
-
-    #[test]
-    fn rejects_private_loopback_link_local_and_reserved_ipv4() {
-        for ip in ["0.0.0.0", "10.0.0.1", "100.64.0.1", "127.0.0.1",
-            "169.254.169.254", "172.16.0.1", "192.168.1.1", "192.0.2.1",
-            "198.18.0.1", "203.0.113.1", "224.0.0.1", "255.255.255.255"] {
-            let url = format!("https://{ip}/");
-            assert_eq!(validate_crawl_url(&url), Err(UrlSafetyError::UnsafeHost), "{ip}");
-        }
-    }
-
-    #[test]
-    fn rejects_non_global_ipv6_and_accepts_global_unicast() {
-        for ip in ["[::1]", "[::]", "[fc00::1]", "[fe80::1]", "[ff02::1]",
-            "[2001:db8::1]", "[2002:0808:0808::1]"] {
-            let url = format!("https://{ip}/");
-            assert_eq!(validate_crawl_url(&url), Err(UrlSafetyError::UnsafeHost), "{ip}");
-        }
-        assert!(validate_crawl_url("https://[2606:4700:4700::1111]/").is_ok());
-    }
-
-    #[test]
-    fn parser_normalizes_nonstandard_ipv4_forms_before_policy_check() {
-        for host in ["127.1", "0x7f000001", "0177.0.0.1"] {
-            let url = format!("http://{host}/");
-            assert_eq!(validate_crawl_url(&url), Err(UrlSafetyError::UnsafeHost), "{host}");
-        }
-    }
-
-    #[test]
-    fn rejects_empty_oversized_and_control_character_inputs() {
-        assert_eq!(validate_crawl_url("  "), Err(UrlSafetyError::Empty));
-        assert_eq!(validate_crawl_url(&"a".repeat(MAX_URL_BYTES + 1)), Err(UrlSafetyError::TooLong));
-        assert_eq!(validate_crawl_url("https://example.com/\nheader"), Err(UrlSafetyError::InvalidUrl));
-    }
-}
-);
-    let pattern = if anchored { &pattern[..pattern.len() - 1] } else { pattern };
-    let pattern = pattern.as_bytes();
-    let path = path.as_bytes();
-    let mut reachable = vec![false; path.len() + 1];
-    reachable[0] = true;
-
-    for token in pattern {
-        let mut next = vec![false; path.len() + 1];
-        if *token == b'*' {
-            let mut any_prefix = false;
-            for index in 0..=path.len() {
-                any_prefix |= reachable[index];
-                next[index] = any_prefix;
+    if path.len() > MAX_URL_BYTES { return false; }
+    let anchored = pattern.ends_with('$');
+    let raw_pattern = if anchored { &pattern[..pattern.len() - 1] } else { pattern };
+    // Unanchored rules are prefix matches, represented as a full glob with an implicit trailing '*'.
+    // This greedy wildcard matcher is linear-time and avoids attacker-controlled DP allocations.
+    let mut tokens = raw_pattern.as_bytes().to_vec();
+    if !anchored { tokens.push(b'*'); }
+    let text = path.as_bytes();
+    let mut token_index = 0usize;
+    let mut text_index = 0usize;
+    let mut last_star = None;
+    let mut star_text_index = 0usize;
+    while text_index < text.len() {
+        if token_index < tokens.len() && (tokens[token_index] == b'*' || tokens[token_index] == text[text_index]) {
+            if tokens[token_index] == b'*' {
+                last_star = Some(token_index);
+                token_index += 1;
+                star_text_index = text_index;
+            } else {
+                token_index += 1;
+                text_index += 1;
             }
+        } else if let Some(star_index) = last_star {
+            star_text_index += 1;
+            text_index = star_text_index;
+            token_index = star_index + 1;
         } else {
-            for index in 0..path.len() {
-                if reachable[index] && path[index] == *token {
-                    next[index + 1] = true;
-                }
-            }
+            return false;
         }
-        reachable = next;
-        if !reachable.iter().any(|value| *value) { return false; }
     }
-
-    if anchored { reachable[path.len()] } else { reachable.iter().any(|value| *value) }
+    while token_index < tokens.len() && tokens[token_index] == b'*' { token_index += 1; }
+    token_index == tokens.len()
 }
 
 #[cfg(test)]
