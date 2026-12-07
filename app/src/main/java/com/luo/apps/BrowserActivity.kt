@@ -46,42 +46,6 @@ private const val MAX_TABS = 50
 
 private data class BrowserTab(val id: Int, val title: String = "New tab", val address: String = "")
 
-private sealed class AddressIntent {
-    data class Open(val url: String) : AddressIntent()
-    data class Search(val query: String) : AddressIntent()
-    data class Invalid(val reason: String) : AddressIntent()
-}
-
-/** Classifies input only. It deliberately does not perform network navigation. */
-private fun classifyAddress(raw: String): AddressIntent {
-    val value = raw.trim()
-    if (value.isEmpty()) return AddressIntent.Invalid("Enter a website or search term.")
-    if (value.any { it.isISOControl() }) return AddressIntent.Invalid("This address contains unsupported control characters.")
-    if (value.startsWith("//")) return AddressIntent.Invalid("Protocol-relative addresses are not accepted.")
-
-    val schemeMatch = Regex("^([A-Za-z][A-Za-z0-9+.-]*):").find(value)
-    if (schemeMatch != null) {
-        val scheme = schemeMatch.groupValues[1].lowercase()
-        if (scheme != "http" && scheme != "https") {
-            return AddressIntent.Invalid("Only HTTP and HTTPS addresses are allowed.")
-        }
-        if (!value.startsWith("$scheme://", ignoreCase = true)) {
-            return AddressIntent.Invalid("The website address must include a valid host.")
-        }
-        val host = value.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#')
-        if (host.isBlank() || host.contains('@') || host.any { it.isWhitespace() }) {
-            return AddressIntent.Invalid("That website address is not valid.")
-        }
-        return AddressIntent.Open(value)
-    }
-
-    val looksLikeHost = !value.any { it.isWhitespace() } &&
-        (value.startsWith("localhost", true) ||
-            Regex("^[A-Za-z0-9.-]+(:[0-9]{1,5})?([/?#].*)?$").matches(value)) &&
-        (value.contains('.') || value.startsWith("localhost", true) || value.startsWith("127.0.0.1"))
-    return if (looksLikeHost) AddressIntent.Open("https://$value") else AddressIntent.Search(value)
-}
-
 class BrowserActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -117,10 +81,10 @@ private fun LuoBrowserHome(onBack: () -> Unit) {
     }
 
     fun submitAddress() {
-        when (val intent = classifyAddress(address)) {
-            is AddressIntent.Open -> message = "Ready to open ${intent.url}. Secure navigation is not connected in this preview yet."
-            is AddressIntent.Search -> message = "Search prepared for: ${intent.query}. Connect a search provider to continue."
-            is AddressIntent.Invalid -> message = intent.reason
+        when (val intent = parseBrowserAddress(address)) {
+            is BrowserAddressResult.Open -> message = "Ready to open ${intent.url}. Secure navigation is not connected in this preview yet."
+            is BrowserAddressResult.Search -> message = "Search prepared for: ${intent.query}. Connect a search provider to continue."
+            is BrowserAddressResult.Invalid -> message = intent.reason
         }
     }
 
@@ -182,10 +146,10 @@ private fun LuoBrowserHome(onBack: () -> Unit) {
                     }
                     Text("Address checking is local only. Network navigation is not enabled yet.", color = BrowserMuted, fontSize = 10.sp, modifier = Modifier.padding(start = 8.dp, top = 6.dp))
                     if (address.isNotBlank()) {
-                        when (val intent = classifyAddress(address)) {
-                            is AddressIntent.Open -> AddressSuggestion("Open website", intent.url, Icons.Rounded.Language) { submitAddress() }
-                            is AddressIntent.Search -> AddressSuggestion("Search the web for", intent.query, Icons.Rounded.Search) { submitAddress() }
-                            is AddressIntent.Invalid -> AddressSuggestion("Can't use this address", intent.reason, Icons.Rounded.Security) { message = intent.reason }
+                        when (val intent = parseBrowserAddress(address)) {
+                            is BrowserAddressResult.Open -> AddressSuggestion("Open website", intent.url, Icons.Rounded.Language) { submitAddress() }
+                            is BrowserAddressResult.Search -> AddressSuggestion("Search the web for", intent.query, Icons.Rounded.Search) { submitAddress() }
+                            is BrowserAddressResult.Invalid -> AddressSuggestion("Can't use this address", intent.reason, Icons.Rounded.Security) { message = intent.reason }
                         }
                     }
                 }
