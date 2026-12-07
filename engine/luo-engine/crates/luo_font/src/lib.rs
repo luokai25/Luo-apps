@@ -175,7 +175,7 @@ impl FontData {
             if subtable_offset < records_end {
                 return Err(FontError::InvalidCoreTable(*b"cmap"));
             }
-            validate_cmap_subtable(cmap, subtable_offset)?;
+            validate_cmap_subtable(cmap, subtable_offset, glyph_count)?;
         }
 
         let loca_format = if self.flavor == SfntFlavor::TrueType {
@@ -523,7 +523,7 @@ fn validate_composite_graph(graph: &[Vec<u16>]) -> Result<(), FontError> {
     Ok(())
 }
 
-fn validate_cmap_subtable(cmap: &[u8], offset: usize) -> Result<(), FontError> {
+fn validate_cmap_subtable(cmap: &[u8], offset: usize, glyph_count: u16) -> Result<(), FontError> {
     let format = read_u16(cmap, offset)?;
     let (length, minimum) = match format {
         0 => (usize::from(read_u16(cmap, offset + 2)?), 262usize),
@@ -541,14 +541,38 @@ fn validate_cmap_subtable(cmap: &[u8], offset: usize) -> Result<(), FontError> {
         return Err(FontError::InvalidCoreTable(*b"cmap"));
     }
 
-    // Validate the variable-length group/record arrays before a backend sees them.
+    // Validate variable-length arrays and the mapping values they contain.
     match format {
+        0 => {
+            for index in 0..256usize {
+                if u16::from(cmap[offset + 6 + index]) >= glyph_count {
+                    return Err(FontError::InvalidCoreTable(*b"cmap"));
+                }
+            }
+        }
         12 | 13 => {
+            if read_u16(cmap, offset + 2)? != 0 {
+                return Err(FontError::InvalidCoreTable(*b"cmap"));
+            }
             let groups = usize::try_from(read_u32(cmap, offset + 12)?)
                 .map_err(|_| FontError::OffsetOverflow)?;
             let expected = 16usize.checked_add(groups.checked_mul(12).ok_or(FontError::OffsetOverflow)?)
                 .ok_or(FontError::OffsetOverflow)?;
-            if expected > length { return Err(FontError::InvalidCoreTable(*b"cmap")); }
+            if expected != length { return Err(FontError::InvalidCoreTable(*b"cmap")); }
+            let mut previous_end = None;
+            for index in 0..groups {
+                let record = offset + 16 + index * 12;
+                let start = read_u32(cmap, record)?;
+                let end = read_u32(cmap, record + 4)?;
+                let glyph = read_u32(cmap, record + 8)?;
+                if start > end || end > 0x10_FFFF
+                    || previous_end.is_some_and(|previous| start <= previous)
+                    || (format == 12 && glyph.checked_add(end - start).is_none_or(|last| last >= u32::from(glyph_count)))
+                    || (format == 13 && glyph >= u32::from(glyph_count)) {
+                    return Err(FontError::InvalidCoreTable(*b"cmap"));
+                }
+                previous_end = Some(end);
+            }
         }
         14 => {
             let selectors = usize::try_from(read_u32(cmap, offset + 6)?)
@@ -568,10 +592,18 @@ fn validate_cmap_subtable(cmap: &[u8], offset: usize) -> Result<(), FontError> {
             if expected > length { return Err(FontError::InvalidCoreTable(*b"cmap")); }
         }
         6 => {
+            let first_code = usize::from(read_u16(cmap, offset + 6)?);
             let entries = usize::from(read_u16(cmap, offset + 8)?);
             let expected = 10usize.checked_add(entries.checked_mul(2).ok_or(FontError::OffsetOverflow)?)
                 .ok_or(FontError::OffsetOverflow)?;
-            if expected > length { return Err(FontError::InvalidCoreTable(*b"cmap")); }
+            if expected != length || first_code.checked_add(entries).is_none_or(|end| end > 0x1_0000) {
+                return Err(FontError::InvalidCoreTable(*b"cmap"));
+            }
+            for index in 0..entries {
+                if read_u16(cmap, offset + 10 + index * 2)? >= glyph_count {
+                    return Err(FontError::InvalidCoreTable(*b"cmap"));
+                }
+            }
         }
         _ => {}
     }
@@ -696,6 +728,57 @@ mod tests {
         assert_eq!(metadata.horizontal_metric_count, 1);
         assert_eq!(metadata.cmap_encoding_count, 1);
         assert_eq!(metadata.loca_format, Some(0));
+    }
+
+    #[test]
+    fn validates_cmap_format_12_and_13_group_semantics() {
+        let mut format12 = vec![0u8; 28];
+        format12[0..2].copy_from_slice(&12u16.to_be_bytes());
+        format12[4..8].copy_from_slice(&28u32.to_be_bytes());
+        format12[12..16].copy_from_slice(&1u32.to_be_bytes());
+        format12[16..20].copy_from_slice(&65u32.to_be_bytes());
+        format12[20..24].copy_from_slice(&67u32.to_be_bytes());
+        format12[24..28].copy_from_slice(&1u32.to_be_bytes());
+        assert_eq!(validate_cmap_subtable(&format12, 0, 5), Ok(()));
+
+        // The final glyph ID would exceed maxp.numGlyphs.
+        format12[24..28].copy_from_slice(&3u32.to_be_bytes());
+        assert_eq!(validate_cmap_subtable(&format12, 0, 5), Err(FontError::InvalidCoreTable(*b"cmap")));
+
+        let mut format13 = vec![0u8; 40];
+        format13[0..2].copy_from_slice(&13u16.to_be_bytes());
+        format13[4..8].copy_from_slice(&40u32.to_be_bytes());
+        format13[12..16].copy_from_slice(&2u32.to_be_bytes());
+        format13[16..20].copy_from_slice(&0x100u32.to_be_bytes());
+        format13[20..24].copy_from_slice(&0x101u32.to_be_bytes());
+        format13[24..28].copy_from_slice(&2u32.to_be_bytes());
+        format13[28..32].copy_from_slice(&0x102u32.to_be_bytes());
+        format13[32..36].copy_from_slice(&0x103u32.to_be_bytes());
+        format13[36..40].copy_from_slice(&1u32.to_be_bytes());
+        assert_eq!(validate_cmap_subtable(&format13, 0, 5), Ok(()));
+
+        // Overlapping groups are ambiguous and must be rejected.
+        format13[28..32].copy_from_slice(&0x101u32.to_be_bytes());
+        assert_eq!(validate_cmap_subtable(&format13, 0, 5), Err(FontError::InvalidCoreTable(*b"cmap")));
+    }
+
+    #[test]
+    fn rejects_cmap_groups_outside_unicode_and_format_6_glyph_range() {
+        let mut format12 = vec![0u8; 28];
+        format12[0..2].copy_from_slice(&12u16.to_be_bytes());
+        format12[4..8].copy_from_slice(&28u32.to_be_bytes());
+        format12[12..16].copy_from_slice(&1u32.to_be_bytes());
+        format12[16..20].copy_from_slice(&0x10_FFFFu32.to_be_bytes());
+        format12[20..24].copy_from_slice(&0x11_0000u32.to_be_bytes());
+        assert_eq!(validate_cmap_subtable(&format12, 0, 5), Err(FontError::InvalidCoreTable(*b"cmap")));
+
+        let mut format6 = vec![0u8; 12];
+        format6[0..2].copy_from_slice(&6u16.to_be_bytes());
+        format6[2..4].copy_from_slice(&12u16.to_be_bytes());
+        format6[6..8].copy_from_slice(&10u16.to_be_bytes());
+        format6[8..10].copy_from_slice(&1u16.to_be_bytes());
+        format6[10..12].copy_from_slice(&5u16.to_be_bytes());
+        assert_eq!(validate_cmap_subtable(&format6, 0, 5), Err(FontError::InvalidCoreTable(*b"cmap")));
     }
 
     #[test]
