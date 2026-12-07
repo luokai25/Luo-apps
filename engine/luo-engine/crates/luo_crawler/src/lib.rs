@@ -87,6 +87,19 @@ pub fn validate_crawl_url(input: &str) -> Result<CrawlerTarget, UrlSafetyError> 
     })
 }
 
+/// Resolve an untrusted document reference against the final response URL,
+/// then apply the crawler's URL-level safety policy. This does not resolve DNS;
+/// the eventual fetcher must still validate and pin every DNS answer.
+pub fn resolve_crawl_reference(final_response_url: &str, raw_reference: &str) -> Result<CrawlerTarget, UrlSafetyError> {
+    if raw_reference.trim().is_empty() { return Err(UrlSafetyError::Empty); }
+    if raw_reference.len() > MAX_URL_BYTES { return Err(UrlSafetyError::TooLong); }
+    if raw_reference.chars().any(char::is_control) { return Err(UrlSafetyError::InvalidUrl); }
+    let base = validate_crawl_url(final_response_url)?;
+    let base = Url::parse(base.canonical_url()).map_err(|_| UrlSafetyError::InvalidUrl)?;
+    let resolved = base.join(raw_reference).map_err(|_| UrlSafetyError::InvalidUrl)?;
+    validate_crawl_url(resolved.as_str())
+}
+
 fn is_public_domain_candidate(domain: &str) -> bool {
     let domain = domain.trim_end_matches('.');
     if domain.is_empty() || !domain.contains('.') { return false; }
@@ -896,6 +909,27 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn resolves_document_references_then_applies_url_safety_policy() {
+        let target = resolve_crawl_reference("https://example.com/articles/2026/page.html", "../next?q=one#section").unwrap();
+        assert_eq!(target.canonical_url(), "https://example.com/next?q=one");
+        assert_eq!(resolve_crawl_reference("https://example.com/path/", "//other.example/resource").unwrap().canonical_url(), "https://other.example/resource");
+    }
+
+    #[test]
+    fn resolved_references_reject_unsafe_schemes_hosts_and_credentials() {
+        for reference in ["javascript:alert(1)", "data:text/html,hello", "file:///etc/passwd", "//127.0.0.1/admin", "https://user:pass@example.com/private", "http://169.254.169.254/latest/meta-data/"] {
+            assert!(resolve_crawl_reference("https://example.com/page", reference).is_err(), "reference should be rejected: {reference}");
+        }
+    }
+
+    #[test]
+    fn reference_resolution_rejects_invalid_base_and_bounded_input() {
+        assert_eq!(resolve_crawl_reference("file:///etc/passwd", "/next"), Err(UrlSafetyError::UnsupportedScheme));
+        assert_eq!(resolve_crawl_reference("https://example.com/", &"x".repeat(MAX_URL_BYTES + 1)), Err(UrlSafetyError::TooLong));
+        assert_eq!(resolve_crawl_reference("https://example.com/", "/bad\npath"), Err(UrlSafetyError::InvalidUrl));
+    }
+
     fn canonicalizes_safe_https_and_removes_fragment() {
         let target = validate_crawl_url("HTTPS://Example.COM:443/a/../b?q=1#section").unwrap();
         assert_eq!(target.canonical_url(), "https://example.com/b?q=1");
