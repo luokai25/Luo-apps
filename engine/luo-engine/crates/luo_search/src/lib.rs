@@ -149,7 +149,15 @@ impl SearchIndex {
 fn validate_document(document: &SearchDocument) -> Result<(), IndexError> {
     if document.id.is_empty() || document.id.chars().count() > MAX_ID_CHARS
         || document.id.chars().any(char::is_control) { return Err(IndexError::InvalidId); }
-    if !document.url.starts_with("https://") || document.url.chars().any(char::is_control) {
+    let Some(authority_and_path) = document.url.strip_prefix("https://") else {
+        return Err(IndexError::InvalidUrl);
+    };
+    let authority = authority_and_path.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty()
+        || authority.contains('@')
+        || authority.chars().any(|character| character.is_whitespace() || character.is_control())
+        || document.url.chars().any(char::is_control)
+    {
         return Err(IndexError::InvalidUrl);
     }
     if document.title.chars().count() > MAX_TITLE_CHARS
@@ -211,6 +219,10 @@ mod tests {
         let mut index = SearchIndex::new();
         let mut invalid = doc("a", "title", "body");
         invalid.url = "http://example.test".into();
+        assert_eq!(index.upsert(invalid.clone()), Err(IndexError::InvalidUrl));
+        invalid.url = "https://".into();
+        assert_eq!(index.upsert(invalid.clone()), Err(IndexError::InvalidUrl));
+        invalid.url = "https://user:pass@example.test/path".into();
         assert_eq!(index.upsert(invalid), Err(IndexError::InvalidUrl));
         assert_eq!(index.search(&"x".repeat(MAX_QUERY_CHARS + 1), 10), Err(IndexError::InvalidQuery));
     }
