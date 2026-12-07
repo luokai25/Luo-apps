@@ -325,14 +325,8 @@ impl StoreWriterLock {
             .open(&lock_path)
             .map_err(io_error)?;
 
-        file.try_lock_exclusive().map_err(|error| {
-            if error.kind() == std::io::ErrorKind::WouldBlock {
-                PersistenceError::Io(
-                    "search index already has an active writer".into(),
-                )
-            } else {
-                io_error(error)
-            }
+        file.try_lock().map_err(|error| {
+            PersistenceError::Io(format!("could not acquire search index writer lock: {error}"))
         })?;
 
         // The OS releases this advisory lock automatically when the process
