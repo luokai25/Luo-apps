@@ -253,7 +253,6 @@ impl LayoutPass {
         let margin = if is_root { Edges::default() } else { read_edges(&node.style, "margin", containing_width, self.context(font_size)) };
         let padding = read_edges(&node.style, "padding", containing_width, self.context(font_size));
         let border = read_border_edges(&node.style, containing_width, self.context(font_size));
-        let horizontal_extras = margin.left + margin.right + padding.left + padding.right + border.left + border.right;
         let vertical_extras = margin.top + margin.bottom + padding.top + padding.bottom + border.top + border.bottom;
 
         let box_sizing_border = ident_value(&node.style, "box-sizing").as_deref() == Some("border-box");
@@ -372,13 +371,14 @@ fn is_display_none(style: &ComputedStyle) -> bool {
 }
 
 fn display_for(node: &LayoutNode) -> String {
-    if let Some(display) = ident_value(&node.style, "display") {
-        return display;
-    }
-    match &node.kind {
+    let display = ident_value(&node.style, "display").unwrap_or_else(|| match &node.kind {
         LayoutNodeKind::Document => "block".into(),
+        LayoutNodeKind::Element(tag) if is_ua_block_element(tag) => "block".into(),
+        LayoutNodeKind::Element(_) => "inline".into(),
+    });
+    match &node.kind {
         LayoutNodeKind::Element(tag) if is_ua_block_element(tag) && display == "inline" => "block".into(),
-        LayoutNodeKind::Element(_) => display,
+        _ => display,
     }
 }
 
