@@ -324,23 +324,52 @@ impl CrawlQueue {
 
     /// Add a canonical HTTPS URL once, with a bounded discovery depth.
     pub fn try_enqueue(&mut self, url: String, depth: u16) -> Result<bool, QueueError> {
-        if depth > MAX_QUEUE_DEPTH { return Err(QueueError::InvalidDepth); }
-        let target = validate_crawl_url(&url).map_err(|_| QueueError::InvalidUrl)?;
-        if !target.is_https() { return Err(QueueError::InvalidUrl); }
-        let url = target.canonical_url().to_owned();
-        if self.known.contains(&url) { return Ok(false); }
-        if self.records.iter().filter(|record| record.status != QueueStatus::Complete).count() >= MAX_QUEUE_ITEMS
-            || self.known.len() >= MAX_KNOWN_URLS {
+        Ok(self.try_enqueue_batch([(url, depth)])? > 0)
+    }
+
+    /// Atomically add a batch of discovered URLs with one durable snapshot write.
+    /// This avoids rewriting the complete frontier once per link on large pages.
+    pub fn try_enqueue_batch(
+        &mut self,
+        urls: impl IntoIterator<Item = (String, u16)>,
+    ) -> Result<usize, QueueError> {
+        let mut additions = Vec::new();
+        let mut batch_seen = HashSet::new();
+        for (url, depth) in urls {
+            if depth > MAX_QUEUE_DEPTH { return Err(QueueError::InvalidDepth); }
+            let target = validate_crawl_url(&url).map_err(|_| QueueError::InvalidUrl)?;
+            if !target.is_https() { return Err(QueueError::InvalidUrl); }
+            let canonical = target.canonical_url().to_owned();
+            if !self.known.contains(&canonical) && batch_seen.insert(canonical.clone()) {
+                additions.push(QueueRecord {
+                    url: canonical, depth, attempts: 0, retry_at_ms: 0,
+                    status: QueueStatus::Pending,
+                });
+            }
+        }
+        if additions.is_empty() { return Ok(0); }
+        let active_count = self.records.iter()
+            .filter(|record| record.status != QueueStatus::Complete).count();
+        if active_count.saturating_add(additions.len()) > MAX_QUEUE_ITEMS
+            || self.known.len().saturating_add(additions.len()) > MAX_KNOWN_URLS {
             return Err(QueueError::CapacityReached);
         }
-        let mut candidate = self.clone();
-        candidate.known.insert(url.clone());
-        candidate.records.push_back(QueueRecord {
-            url, depth, attempts: 0, retry_at_ms: 0, status: QueueStatus::Pending,
-        });
-        candidate.persist()?;
-        *self = candidate;
-        Ok(true)
+
+        if self.path.is_some() {
+            let mut candidate = self.clone();
+            for record in additions {
+                candidate.known.insert(record.url.clone());
+                candidate.records.push_back(record);
+            }
+            candidate.persist()?;
+            *self = candidate;
+        } else {
+            for record in additions {
+                self.known.insert(record.url.clone());
+                self.records.push_back(record);
+            }
+        }
+        Ok(batch_seen.len().min(MAX_KNOWN_URLS.saturating_sub(self.known.len())))
     }
 
     /// Compatibility helper for in-memory callers. Persistent callers should
@@ -649,11 +678,8 @@ impl<'a> CrawlCoordinator<'a> {
     }
 
     fn enqueue_links(&mut self, prepared: &PreparedPage) -> Result<usize, QueueError> {
-        let mut added = 0;
-        for url in &prepared.outbound_links {
-            if self.queue.try_enqueue(url.clone(), 1)? { added += 1; }
-        }
-        Ok(added)
+        let urls = prepared.outbound_links.iter().cloned().map(|url| (url, 1));
+        self.queue.try_enqueue_batch(urls)
     }
 }
 
