@@ -60,8 +60,25 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, TokenizeError> {
     let bytes = input.as_bytes();
     let mut tokens = Vec::new();
     let mut cursor = 0;
+    let mut raw_text_tag: Option<String> = None;
 
     while cursor < bytes.len() {
+        if let Some(tag) = raw_text_tag.take() {
+            match find_raw_text_end(input, cursor, &tag) {
+                Some(end) => {
+                    if end > cursor {
+                        push_token(&mut tokens, Token::Text(input[cursor..end].to_string()))?;
+                    }
+                    cursor = end;
+                }
+                None => {
+                    push_token(&mut tokens, Token::Text(input[cursor..].to_string()))?;
+                    cursor = bytes.len();
+                    continue;
+                }
+            }
+        }
+
         let rest = &bytes[cursor..];
 
         if rest.starts_with(b"<!--") {
@@ -104,11 +121,17 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, TokenizeError> {
         {
             let end = find_tag_end(bytes, cursor + 1)?;
             let parsed = parse_start_tag(&input[cursor + 1..end])?;
+            let enters_raw_text = !parsed.self_closing
+                && matches!(parsed.name.as_str(), "script" | "style");
+            let raw_text_name = enters_raw_text.then(|| parsed.name.clone());
             push_token(&mut tokens, Token::StartTag {
                 name: parsed.name,
                 attributes: parsed.attributes,
                 self_closing: parsed.self_closing,
             })?;
+            if let Some(name) = raw_text_name {
+                raw_text_tag = Some(name);
+            }
             cursor = end + 1;
             continue;
         }
@@ -125,6 +148,30 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, TokenizeError> {
     }
 
     Ok(tokens)
+}
+
+fn find_raw_text_end(input: &str, start: usize, tag: &str) -> Option<usize> {
+    let bytes = input.as_bytes();
+    let needle_len = tag.len().checked_add(2)?;
+    if bytes.len() < needle_len || start > bytes.len() - needle_len {
+        return None;
+    }
+
+    for index in start..=bytes.len() - needle_len {
+        if bytes[index] != b'<' || bytes[index + 1] != b'/' {
+            continue;
+        }
+        let name_start = index + 2;
+        let name_end = name_start + tag.len();
+        if !bytes[name_start..name_end].eq_ignore_ascii_case(tag.as_bytes()) {
+            continue;
+        }
+        let boundary = bytes.get(name_end).copied();
+        if boundary.is_none_or(|byte| byte.is_ascii_whitespace() || byte == b'>' || byte == b'/') {
+            return Some(index);
+        }
+    }
+    None
 }
 
 fn push_token(tokens: &mut Vec<Token>, token: Token) -> Result<(), TokenizeError> {
@@ -296,6 +343,45 @@ mod tests {
                 },
                 Token::Text("Hi".into()),
                 Token::EndTag { name: "a".into() },
+            ]
+        );
+    }
+
+    #[test]
+    fn preserves_script_contents_as_raw_text() {
+        assert_eq!(
+            tokenize(r#"<script>if (a < b) { x = "<div>"; }</script><p>ok</p>"#).unwrap(),
+            vec![
+                Token::StartTag { name: "script".into(), attributes: vec![], self_closing: false },
+                Token::Text(r#"if (a < b) { x = "<div>"; }"#.into()),
+                Token::EndTag { name: "script".into() },
+                Token::StartTag { name: "p".into(), attributes: vec![], self_closing: false },
+                Token::Text("ok".into()),
+                Token::EndTag { name: "p".into() },
+            ]
+        );
+    }
+
+    #[test]
+    fn preserves_style_contents_and_requires_exact_end_tag_name() {
+        assert_eq!(
+            tokenize("<style>a > b { color: red }</stylex>tail</style>").unwrap(),
+            vec![
+                Token::StartTag { name: "style".into(), attributes: vec![], self_closing: false },
+                Token::Text("a > b { color: red }</stylex>tail".into()),
+                Token::EndTag { name: "style".into() },
+            ]
+        );
+    }
+
+    #[test]
+    fn raw_text_end_tag_is_ascii_case_insensitive() {
+        assert_eq!(
+            tokenize("<script>1 < 2</ScRiPt>").unwrap(),
+            vec![
+                Token::StartTag { name: "script".into(), attributes: vec![], self_closing: false },
+                Token::Text("1 < 2".into()),
+                Token::EndTag { name: "script".into() },
             ]
         );
     }
