@@ -12,10 +12,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use luo_coordinator::{CrawlCoordinator, CrawlQueue};
 use luo_crawler::{CrawlBudget, CrawlBudgetConfig, HostScheduler, SchedulerConfig};
 use luo_fetch::FetchConfig;
 use luo_search::PersistentSearchIndex;
-use luo_coordinator::{CrawlCoordinator, CrawlQueue};
 
 #[tokio::main]
 async fn main() {
@@ -31,42 +31,57 @@ async fn run() -> Result<(), String> {
     let data_dir = PathBuf::from(args.next().ok_or("missing data directory")?);
     let product_token = args.next().ok_or("missing crawler product token")?;
     if args.next().is_some() {
-        return Err("unexpected extra arguments".into());
+        return Err("unexpected extra arguments".to_owned());
     }
     if !seed.starts_with("https://") {
-        return Err("seed URL must use HTTPS".into());
+        return Err("seed URL must use HTTPS".to_owned());
     }
     if product_token.trim().is_empty()
         || product_token.len() > 64
-        || !product_token.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+        || !product_token
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
     {
-        return Err("crawler product token must be 1-64 ASCII letters, digits, '-' or '_'".into());
+        return Err(
+            "crawler product token must be 1-64 ASCII letters, digits, '-' or '_'".to_owned(),
+        );
     }
 
     std::fs::create_dir_all(&data_dir).map_err(|error| error.to_string())?;
-    let index = PersistentSearchIndex::open(data_dir.join("search.idx")).map_err(|error| format!("{error:?}"))?;;
-    let mut queue = CrawlQueue::open(data_dir.join("frontier.queue")).map_err(|error| format!("{error:?}"))?;;
-    let inserted = queue.try_enqueue(seed, 0).map_err(|error| format!("{error:?}"))?;
+    let index = PersistentSearchIndex::open(data_dir.join("search.idx"))
+        .map_err(|error| format!("{error:?}"))?;
+    let mut queue = CrawlQueue::open(data_dir.join("frontier.queue"))
+        .map_err(|error| format!("{error:?}"))?;
+    let inserted = queue
+        .try_enqueue(seed, 0)
+        .map_err(|error| format!("{error:?}"))?;
     if inserted {
-        println!("Seed queued. Durable frontier now contains {} pending URLs.", queue.len());
+        println!(
+            "Seed queued. Durable frontier now contains {} pending URLs.",
+            queue.len()
+        );
     } else {
-        println!("Seed already known. Resuming durable frontier with {} pending URLs.", queue.len());
+        println!(
+            "Seed already known. Resuming durable frontier with {} pending URLs.",
+            queue.len()
+        );
     }
 
     let mut scheduler = HostScheduler::new(SchedulerConfig {
         max_global_in_flight: 1,
         max_per_host_in_flight: 1,
         default_delay_ms: 1_000,
-    }).map_err(|error| format!("{error:?}"))?;
+    })
+    .map_err(|error| format!("{error:?}"))?;
     let mut budget = CrawlBudget::new(CrawlBudgetConfig {
         max_pages: 100,
         max_pages_per_host: 100,
         max_page_bytes: 2 * 1024 * 1024,
         max_total_bytes: 100 * 1024 * 1024,
         max_redirects: 5,
-    }).map_err(|error| format!("{error:?}"))?;
-    let mut fetch_config = FetchConfig::default();
-    fetch_config.max_body_bytes = 2 * 1024 * 1024;
+    })
+    .map_err(|error| format!("{error:?}"))?;
+    let fetch_config = FetchConfig::default();
 
     let stop = Arc::new(AtomicBool::new(false));
     let signal_stop = Arc::clone(&stop);
@@ -79,7 +94,9 @@ async fn run() -> Result<(), String> {
     println!("Luo Search crawler started.");
     println!("Index: {}", data_dir.join("search.idx").display());
     println!("Frontier: {}", data_dir.join("frontier.queue").display());
-    println!("Scope: HTTPS; one request at a time; 1s host politeness delay; 100-page process budget.");
+    println!(
+        "Scope: HTTPS; one request at a time; 1s host politeness delay; 100-page process budget."
+    );
     println!("Press Ctrl+C to stop safely.");
 
     let result = {
@@ -90,9 +107,15 @@ async fn run() -> Result<(), String> {
             &mut queue,
             fetch_config,
         );
-        coordinator.run_worker(&product_token, &stop, Duration::from_secs(2)).await
+        coordinator
+            .run_worker(&product_token, &stop, Duration::from_secs(2))
+            .await
     };
     result.map_err(|error| format!("{error:?}"))?;
-    println!("Stopped. {} pages indexed; {} bytes fetched in this process.", budget.pages(), budget.total_bytes());
+    println!(
+        "Stopped. {} pages indexed; {} bytes fetched in this process.",
+        budget.pages(),
+        budget.total_bytes()
+    );
     Ok(())
 }
