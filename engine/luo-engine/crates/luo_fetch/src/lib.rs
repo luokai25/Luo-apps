@@ -83,6 +83,11 @@ pub enum FetchOutcome {
         status: u16,
         location: String,
     },
+    /// A robots.txt response with no published policy (404/410) or an
+    /// unavailable origin (5xx). The coordinator decides the RFC-aware policy.
+    RobotsStatus {
+        status: u16,
+    },
 }
 
 /// Resolve and validate every DNS answer, pin one vetted IP in reqwest, and fetch
@@ -165,6 +170,15 @@ async fn fetch_once_with_types(
             status: status.as_u16(),
             location: location.to_owned(),
         });
+    }
+
+    if status.as_u16() == 404 || status.as_u16() == 410
+        || (500..=599).contains(&status.as_u16())
+    {
+        if allowed_mimes == ["text/plain"] {
+            return Ok(FetchOutcome::RobotsStatus { status: status.as_u16() });
+        }
+        return Err(FetchError::InvalidResponse(FetchResponseError::InvalidStatus));
     }
 
     if let Some(content_type) = metadata.content_type() {
