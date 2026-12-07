@@ -193,6 +193,7 @@ pub fn parse_fragment(input: &str) -> Result<Node, ParseError> {
                 attributes,
                 self_closing,
             } => {
+                close_implied_elements(&mut stack, &name);
                 let element = Node::Element {
                     tag: name.clone(),
                     attributes,
@@ -211,6 +212,24 @@ pub fn parse_fragment(input: &str) -> Result<Node, ParseError> {
                 }
             }
             Token::EndTag { name } => {
+                if matches!(name.as_str(), "p" | "li" | "dt" | "dd" | "option" | "optgroup")
+                    || is_heading(&name)
+                {
+                    if has_open_element(&stack, &name) {
+                        close_open_element(&mut stack, &name);
+                    } else if name == "p" {
+                        append_child(
+                            stack.last_mut().expect("document root is always present"),
+                            Node::Element {
+                                tag: "p".into(),
+                                attributes: Vec::new(),
+                                children: Vec::new(),
+                            },
+                        );
+                    }
+                    continue;
+                }
+
                 if stack.len() == 1 {
                     return Err(ParseError::UnexpectedClosingTag(name));
                 }
@@ -240,6 +259,67 @@ pub fn parse_fragment(input: &str) -> Result<Node, ParseError> {
     }
 
     Ok(stack.pop().expect("document root is always present"))
+}
+
+fn close_implied_elements(stack: &mut Vec<Node>, incoming_tag: &str) {
+    if incoming_tag == "li" {
+        close_open_element(stack, "li");
+    }
+    if matches!(incoming_tag, "dt" | "dd") {
+        close_open_element(stack, "dt");
+        close_open_element(stack, "dd");
+    }
+    if incoming_tag == "option" {
+        close_open_element(stack, "option");
+    }
+    if incoming_tag == "optgroup" {
+        close_open_element(stack, "option");
+        close_open_element(stack, "optgroup");
+    }
+    if is_heading(incoming_tag) {
+        for heading in ["h1", "h2", "h3", "h4", "h5", "h6"] {
+            close_open_element(stack, heading);
+        }
+    }
+    if incoming_tag == "p" || closes_paragraph(incoming_tag) {
+        close_open_element(stack, "p");
+    }
+}
+
+fn closes_paragraph(tag: &str) -> bool {
+    matches!(
+        tag,
+        "address" | "article" | "aside" | "blockquote" | "details" | "dialog" | "div"
+            | "dl" | "fieldset" | "figcaption" | "figure" | "footer" | "form"
+            | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "header" | "hgroup"
+            | "hr" | "main" | "menu" | "nav" | "ol" | "p" | "pre" | "section"
+            | "table" | "ul"
+    )
+}
+
+fn is_heading(tag: &str) -> bool {
+    matches!(tag, "h1" | "h2" | "h3" | "h4" | "h5" | "h6")
+}
+
+fn has_open_element(stack: &[Node], name: &str) -> bool {
+    stack.iter().any(|node| matches!(node, Node::Element { tag, .. } if tag == name))
+}
+
+fn close_open_element(stack: &mut Vec<Node>, name: &str) {
+    let Some(index) = stack
+        .iter()
+        .rposition(|node| matches!(node, Node::Element { tag, .. } if tag == name))
+    else {
+        return;
+    };
+
+    while stack.len() > index {
+        let completed = stack.pop().expect("stack index was checked");
+        append_child(
+            stack.last_mut().expect("document root is always present"),
+            completed,
+        );
+    }
 }
 
 fn append_child(parent: &mut Node, child: Node) {
@@ -298,6 +378,42 @@ mod tests {
         let input = "<x>".repeat(MAX_DOM_NESTING_DEPTH + 1)
             + &"</x>".repeat(MAX_DOM_NESTING_DEPTH + 1);
         assert_eq!(parse_fragment(&input), Err(ParseError::NestingLimitExceeded));
+    }
+
+    #[test]
+    fn implicitly_closes_paragraph_before_block_elements() {
+        let document = parse_fragment("<p>one<div>two</div>three").unwrap();
+        assert_eq!(document.text_content(), "onetwothree");
+        let children = document.children();
+        assert_eq!(children.len(), 3);
+        assert!(matches!(&children[0], Node::Element { tag, .. } if tag == "p"));
+        assert!(matches!(&children[1], Node::Element { tag, .. } if tag == "div"));
+        assert!(matches!(&children[2], Node::Text(value) if value == "three"));
+    }
+
+    #[test]
+    fn implicitly_closes_previous_list_item() {
+        let document = parse_fragment("<ul><li>one<li>two</ul>").unwrap();
+        let list = document.find_first("ul").unwrap();
+        assert_eq!(list.children().len(), 2);
+        assert_eq!(list.text_content(), "onetwo");
+    }
+
+    #[test]
+    fn implicitly_closes_previous_heading() {
+        let document = parse_fragment("<h1>one<h2>two</h2>").unwrap();
+        assert_eq!(document.children().len(), 2);
+        assert_eq!(document.children()[0].text_content(), "one");
+        assert_eq!(document.children()[1].text_content(), "two");
+    }
+
+    #[test]
+    fn stray_paragraph_end_tag_creates_empty_paragraph() {
+        let document = parse_fragment("</p>").unwrap();
+        assert!(matches!(
+            document.children().first(),
+            Some(Node::Element { tag, children, .. }) if tag == "p" && children.is_empty()
+        ));
     }
 
     #[test]
