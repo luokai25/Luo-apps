@@ -138,7 +138,12 @@ class BrowserActivity : ComponentActivity() {
                     file = file
                 ))
             }
-        browserResumeStore.all().forEach { record ->
+        val resumableRecords = browserResumeStore.all()
+        val retainedPartialNames = resumableRecords.map { ".${it.id}.part" }.toSet()
+        directory.listFiles()
+            ?.filter { it.isFile && it.name.startsWith(".") && it.name.endsWith(".part") && it.name !in retainedPartialNames }
+            ?.forEach { it.delete() }
+        resumableRecords.forEach { record ->
             val partial = File(directory, ".${record.id}.part")
             if (!partial.isFile || partial.length() < record.bytesDownloaded) {
                 browserResumeStore.remove(record.id)
@@ -236,6 +241,20 @@ class BrowserActivity : ComponentActivity() {
 
     internal fun cancelBrowserDownload(id: String) {
         downloadJobs[id]?.cancel()
+    }
+
+    internal fun discardPausedBrowserDownload(id: String): Boolean {
+        if (downloadJobs[id]?.isActive == true) return false
+        val record = browserResumeStore.get(id) ?: return false
+        return try {
+            val directory = browserDownloadDirectory().canonicalFile
+            val partial = File(directory, ".${record.id}.part")
+            if (partial.canonicalFile.parentFile != directory) return false
+            if (partial.exists() && !partial.delete()) return false
+            browserResumeStore.remove(id)
+            browserDownloads.removeAll { it.id == id && it.state == "Paused" }
+            true
+        } catch (_: Exception) { false }
     }
 
     internal fun openBrowserDownload(item: BrowserDownloadUi): Boolean {
@@ -707,8 +726,14 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                                                 Icon(Icons.Rounded.Close, contentDescription = "Cancel download", tint = BrowserMuted,
                                                     modifier = Modifier.clickable { activity.cancelBrowserDownload(item.id) }.padding(7.dp))
                                             } else if (item.state == "Paused") {
-                                                Text("RESUME", color = BrowserAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                                                    modifier = Modifier.clickable { activity.resumeBrowserDownload(item.id) }.padding(7.dp))
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Text("RESUME", color = BrowserAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                                                        modifier = Modifier.clickable { activity.resumeBrowserDownload(item.id) }.padding(7.dp))
+                                                    Icon(Icons.Rounded.DeleteSweep, contentDescription = "Discard paused download", tint = BrowserMuted,
+                                                        modifier = Modifier.clickable {
+                                                            if (!activity.discardPausedBrowserDownload(item.id)) notice = "The paused download could not be discarded."
+                                                        }.padding(7.dp))
+                                                }
                                             } else if (item.state == "Completed") {
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                                     Text("OPEN", color = BrowserAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold,
