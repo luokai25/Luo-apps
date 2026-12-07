@@ -184,7 +184,7 @@ impl FontData {
             }
             for pair in offsets.windows(2) {
                 if pair[0] != pair[1] {
-                    validate_glyph_header(&glyf[pair[0]..pair[1]])?;
+                    validate_glyph(&glyf[pair[0]..pair[1]], glyph_count)?;
                 }
             }
             Some(loca_format)
@@ -201,9 +201,9 @@ impl FontData {
     pub fn byte_len(&self) -> usize { self.bytes.len() }
 }
 
-/// Validates the fixed TrueType glyph header and the simple-glyph endpoint and
-/// instruction arrays. Composite component programs are intentionally deferred.
-fn validate_glyph_header(glyph: &[u8]) -> Result<(), FontError> {
+/// Validates bounded simple-glyph coordinate streams and composite component
+/// records. It does not expand composites or execute hinting instructions.
+fn validate_glyph(glyph: &[u8], glyph_count: u16) -> Result<(), FontError> {
     if glyph.len() < 10 { return Err(FontError::InvalidGlyphData); }
     let contour_count = read_i16(glyph, 0)?;
     let x_min = read_i16(glyph, 2)?;
@@ -227,11 +227,76 @@ fn validate_glyph_header(glyph: &[u8]) -> Result<(), FontError> {
             }
             previous = Some(endpoint);
         }
+        let point_count = previous.map_or(0usize, |last| usize::from(last) + 1);
         let instruction_length = usize::from(read_u16(glyph, endpoints_end)?);
         let instructions_start = endpoints_end + 2;
-        let instructions_end = instructions_start.checked_add(instruction_length)
+        let mut cursor = instructions_start.checked_add(instruction_length)
             .ok_or(FontError::OffsetOverflow)?;
-        if instructions_end > glyph.len() { return Err(FontError::InvalidGlyphData); }
+        if cursor > glyph.len() { return Err(FontError::InvalidGlyphData); }
+
+        let mut flags = Vec::with_capacity(point_count);
+        while flags.len() < point_count {
+            let flag = *glyph.get(cursor).ok_or(FontError::InvalidGlyphData)?;
+            cursor += 1;
+            if flag & 0xC0 != 0 { return Err(FontError::InvalidGlyphData); }
+            flags.push(flag);
+            if flag & 0x08 != 0 {
+                let repeat = usize::from(*glyph.get(cursor).ok_or(FontError::InvalidGlyphData)?);
+                cursor += 1;
+                if flags.len().checked_add(repeat).filter(|n| *n <= point_count).is_none() {
+                    return Err(FontError::InvalidGlyphData);
+                }
+                flags.extend(std::iter::repeat_n(flag, repeat));
+            }
+        }
+
+        let x_bytes = flags.iter().try_fold(0usize, |total, flag| {
+            let count = if flag & 0x02 != 0 { 1 } else if flag & 0x10 == 0 { 2 } else { 0 };
+            total.checked_add(count).ok_or(FontError::OffsetOverflow)
+        })?;
+        let y_bytes = flags.iter().try_fold(0usize, |total, flag| {
+            let count = if flag & 0x04 != 0 { 1 } else if flag & 0x20 == 0 { 2 } else { 0 };
+            total.checked_add(count).ok_or(FontError::OffsetOverflow)
+        })?;
+        cursor = cursor.checked_add(x_bytes).and_then(|n| n.checked_add(y_bytes))
+            .ok_or(FontError::OffsetOverflow)?;
+        if cursor > glyph.len() { return Err(FontError::InvalidGlyphData); }
+    } else {
+        let mut cursor = 10usize;
+        let mut component_count = 0usize;
+        let mut has_instructions = false;
+        loop {
+            let flags = read_u16(glyph, cursor)?;
+            let component_id = read_u16(glyph, cursor + 2)?;
+            if component_id >= glyph_count || flags & 0xE000 != 0 {
+                return Err(FontError::InvalidGlyphData);
+            }
+            cursor = cursor.checked_add(4).ok_or(FontError::OffsetOverflow)?;
+            cursor = cursor.checked_add(if flags & 0x0001 != 0 { 4 } else { 2 })
+                .ok_or(FontError::OffsetOverflow)?;
+            let transform_modes = u32::from(flags & 0x0008 != 0)
+                + u32::from(flags & 0x0040 != 0)
+                + u32::from(flags & 0x0080 != 0);
+            if transform_modes > 1 { return Err(FontError::InvalidGlyphData); }
+            let transform_bytes = if flags & 0x0008 != 0 { 2 }
+                else if flags & 0x0040 != 0 { 4 }
+                else if flags & 0x0080 != 0 { 8 }
+                else { 0 };
+            cursor = cursor.checked_add(transform_bytes).ok_or(FontError::OffsetOverflow)?;
+            if cursor > glyph.len() { return Err(FontError::InvalidGlyphData); }
+            component_count += 1;
+            if component_count > usize::from(glyph_count) {
+                return Err(FontError::InvalidGlyphData);
+            }
+            has_instructions |= flags & 0x0100 != 0;
+            if flags & 0x0020 == 0 { break; }
+        }
+        if has_instructions {
+            let instruction_length = usize::from(read_u16(glyph, cursor)?);
+            cursor = cursor.checked_add(2).and_then(|n| n.checked_add(instruction_length))
+                .ok_or(FontError::OffsetOverflow)?;
+            if cursor > glyph.len() { return Err(FontError::InvalidGlyphData); }
+        }
     }
     Ok(())
 }
