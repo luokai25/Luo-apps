@@ -1020,7 +1020,7 @@ mod tests {
 
         let published = OriginRobotsPolicy::from_robots_text(
             "https://published.example.org/robots.txt",
-            "User-agent: LuoBot\\nDisallow: /",
+            "User-agent: LuoBot\nDisallow: /",
             "LuoBot",
         ).unwrap();
         assert!(!published.is_fail_closed());
