@@ -184,6 +184,67 @@ private fun LuoBrowserHome(onBack: () -> Unit) {
             }
         }
 
+        if (showTabOverview) {
+            Dialog(onDismissRequest = { showTabOverview = false }) {
+                Surface(
+                    color = Color(0xFF101925),
+                    shape = RoundedCornerShape(26.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x445B7894))
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Your tabs", color = BrowserText, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                                Text("${tabs.size} open tabs", color = BrowserMuted, fontSize = 11.sp)
+                            }
+                            Text("+ New", color = BrowserAccent, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable {
+                                    val id = nextTabId++
+                                    tabs.add(BrowserTab(id))
+                                    activeTabId = id
+                                    showTabOverview = false
+                                }.padding(10.dp))
+                        }
+                        LazyColumn(
+                            modifier = Modifier.heightIn(max = 420.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(tabs.size) { index ->
+                                val tab = tabs[index]
+                                Row(
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp))
+                                        .background(if (tab.id == activeTabId) Color(0xFF20364A) else Color(0xFF182230))
+                                        .border(1.dp, if (tab.id == activeTabId) BrowserAccent.copy(alpha = 0.55f) else Color(0x223F5B77), RoundedCornerShape(15.dp))
+                                        .clickable { activeTabId = tab.id; showTabOverview = false }
+                                        .padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.Language, null, tint = BrowserAccent, modifier = Modifier.size(20.dp))
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(tab.title, color = BrowserText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(tab.address.ifBlank { "Luo start page" }, color = BrowserMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    Text("×", color = BrowserMuted, fontSize = 22.sp,
+                                        modifier = Modifier.clickable {
+                                            if (tabs.size > 1) {
+                                                val oldIndex = tabs.indexOfFirst { it.id == tab.id }
+                                                tabs.removeAll { it.id == tab.id }
+                                                if (activeTabId == tab.id) activeTabId = tabs[(oldIndex - 1).coerceAtLeast(0)].id
+                                            } else {
+                                                tabs[0] = BrowserTab(tab.id)
+                                            }
+                                        }.padding(horizontal = 7.dp))
+                                }
+                            }
+                        }
+                        Text("Close", color = BrowserMuted, modifier = Modifier.align(Alignment.End)
+                            .clickable { showTabOverview = false }.padding(8.dp))
+                    }
+                }
+            }
+        }
+
         Row(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .background(Color(0xF20C121B))
