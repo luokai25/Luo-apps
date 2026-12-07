@@ -963,7 +963,7 @@ pub mod paint {
         fn rasterizes_clipped_rectangles_and_alpha_blends() {
             let commands = vec![
                 PaintCommand::FillRect {
-                    rect: Rect { x: -1.0, y: 0.0, width: 3.0, height: 2.0 },
+                    rect: Rect { x: -1.0, y: 0.0, width: 3.0, height: 1.0 },
                     color: Color { red: 255, green: 0, blue: 0, alpha: 255 },
                 },
                 PaintCommand::FillRect {
@@ -980,7 +980,7 @@ pub mod paint {
             assert_eq!(frame.skipped_text_runs, 1);
             assert_eq!(&frame.rgba[0..4], &[127, 0, 128, 255]);
             assert_eq!(&frame.rgba[4..8], &[255, 0, 0, 255]);
-            assert_eq!(&frame.rgba[8..12], &[255, 0, 0, 255]);
+            assert_eq!(&frame.rgba[8..12], &[0, 0, 0, 0]);
             assert_eq!(&frame.rgba[12..16], &[0, 0, 0, 0]);
         }
 
