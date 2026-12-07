@@ -20,6 +20,14 @@ pub struct TableRecord {
     pub length: usize,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FontMetadata {
+    pub units_per_em: u16,
+    pub glyph_count: u16,
+    pub horizontal_metric_count: u16,
+    pub cmap_encoding_count: u16,
+}
+
 #[derive(Debug, Clone)]
 pub struct FontData {
     bytes: Arc<[u8]>,
@@ -91,6 +99,59 @@ impl FontData {
         self.bytes.get(record.offset..record.offset.checked_add(record.length)?)
     }
 
+    /// Validates the common metrics and character-map tables needed before
+    /// a shaping backend is allowed to consume this font.
+    ///
+    /// This is deliberately not a complete OpenType validator: cmap subtable
+    /// semantics, checksums, outlines, hinting, and variation data are not parsed.
+    pub fn validate_core_tables(&self) -> Result<FontMetadata, FontError> {
+        let head = self.table(*b"head").ok_or(FontError::MissingRequiredTable(*b"head"))?;
+        if head.len() < 54 { return Err(FontError::InvalidCoreTable(*b"head")); }
+        if read_u32(head, 12)? != 0x5F0F3CF5 { return Err(FontError::InvalidCoreTable(*b"head")); }
+        let units_per_em = read_u16(head, 18)?;
+        if !(16..=16_384).contains(&units_per_em) { return Err(FontError::InvalidCoreTable(*b"head")); }
+
+        let maxp = self.table(*b"maxp").ok_or(FontError::MissingRequiredTable(*b"maxp"))?;
+        if maxp.len() < 6 { return Err(FontError::InvalidCoreTable(*b"maxp")); }
+        let glyph_count = read_u16(maxp, 4)?;
+        if glyph_count == 0 { return Err(FontError::InvalidCoreTable(*b"maxp")); }
+
+        let hhea = self.table(*b"hhea").ok_or(FontError::MissingRequiredTable(*b"hhea"))?;
+        if hhea.len() < 36 { return Err(FontError::InvalidCoreTable(*b"hhea")); }
+        let horizontal_metric_count = read_u16(hhea, 34)?;
+        if horizontal_metric_count == 0 || horizontal_metric_count > glyph_count {
+            return Err(FontError::InvalidCoreTable(*b"hhea"));
+        }
+        let hmtx = self.table(*b"hmtx").ok_or(FontError::MissingRequiredTable(*b"hmtx"))?;
+        let required_hmtx = usize::from(horizontal_metric_count).checked_mul(4)
+            .and_then(|n| n.checked_add(usize::from(glyph_count - horizontal_metric_count).checked_mul(2)?))
+            .ok_or(FontError::OffsetOverflow)?;
+        if hmtx.len() < required_hmtx { return Err(FontError::InvalidCoreTable(*b"hmtx")); }
+
+        let cmap = self.table(*b"cmap").ok_or(FontError::MissingRequiredTable(*b"cmap"))?;
+        if cmap.len() < 4 || read_u16(cmap, 0)? != 0 { return Err(FontError::InvalidCoreTable(*b"cmap")); }
+        let cmap_encoding_count = read_u16(cmap, 2)?;
+        if cmap_encoding_count == 0 { return Err(FontError::InvalidCoreTable(*b"cmap")); }
+        let records_end = 4usize.checked_add(usize::from(cmap_encoding_count).checked_mul(8)
+            .ok_or(FontError::OffsetOverflow)?).ok_or(FontError::OffsetOverflow)?;
+        if records_end > cmap.len() { return Err(FontError::InvalidCoreTable(*b"cmap")); }
+        for index in 0..usize::from(cmap_encoding_count) {
+            let record = 4 + index * 8;
+            let subtable_offset = usize::try_from(read_u32(cmap, record + 4)?)
+                .map_err(|_| FontError::OffsetOverflow)?;
+            if subtable_offset < records_end || subtable_offset.checked_add(2).filter(|end| *end <= cmap.len()).is_none() {
+                return Err(FontError::InvalidCoreTable(*b"cmap"));
+            }
+        }
+
+        if self.flavor == SfntFlavor::CffOpenType
+            && self.table(*b"CFF ").is_none() && self.table(*b"CFF2").is_none() {
+            return Err(FontError::MissingRequiredTable(*b"CFF "));
+        }
+
+        Ok(FontMetadata { units_per_em, glyph_count, horizontal_metric_count, cmap_encoding_count })
+    }
+
     pub fn byte_len(&self) -> usize { self.bytes.len() }
 }
 
@@ -118,6 +179,8 @@ pub enum FontError {
     OffsetOverflow,
     DuplicateTableTag([u8; 4]),
     TableOutOfBounds { tag: [u8; 4] },
+    MissingRequiredTable([u8; 4]),
+    InvalidCoreTable([u8; 4]),
 }
 
 impl fmt::Display for FontError {
@@ -133,6 +196,8 @@ impl fmt::Display for FontError {
             Self::OffsetOverflow => write!(f, "font table offset arithmetic overflowed"),
             Self::DuplicateTableTag(tag) => write!(f, "duplicate font table tag: {:?}", tag),
             Self::TableOutOfBounds { tag } => write!(f, "font table is outside the input: {:?}", tag),
+            Self::MissingRequiredTable(tag) => write!(f, "required font table is missing: {:?}", tag),
+            Self::InvalidCoreTable(tag) => write!(f, "font core table is malformed: {:?}", tag),
         }
     }
 }
@@ -152,6 +217,58 @@ mod tests {
         bytes[24..28].copy_from_slice(&4u32.to_be_bytes());
         bytes[28..32].copy_from_slice(b"test");
         bytes
+    }
+
+    fn font_with_core_tables() -> Vec<u8> {
+        let tables: [(&[u8; 4], Vec<u8>); 5] = [
+            (b"head", { let mut v = vec![0u8; 54]; v[12..16].copy_from_slice(&0x5F0F3CF5u32.to_be_bytes()); v[18..20].copy_from_slice(&1000u16.to_be_bytes()); v }),
+            (b"maxp", { let mut v = vec![0u8; 6]; v[4..6].copy_from_slice(&2u16.to_be_bytes()); v }),
+            (b"hhea", { let mut v = vec![0u8; 36]; v[34..36].copy_from_slice(&1u16.to_be_bytes()); v }),
+            (b"hmtx", vec![0u8; 6]),
+            (b"cmap", { let mut v = vec![0u8; 14]; v[2..4].copy_from_slice(&1u16.to_be_bytes()); v[4..6].copy_from_slice(&3u16.to_be_bytes()); v[6..8].copy_from_slice(&1u16.to_be_bytes()); v[8..12].copy_from_slice(&12u32.to_be_bytes()); v[12..14].copy_from_slice(&4u16.to_be_bytes()); v }),
+        ];
+        let directory_end = 12 + tables.len() * 16;
+        let total: usize = tables.iter().map(|(_, data)| data.len()).sum();
+        let mut bytes = vec![0u8; directory_end + total];
+        bytes[0..4].copy_from_slice(&[0, 1, 0, 0]);
+        bytes[4..6].copy_from_slice(&(tables.len() as u16).to_be_bytes());
+        let mut offset = directory_end;
+        for (i, (tag, data)) in tables.iter().enumerate() {
+            let record = 12 + i * 16;
+            bytes[record..record + 4].copy_from_slice(*tag);
+            bytes[record + 8..record + 12].copy_from_slice(&(offset as u32).to_be_bytes());
+            bytes[record + 12..record + 16].copy_from_slice(&(data.len() as u32).to_be_bytes());
+            bytes[offset..offset + data.len()].copy_from_slice(data);
+            offset += data.len();
+        }
+        bytes
+    }
+
+    #[test]
+    fn validates_core_metrics_and_cmap_directory() {
+        let font = FontData::from_bytes(font_with_core_tables()).unwrap();
+        let metadata = font.validate_core_tables().unwrap();
+        assert_eq!(metadata.units_per_em, 1000);
+        assert_eq!(metadata.glyph_count, 2);
+        assert_eq!(metadata.horizontal_metric_count, 1);
+        assert_eq!(metadata.cmap_encoding_count, 1);
+    }
+
+    #[test]
+    fn rejects_invalid_units_per_em_and_short_hmtx() {
+        let mut bytes = font_with_core_tables();
+        // head begins immediately after the 5-record directory.
+        let head_offset = 12 + 5 * 16;
+        bytes[head_offset + 18..head_offset + 20].copy_from_slice(&1u16.to_be_bytes());
+        let font = FontData::from_bytes(bytes).unwrap();
+        assert_eq!(font.validate_core_tables().unwrap_err(), FontError::InvalidCoreTable(*b"head"));
+
+        let mut bytes = font_with_core_tables();
+        // hmtx is the fourth table; shrink its declared length to zero.
+        let hmtx_record = 12 + 3 * 16;
+        bytes[hmtx_record + 12..hmtx_record + 16].copy_from_slice(&0u32.to_be_bytes());
+        let font = FontData::from_bytes(bytes).unwrap();
+        assert_eq!(font.validate_core_tables().unwrap_err(), FontError::InvalidCoreTable(*b"hmtx"));
     }
 
     #[test]
