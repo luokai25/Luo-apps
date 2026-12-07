@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -17,6 +17,9 @@ const MAX_BODY_CHARS: usize = 100_000;
 const K1: f64 = 1.2;
 const B: f64 = 0.75;
 const SNAPSHOT_MAGIC: &[u8; 8] = b"LUOIDX01";
+const WAL_MAGIC: &[u8; 8] = b"LUOWAL01";
+const MAX_WAL_RECORD_BYTES: usize = 16 * 1024 * 1024;
+const MAX_WAL_BATCH_DOCUMENTS: usize = 10_000;
 const SNAPSHOT_VERSION: u32 = 1;
 const MAX_SNAPSHOT_BYTES: usize = 256 * 1024 * 1024;
 const MAX_SNAPSHOT_DOCUMENTS: usize = 100_000;
@@ -56,6 +59,7 @@ pub enum PersistenceError {
     UnsupportedVersion,
     ChecksumMismatch,
     SnapshotTooLarge,
+    WalRecordTooLarge,
     Index(IndexError),
 }
 
@@ -279,65 +283,82 @@ pub enum StoreError {
     LockPoisoned,
 }
 
-/// Owns one index snapshot and commits mutations to disk before publishing them
-/// to readers. Keep the snapshot in a private application-owned directory.
+/// Owns a disk-backed index. Mutations are appended to a write-ahead log
+/// and synced before becoming visible to readers. Snapshots are compacted
+/// separately, so normal indexing does not rewrite the complete index.
 pub struct PersistentSearchIndex {
     path: PathBuf,
+    wal_path: PathBuf,
     index: std::sync::Mutex<SearchIndex>,
 }
 
 impl PersistentSearchIndex {
-    /// Open an existing snapshot, or start with an empty index when it is absent.
+    /// Open a snapshot and replay its WAL. An incomplete final WAL record is
+    /// treated as a torn write and truncated; a complete corrupt record fails closed.
     pub fn open(path: impl Into<PathBuf>) -> Result<Self, PersistenceError> {
         let path = path.into();
-        let index = if path.exists() {
+        let wal_path = wal_path(&path);
+        let mut index = if path.exists() {
             SearchIndex::load_from(&path)?
         } else {
             SearchIndex::new()
         };
-        Ok(Self { path, index: std::sync::Mutex::new(index) })
+        replay_wal(&wal_path, &mut index)?;
+        Ok(Self { path, wal_path, index: std::sync::Mutex::new(index) })
     }
 
-    /// Commit a validated replacement to disk before making it visible in memory.
+    /// Append and sync one transaction before publishing it in memory.
     pub fn upsert(&self, document: SearchDocument) -> Result<(), StoreError> {
-        let mut current = self.index.lock().map_err(|_| StoreError::LockPoisoned)?;
-        let mut candidate = current.clone();
-        candidate.upsert(document).map_err(StoreError::Index)?;
-        candidate.save_to(&self.path).map_err(StoreError::Persistence)?;
-        *current = candidate;
-        Ok(())
+        self.apply_batch(&[document], &[])
     }
 
-    /// Apply a group of removals and replacements as one durable transaction.
-    /// If validation or persistence fails, the current in-memory snapshot is unchanged.
+    /// Apply a group of changes as one WAL transaction.
+    /// Failed validation or disk writes leave the visible index unchanged.
     pub fn apply_batch(
         &self,
         upserts: &[SearchDocument],
         removals: &[String],
     ) -> Result<(), StoreError> {
+        if upserts.len() > MAX_WAL_BATCH_DOCUMENTS || removals.len() > MAX_WAL_BATCH_DOCUMENTS {
+            return Err(StoreError::Persistence(PersistenceError::WalRecordTooLarge));
+        }
         let mut current = self.index.lock().map_err(|_| StoreError::LockPoisoned)?;
         let mut candidate = current.clone();
-        for id in removals {
-            candidate.remove(id);
-        }
+        for id in removals { candidate.remove(id); }
         for document in upserts {
             candidate.upsert(document.clone()).map_err(StoreError::Index)?;
         }
-        candidate.save_to(&self.path).map_err(StoreError::Persistence)?;
+        let record = encode_wal_transaction(upserts, removals)
+            .map_err(StoreError::Persistence)?;
+        append_wal_record(&self.wal_path, &record).map_err(StoreError::Persistence)?;
         *current = candidate;
         Ok(())
     }
 
-    /// Commit a deletion to disk before publishing the deletion to readers.
+    /// Commit a deletion to the WAL before publishing the deletion to readers.
     pub fn remove(&self, id: &str) -> Result<bool, StoreError> {
         let mut current = self.index.lock().map_err(|_| StoreError::LockPoisoned)?;
+        if !current.documents.contains_key(id) { return Ok(false); }
         let mut candidate = current.clone();
-        if !candidate.remove(id) {
-            return Ok(false);
-        }
-        candidate.save_to(&self.path).map_err(StoreError::Persistence)?;
+        candidate.remove(id);
+        let record = encode_wal_transaction(&[], &[id.to_owned()])
+            .map_err(StoreError::Persistence)?;
+        append_wal_record(&self.wal_path, &record).map_err(StoreError::Persistence)?;
         *current = candidate;
         Ok(true)
+    }
+
+    /// Write a compacted snapshot, then clear the WAL. If interrupted after
+    /// snapshot replacement but before WAL truncation, replaying the old
+    /// transactions is safe because the log is an ordered sequence of
+    /// idempotent upserts and removals.
+    pub fn compact(&self) -> Result<(), StoreError> {
+        let current = self.index.lock().map_err(|_| StoreError::LockPoisoned)?;
+        current.save_to(&self.path).map_err(StoreError::Persistence)?;
+        let file = OpenOptions::new().create(true).write(true).truncate(true)
+            .open(&self.wal_path).map_err(|error| StoreError::Persistence(io_error(error)))?;
+        file.sync_all().map_err(|error| StoreError::Persistence(io_error(error)))?;
+        Ok(())
     }
 
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>, StoreError> {
@@ -352,6 +373,123 @@ impl PersistentSearchIndex {
     pub fn is_empty(&self) -> Result<bool, StoreError> {
         self.index.lock().map(|index| index.is_empty()).map_err(|_| StoreError::LockPoisoned)
     }
+}
+
+fn wal_path(snapshot: &Path) -> PathBuf {
+    let mut name = snapshot.as_os_str().to_os_string();
+    name.push(".wal");
+    PathBuf::from(name)
+}
+
+fn encode_wal_transaction(
+    upserts: &[SearchDocument],
+    removals: &[String],
+) -> Result<Vec<u8>, PersistenceError> {
+    let mut payload = Vec::new();
+    put_u32(&mut payload, removals.len() as u32);
+    for id in removals { put_string(&mut payload, id)?; }
+    put_u32(&mut payload, upserts.len() as u32);
+    for document in upserts {
+        put_string(&mut payload, &document.id)?;
+        put_string(&mut payload, &document.url)?;
+        put_string(&mut payload, &document.title)?;
+        put_string(&mut payload, &document.snippet)?;
+        put_string(&mut payload, &document.body)?;
+        if payload.len() > MAX_WAL_RECORD_BYTES {
+            return Err(PersistenceError::WalRecordTooLarge);
+        }
+    }
+    if payload.len() > MAX_WAL_RECORD_BYTES {
+        return Err(PersistenceError::WalRecordTooLarge);
+    }
+    Ok(payload)
+}
+
+fn decode_wal_transaction(payload: &[u8], index: &mut SearchIndex) -> Result<(), PersistenceError> {
+    let mut cursor = 0usize;
+    let removal_count = take_u32(payload, &mut cursor)? as usize;
+    if removal_count > MAX_WAL_BATCH_DOCUMENTS {
+        return Err(PersistenceError::InvalidFormat);
+    }
+    let mut removals = Vec::with_capacity(removal_count);
+    for _ in 0..removal_count {
+        removals.push(take_string(payload, &mut cursor, MAX_ID_CHARS)?);
+    }
+    let upsert_count = take_u32(payload, &mut cursor)? as usize;
+    if upsert_count > MAX_WAL_BATCH_DOCUMENTS {
+        return Err(PersistenceError::InvalidFormat);
+    }
+    let mut upserts = Vec::with_capacity(upsert_count);
+    for _ in 0..upsert_count {
+        upserts.push(SearchDocument {
+            id: take_string(payload, &mut cursor, MAX_ID_CHARS)?,
+            url: take_string(payload, &mut cursor, MAX_URL_CHARS)?,
+            title: take_string(payload, &mut cursor, MAX_TITLE_CHARS)?,
+            snippet: take_string(payload, &mut cursor, MAX_SNIPPET_CHARS)?,
+            body: take_string(payload, &mut cursor, MAX_BODY_CHARS)?,
+        });
+    }
+    if cursor != payload.len() { return Err(PersistenceError::InvalidFormat); }
+    for id in removals { index.remove(&id); }
+    for document in upserts { index.upsert(document).map_err(PersistenceError::Index)?; }
+    Ok(())
+}
+
+fn append_wal_record(path: &Path, payload: &[u8]) -> Result<(), PersistenceError> {
+    if payload.len() > MAX_WAL_RECORD_BYTES {
+        return Err(PersistenceError::WalRecordTooLarge);
+    }
+    let mut file = OpenOptions::new().create(true).read(true).write(true)
+        .open(path).map_err(io_error)?;
+    let start = file.seek(SeekFrom::End(0)).map_err(io_error)?;
+    let mut record = Vec::with_capacity(20 + payload.len());
+    record.extend_from_slice(WAL_MAGIC);
+    put_u32(&mut record, payload.len() as u32);
+    put_u64(&mut record, checksum(payload));
+    record.extend_from_slice(payload);
+    if let Err(error) = file.write_all(&record).and_then(|_| file.sync_data()) {
+        let _ = file.set_len(start);
+        let _ = file.sync_data();
+        return Err(io_error(error));
+    }
+    Ok(())
+}
+
+fn replay_wal(path: &Path, index: &mut SearchIndex) -> Result<(), PersistenceError> {
+    if !path.exists() { return Ok(()); }
+    let mut file = OpenOptions::new().read(true).write(true).open(path).map_err(io_error)?;
+    let file_len = file.metadata().map_err(io_error)?.len();
+    let mut offset = 0u64;
+    while offset < file_len {
+        let remaining = file_len - offset;
+        if remaining < 20 {
+            file.set_len(offset).map_err(io_error)?;
+            file.sync_all().map_err(io_error)?;
+            break;
+        }
+        file.seek(SeekFrom::Start(offset)).map_err(io_error)?;
+        let mut header = [0u8; 20];
+        file.read_exact(&mut header).map_err(io_error)?;
+        if &header[..8] != WAL_MAGIC { return Err(PersistenceError::InvalidFormat); }
+        let length = u32::from_le_bytes(header[8..12].try_into().map_err(|_| PersistenceError::InvalidFormat)?) as usize;
+        let expected_checksum = u64::from_le_bytes(header[12..20].try_into().map_err(|_| PersistenceError::InvalidFormat)?);
+        if length > MAX_WAL_RECORD_BYTES { return Err(PersistenceError::WalRecordTooLarge); }
+        let record_end = offset.checked_add(20).and_then(|value| value.checked_add(length as u64))
+            .ok_or(PersistenceError::WalRecordTooLarge)?;
+        if record_end > file_len {
+            file.set_len(offset).map_err(io_error)?;
+            file.sync_all().map_err(io_error)?;
+            break;
+        }
+        let mut payload = vec![0u8; length];
+        file.read_exact(&mut payload).map_err(io_error)?;
+        if checksum(&payload) != expected_checksum {
+            return Err(PersistenceError::ChecksumMismatch);
+        }
+        decode_wal_transaction(&payload, index)?;
+        offset = record_end;
+    }
+    Ok(())
 }
 
 fn io_error(error: std::io::Error) -> PersistenceError {
