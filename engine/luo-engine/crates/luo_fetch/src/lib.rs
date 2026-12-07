@@ -39,7 +39,8 @@ impl Default for FetchConfig {
 }
 
 fn validate_fetch_target(url: &str) -> Result<CrawlerTarget, FetchError> {
-    let target = validate_fetch_target(url)?;
+    let target = validate_crawl_url(url).map_err(|_| FetchError::InvalidUrl)?;
+    if !target.is_https() { return Err(FetchError::HttpsRequired); }
     Ok(target)
 }
 
@@ -90,10 +91,7 @@ pub enum FetchOutcome {
 /// certificate against the hostname in the original URL.
 pub async fn fetch_once(url: &str, config: &FetchConfig) -> Result<FetchOutcome, FetchError> {
     config.validate()?;
-    let target = validate_crawl_url(url).map_err(|_| FetchError::InvalidUrl)?;
-    if !target.is_https() {
-        return Err(FetchError::HttpsRequired);
-    }
+    let target = validate_fetch_target(url)?;
 
     let is_ip_literal = target.host().starts_with('[')
         || target.host().parse::<IpAddr>().is_ok();
