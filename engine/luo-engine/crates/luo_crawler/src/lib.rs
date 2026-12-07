@@ -5,7 +5,7 @@
 //! preserve the original hostname for TLS SNI/Host, and repeat validation after every redirect.
 
 use std::collections::HashMap;
-use std::net::{Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use url::{Host, Url};
 
 const MAX_URL_BYTES: usize = 8_192;
@@ -344,6 +344,47 @@ fn robots_pattern_matches(pattern: &str, path: &str) -> bool {
 }
 
 
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DnsSafetyError {
+    NoAddresses,
+    UnsafeAddress,
+}
+
+/// A fully validated DNS answer set. The eventual connector must choose one address
+/// from this set and pin that exact IP for the socket; it must not resolve again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResolvedAddressSet {
+    addresses: Vec<IpAddr>,
+}
+
+impl ResolvedAddressSet {
+    pub fn addresses(&self) -> &[IpAddr] { &self.addresses }
+    pub fn primary(&self) -> Option<IpAddr> { self.addresses.first().copied() }
+}
+
+/// Validate every A/AAAA answer, not merely the first one. Mixed public/private
+/// answers are rejected so resolver ordering cannot bypass the SSRF policy.
+pub fn validate_resolved_addresses(
+    answers: impl IntoIterator<Item = IpAddr>,
+) -> Result<ResolvedAddressSet, DnsSafetyError> {
+    let mut addresses: Vec<IpAddr> = answers.into_iter().collect();
+    if addresses.is_empty() { return Err(DnsSafetyError::NoAddresses); }
+    if addresses.iter().any(|address| !is_public_ip(*address)) {
+        return Err(DnsSafetyError::UnsafeAddress);
+    }
+    addresses.sort();
+    addresses.dedup();
+    Ok(ResolvedAddressSet { addresses })
+}
+
+fn is_public_ip(address: IpAddr) -> bool {
+    match address {
+        IpAddr::V4(ip) => is_public_ipv4(ip),
+        IpAddr::V6(ip) => is_public_ipv6(ip),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CrawlBudgetConfig {
     pub max_pages: usize,
@@ -517,6 +558,34 @@ impl HostScheduler {
 mod tests {
     use super::*;
 
+
+
+    #[test]
+    fn dns_policy_accepts_only_complete_public_answer_sets() {
+        let answers = [
+            "93.184.216.34".parse::<IpAddr>().unwrap(),
+            "2606:4700:4700::1111".parse::<IpAddr>().unwrap(),
+        ];
+        let validated = validate_resolved_addresses(answers).unwrap();
+        assert_eq!(validated.addresses().len(), 2);
+        assert_eq!(validated.primary(), Some("93.184.216.34".parse().unwrap()));
+    }
+
+    #[test]
+    fn dns_policy_rejects_mixed_public_and_private_answers() {
+        let answers = [
+            "93.184.216.34".parse::<IpAddr>().unwrap(),
+            "10.0.0.8".parse::<IpAddr>().unwrap(),
+        ];
+        assert_eq!(validate_resolved_addresses(answers), Err(DnsSafetyError::UnsafeAddress));
+    }
+
+    #[test]
+    fn dns_policy_rejects_empty_and_ipv4_mapped_private_answers() {
+        assert_eq!(validate_resolved_addresses([]), Err(DnsSafetyError::NoAddresses));
+        let mapped = "::ffff:127.0.0.1".parse::<IpAddr>().unwrap();
+        assert_eq!(validate_resolved_addresses([mapped]), Err(DnsSafetyError::UnsafeAddress));
+    }
 
     #[test]
     fn crawl_budget_charges_only_valid_pages_and_enforces_host_limits() {
