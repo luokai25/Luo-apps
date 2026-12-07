@@ -13,6 +13,13 @@ cargo run --release -p luo_coordinator --bin luo-crawl -- \
   https://example.org/ ./luo-search-data LuoBot
 ```
 
+On Windows PowerShell, use:
+
+```powershell
+cd engine\luo-engine
+cargo run --release -p luo_coordinator --bin luo-crawl -- "https://example.org/" ".\luo-search-data" "LuoBot"
+```
+
 Arguments:
 
 1. An HTTPS seed URL.
@@ -36,6 +43,12 @@ store uses a single-writer lock), then query the local Luo index:
 ```sh
 cargo run --release -p luo_coordinator --bin luo-search -- \
   ./luo-search-data "your search terms"
+```
+
+Windows PowerShell:
+
+```powershell
+cargo run --release -p luo_coordinator --bin luo-search -- ".\luo-search-data" "your search terms"
 ```
 
 The query command reads only Luo's local persistent index; it does not call an
