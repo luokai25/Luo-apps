@@ -21,14 +21,24 @@ pub enum Token {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TokenizeError {
+    InputTooLarge,
+    TooManyTokens,
+    TooManyAttributes,
     UnterminatedComment,
     UnterminatedTag,
     MalformedTag,
 }
 
+pub const MAX_HTML_INPUT_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_HTML_TOKENS: usize = 100_000;
+pub const MAX_ATTRIBUTES_PER_TAG: usize = 256;
+
 impl fmt::Display for TokenizeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::InputTooLarge => write!(f, "HTML input exceeds the configured byte limit"),
+            Self::TooManyTokens => write!(f, "HTML input exceeds the configured token limit"),
+            Self::TooManyAttributes => write!(f, "tag exceeds the configured attribute limit"),
             Self::UnterminatedComment => write!(f, "unterminated comment"),
             Self::UnterminatedTag => write!(f, "unterminated tag"),
             Self::MalformedTag => write!(f, "malformed tag"),
@@ -44,6 +54,9 @@ impl std::error::Error for TokenizeError {}
 /// Malformed constructs return an error rather than attempting full HTML
 /// parser error recovery.
 pub fn tokenize(input: &str) -> Result<Vec<Token>, TokenizeError> {
+    if input.len() > MAX_HTML_INPUT_BYTES {
+        return Err(TokenizeError::InputTooLarge);
+    }
     let bytes = input.as_bytes();
     let mut tokens = Vec::new();
     let mut cursor = 0;
@@ -57,14 +70,14 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, TokenizeError> {
                 .find("-->")
                 .ok_or(TokenizeError::UnterminatedComment)?;
             let comment_end = comment_start + relative_end;
-            tokens.push(Token::Comment(input[comment_start..comment_end].to_string()));
+            push_token(&mut tokens, Token::Comment(input[comment_start..comment_end].to_string()))?;
             cursor = comment_end + 3;
             continue;
         }
 
         if starts_with_ignore_ascii_case(rest, b"<!doctype") {
             let end = find_tag_end(bytes, cursor + 2)?;
-            tokens.push(Token::Doctype(input[cursor + 2..end].trim().to_string()));
+            push_token(&mut tokens, Token::Doctype(input[cursor + 2..end].trim().to_string()))?;
             cursor = end + 1;
             continue;
         }
@@ -81,7 +94,7 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, TokenizeError> {
             if !valid_name(&name) {
                 return Err(TokenizeError::MalformedTag);
             }
-            tokens.push(Token::EndTag { name });
+            push_token(&mut tokens, Token::EndTag { name })?;
             cursor = end + 1;
             continue;
         }
@@ -91,27 +104,35 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, TokenizeError> {
         {
             let end = find_tag_end(bytes, cursor + 1)?;
             let parsed = parse_start_tag(&input[cursor + 1..end])?;
-            tokens.push(Token::StartTag {
+            push_token(&mut tokens, Token::StartTag {
                 name: parsed.name,
                 attributes: parsed.attributes,
                 self_closing: parsed.self_closing,
-            });
+            })?;
             cursor = end + 1;
             continue;
         }
 
         if rest.first() == Some(&b'<') {
-            tokens.push(Token::Text("<".to_string()));
+            push_token(&mut tokens, Token::Text("<".to_string()))?;
             cursor += 1;
             continue;
         }
 
         let next = rest.iter().position(|byte| *byte == b'<').unwrap_or(rest.len());
-        tokens.push(Token::Text(input[cursor..cursor + next].to_string()));
+        push_token(&mut tokens, Token::Text(input[cursor..cursor + next].to_string()))?;
         cursor += next;
     }
 
     Ok(tokens)
+}
+
+fn push_token(tokens: &mut Vec<Token>, token: Token) -> Result<(), TokenizeError> {
+    if tokens.len() >= MAX_HTML_TOKENS {
+        return Err(TokenizeError::TooManyTokens);
+    }
+    tokens.push(token);
+    Ok(())
 }
 
 fn starts_with_ignore_ascii_case(value: &[u8], prefix: &[u8]) -> bool {
@@ -214,6 +235,9 @@ fn parse_start_tag(raw: &str) -> Result<ParsedStartTag, TokenizeError> {
             String::new()
         };
 
+        if attributes.len() >= MAX_ATTRIBUTES_PER_TAG {
+            return Err(TokenizeError::TooManyAttributes);
+        }
         attributes.push((attr_name, value));
     }
 
@@ -338,6 +362,29 @@ mod tests {
                 attributes: vec![("href".into(), "folder/".into())],
                 self_closing: false,
             }
+        );
+    }
+
+    #[test]
+    fn rejects_input_over_byte_limit() {
+        let input = "x".repeat(MAX_HTML_INPUT_BYTES + 1);
+        assert_eq!(tokenize(&input), Err(TokenizeError::InputTooLarge));
+    }
+
+    #[test]
+    fn rejects_token_count_over_limit() {
+        let input = "<x></x>".repeat((MAX_HTML_TOKENS / 2) + 1);
+        assert_eq!(tokenize(&input), Err(TokenizeError::TooManyTokens));
+    }
+
+    #[test]
+    fn rejects_too_many_attributes_on_one_tag() {
+        let attributes = (0..=MAX_ATTRIBUTES_PER_TAG)
+            .map(|index| format!(" a{index}=x"))
+            .collect::<String>();
+        assert_eq!(
+            tokenize(&format!("<x{attributes}>")),
+            Err(TokenizeError::TooManyAttributes)
         );
     }
 

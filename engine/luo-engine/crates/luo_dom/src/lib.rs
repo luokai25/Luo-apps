@@ -146,7 +146,10 @@ pub enum ParseError {
     Tokenize(TokenizeError),
     UnexpectedClosingTag(String),
     UnclosedElement(String),
+    NestingLimitExceeded,
 }
+
+const MAX_DOM_NESTING_DEPTH: usize = 512;
 
 impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -154,6 +157,7 @@ impl fmt::Display for ParseError {
             Self::Tokenize(error) => write!(f, "tokenization failed: {error}"),
             Self::UnexpectedClosingTag(tag) => write!(f, "unexpected closing tag: {tag}"),
             Self::UnclosedElement(tag) => write!(f, "unclosed element: {tag}"),
+            Self::NestingLimitExceeded => write!(f, "HTML nesting exceeds the configured depth limit"),
         }
     }
 }
@@ -200,6 +204,9 @@ pub fn parse_fragment(input: &str) -> Result<Node, ParseError> {
                         element,
                     );
                 } else {
+                    if stack.len() - 1 >= MAX_DOM_NESTING_DEPTH {
+                        return Err(ParseError::NestingLimitExceeded);
+                    }
                     stack.push(element);
                 }
             }
@@ -284,6 +291,13 @@ mod tests {
     fn ignores_comments_and_doctypes() {
         let document = parse_fragment("<!doctype html>A<!-- ignored -->B").unwrap();
         assert_eq!(document.text_content(), "AB");
+    }
+
+    #[test]
+    fn rejects_nesting_over_configured_limit() {
+        let input = "<x>".repeat(MAX_DOM_NESTING_DEPTH + 1)
+            + &"</x>".repeat(MAX_DOM_NESTING_DEPTH + 1);
+        assert_eq!(parse_fragment(&input), Err(ParseError::NestingLimitExceeded));
     }
 
     #[test]
