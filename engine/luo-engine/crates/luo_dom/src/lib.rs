@@ -51,6 +51,23 @@ impl Node {
         links
     }
 
+    /// Extract bounded document metadata. Canonical URLs are raw untrusted
+    /// candidates; callers must resolve and validate them in the crawler.
+    pub fn document_metadata(&self) -> DocumentMetadata {
+        let html = self.find_first("html");
+        let head = self.find_first("head");
+        let title_node = head.and_then(|node| node.find_first("title"))
+            .or_else(|| self.find_first("title"));
+        let title = title_node.map(|node| bounded_normalized_text(node, MAX_METADATA_TITLE_BYTES));
+        let description = find_meta_description(self)
+            .and_then(|value| bounded_attribute(value, MAX_METADATA_DESCRIPTION_BYTES));
+        let language = html.and_then(|node| node.attribute("lang"))
+            .and_then(|value| bounded_attribute(value, MAX_METADATA_LANGUAGE_BYTES));
+        let canonical_url = find_canonical_link(self)
+            .and_then(|value| bounded_attribute(value, MAX_METADATA_CANONICAL_BYTES));
+        DocumentMetadata { title, description, language, canonical_url }
+    }
+
     pub fn children(&self) -> &[Node] {
         match self {
             Self::Document { children } | Self::Element { children, .. } => children,
@@ -151,6 +168,76 @@ impl Node {
             }
             Self::Document { .. } | Self::Text(_) => Err(DomMutationError::NotElement),
         }
+    }
+}
+
+/// Bounded metadata extracted from the experimental DOM tree.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DocumentMetadata {
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub language: Option<String>,
+    /// Raw canonical href candidate; never safe to fetch without crawler validation.
+    pub canonical_url: Option<String>,
+}
+
+const MAX_METADATA_TITLE_BYTES: usize = 512;
+const MAX_METADATA_DESCRIPTION_BYTES: usize = 4 * 1024;
+const MAX_METADATA_LANGUAGE_BYTES: usize = 64;
+const MAX_METADATA_CANONICAL_BYTES: usize = 8 * 1024;
+
+fn bounded_attribute(value: &str, limit: usize) -> Option<String> {
+    let value = value.trim();
+    if value.is_empty() || value.len() > limit || value.chars().any(char::is_control) {
+        None
+    } else {
+        Some(value.to_owned())
+    }
+}
+
+fn bounded_normalized_text(node: &Node, limit: usize) -> Option<String> {
+    let raw = node.text_content();
+    let mut output = String::new();
+    for word in raw.split_whitespace() {
+        let extra = word.len() + usize::from(!output.is_empty());
+        if output.len().saturating_add(extra) > limit { return None; }
+        if !output.is_empty() { output.push(' '); }
+        output.push_str(word);
+    }
+    if output.is_empty() { None } else { Some(output) }
+}
+
+fn find_meta_description(node: &Node) -> Option<&str> {
+    match node {
+        Node::Element { tag, attributes, children } => {
+            if tag == "meta" {
+                let name = attributes.iter().find(|(key, _)| key == "name").map(|(_, v)| v);
+                let content = attributes.iter().find(|(key, _)| key == "content").map(|(_, v)| v);
+                if name.is_some_and(|v| v.eq_ignore_ascii_case("description")) {
+                    if let Some(value) = content { return Some(value); }
+                }
+            }
+            children.iter().find_map(find_meta_description)
+        }
+        Node::Document { children } => children.iter().find_map(find_meta_description),
+        Node::Text(_) => None,
+    }
+}
+
+fn find_canonical_link(node: &Node) -> Option<&str> {
+    match node {
+        Node::Element { tag, attributes, children } => {
+            if tag == "link" {
+                let rel = attributes.iter().find(|(key, _)| key == "rel").map(|(_, v)| v);
+                let href = attributes.iter().find(|(key, _)| key == "href").map(|(_, v)| v);
+                if rel.is_some_and(|v| v.split_ascii_whitespace().any(|token| token.eq_ignore_ascii_case("canonical"))) {
+                    if let Some(value) = href { return Some(value); }
+                }
+            }
+            children.iter().find_map(find_canonical_link)
+        }
+        Node::Document { children } => children.iter().find_map(find_canonical_link),
+        Node::Text(_) => None,
     }
 }
 
@@ -505,6 +592,44 @@ mod tests {
         let links = document.link_targets();
         assert_eq!(links.len(), MAX_EXTRACTED_LINKS);
         assert!(links.iter().all(|link| link == "/ok"));
+    }
+
+    #[test]
+    fn extracts_bounded_document_metadata_and_raw_canonical_candidate() {
+        let document = parse_fragment(
+            r#"<html lang="en-US"><head><title>  Luo &amp; Engine </title><meta name="description" content="A first-party browser engine"><link rel="alternate" href="/feed"><link rel="stylesheet" href="/style.css"><link rel="canonical" href="https://example.test/page"></head><body><title>fallback title</title></body></html>"#
+        ).unwrap();
+        assert_eq!(document.document_metadata(), DocumentMetadata {
+            title: Some("Luo & Engine".into()),
+            description: Some("A first-party browser engine".into()),
+            language: Some("en-US".into()),
+            canonical_url: Some("https://example.test/page".into()),
+        });
+    }
+
+    #[test]
+    fn metadata_rejects_empty_control_and_over_limit_values() {
+        let long_title = "x".repeat(MAX_METADATA_TITLE_BYTES + 1);
+        let long_description = "d".repeat(MAX_METADATA_DESCRIPTION_BYTES + 1);
+        let document = parse_fragment(&format!(
+            r#"<html lang="en&#10;US"><head><title>{long_title}</title><meta name="description" content="{long_description}"><link rel="canonical" href="&#10;"></head></html>"#
+        )).unwrap();
+        let metadata = document.document_metadata();
+        assert_eq!(metadata.title, None);
+        assert_eq!(metadata.description, None);
+        assert_eq!(metadata.language, None);
+        assert_eq!(metadata.canonical_url, None);
+    }
+
+    #[test]
+    fn metadata_uses_first_matching_candidate_and_title_fallback() {
+        let document = parse_fragment(
+            r#"<title>Fallback title</title><meta name="description" content="first"><meta name="description" content="second"><link rel="canonical alternate" href="/first"><link rel="canonical" href="/second">"#
+        ).unwrap();
+        let metadata = document.document_metadata();
+        assert_eq!(metadata.title.as_deref(), Some("Fallback title"));
+        assert_eq!(metadata.description.as_deref(), Some("first"));
+        assert_eq!(metadata.canonical_url.as_deref(), Some("/first"));
     }
 
     #[test]
