@@ -1,30 +1,42 @@
 package com.luo.apps
 
+import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Bundle
+import android.webkit.CookieManager
+import android.webkit.SafeBrowsingResponse
+import android.webkit.SslErrorHandler
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -32,323 +44,559 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import android.view.ViewGroup
+import android.webkit.WebResourceResponse
+import androidx.compose.runtime.key
 
 private val BrowserInk = Color(0xFF080B12)
 private val BrowserPanel = Color(0xFF111925)
 private val BrowserText = Color(0xFFF0F4FA)
 private val BrowserMuted = Color(0xFF91A0B4)
 private val BrowserAccent = Color(0xFF80C8E8)
-private const val MAX_TABS = 50
+private const val MAX_TABS = 20
 
-private data class BrowserTab(val id: Int, val title: String = "New tab", val address: String = "", val history: NavigationHistory = NavigationHistory())
+private class BrowserTab(val id: Int) {
+    var address by mutableStateOf("")
+    var addressInput by mutableStateOf("")
+    var title by mutableStateOf("New tab")
+    var progress by mutableIntStateOf(0)
+    var isLoading by mutableStateOf(false)
+    var error by mutableStateOf<String?>(null)
+    var webView by mutableStateOf<WebView?>(null)
+    var webViewGeneration by mutableIntStateOf(0)
+}
 
 class BrowserActivity : ComponentActivity() {
+    private val browserWebViews = linkedSetOf<WebView>()
+
+    internal fun registerBrowserWebView(view: WebView) {
+        browserWebViews.add(view)
+    }
+
+    internal fun unregisterBrowserWebView(view: WebView) {
+        browserWebViews.remove(view)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { LuoBrowserHome() }
+        setContent { LuoBrowserHome(this) }
+    }
+
+    override fun onPause() {
+        browserWebViews.toList().forEach { it.onPause() }
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        browserWebViews.toList().forEach { it.onResume() }
+    }
+
+    override fun onDestroy() {
+        browserWebViews.toList().forEach { view ->
+            view.stopLoading()
+            (view.parent as? ViewGroup)?.removeView(view)
+            view.destroy()
+        }
+        browserWebViews.clear()
+        super.onDestroy()
     }
 }
 
 @Composable
-private fun LuoBrowserHome() {
+private fun LuoBrowserHome(activity: BrowserActivity) {
     val navigationController = remember { NavigationController() }
-    val storageLifecycle = remember { BrowserTabStorageLifecycle().also { it.openTab(1) } }
-    DisposableEffect(storageLifecycle) {
-        onDispose { storageLifecycle.closeAll() }
-    }
     val tabs = remember { mutableStateListOf(BrowserTab(1)) }
     var activeTabId by remember { mutableIntStateOf(1) }
     var nextTabId by remember { mutableIntStateOf(2) }
-    var showTabOverview by remember { mutableStateOf(false) }
+    var showTabs by remember { mutableStateOf(false) }
     var showPrivacy by remember { mutableStateOf(false) }
-    var showTools by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("Your private space on the web is taking shape.") }
+    var notice by remember { mutableStateOf("Luo Browser is ready. Enter a website or search term.") }
     val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.first()
-    val address = activeTab.address
+    val focusManager = LocalFocusManager.current
 
-    fun updateActiveTab(transform: (BrowserTab) -> BrowserTab) {
-        val index = tabs.indexOfFirst { it.id == activeTabId }
-        if (index >= 0) tabs[index] = transform(tabs[index])
+    fun updateTab(tab: BrowserTab, raw: String) {
+        when (val intent = navigationController.prepare(raw)) {
+            is NavigationIntent.OpenUrl -> {
+                if (!intent.url.startsWith("https://", ignoreCase = true)) {
+                    tab.error = "For this first browser build, only secure HTTPS websites are enabled."
+                    notice = tab.error.orEmpty()
+                    return
+                }
+                tab.error = null
+                tab.addressInput = intent.url
+                tab.address = intent.url
+                tab.isLoading = true
+                tab.progress = 0
+                val view = tab.webView ?: createLuoWebView(activity, tab).also {
+                    tab.webView = it
+                    activity.registerBrowserWebView(it)
+                }
+                view.loadUrl(intent.url)
+            }
+            is NavigationIntent.Search -> {
+                val searchUrl = "https://www.google.com/search?q=${Uri.encode(intent.query)}"
+                tab.error = null
+                tab.addressInput = intent.query
+                tab.address = searchUrl
+                tab.isLoading = true
+                tab.progress = 0
+                val view = tab.webView ?: createLuoWebView(activity, tab).also {
+                    tab.webView = it
+                    activity.registerBrowserWebView(it)
+                }
+                view.loadUrl(searchUrl)
+            }
+            is NavigationIntent.Reject -> {
+                tab.error = intent.reason
+                notice = intent.reason
+            }
+        }
+        focusManager.clearFocus()
     }
 
     fun createTab() {
         if (tabs.size >= MAX_TABS) {
-            message = "Luo Browser currently supports up to $MAX_TABS open tabs."
+            notice = "You have reached the $MAX_TABS-tab limit."
             return
         }
-        val id = nextTabId
-        if (!storageLifecycle.openTab(id.toLong())) {
-            message = "Could not initialize the new tab security context."
-            return
-        }
-        nextTabId++
-        tabs.add(BrowserTab(id))
-        activeTabId = id
+        val tab = BrowserTab(nextTabId++)
+        tabs.add(tab)
+        activeTabId = tab.id
+        showTabs = false
     }
 
-    fun submitAddress() {
-        when (val intent = navigationController.prepare(address)) {
-            is NavigationIntent.OpenUrl -> message = "Ready to open ${intent.url}. Secure navigation is not connected in this preview yet."
-            is NavigationIntent.Search -> message = "Search prepared for: ${intent.query}. Choose a search provider to continue."
-            is NavigationIntent.Reject -> message = intent.reason
+    fun closeTab(tab: BrowserTab) {
+        tab.webView?.let { view ->
+            activity.unregisterBrowserWebView(view)
+            view.stopLoading()
+            (view.parent as? ViewGroup)?.removeView(view)
+            view.destroy()
         }
+        tab.webView = null
+        if (tabs.size == 1) {
+            tab.address = ""
+            tab.addressInput = ""
+            tab.title = "New tab"
+            tab.error = null
+            tab.progress = 0
+            tab.isLoading = false
+        } else {
+            val index = tabs.indexOf(tab)
+            tabs.remove(tab)
+            if (activeTabId == tab.id) activeTabId = tabs[(index - 1).coerceAtLeast(0)].id
+        }
+    }
+
+    BackHandler(enabled = activeTab.webView?.canGoBack() == true) {
+        activeTab.webView?.goBack()
     }
 
     Box(
         Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(Color(0xFF18283A), BrowserInk, Color(0xFF07090E)))
+            Brush.verticalGradient(listOf(Color(0xFF17283A), BrowserInk, Color(0xFF07090E)))
         )
     ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().statusBarsPadding(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 108.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
-        ) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.weight(1f)) {
-                        Text("LUO", color = BrowserText, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 5.sp)
-                        Text("BROWSER", color = BrowserMuted, fontSize = 10.sp, letterSpacing = 3.sp)
-                    }
-                    BrowserIconButton(Icons.Rounded.Security, "Privacy", onClick = { showPrivacy = !showPrivacy })
-                    Spacer(Modifier.width(9.dp))
-                    BrowserIconButton(Icons.Rounded.MoreVert, "More tools", onClick = { showTools = !showTools })
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("LUO", color = BrowserText, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 5.sp)
+                    Text("BROWSER", color = BrowserMuted, fontSize = 10.sp, letterSpacing = 3.sp)
+                }
+                IconButton(onClick = { showPrivacy = !showPrivacy }) {
+                    Icon(Icons.Rounded.Security, contentDescription = "Security information", tint = BrowserText)
+                }
+                IconButton(onClick = { showTabs = true }) {
+                    Icon(Icons.Rounded.Tab, contentDescription = "Open tabs", tint = BrowserText)
                 }
             }
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("A clearer way\nto explore.", color = BrowserText, fontSize = 34.sp, lineHeight = 39.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp)
-                    Text("Fast by design. Private by default. Yours to shape.", color = BrowserMuted, fontSize = 13.sp)
-                }
-            }
-            item {
-                Column {
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-                            .background(Color(0xFF182434))
-                            .border(1.dp, Color(0x557FA8C8), RoundedCornerShape(22.dp))
-                            .padding(horizontal = 14.dp, vertical = 13.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.Search, null, tint = BrowserAccent, modifier = Modifier.size(21.dp))
-                        Spacer(Modifier.width(10.dp))
-                        BasicTextField(
-                            value = address,
-                            onValueChange = { value -> updateActiveTab { it.copy(address = value) } },
-                            modifier = Modifier.weight(1f),
-                            singleLine = true,
-                            textStyle = androidx.compose.ui.text.TextStyle(color = BrowserText, fontSize = 14.sp),
-                            decorationBox = { inner ->
-                                Box {
-                                    if (address.isEmpty()) Text("Search or enter address", color = BrowserMuted, fontSize = 14.sp)
-                                    inner()
-                                }
+
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp)
+                    .clip(RoundedCornerShape(19.dp))
+                    .background(Color(0xFF182434))
+                    .border(1.dp, Color(0x557FA8C8), RoundedCornerShape(19.dp))
+                    .padding(horizontal = 13.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    if (activeTab.address.startsWith("https://")) Icons.Rounded.Lock else Icons.Rounded.Language,
+                    contentDescription = if (activeTab.address.startsWith("https://")) "Secure connection" else "Address",
+                    tint = BrowserAccent,
+                    modifier = Modifier.size(19.dp)
+                )
+                Spacer(Modifier.width(10.dp))
+                BasicTextField(
+                    value = activeTab.addressInput,
+                    onValueChange = { activeTab.addressInput = it },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(color = BrowserText, fontSize = 14.sp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { updateTab(activeTab, activeTab.addressInput) }),
+                    decorationBox = { inner ->
+                        Box {
+                            if (activeTab.addressInput.isEmpty()) {
+                                Text("Search or enter HTTPS address", color = BrowserMuted, fontSize = 13.sp)
                             }
+                            inner()
+                        }
+                    }
+                )
+                Text(
+                    "GO",
+                    color = BrowserAccent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clip(CircleShape).clickable {
+                        updateTab(activeTab, activeTab.addressInput)
+                    }.padding(horizontal = 9.dp, vertical = 7.dp)
+                )
+            }
+
+            if (activeTab.isLoading || activeTab.progress in 1..99) {
+                LinearProgressIndicator(
+                    progress = { activeTab.progress.coerceIn(0, 100) / 100f },
+                    modifier = Modifier.fillMaxWidth().padding(top = 5.dp),
+                    color = BrowserAccent,
+                    trackColor = Color(0xFF1A2634)
+                )
+            } else {
+                Spacer(Modifier.height(5.dp))
+            }
+
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (activeTab.address.isBlank() || activeTab.webView == null) {
+                    BrowserStartPage(
+                        notice = notice,
+                        onSearch = { query -> updateTab(activeTab, query) },
+                        onOpenExample = { updateTab(activeTab, "https://www.wikipedia.org") }
+                    )
+                } else {
+                    key(activeTab.id, activeTab.webViewGeneration) {
+                        AndroidView(
+                            factory = { activeTab.webView ?: createLuoWebView(activity, activeTab).also {
+                                activeTab.webView = it
+                                activity.registerBrowserWebView(it)
+                            } },
+                            modifier = Modifier.fillMaxSize()
                         )
-                        if (address.isNotBlank()) {
-                            Text("GO", color = BrowserAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clip(CircleShape).clickable { submitAddress() }.padding(8.dp))
-                        }
-                    }
-                    Text("Address checking is local only. Network navigation is not enabled yet.", color = BrowserMuted, fontSize = 10.sp, modifier = Modifier.padding(start = 8.dp, top = 6.dp))
-                    if (address.isNotBlank()) {
-                        when (val intent = navigationController.prepare(address)) {
-                            is NavigationIntent.OpenUrl -> AddressSuggestion("Open website", intent.url, Icons.Rounded.Language) { submitAddress() }
-                            is NavigationIntent.Search -> AddressSuggestion("Search the web for", intent.query, Icons.Rounded.Search) { submitAddress() }
-                            is NavigationIntent.Reject -> AddressSuggestion("Can't use this address", intent.reason, Icons.Rounded.Security) { message = intent.reason }
-                        }
                     }
                 }
-            }
-            if (showPrivacy) item {
-                BrowserPanelCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Security, null, tint = BrowserAccent)
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("Privacy centre", color = BrowserText, fontWeight = FontWeight.SemiBold)
-                            Text("Protection controls will appear here as they are implemented.", color = BrowserMuted, fontSize = 11.sp)
-                        }
-                        Text("PREVIEW", color = BrowserAccent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-            if (showTools) item {
-                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    BrowserTool(Icons.Rounded.Bookmarks, "Bookmarks", Modifier.weight(1f)) { message = "Bookmarks are planned for the browser foundation." }
-                    BrowserTool(Icons.Rounded.History, "History", Modifier.weight(1f)) { message = "History is not active in this preview." }
-                    BrowserTool(Icons.Rounded.Download, "Downloads", Modifier.weight(1f)) { message = "Downloads are not active in this preview." }
-                    BrowserTool(Icons.Rounded.Settings, "Settings", Modifier.weight(1f)) { message = "Browser settings are coming with the browser host." }
-                }
-            }
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Your launchpad", color = BrowserText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    Text("EDIT SOON", color = BrowserMuted, fontSize = 9.sp, letterSpacing = 1.5.sp)
-                }
-            }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                    BrowserShortcut("Discover", "Explore ideas", "✦", Modifier.weight(1f)) { message = "Discover will be powered by your chosen search provider." }
-                    BrowserShortcut("Read later", "Saved for you", "◈", Modifier.weight(1f)) { message = "Your reading list will live here." }
-                }
-            }
-            item {
-                BrowserPanelCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF20364A)), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Language, null, tint = BrowserAccent, modifier = Modifier.size(23.dp))
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("Luo Engine", color = BrowserText, fontWeight = FontWeight.SemiBold)
-                            Text("Building the web, one layer at a time.", color = BrowserMuted, fontSize = 11.sp)
-                        }
-                        Surface(color = Color(0x2229C78A), shape = CircleShape) {
-                            Text("IN DEV", color = Color(0xFF75DAB4), fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp))
+
+                if (activeTab.error != null) {
+                    Surface(
+                        color = Color(0xF216202D),
+                        shape = RoundedCornerShape(16.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x557FA8C8)),
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(14.dp).fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text("Couldn't load this page", color = BrowserText, fontWeight = FontWeight.SemiBold)
+                            Text(activeTab.error.orEmpty(), color = BrowserMuted, fontSize = 12.sp)
                         }
                     }
                 }
             }
-            item { BrowserPanelCard { Text(message, color = BrowserMuted, fontSize = 12.sp) } }
+
+            Row(
+                Modifier.fillMaxWidth()
+                    .background(Color(0xF20C121B))
+                    .navigationBarsPadding()
+                    .border(1.dp, Color(0x223E536A), RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                BrowserAction(Icons.Rounded.ArrowBack, "Back", activeTab.webView?.canGoBack() == true) {
+                    activeTab.webView?.goBack()
+                }
+                BrowserAction(Icons.Rounded.ArrowForward, "Forward", activeTab.webView?.canGoForward() == true) {
+                    activeTab.webView?.goForward()
+                }
+                BrowserAction(Icons.Rounded.Refresh, if (activeTab.isLoading) "Stop" else "Refresh", activeTab.webView != null) {
+                    if (activeTab.isLoading) activeTab.webView?.stopLoading() else activeTab.webView?.reload()
+                }
+                Surface(
+                    onClick = { showTabs = true },
+                    shape = RoundedCornerShape(11.dp),
+                    color = Color(0xFF203044)
+                ) {
+                    Text("${tabs.size}", color = BrowserText, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                }
+                BrowserAction(Icons.Rounded.Add, "New tab", true, ::createTab)
+            }
         }
 
-        if (showTabOverview) {
-            androidx.compose.ui.window.Dialog(onDismissRequest = { showTabOverview = false }) {
+        if (showPrivacy) {
+            Dialog(onDismissRequest = { showPrivacy = false }) {
                 Surface(
-                    color = Color(0xFF101925),
-                    shape = RoundedCornerShape(26.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x445B7894))
+                    color = BrowserPanel,
+                    shape = RoundedCornerShape(24.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x557FA8C8))
                 ) {
-                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Connection & site security", color = BrowserText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Luo Browser uses the Android System WebView renderer in this first working build. HTTPS is required. Certificate errors are blocked. File access, content-provider access, mixed content, third-party cookies, site permissions and native JavaScript bridges are disabled.",
+                            color = BrowserMuted,
+                            fontSize = 12.sp
+                        )
+                        Text("This is a secure starting configuration, not a claim that all websites or the renderer are vulnerability-free.", color = BrowserMuted, fontSize = 11.sp)
+                        Text("Close", color = BrowserAccent, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.align(Alignment.End).clickable { showPrivacy = false }.padding(8.dp))
+                    }
+                }
+            }
+        }
+
+        if (showTabs) {
+            Dialog(onDismissRequest = { showTabs = false }) {
+                Surface(
+                    color = BrowserPanel,
+                    shape = RoundedCornerShape(24.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x557FA8C8))
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text("Your tabs", color = BrowserText, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
-                                Text("${tabs.size} open tabs", color = BrowserMuted, fontSize = 11.sp)
+                                Text("Your tabs", color = BrowserText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                                Text("${tabs.size} open", color = BrowserMuted, fontSize = 11.sp)
                             }
                             Text("+ New", color = BrowserAccent, fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clickable { createTab(); showTabOverview = false }.padding(10.dp))
+                                modifier = Modifier.clickable(::createTab).padding(8.dp))
                         }
-                        LazyColumn(modifier = Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(tabs.size) { index ->
-                                val tab = tabs[index]
+                        LazyColumn(
+                            modifier = Modifier.heightIn(max = 420.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(tabs, key = { it.id }) { tab ->
                                 Row(
-                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp))
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                                         .background(if (tab.id == activeTabId) Color(0xFF20364A) else Color(0xFF182230))
-                                        .border(1.dp, if (tab.id == activeTabId) BrowserAccent.copy(alpha = 0.55f) else Color(0x223F5B77), RoundedCornerShape(15.dp))
-                                        .clickable { activeTabId = tab.id; showTabOverview = false }
-                                        .padding(12.dp),
+                                        .clickable { activeTabId = tab.id; showTabs = false }
+                                        .padding(11.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Rounded.Language, null, tint = BrowserAccent, modifier = Modifier.size(20.dp))
-                                    Spacer(Modifier.width(10.dp))
+                                    Icon(Icons.Rounded.Language, null, tint = BrowserAccent)
+                                    Spacer(Modifier.width(9.dp))
                                     Column(Modifier.weight(1f)) {
-                                        Text(tab.title, color = BrowserText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                        Text(tab.address.ifBlank { "Luo start page" }, color = BrowserMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(tab.title, color = BrowserText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(tab.address.ifBlank { "New tab" }, color = BrowserMuted, fontSize = 10.sp,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                     Icon(Icons.Rounded.Close, contentDescription = "Close tab", tint = BrowserMuted,
-                                        modifier = Modifier.clip(CircleShape).clickable {
-                                            if (tabs.size > 1) {
-                                                val oldIndex = tabs.indexOfFirst { it.id == tab.id }
-                                                storageLifecycle.closeTab(tab.id.toLong())
-                                                tabs.removeAll { it.id == tab.id }
-                                                if (activeTabId == tab.id) activeTabId = tabs[(oldIndex - 1).coerceAtLeast(0)].id
-                                            } else {
-                                                storageLifecycle.beginNavigation(tab.id.toLong())
-                                                tabs[0] = BrowserTab(tab.id)
-                                            }
-                                        }.padding(6.dp))
+                                        modifier = Modifier.clickable { closeTab(tab) }.padding(7.dp))
                                 }
                             }
                         }
-                        Text("Close", color = BrowserMuted, modifier = Modifier.align(Alignment.End).clickable { showTabOverview = false }.padding(8.dp))
+                        Text("Done", color = BrowserMuted, modifier = Modifier.align(Alignment.End)
+                            .clickable { showTabs = false }.padding(8.dp))
                     }
                 }
             }
         }
-
-        Row(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .background(Color(0xF20C121B)).navigationBarsPadding()
-                .border(width = 1.dp, color = Color(0x223E536A), shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            BrowserBottomAction(Icons.Rounded.ArrowBack, "Back", enabled = activeTab.history.canGoBack) { updateActiveTab { it.copy(history = it.history.back()) } }
-            BrowserBottomAction(Icons.Rounded.ArrowForward, "Forward", enabled = activeTab.history.canGoForward) { updateActiveTab { it.copy(history = it.history.forward()) } }
-            BrowserBottomAction(Icons.Rounded.Refresh, "Refresh") { message = "Nothing to refresh in preview mode." }
-            Surface(onClick = { showTabOverview = true }, shape = RoundedCornerShape(12.dp), color = Color(0xFF203044)) {
-                Text("${tabs.size}", color = BrowserText, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
-            }
-            BrowserBottomAction(Icons.Rounded.Add, "New tab") { createTab() }
-        }
     }
 }
 
 @Composable
-private fun AddressSuggestion(title: String, detail: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF111D2A))
-            .clickable(onClick = onClick).padding(horizontal = 13.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically
+private fun BrowserStartPage(
+    notice: String,
+    onSearch: (String) -> Unit,
+    onOpenExample: () -> Unit
+) {
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        Icon(icon, null, tint = BrowserAccent, modifier = Modifier.size(19.dp))
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, color = BrowserText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-            Text(detail, color = BrowserMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-@Composable
-private fun BrowserPanelCard(content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(), color = BrowserPanel.copy(alpha = 0.86f),
-        shape = RoundedCornerShape(20.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x273F5B77)), tonalElevation = 0.dp
-    ) { Column(Modifier.padding(16.dp), content = content) }
-}
-
-@Composable
-private fun BrowserIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    Surface(onClick = onClick, color = Color(0x332B4057), shape = CircleShape,
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x334F7392))) {
-        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = label, tint = BrowserText, modifier = Modifier.size(19.dp))
-        }
-    }
-}
-
-@Composable
-private fun BrowserTool(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(15.dp)).background(Color(0xFF172333)).clickable(onClick = onClick).padding(vertical = 13.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Icon(icon, null, tint = BrowserAccent, modifier = Modifier.size(19.dp))
-        Text(label, color = BrowserMuted, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
-private fun BrowserShortcut(title: String, subtitle: String, glyph: String, modifier: Modifier, onClick: () -> Unit) {
-    Surface(modifier = modifier.height(116.dp).clickable(onClick = onClick), color = Color(0xFF172333),
-        shape = RoundedCornerShape(20.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x294D718E))) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Text(glyph, color = BrowserAccent, fontSize = 23.sp, fontWeight = FontWeight.Light)
-            Column {
-                Text(title, color = BrowserText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Text(subtitle, color = BrowserMuted, fontSize = 10.sp)
+        Spacer(Modifier.height(18.dp))
+        Text("THE WEB,\nON YOUR TERMS.", color = BrowserText, fontSize = 31.sp, lineHeight = 36.sp,
+            fontWeight = FontWeight.SemiBold, letterSpacing = (-0.8).sp)
+        Text("A first working window into the web. More Luo-native capabilities will arrive incrementally.",
+            color = BrowserMuted, fontSize = 13.sp)
+        Surface(
+            color = BrowserPanel.copy(alpha = 0.9f),
+            shape = RoundedCornerShape(20.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x334F7392)),
+            modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenExample)
+        ) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Language, null, tint = BrowserAccent, modifier = Modifier.size(25.dp))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Open Wikipedia", color = BrowserText, fontWeight = FontWeight.SemiBold)
+                    Text("Test a real HTTPS website", color = BrowserMuted, fontSize = 11.sp)
+                }
+                Text("GO", color = BrowserAccent, fontWeight = FontWeight.Bold)
             }
         }
+        Surface(
+            color = Color(0xFF111D2A),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(notice, color = BrowserMuted, fontSize = 12.sp, modifier = Modifier.padding(14.dp))
+        }
+        Text("HTTPS only in this first release • Android System WebView renderer",
+            color = BrowserMuted, fontSize = 10.sp)
+    }
+}
+
+private fun createLuoWebView(activity: BrowserActivity, tab: BrowserTab): WebView {
+    return WebView(activity).apply {
+        settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            allowFileAccessFromFileURLs = false
+            allowUniversalAccessFromFileURLs = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            javaScriptCanOpenWindowsAutomatically = false
+            setSupportMultipleWindows(false)
+            setGeolocationEnabled(false)
+            mediaPlaybackRequiresUserGesture = true
+            cacheMode = WebSettings.LOAD_DEFAULT
+            safeBrowsingEnabled = true
+        }
+        CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
+
+        webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val uri = request.url
+                if (!uri.scheme.equals("https", ignoreCase = true) || !uri.userInfo.isNullOrEmpty()) {
+                    tab.error = "This navigation was blocked. Luo Browser currently allows HTTPS websites only."
+                    return true
+                }
+                val previous = view.url
+                if (request.isRedirect && previous?.startsWith("https://", true) == true &&
+                    !uri.scheme.equals("https", true)) {
+                    tab.error = "An insecure HTTPS-to-HTTP redirect was blocked."
+                    return true
+                }
+                return false
+            }
+
+            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                if (!url.startsWith("https://", true)) {
+                    view.stopLoading()
+                    tab.error = "A non-HTTPS page was blocked."
+                    tab.isLoading = false
+                    return
+                }
+                tab.error = null
+                tab.isLoading = true
+                tab.progress = 0
+                tab.address = url
+                tab.addressInput = url
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                tab.isLoading = false
+                tab.progress = 100
+                tab.address = view.url ?: url
+                tab.addressInput = tab.address
+                tab.title = view.title?.take(120)?.ifBlank { null } ?: tab.address
+            }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (request.isForMainFrame) {
+                    tab.isLoading = false
+                    tab.error = "Network error: ${error.description}"
+                }
+            }
+
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                if (request.isForMainFrame && response.statusCode >= 400) {
+                    tab.isLoading = false
+                    tab.error = "The website returned HTTP ${response.statusCode}."
+                }
+            }
+
+            override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: android.net.http.SslError) {
+                handler.cancel()
+                tab.isLoading = false
+                tab.error = "The site's TLS certificate could not be verified. The connection was cancelled."
+            }
+
+            override fun onSafeBrowsingHit(
+                view: WebView,
+                request: WebResourceRequest,
+                threatType: Int,
+                callback: SafeBrowsingResponse
+            ) {
+                callback.backToSafety(true)
+                tab.isLoading = false
+                tab.error = "Android Safe Browsing blocked a potentially dangerous page."
+            }
+
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                activity.unregisterBrowserWebView(view)
+                tab.webView = null
+                tab.webViewGeneration++
+                tab.isLoading = false
+                tab.error = "The web renderer stopped unexpectedly. Reload the page to restart it."
+                view.destroy()
+                return true
+            }
+        }
+
+        webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView, newProgress: Int) {
+                tab.progress = newProgress.coerceIn(0, 100)
+                tab.isLoading = newProgress < 100
+            }
+
+            override fun onReceivedTitle(view: WebView, title: String?) {
+                if (!title.isNullOrBlank()) tab.title = title.take(120)
+            }
+
+            override fun onPermissionRequest(request: android.webkit.PermissionRequest) {
+                request.deny()
+            }
+
+            override fun onGeolocationPermissionsShowPrompt(
+                origin: String?,
+                callback: android.webkit.GeolocationPermissions.Callback
+            ) {
+                callback.invoke(origin, false, false)
+            }
+
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: android.webkit.ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean = false
+
+            override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message?): Boolean = false
+        }
+        setDownloadListener { _, _, _, _, _ ->
+            tab.error = "Downloads are not enabled in this first working build."
+        }
     }
 }
 
 @Composable
-private fun BrowserBottomAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    IconButton(onClick = onClick, enabled = enabled) { Icon(icon, contentDescription = label, tint = if (enabled) BrowserText else BrowserMuted.copy(alpha = 0.35f), modifier = Modifier.size(20.dp)) }
+private fun BrowserAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    IconButton(onClick = onClick, enabled = enabled) {
+        Icon(icon, contentDescription = label, tint = if (enabled) BrowserText else BrowserMuted.copy(alpha = 0.35f))
+    }
 }
