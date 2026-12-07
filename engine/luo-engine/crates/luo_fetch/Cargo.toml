@@ -11,5 +11,10 @@ luo_crawler = { path = "../luo_crawler" }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
 tokio = { version = "1", features = ["net", "time"] }
 
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-util"] }
+tokio-rustls = "0.26"
+rustls-pemfile = "2"
+
 [lints]
 workspace = true
