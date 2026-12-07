@@ -1073,6 +1073,22 @@ mod tests {
     }
 
     #[test]
+    fn crawl_budget_preflight_rejects_exhausted_page_and_byte_limits() {
+        let mut budget = CrawlBudget::new(CrawlBudgetConfig {
+            max_pages: 1,
+            max_pages_per_host: 1,
+            max_page_bytes: 10,
+            max_total_bytes: 10,
+            max_redirects: 2,
+        }).unwrap();
+        assert!(budget.check_page_capacity("example.com").is_ok());
+        budget.record_page("example.com", 10).unwrap();
+        assert_eq!(budget.check_page_capacity("example.com"), Err(CrawlBudgetError::TotalPagesReached));
+        assert_eq!(budget.remaining_total_bytes(), 0);
+        assert_eq!(budget.max_page_bytes(), 10);
+    }
+
+    #[test]
     fn crawl_budget_charges_only_valid_pages_and_enforces_host_limits() {
         let mut budget = CrawlBudget::new(CrawlBudgetConfig {
             max_pages: 3,
