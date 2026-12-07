@@ -6,7 +6,7 @@
 
 use futures_util::StreamExt;
 use luo_crawler::{
-    inspect_fetch_response, plan_pinned_connection, validate_crawl_url,
+    inspect_fetch_response, plan_pinned_connection, validate_crawl_url, CrawlerTarget,
     validate_resolved_addresses, validate_resolved_addresses_for_host,
     FetchResponseError, RedirectTracker, ResponseBodyBudget,
 };
@@ -36,6 +36,11 @@ impl Default for FetchConfig {
             max_body_bytes: 2 * 1024 * 1024,
         }
     }
+}
+
+fn validate_fetch_target(url: &str) -> Result<CrawlerTarget, FetchError> {
+    let target = validate_fetch_target(url)?;
+    Ok(target)
 }
 
 impl FetchConfig {
@@ -226,9 +231,8 @@ mod tests {
 
     #[test]
     fn fetcher_rejects_http_before_any_network_access() {
-        let config = FetchConfig::default();
-        let target = validate_crawl_url("http://example.com/").unwrap();
-        assert!(!target.is_https());
-        assert_eq!(config.validate(), Ok(()));
+        assert_eq!(validate_fetch_target("http://example.com/"), Err(FetchError::HttpsRequired));
+        assert_eq!(validate_fetch_target("file:///etc/passwd"), Err(FetchError::InvalidUrl));
+        assert!(validate_fetch_target("https://example.com/").is_ok());
     }
 }
