@@ -19,7 +19,7 @@ internal sealed interface BrowserResumeDecision {
 }
 
 internal object BrowserDownloadResumePolicy {
-    private val contentRange = Regex("^bytes\\s+(\\d+)-(\\d+)/(\\d+)$", RegexOption.IGNORE_CASE)
+    private val CONTENT_RANGE_PATTERN = Regex("^bytes\\s+(\\d+)-(\\d+)/(\\d+)$", RegexOption.IGNORE_CASE)
 
     fun validator(etag: String?, lastModified: String?): BrowserDownloadValidator? {
         val strongEtag = etag?.trim()?.takeIf {
@@ -46,7 +46,7 @@ internal object BrowserDownloadResumePolicy {
         if (statusCode == 200) return BrowserResumeDecision.Restart("The server ignored the range request; restart from zero.")
         if (statusCode == 416) return BrowserResumeDecision.Restart("The saved byte range is no longer available.")
         if (statusCode != 206) return BrowserResumeDecision.Reject("The server did not return partial content.")
-        val match = contentRange?.let(contentRange::matchEntire)
+        val match = contentRange?.let(CONTENT_RANGE_PATTERN::matchEntire)
             ?: return BrowserResumeDecision.Restart("The server returned an invalid Content-Range.")
         val start = match.groupValues[1].toLongOrNull()
             ?: return BrowserResumeDecision.Restart("The server returned an invalid range start.")
@@ -61,10 +61,13 @@ internal object BrowserDownloadResumePolicy {
         if (contentLength != null && contentLength != expectedBytes) {
             return BrowserResumeDecision.Restart("The response length does not match Content-Range.")
         }
-        val current = validator(responseEtag, responseLastModified)
-        val expectedValidator = ifRange
-        val actualValidator = current?.ifRangeValue()
-        if (actualValidator != null && actualValidator != expectedValidator) {
+        val validatorChanged = if (!savedValidator.etag.isNullOrBlank()) {
+            !responseEtag.isNullOrBlank() && responseEtag.trim() != savedValidator.etag.trim()
+        } else {
+            !responseLastModified.isNullOrBlank() &&
+                responseLastModified.trim() != savedValidator.lastModified?.trim()
+        }
+        if (validatorChanged) {
             return BrowserResumeDecision.Restart("The remote file changed since the partial download.")
         }
         // If the server omits the validator on a 206, the original If-Range condition
