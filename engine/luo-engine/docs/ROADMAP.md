@@ -20,7 +20,8 @@
 - [x] Initial top-level qualified stylesheet-rule parser with source ordering and bounded block scanning (at-rules are skipped, not interpreted).
 - [x] Initial bounded CSS declaration-list parser with malformed-declaration recovery and `!important` recognition (property-specific validation and stylesheet parsing remain pending).
 - [x] Initial bounded selector parser and DOM matching for type/universal, ID, class, attribute existence/equality, selector lists, and descendant/child/sibling combinators (pseudo-classes, pseudo-elements, namespaces, attribute flags, and browser-complete selector semantics remain pending).
-- [x] Initial author cascade with selector specificity, source order, `!important`, inline-style priority, and case-sensitive custom properties (origins, layers, inheritance, initial values, animations, and computed-value resolution remain pending).
+- [x] Initial author cascade with selector specificity, source order, `!important`, inline-style priority, and case-sensitive custom properties (origins/layers/animations remain pending).
+- [x] First computed-style stage: inherited-property propagation, a bounded initial-value registry, CSS-wide `inherit`/`initial`/`unset`, and custom-property inheritance; `revert`, `var()`, property validation, and property-specific computed values remain pending.
 - [ ] Block and inline layout, Flexbox, Grid.
 - [ ] Font shaping and text measurement.
 - [ ] Layout and paint regression tests.

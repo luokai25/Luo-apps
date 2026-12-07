@@ -945,6 +945,96 @@ fn apply_declarations(
 }
 
 
+/// Computed values retain tokens until property-specific computation exists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComputedStyle { pub properties: BTreeMap<String, Vec<Token>> }
+
+impl ComputedStyle {
+    pub fn get(&self, property: &str) -> Option<&[Token]> {
+        let key = if property.starts_with("--") { property.to_string() } else { property.to_ascii_lowercase() };
+        self.properties.get(&key).map(Vec::as_slice)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CssWideKeyword { Inherit, Initial, Unset, Revert }
+
+fn css_wide_keyword(tokens: &[Token]) -> Option<CssWideKeyword> {
+    let meaningful: Vec<&Token> = tokens.iter().filter(|t| !is_whitespace(&t.kind)).collect();
+    if meaningful.len() != 1 { return None; }
+    match &meaningful[0].kind {
+        TokenKind::Ident(v) if v.eq_ignore_ascii_case("inherit") => Some(CssWideKeyword::Inherit),
+        TokenKind::Ident(v) if v.eq_ignore_ascii_case("initial") => Some(CssWideKeyword::Initial),
+        TokenKind::Ident(v) if v.eq_ignore_ascii_case("unset") => Some(CssWideKeyword::Unset),
+        TokenKind::Ident(v) if v.eq_ignore_ascii_case("revert") => Some(CssWideKeyword::Revert),
+        _ => None,
+    }
+}
+
+fn is_inherited_property(p: &str) -> bool {
+    matches!(p, "color" | "cursor" | "direction" | "font" | "font-family" | "font-size"
+        | "font-style" | "font-variant" | "font-weight" | "letter-spacing" | "line-height"
+        | "list-style" | "list-style-image" | "list-style-position" | "list-style-type"
+        | "text-align" | "text-indent" | "text-transform" | "visibility" | "white-space" | "word-spacing")
+}
+
+fn initial_value(p: &str) -> Option<Vec<Token>> {
+    let value = match p {
+        "color" => "canvastext", "display" => "inline", "visibility" => "visible",
+        "opacity" => "1", "position" => "static", "overflow" => "visible",
+        "font-style" | "font-weight" | "line-height" | "white-space" => "normal",
+        "font-size" => "medium", "font-family" => "serif", "text-align" => "start",
+        "direction" => "ltr", "cursor" => "auto", "letter-spacing" | "word-spacing" => "normal",
+        "text-transform" => "none", "text-indent" => "0", "list-style-type" => "disc",
+        "list-style-position" => "outside", "list-style-image" => "none",
+        "background-color" => "transparent", "border-style" => "none",
+        "margin" | "padding" | "top" | "right" | "bottom" | "left" => "0",
+        "width" | "height" | "min-width" | "min-height" => "auto",
+        "max-width" | "max-height" => "none", "z-index" => "auto",
+        "float" | "clear" => "none",
+        _ => return None,
+    };
+    tokenize(value).ok()
+}
+
+/// Resolves inheritance and a deliberately small initial-value registry.
+/// Parent style is explicit because the current DOM has no parent pointers.
+/// The revert keyword is preserved until cascade origins/layers are modeled.
+pub fn compute_style(cascaded: &CascadedStyle, parent: Option<&ComputedStyle>) -> ComputedStyle {
+    let mut properties = BTreeMap::new();
+    for p in ["color","cursor","direction","font","font-family","font-size","font-style",
+        "font-variant","font-weight","letter-spacing","line-height","list-style",
+        "list-style-image","list-style-position","list-style-type","text-align","text-indent",
+        "text-transform","visibility","white-space","word-spacing","display","opacity",
+        "position","overflow","background-color","border-style","margin","padding","top",
+        "right","bottom","left","width","height","min-width","min-height","max-width",
+        "max-height","z-index","float","clear"] {
+        let inherited = if is_inherited_property(p) { parent.and_then(|s| s.get(p)).map(|v| v.to_vec()) } else { None };
+        if let Some(v) = inherited.or_else(|| initial_value(p)) { properties.insert(p.to_string(), v); }
+    }
+    if let Some(parent) = parent {
+        for (name, value) in &parent.properties {
+            if name.starts_with("--") { properties.entry(name.clone()).or_insert_with(|| value.clone()); }
+        }
+    }
+    for (p, declaration) in &cascaded.properties {
+        let inherits = p.starts_with("--") || is_inherited_property(p);
+        let value = match css_wide_keyword(&declaration.value) {
+            Some(CssWideKeyword::Inherit) => parent.and_then(|s| s.get(p)).map(|v| v.to_vec())
+                .or_else(|| if p.starts_with("--") { Some(Vec::new()) } else { initial_value(p) }),
+            Some(CssWideKeyword::Initial) => if p.starts_with("--") { Some(Vec::new()) } else { initial_value(p) },
+            Some(CssWideKeyword::Unset) => if inherits {
+                parent.and_then(|s| s.get(p)).map(|v| v.to_vec())
+                    .or_else(|| if p.starts_with("--") { Some(Vec::new()) } else { initial_value(p) })
+            } else if p.starts_with("--") { Some(Vec::new()) } else { initial_value(p) },
+            Some(CssWideKeyword::Revert) | None => Some(declaration.value.clone()),
+        };
+        if let Some(v) = value { properties.insert(p.clone(), v); } else { properties.remove(p); }
+    }
+    ComputedStyle { properties }
+}
+
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StyleSheetError {
     Tokenize(TokenizeError),
@@ -1536,4 +1626,34 @@ mod tests {
             Err(TokenizeError::TooManyTokens { max: MAX_TOKENS })
         );
     }
+
+    #[test]
+    fn computed_style_resolves_inheritance_and_unset() {
+        let parent = ComputedStyle { properties: BTreeMap::from([
+            ("color".into(), tokenize("rebeccapurple").unwrap()),
+            ("display".into(), tokenize("block").unwrap()),
+            ("--theme".into(), tokenize("violet").unwrap()),
+        ]) };
+        let cascade = CascadedStyle { properties: BTreeMap::from([
+            ("color".into(), CascadedValue { value: tokenize("unset").unwrap(), important: false, specificity: Specificity::default(), source_order: 0, declaration_order: 0 }),
+            ("display".into(), CascadedValue { value: tokenize("unset").unwrap(), important: false, specificity: Specificity::default(), source_order: 0, declaration_order: 1 }),
+            ("--theme".into(), CascadedValue { value: tokenize("unset").unwrap(), important: false, specificity: Specificity::default(), source_order: 0, declaration_order: 2 }),
+        ]) };
+        let computed = compute_style(&cascade, Some(&parent));
+        assert_eq!(computed.get("color"), Some(tokenize("rebeccapurple").unwrap().as_slice()));
+        assert_eq!(computed.get("display"), Some(tokenize("inline").unwrap().as_slice()));
+        assert_eq!(computed.get("--theme"), Some(tokenize("violet").unwrap().as_slice()));
+    }
+
+    #[test]
+    fn computed_style_initial_keyword_and_revert_boundary() {
+        let cascade = CascadedStyle { properties: BTreeMap::from([
+            ("font-weight".into(), CascadedValue { value: tokenize("initial").unwrap(), important: false, specificity: Specificity::default(), source_order: 0, declaration_order: 0 }),
+            ("color".into(), CascadedValue { value: tokenize("revert").unwrap(), important: false, specificity: Specificity::default(), source_order: 0, declaration_order: 1 }),
+        ]) };
+        let computed = compute_style(&cascade, None);
+        assert_eq!(computed.get("font-weight"), Some(tokenize("normal").unwrap().as_slice()));
+        assert_eq!(computed.get("color"), Some(tokenize("revert").unwrap().as_slice()));
+    }
+
 }
