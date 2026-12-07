@@ -240,7 +240,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                         libraryRevision++
                     }
                 }, enabled = activeTab.address.startsWith("https://", true)) {
-                    Icon(if (activity.browserLibrary.isBookmarked(activeTab.address)) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                    Icon(if (activeBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                         contentDescription = "Bookmark this page", tint = BrowserText)
                 }
                 IconButton(onClick = { libraryMode = "Bookmarks"; showLibrary = true; libraryRevision++ }) {
