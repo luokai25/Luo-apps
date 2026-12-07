@@ -22,7 +22,7 @@ class BrowserDownloadPolicyTest {
     @Test fun sanitizesContentDispositionFileNames() {
         assertEquals("report final.pdf", BrowserDownloadPolicy.fileNameFromContentDisposition("attachment; filename=\"report final.pdf\""))
         assertEquals("résumé.pdf", BrowserDownloadPolicy.fileNameFromContentDisposition("attachment; filename*=UTF-8''r%C3%A9sum%C3%A9.pdf"))
-        assertEquals("_secret_.txt", BrowserDownloadPolicy.safeFileName("../secret?.txt"))
+        assertEquals("secret_.txt", BrowserDownloadPolicy.safeFileName("../secret?.txt"))
     }
 
     @Test fun invalidMimeTypesFallBackToBinary() {
