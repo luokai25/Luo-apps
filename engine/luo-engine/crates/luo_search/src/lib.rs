@@ -439,7 +439,7 @@ fn append_wal_record(path: &Path, payload: &[u8]) -> Result<(), PersistenceError
     if payload.len() > MAX_WAL_RECORD_BYTES {
         return Err(PersistenceError::WalRecordTooLarge);
     }
-    let mut file = OpenOptions::new().create(true).read(true).write(true)
+    let mut file = OpenOptions::new().create(true).truncate(false).read(true).write(true)
         .open(path).map_err(io_error)?;
     let start = file.seek(SeekFrom::End(0)).map_err(io_error)?;
     let mut record = Vec::with_capacity(20 + payload.len());
