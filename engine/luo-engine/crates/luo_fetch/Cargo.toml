@@ -1,0 +1,15 @@
+[package]
+name = "luo_fetch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pinned, bounded HTTPS transport for the first-party Luo Search crawler"
+
+[dependencies]
+futures-util = "0.3"
+luo_crawler = { path = "../luo_crawler" }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+tokio = { version = "1", features = ["net", "time"] }
+
+[lints]
+workspace = true
