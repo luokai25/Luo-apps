@@ -327,7 +327,7 @@ mod tests {
             (b"maxp", { let mut v = vec![0u8; 6]; v[4..6].copy_from_slice(&2u16.to_be_bytes()); v }),
             (b"hhea", { let mut v = vec![0u8; 36]; v[34..36].copy_from_slice(&1u16.to_be_bytes()); v }),
             (b"hmtx", vec![0u8; 6]),
-            (b"cmap", { let mut v = vec![0u8; 28]; v[2..4].copy_from_slice(&1u16.to_be_bytes()); v[4..6].copy_from_slice(&3u16.to_be_bytes()); v[6..8].copy_from_slice(&1u16.to_be_bytes()); v[8..12].copy_from_slice(&12u32.to_be_bytes()); v[12..14].copy_from_slice(&4u16.to_be_bytes()); v[14..16].copy_from_slice(&16u16.to_be_bytes()); v }),
+            (b"cmap", { let mut v = vec![0u8; 36]; v[2..4].copy_from_slice(&1u16.to_be_bytes()); v[4..6].copy_from_slice(&3u16.to_be_bytes()); v[6..8].copy_from_slice(&1u16.to_be_bytes()); v[8..12].copy_from_slice(&12u32.to_be_bytes()); v[12..14].copy_from_slice(&4u16.to_be_bytes()); v[14..16].copy_from_slice(&24u16.to_be_bytes()); v[18..20].copy_from_slice(&2u16.to_be_bytes()); v }),
             (b"loca", vec![0u8; 6]),
             (b"glyf", vec![0u8; 1]),
         ];
@@ -393,7 +393,7 @@ mod tests {
     fn rejects_invalid_loca_offsets() {
         let mut bytes = font_with_core_tables();
         // Locate the loca table payload and make its final offset exceed glyf.
-        let loca_offset = 12 + 7 * 16 + 54 + 6 + 36 + 6 + 28;
+        let loca_offset = 12 + 7 * 16 + 54 + 6 + 36 + 6 + 36;
         bytes[loca_offset + 4..loca_offset + 6].copy_from_slice(&10u16.to_be_bytes());
         let font = FontData::from_bytes(bytes).unwrap();
         assert_eq!(font.validate_core_tables().unwrap_err(), FontError::InvalidCoreTable(*b"loca"));
