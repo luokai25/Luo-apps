@@ -5,8 +5,8 @@
 ## Current flow
 
 1. Accept an already-fetched HTML response and its final response URL.
-2. Enforce a 2 MiB HTML input limit.
-3. Validate the final response URL with crawler URL policy.
+2. Enforce a 2 MiB HTML input limit and a bounded, non-empty document ID.
+3. Validate the final response URL with crawler URL policy and require HTTPS for indexed final responses.
 4. Parse the supported HTML fragment subset; scripts are never executed.
 5. Extract bounded title, description, language, canonical candidate, text, and link candidates.
 6. Resolve the canonical candidate against the final response URL and accept it only when it is same-origin and passes crawler URL policy.
