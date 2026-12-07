@@ -305,7 +305,10 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn fetcher_downloads_html_over_pinned_local_https() {
+    async fn first_crawl_fetches_robots_indexes_and_reopens_search_index() {
+        use luo_crawler::RobotsPolicy;
+        use luo_pipeline::ingest_html_page;
+        use luo_search::PersistentSearchIndex;
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         use tokio::net::TcpListener;
         use tokio_rustls::rustls::{
@@ -337,49 +340,96 @@ mod tests {
         let acceptor = TlsAcceptor::from(std::sync::Arc::new(server_config));
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let address = listener.local_addr().unwrap();
-        let url = format!("https://example.com:{}/page", address.port());
+        let origin = format!("https://example.com:{}", address.port());
+        let robots_url = format!("{origin}/robots.txt");
+        let page_url = format!("{origin}/page");
 
         let server = tokio::spawn(async move {
-            let (socket, _) = listener.accept().await.unwrap();
-            let mut stream = acceptor.accept(socket).await.unwrap();
-            let mut request = Vec::new();
-            let mut buffer = [0_u8; 1024];
-            loop {
-                let count = stream.read(&mut buffer).await.unwrap();
-                if count == 0 {
-                    break;
+            for _ in 0..2 {
+                let (socket, _) = listener.accept().await.unwrap();
+                let mut stream = acceptor.accept(socket).await.unwrap();
+                let mut request = Vec::new();
+                let mut buffer = [0_u8; 1024];
+                loop {
+                    let count = stream.read(&mut buffer).await.unwrap();
+                    if count == 0 {
+                        break;
+                    }
+                    request.extend_from_slice(&buffer[..count]);
+                    if request.windows(4).any(|window| window == b"\\r\\n\\r\\n") {
+                        break;
+                    }
                 }
-                request.extend_from_slice(&buffer[..count]);
-                if request.windows(4).any(|window| window == b"\r\n\r\n") {
-                    break;
-                }
+
+                let request_line = String::from_utf8_lossy(&request);
+                let (content_type, body): (&str, &[u8]) =
+                    if request_line.starts_with("GET /robots.txt ") {
+                        (
+                            "text/plain; charset=utf-8",
+                            b"User-agent: LuoBot\\nAllow: /\\nDisallow: /private\\n",
+                        )
+                    } else if request_line.starts_with("GET /page ") {
+                        (
+                            "text/html; charset=utf-8",
+                            b"<html><head><title>Luo First Crawl</title></head><body>distinctive zebra searchable page<a href=\"/next\">next</a></body></html>",
+                        )
+                    } else {
+                        panic!("unexpected local test request: {request_line}");
+                    };
+                let headers = format!(
+                    "HTTP/1.1 200 OK\\r\\nContent-Type: {content_type}\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n\\r\\n",
+                    body.len()
+                );
+                stream.write_all(headers.as_bytes()).await.unwrap();
+                stream.write_all(body).await.unwrap();
+                stream.shutdown().await.unwrap();
             }
-            assert!(request.starts_with(b"GET /page HTTP/1.1"));
-            let body = b"<html><title>Luo TLS</title><body>first crawl</body></html>";
-            let headers = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                body.len()
-            );
-            stream.write_all(headers.as_bytes()).await.unwrap();
-            stream.write_all(body).await.unwrap();
-            stream.shutdown().await.unwrap();
         });
 
         let config = FetchConfig {
+            user_agent: "LuoBot/0.1 (+https://luo.local/bot)".to_owned(),
             test_connect_addr: Some(address),
             test_root_cert_der: Some(ca_cert.der().as_ref().to_vec()),
             ..FetchConfig::default()
         };
-        let outcome = fetch_once(&url, &config).await.unwrap();
-        match outcome {
-            FetchOutcome::Page { url, content_type, body, .. } => {
-                assert_eq!(url, format!("https://example.com:{}/page", address.port()));
-                assert_eq!(content_type.as_deref(), Some("text/html; charset=utf-8"));
-                assert!(String::from_utf8(body).unwrap().contains("first crawl"));
-            }
+
+        let robots_outcome = fetch_robots_once(&robots_url, &config).await.unwrap();
+        let robots_body = match robots_outcome {
+            FetchOutcome::Page { body, .. } => String::from_utf8(body).unwrap(),
+            other => panic!("expected robots.txt body, received {other:?}"),
+        };
+        let policy = RobotsPolicy::parse(&robots_body, "LuoBot");
+        assert!(policy.can_fetch(&page_url));
+        assert!(!policy.can_fetch(&format!("{origin}/private")));
+
+        let page_outcome = fetch_once(&page_url, &config).await.unwrap();
+        let html = match page_outcome {
+            FetchOutcome::Page { body, .. } => String::from_utf8(body).unwrap(),
             other => panic!("expected HTML page, received {other:?}"),
-        }
+        };
+
+        let data_dir = std::env::temp_dir().join(format!(
+            "luo-first-crawl-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&data_dir).unwrap();
+        let index_path = data_dir.join("search.idx");
+        let index = PersistentSearchIndex::open(&index_path).unwrap();
+        let prepared = ingest_html_page(&index, "first-crawl-page", &page_url, &html).unwrap();
+        assert_eq!(prepared.document.title, "Luo First Crawl");
+        assert!(prepared.outbound_links.contains(&format!("{origin}/next")));
+        assert_eq!(index.search("distinctive zebra", 5).unwrap()[0].url, page_url);
+        drop(index);
+
+        let reopened = PersistentSearchIndex::open(&index_path).unwrap();
+        assert_eq!(reopened.search("searchable", 5).unwrap()[0].id, "first-crawl-page");
+        drop(reopened);
         server.await.unwrap();
+        std::fs::remove_dir_all(data_dir).unwrap();
     }
 
     #[test]
