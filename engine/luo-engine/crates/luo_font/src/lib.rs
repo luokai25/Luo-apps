@@ -787,7 +787,7 @@ mod tests {
 
         // Restore and make the nonzero glyph-array offset point outside the subtable.
         cmap[20..22].copy_from_slice(&0x0041u16.to_be_bytes());
-        cmap[26..28].copy_from_slice(&u16::MAX.to_be_bytes());
+        cmap[28..30].copy_from_slice(&u16::MAX.to_be_bytes());
         assert_eq!(validate_cmap_subtable(&cmap, 0, 10), Err(FontError::InvalidCoreTable(*b"cmap")));
     }
 
