@@ -23,9 +23,12 @@
 - [x] Initial author cascade with selector specificity, source order, `!important`, inline-style priority, and case-sensitive custom properties (origins/layers/animations remain pending).
 - [x] First computed-style stage: inherited-property propagation, a bounded initial-value registry, CSS-wide `inherit`/`initial`/`unset`, and custom-property inheritance; `revert`, `var()`, property validation, and property-specific computed values remain pending.
 - [x] Initial length conversion for `px`, `em`, `rem`, `vw`, and `vh`, with finite-number checks and percentages kept unresolved until a property-specific percentage basis is available.
-- [ ] Block and inline layout, Flexbox, Grid.
+- [x] First block-flow layout tree and box model (block stacking, width/height, margins, padding, borders, display:none).
+- [x] Initial approximate text wrapping and layout-tree construction with explicit parent computed-style callback; font metrics are provisional, not shaped text.
+- [ ] Standards-complete inline formatting, margin collapsing, floats, positioning, tables, Flexbox, Grid.
 - [ ] Font shaping and text measurement.
-- [ ] Layout and paint regression tests.
+- [x] Initial layout geometry and malformed viewport regression tests.
+- [ ] Layout and paint regression tests against browser reference engines.
 
 ## Phase 3 — JavaScript and Web APIs
 - [ ] Evaluate JS runtime candidates and license compatibility.

@@ -1,0 +1,13 @@
+[package]
+name = "luo_layout"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Experimental block and inline layout foundation for Luo Engine"
+
+[dependencies]
+luo_dom = { path = "../luo_dom" }
+luo_css = { path = "../luo_css" }
+
+[lints]
+workspace = true
