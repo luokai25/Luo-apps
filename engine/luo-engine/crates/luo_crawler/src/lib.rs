@@ -131,7 +131,8 @@ fn is_public_ipv6(ip: Ipv6Addr) -> bool {
         segments[1] == 0x0db8 // documentation
         || segments[1] == 0x0000 // Teredo / special transition space
         || (segments[1] == 0x0002 && segments[2] == 0) // benchmarking
-        || (segments[1] == 0x0010) // ORCHID
+        || segments[1] == 0x0010 // ORCHID
+        || segments[1] == 0x0020 // ORCHIDv2
     ) {
         return false;
     }
@@ -491,6 +492,17 @@ struct HostScheduleState {
     delay_ms: u64,
 }
 
+impl SchedulerConfig {
+    /// Conservative starting point: one in-flight request per host and a one-second gap.
+    pub fn conservative_default() -> Self {
+        Self {
+            max_global_in_flight: 16,
+            max_per_host_in_flight: 1,
+            default_delay_ms: 1_000,
+        }
+    }
+}
+
 /// Deterministic politeness scheduler. The worker/queue owner must serialize mutations.
 pub struct HostScheduler {
     config: SchedulerConfig,
@@ -684,6 +696,21 @@ mod tests {
         let policy = RobotsPolicy::parse(robots, "LuoBot");
         assert_eq!(policy.crawl_delay_ms(), Some(1_250));
         assert_eq!(policy.sitemaps(), &["https://example.com/sitemap.xml".to_owned()]);
+    }
+
+    #[test]
+    fn robots_policy_never_allows_a_target_rejected_by_url_safety() {
+        let policy = RobotsPolicy::default();
+        assert!(!policy.can_fetch("https://127.0.0.1/admin"));
+        assert!(!policy.can_fetch("https://service.internal/"));
+    }
+
+    #[test]
+    fn scheduler_conservative_defaults_are_polite() {
+        let config = SchedulerConfig::conservative_default();
+        assert_eq!(config.max_per_host_in_flight, 1);
+        assert_eq!(config.default_delay_ms, 1_000);
+        assert!(HostScheduler::new(config).is_ok());
     }
 
     #[test]
