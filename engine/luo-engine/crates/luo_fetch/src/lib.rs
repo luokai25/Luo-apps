@@ -350,14 +350,14 @@ mod tests {
                     break;
                 }
                 request.extend_from_slice(&buffer[..count]);
-                if request.windows(4).any(|window| window == b"\\r\\n\\r\\n") {
+                if request.windows(4).any(|window| window == b"\r\n\r\n") {
                     break;
                 }
             }
             assert!(request.starts_with(b"GET /page HTTP/1.1"));
             let body = b"<html><title>Luo TLS</title><body>first crawl</body></html>";
             let headers = format!(
-                "HTTP/1.1 200 OK\\r\\nContent-Type: text/html; charset=utf-8\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n\\r\\n",
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 body.len()
             );
             stream.write_all(headers.as_bytes()).await.unwrap();
