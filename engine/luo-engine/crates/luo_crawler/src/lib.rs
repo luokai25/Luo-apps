@@ -635,8 +635,8 @@ mod tests {
         let next = tracker.follow("../next").unwrap();
         assert_eq!(next.canonical_url(), "https://example.com/next");
         assert_eq!(tracker.redirects_followed(), 1);
-        let next = tracker.follow("https://other.example/path").unwrap();
-        assert_eq!(next.host(), "other.example");
+        let next = tracker.follow("https://other.example.com/path").unwrap();
+        assert_eq!(next.host(), "other.example.com");
         assert_eq!(tracker.redirects_followed(), 2);
     }
 
