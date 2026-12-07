@@ -63,3 +63,10 @@ No network requests are made by the current crate. Luo Search must not claim pub
 `validate_resolved_addresses_for_host(hostname, answers)` validates the complete A/AAAA answer set and binds it to the normalized queried hostname. Mixed public/private answer sets are rejected. `plan_pinned_connection(target, answers)` refuses a hostname mismatch, chooses one vetted address, and exposes the exact IP, port, HTTP Host authority, and TLS server name required by a transport adapter. The adapter must connect directly to the selected IP without a second DNS lookup, send the original hostname as HTTP authority, and verify TLS certificates for that hostname. For IP-literal URLs, the answer set must contain the exact literal address and certificate verification must use the IP identity rather than DNS SNI.
 
 This is a connection contract and policy primitive, not a network implementation. No socket or TLS connection is opened by this crate yet.
+
+
+## Bounded HTTP response handling
+
+Before a response body is accepted, `inspect_fetch_response` validates the status class, bounds parsed header count and aggregate header bytes, rejects control characters and malformed names, rejects conflicting `Content-Length` values, rejects `Transfer-Encoding` ambiguity and compressed content encodings, and requires exactly one bounded `Location` for supported redirects. It accepts only HTTP 200 page responses and redirect statuses 301/302/303/307/308; partial-content responses are not accepted by the crawler ingestion path. `ResponseBodyBudget` separately enforces the byte ceiling while streaming, so a missing or dishonest `Content-Length` cannot bypass the body limit. The HTTP adapter must call `record_chunk` before retaining each received chunk and stop immediately on error.
+
+These are response-policy primitives, not an HTTP parser or network fetcher. Header parsing, TLS verification, redirect re-resolution and pinned socket connection remain responsibilities of the future transport adapter.
