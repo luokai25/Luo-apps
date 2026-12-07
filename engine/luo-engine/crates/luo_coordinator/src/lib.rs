@@ -672,6 +672,17 @@ impl<'a> CrawlCoordinator<'a> {
         now_ms: u64,
         document_id: impl Into<String>,
     ) -> Result<CrawlDecision, CoordinatorError> {
+        self.crawl_one_at_depth(url, robots, now_ms, document_id.into(), 0).await
+    }
+
+    async fn crawl_one_at_depth(
+        &mut self,
+        url: &str,
+        robots: &OriginRobotsPolicy,
+        now_ms: u64,
+        document_id: String,
+        discovery_depth: u16,
+    ) -> Result<CrawlDecision, CoordinatorError> {
         let tracker = RedirectTracker::new(url, MAX_REDIRECTS)
             .map_err(|_| CoordinatorError::InvalidUrl)?;
         let origin_host = tracker.current().host().to_owned();
@@ -697,7 +708,9 @@ impl<'a> CrawlCoordinator<'a> {
             }
         };
 
-        let result = self.fetch_and_index(tracker, robots, origin_host, document_id.into()).await;
+        let result = self.fetch_and_index(
+            tracker, robots, origin_host, document_id, discovery_depth,
+        ).await;
         drop(reservation);
         result
     }
@@ -776,7 +789,7 @@ impl<'a> CrawlCoordinator<'a> {
             return Ok(Some(CrawlDecision::Deferred { retry_at_ms }));
         }
         let document_id = stable_document_id(&url);
-        match self.crawl_one(&url, &robots, now_ms, document_id).await {
+        match self.crawl_one_at_depth(&url, &robots, now_ms, document_id, lease.depth).await {
             Ok(decision @ CrawlDecision::Indexed { .. }) => {
                 self.queue.acknowledge(&url)?;
                 Ok(Some(decision))
@@ -807,6 +820,7 @@ impl<'a> CrawlCoordinator<'a> {
         robots: &OriginRobotsPolicy,
         origin_host: String,
         document_id: String,
+        discovery_depth: u16,
     ) -> Result<CrawlDecision, CoordinatorError> {
         loop {
             self.budget.check_redirects(tracker.redirects_followed())?;
@@ -838,7 +852,7 @@ impl<'a> CrawlCoordinator<'a> {
                         &url,
                         html,
                     )?;
-                    let discovered_links = self.enqueue_links(&prepared)?;
+                    let discovered_links = self.enqueue_links(&prepared, discovery_depth)?;
                     return Ok(CrawlDecision::Indexed {
                         document_id,
                         final_url: url,
@@ -856,8 +870,10 @@ impl<'a> CrawlCoordinator<'a> {
         }
     }
 
-    fn enqueue_links(&mut self, prepared: &PreparedPage) -> Result<usize, QueueError> {
-        let urls = prepared.outbound_links.iter().cloned().map(|url| (url, 1));
+    fn enqueue_links(&mut self, prepared: &PreparedPage, parent_depth: u16) -> Result<usize, QueueError> {
+        if parent_depth >= MAX_QUEUE_DEPTH { return Ok(0); }
+        let child_depth = parent_depth + 1;
+        let urls = prepared.outbound_links.iter().cloned().map(|url| (url, child_depth));
         self.queue.try_enqueue_batch(urls)
     }
 }
