@@ -10,15 +10,16 @@ The first coordinator milestone is intentionally single-origin:
 1. The caller supplies a `RobotsPolicy` that has already been retrieved and
    parsed for the starting origin.
 2. The coordinator validates the starting URL and checks robots permission.
-3. It applies the robots crawl-delay to the host scheduler and acquires one
+3. It preflights page-count, per-host, and remaining total-byte budgets.
+4. It applies the robots crawl-delay to the host scheduler and acquires one
    scheduler slot before network access.
-4. It fetches each HTTPS hop through `luo_fetch::fetch_once`, which resolves
+5. It fetches each HTTPS hop through `luo_fetch::fetch_once`, which resolves
    and validates DNS answers and pins the connection.
-5. Every redirect is validated by `RedirectTracker`, must remain on the
+6. Every redirect is validated by `RedirectTracker`, must remain on the
    original host, and is checked against the supplied robots policy.
-6. The response body is charged against the crawl budget and passed to
+7. The response body is charged against the crawl budget and passed to
    `luo_pipeline::ingest_html_page` for durable indexing.
-7. Bounded outbound links are added to a deduplicating in-memory queue.
+8. Bounded outbound links are added to a deduplicating in-memory queue.
 
 The scheduler slot is released on both success and ordinary error returns.
 
@@ -33,10 +34,10 @@ The scheduler slot is released on both success and ordinary error returns.
 - The queue is in-memory and bounded to 10,000 pending URLs; it is not durable.
 - The coordinator is a serialized single-worker component. It does not yet run
   concurrent workers or persist crawl state.
-- The crawl budget is charged after a complete response is received. The fetch
-  layer independently caps response bytes, but a future coordinator should
-  add a reservation/preflight API so page-count limits are checked before
-  starting network requests.
+- Page-count, per-host, and remaining total-byte limits are preflighted before
+  network access. The fetcher's streaming body cap is clamped to both the
+  per-page and remaining total-byte budgets. Actual bytes are charged only
+  after a complete response has been received.
 - The caller supplies the scheduler clock value. A production worker must use
   a monotonic clock and wait/requeue when the scheduler returns a deferred
   decision.
