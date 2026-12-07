@@ -492,7 +492,10 @@ pub fn inspect_fetch_response(
 ) -> Result<FetchResponseMetadata, FetchResponseError> {
     if max_body_bytes == 0 { return Err(FetchResponseError::InvalidBodyLimit); }
     let is_redirect = matches!(status, 301 | 302 | 303 | 307 | 308);
-    if status != 200 && !is_redirect { return Err(FetchResponseError::InvalidStatus); }
+    let is_robots_unavailable = matches!(status, 404 | 410) || (500..=599).contains(&status);
+    if status != 200 && !is_redirect && !is_robots_unavailable {
+        return Err(FetchResponseError::InvalidStatus);
+    }
     if headers.len() > MAX_RESPONSE_HEADER_COUNT { return Err(FetchResponseError::TooManyHeaders); }
 
     let mut total_header_bytes = 0usize;
