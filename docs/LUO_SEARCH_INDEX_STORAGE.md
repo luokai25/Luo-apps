@@ -23,6 +23,13 @@ Saving writes to a uniquely named temporary file in the destination directory, s
 that file, then renames it over the destination. A failed write leaves the old destination
 untouched and attempts to remove the temporary file.
 
+`PersistentSearchIndex` owns a mutex-protected in-memory snapshot. Its `upsert`, `remove`,
+and `apply_batch` operations clone the current index, apply and validate changes on the
+candidate, persist the candidate, and only then publish it to readers. A failed validation
+or disk write therefore leaves the current in-memory snapshot unchanged. `apply_batch`
+supports multiple replacements and removals in one snapshot commit, avoiding a full disk
+rewrite for every page in a crawl batch.
+
 ## Security and operational boundaries
 
 - The checksum detects accidental corruption; it is **not** a cryptographic signature and
@@ -38,7 +45,7 @@ untouched and attempts to remove the temporary file.
 
 ## Next integration work
 
-1. Add a Luo-owned service layer that owns the snapshot path and serializes writes.
-2. Add crash-recovery tests around interrupted writes and stale temporary files.
+1. Add crash-recovery tests around interrupted writes and stale temporary files.
+2. Add a Luo-owned ingestion service that validates crawler output and calls `apply_batch`.
 3. Add authenticated/authorized administration for index updates and deletion.
 4. Connect the mobile UI only after a Luo-controlled HTTPS API is deployed and audited.
