@@ -400,7 +400,7 @@ mod tests {
 
     #[test]
     fn invalid_newline_escape_does_not_start_identifier() {
-        assert_eq!(kinds("\\\\\nname"), vec![
+        assert_eq!(kinds("\\\nname"), vec![
             TokenKind::Delim('\\'), TokenKind::Whitespace, TokenKind::Ident("name".into()),
         ]);
     }
