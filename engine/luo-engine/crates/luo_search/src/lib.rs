@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 const MAX_QUERY_CHARS: usize = 512;
 const MAX_QUERY_TERMS: usize = 64;
 const MAX_ID_CHARS: usize = 128;
+const MAX_URL_CHARS: usize = 8_192;
 const MAX_TITLE_CHARS: usize = 512;
 const MAX_SNIPPET_CHARS: usize = 2_048;
 const MAX_BODY_CHARS: usize = 100_000;
@@ -211,7 +212,7 @@ impl SearchIndex {
         for _ in 0..count {
             let document = SearchDocument {
                 id: take_string(payload, &mut cursor, MAX_ID_CHARS)?,
-                url: take_string(payload, &mut cursor, 8_192)?,
+                url: take_string(payload, &mut cursor, MAX_URL_CHARS)?,
                 title: take_string(payload, &mut cursor, MAX_TITLE_CHARS)?,
                 snippet: take_string(payload, &mut cursor, MAX_SNIPPET_CHARS)?,
                 body: take_string(payload, &mut cursor, MAX_BODY_CHARS)?,
@@ -231,7 +232,9 @@ impl SearchIndex {
         if query.chars().count() > MAX_QUERY_CHARS { return Err(IndexError::InvalidQuery); }
         let terms = tokenize(query);
         if terms.is_empty() || terms.len() > MAX_QUERY_TERMS { return Err(IndexError::InvalidQuery); }
-        let unique_terms: HashSet<String> = terms.into_iter().collect();
+        let mut unique_terms = terms;
+        unique_terms.sort();
+        unique_terms.dedup();
         let document_count = self.documents.len() as f64;
         if document_count == 0.0 { return Ok(Vec::new()); }
         let average_length = (self.total_body_terms as f64 / document_count).max(1.0);
@@ -339,7 +342,8 @@ fn validate_document(document: &SearchDocument) -> Result<(), IndexError> {
     {
         return Err(IndexError::InvalidUrl);
     }
-    if document.title.chars().count() > MAX_TITLE_CHARS
+    if document.url.chars().count() > MAX_URL_CHARS
+        || document.title.chars().count() > MAX_TITLE_CHARS
         || document.snippet.chars().count() > MAX_SNIPPET_CHARS
         || document.body.chars().count() > MAX_BODY_CHARS { return Err(IndexError::FieldTooLong); }
     Ok(())
@@ -441,6 +445,14 @@ mod tests {
         index.upsert(invalid).unwrap();
         assert!(index.search("trusted", 10).unwrap().is_empty());
         assert_eq!(index.search("replacement", 10).unwrap()[0].id, "stable");
+    }
+
+    #[test]
+    fn rejects_oversized_urls() {
+        let mut index = SearchIndex::new();
+        let mut invalid = doc("large-url", "title", "body");
+        invalid.url = format!("https://example.test/{}", "x".repeat(MAX_URL_CHARS));
+        assert_eq!(index.upsert(invalid), Err(IndexError::FieldTooLong));
     }
 
     #[test]
