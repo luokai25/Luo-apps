@@ -11,7 +11,7 @@
 5. Extract bounded title, description, language, canonical candidate, text, and link candidates.
 6. Resolve the canonical candidate against the final response URL and accept it only when it is same-origin and passes crawler URL policy.
 7. Resolve outbound links, reject unsafe URL forms and IP literals, remove fragments, deduplicate, and cap accepted links at 1,000.
-8. Build a bounded SearchDocument ready for the lexical index.
+8. Build a bounded SearchDocument and, through `ingest_html_page`, commit it to the persistent lexical index before reporting success.
 
 ## Security boundaries
 
@@ -29,3 +29,5 @@ Canonical URL candidates are untrusted. Cross-origin canonical candidates are ig
 - No sitemap or robots orchestration in this pipeline.
 - No language-specific tokenization or advanced ranking yet.
 - No content deduplication across pages beyond canonical URL handling and per-page outbound-link deduplication.
+
+`ingest_html_page` is the durable integration entry point. It prepares the page, writes the candidate index snapshot, and only then returns success. If persistence fails, the persistent index keeps its previous in-memory state.
