@@ -346,17 +346,22 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                 view.loadUrl(intent.url)
             }
             is NavigationIntent.Search -> {
-                val searchUrl = "https://www.google.com/search?q=${Uri.encode(intent.query)}"
                 tab.error = null
                 tab.addressInput = intent.query
-                tab.address = searchUrl
-                tab.isLoading = true
-                tab.progress = 0
+                tab.address = "luo://search"
+                tab.isLoading = false
+                tab.progress = 100
                 val view = tab.webView ?: createLuoWebView(activity, tab).also {
                     tab.webView = it
                     activity.registerBrowserWebView(it)
                 }
-                view.loadUrl(searchUrl)
+                view.loadDataWithBaseURL(
+                    "https://luo.local/",
+                    LuoSearchPage.html(intent.query),
+                    "text/html",
+                    "UTF-8",
+                    null
+                )
             }
             is NavigationIntent.Reject -> {
                 tab.error = intent.reason
