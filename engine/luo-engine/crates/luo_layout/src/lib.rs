@@ -1083,6 +1083,7 @@ pub mod paint {
                 Err(RasterError::InvalidGlyph));
         }
 
+        #[test]
         fn rejects_zero_and_oversized_raster_surfaces() {
             assert_eq!(
                 rasterize_shapes(&[], 0, 10, Color::BLACK),
