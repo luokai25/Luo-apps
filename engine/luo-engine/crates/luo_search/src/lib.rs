@@ -300,7 +300,51 @@ pub enum StoreError {
 pub struct PersistentSearchIndex {
     path: PathBuf,
     wal_path: PathBuf,
+    // Held for the complete store lifetime. This prevents separate store
+    // instances/processes from interleaving WAL writes or compacting each
+    // other's snapshots. A stale lock after an unclean process death fails
+    // closed and requires operator verification before removal.
+    _writer_lock: Option<StoreWriterLock>,
     index: std::sync::Mutex<SearchIndex>,
+}
+
+struct StoreWriterLock {
+    path: PathBuf,
+    _file: File,
+}
+
+impl StoreWriterLock {
+    fn acquire(snapshot_path: &Path) -> Result<Option<Self>, PersistenceError> {
+        let mut lock_path = snapshot_path.as_os_str().to_os_string();
+        lock_path.push(".lock");
+        let lock_path = PathBuf::from(lock_path);
+        match OpenOptions::new().write(true).create_new(true).open(&lock_path) {
+            Ok(mut file) => {
+                let owner = format!("pid={}\\n", std::process::id());
+                if let Err(error) = file.write_all(owner.as_bytes()).and_then(|_| file.sync_all()) {
+                    let _ = fs::remove_file(&lock_path);
+                    return Err(io_error(error));
+                }
+                if let Err(error) = sync_parent_directory(&lock_path) {
+                    drop(file);
+                    let _ = fs::remove_file(&lock_path);
+                    return Err(error);
+                }
+                Ok(Some(Self { path: lock_path, _file: file }))
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                Err(PersistenceError::Io("search index already has a writer lock; verify no writer is active before removing a stale lock".into()))
+            }
+            Err(error) => Err(io_error(error)),
+        }
+    }
+}
+
+impl Drop for StoreWriterLock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
 }
 
 impl PersistentSearchIndex {
@@ -308,6 +352,7 @@ impl PersistentSearchIndex {
     /// treated as a torn write and truncated; a complete corrupt record fails closed.
     pub fn open(path: impl Into<PathBuf>) -> Result<Self, PersistenceError> {
         let path = path.into();
+        let writer_lock = StoreWriterLock::acquire(&path)?;
         let wal_path = wal_path(&path);
         let mut index = if path.exists() {
             SearchIndex::load_from(&path)?
@@ -315,7 +360,7 @@ impl PersistentSearchIndex {
             SearchIndex::new()
         };
         replay_wal(&wal_path, &mut index)?;
-        Ok(Self { path, wal_path, index: std::sync::Mutex::new(index) })
+        Ok(Self { path, wal_path, _writer_lock: writer_lock, index: std::sync::Mutex::new(index) })
     }
 
     /// Append and sync one transaction before publishing it in memory.
@@ -773,6 +818,29 @@ mod tests {
         ));
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(&wal);
+    }
+
+    #[test]
+    fn persistent_store_rejects_a_second_writer_until_first_is_dropped() {
+        let path = std::env::temp_dir().join(format!("luo-search-{}-writer-lock.idx", std::process::id()));
+        let lock = PathBuf::from(format!("{}.lock", path.display()));
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(wal_path(&path));
+        let _ = std::fs::remove_file(&lock);
+
+        let first = PersistentSearchIndex::open(&path).unwrap();
+        assert!(matches!(
+            PersistentSearchIndex::open(&path),
+            Err(PersistenceError::Io(message)) if message.contains("writer lock")
+        ));
+        drop(first);
+
+        let second = PersistentSearchIndex::open(&path).unwrap();
+        second.upsert(doc("locked", "Single writer", "serialized durable index")).unwrap();
+        drop(second);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(wal_path(&path));
+        let _ = std::fs::remove_file(&lock);
     }
 
     #[test]
