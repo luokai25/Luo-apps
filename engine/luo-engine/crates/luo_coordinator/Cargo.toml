@@ -10,6 +10,7 @@ luo_fetch = { path = "../luo_fetch" }
 luo_pipeline = { path = "../luo_pipeline" }
 luo_search = { path = "../luo_search" }
 tokio = { version = "1", features = ["time"] }
+sha2 = "0.10"
 
 [lints]
 workspace = true
