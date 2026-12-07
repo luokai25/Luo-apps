@@ -309,8 +309,7 @@ pub struct PersistentSearchIndex {
 }
 
 struct StoreWriterLock {
-    path: PathBuf,
-    file: Option<File>,
+    _file: File,
 }
 
 impl StoreWriterLock {
@@ -318,35 +317,35 @@ impl StoreWriterLock {
         let mut lock_path = snapshot_path.as_os_str().to_os_string();
         lock_path.push(".lock");
         let lock_path = PathBuf::from(lock_path);
-        match OpenOptions::new().write(true).create_new(true).open(&lock_path) {
-            Ok(mut file) => {
-                let owner = format!("pid={}\n", std::process::id());
-                if let Err(error) = file.write_all(owner.as_bytes()).and_then(|_| file.sync_all()) {
-                    let _ = fs::remove_file(&lock_path);
-                    return Err(io_error(error));
-                }
-                if let Err(error) = sync_parent_directory(&lock_path) {
-                    drop(file);
-                    let _ = fs::remove_file(&lock_path);
-                    return Err(error);
-                }
-                Ok(Self { path: lock_path, file: Some(file) })
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(io_error(error)),
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                Err(PersistenceError::Io("search index already has a writer lock; verify no writer is active before removing a stale lock".into()))
-            }
-            Err(error) => Err(io_error(error)),
-        }
-    }
-}
+        let mut file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&lock_path)
+            .map_err(io_error)?;
 
-impl Drop for StoreWriterLock {
-    fn drop(&mut self) {
-        // Close before unlinking so cleanup also works on platforms that do
-        // not permit removing an open file.
-        self.file.take();
-        let _ = fs::remove_file(&self.path);
+        file.try_lock_exclusive().map_err(|error| {
+            if error.kind() == std::io::ErrorKind::WouldBlock {
+                PersistenceError::Io(
+                    "search index already has an active writer".into(),
+                )
+            } else {
+                io_error(error)
+            }
+        })?;
+
+        // The OS releases this advisory lock automatically when the process
+        // exits or crashes. Keep the lock file itself in place: unlinking a
+        // locked file can let another process lock a different inode.
+        file.set_len(0).map_err(io_error)?;
+        file.seek(SeekFrom::Start(0)).map_err(io_error)?;
+        let owner = format!("pid={}\\n", std::process::id());
+        file.write_all(owner.as_bytes()).map_err(io_error)?;
+        file.sync_all().map_err(io_error)?;
+        sync_parent_directory(&lock_path)?;
+
+        Ok(Self { _file: file })
     }
 }
 
