@@ -1766,12 +1766,14 @@ mod tests {
             let input = String::from_utf8_lossy(&bytes).into_owned();
 
             if let Ok(tokens) = tokenize(&input) {
-                for token in tokens {
+                for token in &tokens {
                     assert!(token.start <= token.end);
                     assert!(token.end <= input.len());
                     assert!(input.is_char_boundary(token.start));
                     assert!(input.is_char_boundary(token.end));
                 }
+                let empty_style = ComputedStyle { properties: BTreeMap::new() };
+                let _ = resolve_custom_properties(&empty_style, &tokens);
             }
 
             // Malformed input is allowed to return a bounded error, but must
@@ -1883,6 +1885,21 @@ mod tests {
         assert_eq!(
             resolve_custom_properties(&style, &tokenize("var(--missing)").unwrap()),
             Err(VariableResolutionError::MissingCustomProperty("--missing".into()))
+        );
+    }
+
+    #[test]
+    fn bounds_custom_property_expanded_token_count() {
+        let mut properties = BTreeMap::new();
+        properties.insert("--v0".into(), tokenize("x").unwrap());
+        for index in 1..=17 {
+            let previous = format!("var(--v{}) var(--v{})", index - 1, index - 1);
+            properties.insert(format!("--v{index}"), tokenize(&previous).unwrap());
+        }
+        let style = ComputedStyle { properties };
+        assert_eq!(
+            resolve_custom_properties(&style, &tokenize("var(--v17)").unwrap()),
+            Err(VariableResolutionError::ExpansionTokenLimitExceeded)
         );
     }
 
