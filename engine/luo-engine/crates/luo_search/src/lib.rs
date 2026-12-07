@@ -176,7 +176,7 @@ impl SearchIndex {
 
     /// Load a snapshot only after validating its size, format, checksum and every document.
     pub fn load_from(path: impl AsRef<Path>) -> Result<Self, PersistenceError> {
-        let mut file = File::open(path).map_err(io_error)?;
+        let file = File::open(path).map_err(io_error)?;
         let metadata = file.metadata().map_err(io_error)?;
         if metadata.len() > MAX_SNAPSHOT_BYTES as u64 + 28 {
             return Err(PersistenceError::SnapshotTooLarge);
