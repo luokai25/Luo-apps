@@ -56,6 +56,10 @@ class BrowserActivity : ComponentActivity() {
 @Composable
 private fun LuoBrowserHome() {
     val navigationController = remember { NavigationController() }
+    val storageLifecycle = remember { BrowserTabStorageLifecycle().also { it.openTab(1) } }
+    DisposableEffect(storageLifecycle) {
+        onDispose { storageLifecycle.closeAll() }
+    }
     val tabs = remember { mutableStateListOf(BrowserTab(1)) }
     var activeTabId by remember { mutableIntStateOf(1) }
     var nextTabId by remember { mutableIntStateOf(2) }
@@ -76,7 +80,12 @@ private fun LuoBrowserHome() {
             message = "Luo Browser currently supports up to $MAX_TABS open tabs."
             return
         }
-        val id = nextTabId++
+        val id = nextTabId
+        if (!storageLifecycle.openTab(id)) {
+            message = "Could not initialize the new tab security context."
+            return
+        }
+        nextTabId++
         tabs.add(BrowserTab(id))
         activeTabId = id
     }
@@ -245,9 +254,11 @@ private fun LuoBrowserHome() {
                                         modifier = Modifier.clip(CircleShape).clickable {
                                             if (tabs.size > 1) {
                                                 val oldIndex = tabs.indexOfFirst { it.id == tab.id }
+                                                storageLifecycle.closeTab(tab.id)
                                                 tabs.removeAll { it.id == tab.id }
                                                 if (activeTabId == tab.id) activeTabId = tabs[(oldIndex - 1).coerceAtLeast(0)].id
                                             } else {
+                                                storageLifecycle.beginNavigation(tab.id)
                                                 tabs[0] = BrowserTab(tab.id)
                                             }
                                         }.padding(6.dp))
