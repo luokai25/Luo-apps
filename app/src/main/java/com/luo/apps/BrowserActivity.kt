@@ -33,7 +33,6 @@ import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Tab
@@ -376,7 +375,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                                 Text("${tabs.size} open", color = BrowserMuted, fontSize = 11.sp)
                             }
                             Text("+ New", color = BrowserAccent, fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clickable(::createTab).padding(8.dp))
+                                modifier = Modifier.clickable { createTab() }.padding(8.dp))
                         }
                         LazyColumn(
                             modifier = Modifier.heightIn(max = 420.dp),
