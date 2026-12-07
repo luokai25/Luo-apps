@@ -21,7 +21,8 @@ The validator currently:
 - evaluates robots patterns with a linear-time wildcard matcher and bounded input sizes;
 - fails closed (disallows crawling) when the robots document exceeds the parser limit or the crawler product token is missing;
 - provides bounded page/byte/redirect budgets and a deterministic per-host scheduler for crawl-delay and global/per-host concurrency.
-- caps scheduler host-state entries and rejects malformed or oversized host keys to prevent unbounded memory growth from attacker-controlled hostnames.
+- caps scheduler host-state entries and rejects malformed or oversized host keys to prevent unbounded memory growth from attacker-controlled hostnames;
+- caps crawl-budget host counters at 4,096 distinct hosts and rejects malformed host keys, preventing attacker-controlled host diversity from growing budget memory without bound.
 
 ## Important limitation: this is not the complete SSRF defense
 
