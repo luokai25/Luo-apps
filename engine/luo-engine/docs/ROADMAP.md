@@ -22,6 +22,7 @@
 - [x] Initial bounded selector parser and DOM matching for type/universal, ID, class, attribute existence/equality, selector lists, and descendant/child/sibling combinators (pseudo-classes, pseudo-elements, namespaces, attribute flags, and browser-complete selector semantics remain pending).
 - [x] Initial author cascade with selector specificity, source order, `!important`, inline-style priority, and case-sensitive custom properties (origins/layers/animations remain pending).
 - [x] First computed-style stage: inherited-property propagation, a bounded initial-value registry, CSS-wide `inherit`/`initial`/`unset`, and custom-property inheritance; `revert`, `var()`, property validation, and property-specific computed values remain pending.
+- [x] Initial length conversion for `px`, `em`, `rem`, `vw`, and `vh`, with finite-number checks and percentages kept unresolved until a property-specific percentage basis is available.
 - [ ] Block and inline layout, Flexbox, Grid.
 - [ ] Font shaping and text measurement.
 - [ ] Layout and paint regression tests.

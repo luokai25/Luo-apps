@@ -1035,6 +1035,56 @@ pub fn compute_style(cascaded: &CascadedStyle, parent: Option<&ComputedStyle>) -
 }
 
 
+/// Inputs needed for early CSS absolute-length conversion.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LengthContext {
+    pub font_size_px: f64,
+    pub root_font_size_px: f64,
+    pub viewport_width_px: f64,
+    pub viewport_height_px: f64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum LengthResolution {
+    Pixels(f64),
+    Percentage(f64),
+    UnsupportedUnit(String),
+    NotLength,
+    InvalidNumber,
+}
+
+/// Converts a single CSS numeric token. Percentages remain percentages because
+/// their basis depends on the property and containing block.
+pub fn resolve_length(tokens: &[Token], context: LengthContext) -> LengthResolution {
+    let meaningful: Vec<&Token> = tokens.iter().filter(|t| !is_whitespace(&t.kind)).collect();
+    if meaningful.len() != 1 { return LengthResolution::NotLength; }
+    let (number, unit) = match &meaningful[0].kind {
+        TokenKind::Number(value) if value.parse::<f64>().ok() == Some(0.0) => (value, ""),
+        TokenKind::Dimension { number, unit } => (number, unit.as_str()),
+        TokenKind::Percentage(value) => {
+            return match value.parse::<f64>() {
+                Ok(n) if n.is_finite() => LengthResolution::Percentage(n),
+                _ => LengthResolution::InvalidNumber,
+            };
+        }
+        _ => return LengthResolution::NotLength,
+    };
+    let Ok(value) = number.parse::<f64>() else { return LengthResolution::InvalidNumber; };
+    if !value.is_finite() { return LengthResolution::InvalidNumber; }
+    let factor = match unit.to_ascii_lowercase().as_str() {
+        "" | "px" => 1.0,
+        "em" => context.font_size_px,
+        "rem" => context.root_font_size_px,
+        "vw" => context.viewport_width_px / 100.0,
+        "vh" => context.viewport_height_px / 100.0,
+        _ => return LengthResolution::UnsupportedUnit(unit.to_string()),
+    };
+    if !factor.is_finite() || factor < 0.0 { return LengthResolution::InvalidNumber; }
+    let pixels = value * factor;
+    if pixels.is_finite() { LengthResolution::Pixels(pixels) } else { LengthResolution::InvalidNumber }
+}
+
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StyleSheetError {
     Tokenize(TokenizeError),
@@ -1654,6 +1704,26 @@ mod tests {
         let computed = compute_style(&cascade, None);
         assert_eq!(computed.get("font-weight"), Some(tokenize("normal").unwrap().as_slice()));
         assert_eq!(computed.get("color"), Some(tokenize("revert").unwrap().as_slice()));
+    }
+
+
+    #[test]
+    fn resolves_supported_css_length_units_and_keeps_percentages_relative() {
+        let context = LengthContext { font_size_px: 16.0, root_font_size_px: 20.0, viewport_width_px: 1200.0, viewport_height_px: 800.0 };
+        assert_eq!(resolve_length(&tokenize("12px").unwrap(), context), LengthResolution::Pixels(12.0));
+        assert_eq!(resolve_length(&tokenize("2em").unwrap(), context), LengthResolution::Pixels(32.0));
+        assert_eq!(resolve_length(&tokenize("1.5rem").unwrap(), context), LengthResolution::Pixels(30.0));
+        assert_eq!(resolve_length(&tokenize("10vw").unwrap(), context), LengthResolution::Pixels(120.0));
+        assert_eq!(resolve_length(&tokenize("25vh").unwrap(), context), LengthResolution::Pixels(200.0));
+        assert_eq!(resolve_length(&tokenize("50%").unwrap(), context), LengthResolution::Percentage(50.0));
+        assert_eq!(resolve_length(&tokenize("0").unwrap(), context), LengthResolution::Pixels(0.0));
+    }
+
+    #[test]
+    fn rejects_non_finite_length_values_and_marks_unknown_units() {
+        let context = LengthContext { font_size_px: 16.0, root_font_size_px: 16.0, viewport_width_px: 100.0, viewport_height_px: 100.0 };
+        assert_eq!(resolve_length(&tokenize("1e999px").unwrap(), context), LengthResolution::InvalidNumber);
+        assert_eq!(resolve_length(&tokenize("2qu").unwrap(), context), LengthResolution::UnsupportedUnit("qu".into()));
     }
 
 }
