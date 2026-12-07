@@ -501,7 +501,7 @@ pub fn inspect_fetch_response(
 
     for (name, value) in headers {
         if !is_valid_header_name(name)
-            || value.chars().any(|ch| ch.is_control() && ch != '\\t')
+            || value.chars().any(|ch| ch.is_control() && ch != '\t')
         {
             return Err(FetchResponseError::InvalidHeader);
         }
