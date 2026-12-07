@@ -35,3 +35,5 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Tests
         run: cargo test --workspace
+      - name: Build Luo crawler and search binaries (release)
+        run: cargo build --release -p luo_coordinator --bins
