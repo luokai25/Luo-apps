@@ -318,12 +318,41 @@ impl LayoutPass {
         }
 
         let content_height_auto = (cursor_y - (y + margin.top + border.top + padding.top)).max(0.0);
-        let specified_height = length_property(&node.style, "height", containing_height.unwrap_or(0.0), self.context(font_size));
+        let specified_height = length_property_with_basis(
+            &node.style,
+            "height",
+            containing_height,
+            self.context(font_size),
+        )
+        .map(|height| if box_sizing_border {
+            (height - padding.top - padding.bottom - border.top - border.bottom).max(0.0)
+        } else {
+            height
+        });
         let mut content_height = specified_height.unwrap_or(content_height_auto);
-        if let Some(minimum) = length_property(&node.style, "min-height", containing_height.unwrap_or(0.0), self.context(font_size)) {
-            content_height = content_height.max(if box_sizing_border { (minimum - padding.top - padding.bottom - border.top - border.bottom).max(0.0) } else { minimum });
+        if let Some(minimum) = length_property_with_basis(
+            &node.style,
+            "min-height",
+            containing_height,
+            self.context(font_size),
+        ) {
+            content_height = content_height.max(if box_sizing_border {
+                (minimum - padding.top - padding.bottom - border.top - border.bottom).max(0.0)
+            } else {
+                minimum
+            });
         }
-        if let Some(maximum) = length_property(&node.style, "max-height", containing_height.unwrap_or(0.0), self.context(font_size)) {
+        if let Some(maximum) = length_property_with_basis(
+            &node.style,
+            "max-height",
+            containing_height,
+            self.context(font_size),
+        ) {
+            let maximum = if box_sizing_border {
+                (maximum - padding.top - padding.bottom - border.top - border.bottom).max(0.0)
+            } else {
+                maximum
+            };
             content_height = content_height.min(maximum.max(0.0));
         }
         if !content_height.is_finite() { return Err(LayoutError::InvalidGeometry); }
@@ -413,12 +442,31 @@ fn ident_value(style: &ComputedStyle, property: &str) -> Option<String> {
     }
 }
 
-fn length_property(style: &ComputedStyle, property: &str, percentage_basis: f64, context: LengthContext) -> Option<f64> {
+fn length_property(
+    style: &ComputedStyle,
+    property: &str,
+    percentage_basis: f64,
+    context: LengthContext,
+) -> Option<f64> {
+    length_property_with_basis(style, property, Some(percentage_basis), context)
+}
+
+fn length_property_with_basis(
+    style: &ComputedStyle,
+    property: &str,
+    percentage_basis: Option<f64>,
+    context: LengthContext,
+) -> Option<f64> {
     let tokens = style.get(property)?;
     match resolve_length(tokens, context) {
         LengthResolution::Pixels(value) => Some(value),
-        LengthResolution::Percentage(percent) if percentage_basis.is_finite() => Some(percentage_basis * percent / 100.0),
-        LengthResolution::Percentage(_) | LengthResolution::UnsupportedUnit(_) | LengthResolution::NotLength | LengthResolution::InvalidNumber => None,
+        LengthResolution::Percentage(percent) => {
+            let basis = percentage_basis.filter(|value| value.is_finite())?;
+            Some(basis * percent / 100.0)
+        }
+        LengthResolution::UnsupportedUnit(_)
+        | LengthResolution::NotLength
+        | LengthResolution::InvalidNumber => None,
     }
 }
 
@@ -585,6 +633,42 @@ mod tests {
         let result = layout(&root, LayoutViewport { width: 200.0, height: 100.0, root_font_size: 16.0 }).unwrap();
         assert_eq!(result.children.len(), 1);
         assert_eq!(result.children[0].rect.height, 10.0);
+    }
+
+    #[test]
+    fn resolves_percentage_width_against_containing_block() {
+        let root = element(
+            "body",
+            empty_style(),
+            vec![element("div", style_with("width: 50%; height: 10px"), vec![])],
+        );
+        let result = layout(&root, LayoutViewport { width: 320.0, height: 200.0, root_font_size: 16.0 }).unwrap();
+        assert_eq!(result.children[0].content_size.width, 160.0);
+    }
+
+    #[test]
+    fn border_box_sizing_includes_padding_and_border_inside_declared_size() {
+        let root = element(
+            "div",
+            style_with("box-sizing: border-box; width: 100px; height: 50px; padding: 10px; border-width: 1px"),
+            vec![],
+        );
+        let result = layout(&root, LayoutViewport { width: 300.0, height: 200.0, root_font_size: 16.0 }).unwrap();
+        assert_eq!(result.rect.width, 100.0);
+        assert_eq!(result.rect.height, 50.0);
+        assert_eq!(result.content_size.width, 78.0);
+        assert_eq!(result.content_size.height, 28.0);
+    }
+
+    #[test]
+    fn percentage_height_stays_auto_without_a_definite_containing_height() {
+        let root = element(
+            "body",
+            empty_style(),
+            vec![element("div", style_with("height: 50%"), vec![text("hello")])],
+        );
+        let result = layout(&root, LayoutViewport { width: 300.0, height: 200.0, root_font_size: 16.0 }).unwrap();
+        assert_eq!(result.children[0].content_size.height, 19.2);
     }
 
     #[test]
