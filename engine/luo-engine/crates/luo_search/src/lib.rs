@@ -67,13 +67,16 @@ impl SearchIndex {
     /// Insert or replace a document. Replacing an ID first removes its old postings.
     pub fn upsert(&mut self, document: SearchDocument) -> Result<(), IndexError> {
         validate_document(&document)?;
-        self.remove(&document.id);
 
         let title_terms = tokenize(&document.title);
         let body_terms = tokenize(&document.body);
         if title_terms.is_empty() && body_terms.is_empty() {
             return Err(IndexError::EmptyDocument);
         }
+
+        // Validate the complete replacement before removing the existing version.
+        // A rejected update must never make a previously indexed page disappear.
+        self.remove(&document.id);
 
         let body_length = body_terms.len();
         let mut frequencies: HashMap<String, TermFrequency> = HashMap::new();
@@ -212,6 +215,22 @@ mod tests {
         assert!(index.search("orchid", 10).unwrap().is_empty());
         assert_eq!(index.search("mountain", 10).unwrap()[0].id, "a");
         assert_eq!(index.len(), 1);
+    }
+
+    #[test]
+    fn rejected_empty_replacement_preserves_existing_document() {
+        let mut index = SearchIndex::new();
+        index.upsert(doc("stable", "Luo Search", "trusted indexed content")).unwrap();
+
+        let mut invalid = doc("stable", "   ", "!!!");
+        assert_eq!(index.upsert(invalid.clone()), Err(IndexError::EmptyDocument));
+        assert_eq!(index.len(), 1);
+        assert_eq!(index.search("trusted", 10).unwrap()[0].id, "stable");
+
+        invalid.body = "replacement content".into();
+        index.upsert(invalid).unwrap();
+        assert!(index.search("trusted", 10).unwrap().is_empty());
+        assert_eq!(index.search("replacement", 10).unwrap()[0].id, "stable");
     }
 
     #[test]
