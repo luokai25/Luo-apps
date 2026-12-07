@@ -971,6 +971,7 @@ mod tests {
         let path = root.join("nested").join("index.idx");
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::File::create(wal_path(&path)).unwrap();
         let store = PersistentSearchIndex::open(&path).unwrap();
         // Replace the initialized WAL file with a directory after open. This
         // makes the next append fail while the store retains its writer lock.
