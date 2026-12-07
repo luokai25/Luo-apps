@@ -217,6 +217,8 @@ mod tests {
         assert!(pin_seed_origin(&path, "https://example.org/another-page").is_ok());
         assert!(pin_seed_origin(&path, "https://example.net/").is_err());
         assert!(pin_seed_origin(&path, "http://example.org/").is_err());
+        std::fs::write(path.join("origin.lock"), vec![b'x'; 513]).unwrap();
+        assert!(pin_seed_origin(&path, "https://example.org/").is_err());
         std::fs::remove_dir_all(path).unwrap();
     }
 }
