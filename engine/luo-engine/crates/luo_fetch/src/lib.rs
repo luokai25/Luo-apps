@@ -10,7 +10,7 @@ use luo_crawler::{
     validate_resolved_addresses, validate_resolved_addresses_for_host,
     FetchResponseError, RedirectTracker, ResponseBodyBudget,
 };
-use reqwest::header::{ACCEPT, ACCEPT_ENCODING, USER_AGENT};
+use reqwest::header::{ACCEPT, ACCEPT_ENCODING};
 use reqwest::{Client, StatusCode};
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
@@ -220,11 +220,13 @@ mod tests {
 
     #[test]
     fn fetch_config_rejects_zero_or_excessive_limits() {
-        let mut config = FetchConfig::default();
-        config.max_body_bytes = 0;
-        assert_eq!(config.validate(), Err(FetchError::InvalidConfiguration));
-        config.max_body_bytes = MAX_CONFIGURED_BODY_BYTES + 1;
-        assert_eq!(config.validate(), Err(FetchError::InvalidConfiguration));
+        let zero_limit = FetchConfig { max_body_bytes: 0, ..FetchConfig::default() };
+        assert_eq!(zero_limit.validate(), Err(FetchError::InvalidConfiguration));
+        let excessive_limit = FetchConfig {
+            max_body_bytes: MAX_CONFIGURED_BODY_BYTES + 1,
+            ..FetchConfig::default()
+        };
+        assert_eq!(excessive_limit.validate(), Err(FetchError::InvalidConfiguration));
     }
 
     #[test]
