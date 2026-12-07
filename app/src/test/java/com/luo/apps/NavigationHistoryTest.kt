@@ -71,6 +71,23 @@ class NavigationHistoryTest {
         assertTrue(history.canGoBack)
     }
 
+    @Test fun separateTabsKeepIndependentHistory() {
+        val firstTab = NavigationHistory().navigate(entry("https://one.example"))
+        val secondTab = NavigationHistory().navigate(entry("https://other.example"))
+
+        assertEquals("https://one.example", firstTab.current?.url)
+        assertEquals("https://other.example", secondTab.current?.url)
+    }
+
+    @Test fun callerCannotMutateHistoryThroughOriginalList() {
+        val source = mutableListOf(entry("https://one.example"))
+        val history = NavigationHistory(entries = source, currentIndex = 0)
+        source += entry("https://two.example")
+
+        assertEquals(1, history.entries.size)
+        assertEquals("https://one.example", history.current?.url)
+    }
+
     @Test fun backAndForwardAtBoundariesAreNoOps() {
         val first = NavigationHistory().navigate(entry("https://one.example"))
         assertSame(first, first.back())

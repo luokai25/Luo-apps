@@ -12,17 +12,19 @@ internal data class NavigationEntry(
     val title: String = url
 )
 
-internal data class NavigationHistory(
-    val entries: List<NavigationEntry> = emptyList(),
+internal class NavigationHistory(
+    entries: List<NavigationEntry> = emptyList(),
     val currentIndex: Int = -1,
     val maxEntries: Int = DEFAULT_MAX_ENTRIES
 ) {
+    val entries: List<NavigationEntry> = entries.toList()
+
     init {
         require(maxEntries > 0) { "maxEntries must be positive." }
-        require(entries.size <= maxEntries) { "History exceeds its configured limit." }
+        require(this.entries.size <= maxEntries) { "History exceeds its configured limit." }
         require(
-            (entries.isEmpty() && currentIndex == -1) ||
-                (entries.isNotEmpty() && currentIndex in entries.indices)
+            (this.entries.isEmpty() && currentIndex == -1) ||
+                (this.entries.isNotEmpty() && currentIndex in this.entries.indices)
         ) { "Current index must point to an entry, or be -1 for empty history." }
     }
 
@@ -41,7 +43,7 @@ internal data class NavigationHistory(
         if (currentEntry?.url == entry.url) {
             if (currentEntry.title == entry.title) return this
             val updated = entries.toMutableList().also { it[currentIndex] = entry }
-            return copy(entries = updated)
+            return NavigationHistory(updated, currentIndex, maxEntries)
         }
 
         val retained = if (currentIndex < 0) {
@@ -51,14 +53,14 @@ internal data class NavigationHistory(
         }
         val appended = retained + entry
         val bounded = if (appended.size > maxEntries) appended.takeLast(maxEntries) else appended
-        return copy(entries = bounded, currentIndex = bounded.lastIndex)
+        return NavigationHistory(bounded, bounded.lastIndex, maxEntries)
     }
 
     fun back(): NavigationHistory =
-        if (canGoBack) copy(currentIndex = currentIndex - 1) else this
+        if (canGoBack) NavigationHistory(entries, currentIndex - 1, maxEntries) else this
 
     fun forward(): NavigationHistory =
-        if (canGoForward) copy(currentIndex = currentIndex + 1) else this
+        if (canGoForward) NavigationHistory(entries, currentIndex + 1, maxEntries) else this
 
     companion object {
         const val DEFAULT_MAX_ENTRIES = 100
