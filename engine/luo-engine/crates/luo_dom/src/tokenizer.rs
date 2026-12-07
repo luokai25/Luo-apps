@@ -143,7 +143,7 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, TokenizeError> {
         }
 
         let next = rest.iter().position(|byte| *byte == b'<').unwrap_or(rest.len());
-        push_token(&mut tokens, Token::Text(input[cursor..cursor + next].to_string()))?;
+        push_token(&mut tokens, Token::Text(decode_character_references(&input[cursor..cursor + next])))?;
         cursor += next;
     }
 
@@ -276,7 +276,7 @@ fn parse_start_tag(raw: &str) -> Result<ParsedStartTag, TokenizeError> {
                 if cursor >= bytes.len() {
                     return Err(TokenizeError::UnterminatedTag);
                 }
-                let value = raw[value_start..cursor].to_string();
+                let value = decode_character_references(&raw[value_start..cursor]);
                 cursor += 1;
                 value
             } else {
@@ -284,7 +284,7 @@ fn parse_start_tag(raw: &str) -> Result<ParsedStartTag, TokenizeError> {
                 while cursor < bytes.len() && !bytes[cursor].is_ascii_whitespace() {
                     cursor += 1;
                 }
-                raw[value_start..cursor].to_string()
+                decode_character_references(&raw[value_start..cursor])
             }
         } else {
             String::new()
@@ -301,6 +301,57 @@ fn parse_start_tag(raw: &str) -> Result<ParsedStartTag, TokenizeError> {
         attributes,
         self_closing,
     })
+}
+
+/// Decode a deliberately small, explicit set of HTML character references.
+/// Unknown or unterminated references are preserved verbatim. This is not a
+/// complete HTML named-character-reference table.
+fn decode_character_references(input: &str) -> String {
+    let mut output = String::with_capacity(input.len());
+    let mut cursor = 0;
+    while let Some(relative_ampersand) = input[cursor..].find('&') {
+        let ampersand = cursor + relative_ampersand;
+        output.push_str(&input[cursor..ampersand]);
+        let Some(relative_semicolon) = input[ampersand..].find(';') else {
+            output.push_str(&input[ampersand..]);
+            return output;
+        };
+        let semicolon = ampersand + relative_semicolon;
+        if semicolon - ampersand > 32 {
+            output.push('&');
+            cursor = ampersand + 1;
+            continue;
+        }
+        let reference = &input[ampersand + 1..semicolon];
+        let decoded = match reference {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            "nbsp" => Some('\u{00a0}'),
+            "copy" => Some('\u{00a9}'),
+            "reg" => Some('\u{00ae}'),
+            "hellip" => Some('\u{2026}'),
+            "mdash" => Some('\u{2014}'),
+            "ndash" => Some('\u{2013}'),
+            value if value.starts_with("#x") || value.starts_with("#X") => {
+                u32::from_str_radix(&value[2..], 16).ok().and_then(char::from_u32)
+            }
+            value if value.starts_with('#') => {
+                value[1..].parse::<u32>().ok().and_then(char::from_u32)
+            }
+            _ => None,
+        };
+        if let Some(character) = decoded.filter(|character| *character != '\0') {
+            output.push(character);
+        } else {
+            output.push_str(&input[ampersand..=semicolon]);
+        }
+        cursor = semicolon + 1;
+    }
+    output.push_str(&input[cursor..]);
+    output
 }
 
 fn skip_spaces(bytes: &[u8], cursor: &mut usize) {
@@ -436,6 +487,49 @@ mod tests {
             vec![
                 Token::Doctype("DOCTYPE html".into()),
                 Token::Comment(" note ".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn decodes_common_named_and_numeric_character_references() {
+        assert_eq!(
+            tokenize("A&amp;B &lt;tag&gt; &#65; &#x1F680; &nbsp;").unwrap(),
+            vec![Token::Text("A&B <tag> A 🚀 \u{00a0}".into())]
+        );
+    }
+
+    #[test]
+    fn decodes_character_references_in_attributes_before_policy_validation() {
+        assert_eq!(
+            tokenize("<a href=\"https://example.com/?a=1&amp;b=2\">x</a>").unwrap()[0],
+            Token::StartTag {
+                name: "a".into(),
+                attributes: vec![("href".into(), "https://example.com/?a=1&b=2".into())],
+                self_closing: false,
+            }
+        );
+    }
+
+    #[test]
+    fn preserves_unknown_and_unterminated_character_references() {
+        assert_eq!(
+            tokenize("x &unknown; y &unfinished").unwrap(),
+            vec![Token::Text("x &unknown; y &unfinished".into())]
+        );
+    }
+
+    #[test]
+    fn leaves_script_and_style_raw_text_character_references_unchanged() {
+        assert_eq!(
+            tokenize("<script>&amp;</script><style>&lt;</style>").unwrap(),
+            vec![
+                Token::StartTag { name: "script".into(), attributes: vec![], self_closing: false },
+                Token::Text("&amp;".into()),
+                Token::EndTag { name: "script".into() },
+                Token::StartTag { name: "style".into(), attributes: vec![], self_closing: false },
+                Token::Text("&lt;".into()),
+                Token::EndTag { name: "style".into() },
             ]
         );
     }
