@@ -17,6 +17,8 @@ const MAX_OUTBOUND_LINKS: usize = 1_000;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IngestionError {
     HtmlTooLarge,
+    InvalidDocumentId,
+    HttpsRequired,
     InvalidFinalUrl(UrlSafetyError),
     Parse(ParseError),
     Store(StoreError),
@@ -43,8 +45,18 @@ pub fn prepare_html_page(
     if html.len() > MAX_HTML_BYTES {
         return Err(IngestionError::HtmlTooLarge);
     }
+    let document_id = document_id.into();
+    if document_id.is_empty()
+        || document_id.chars().count() > 128
+        || document_id.chars().any(char::is_control)
+    {
+        return Err(IngestionError::InvalidDocumentId);
+    }
     let final_target =
         validate_crawl_url(final_response_url).map_err(IngestionError::InvalidFinalUrl)?;
+    if !final_target.is_https() {
+        return Err(IngestionError::HttpsRequired);
+    }
     let root = parse_fragment(html).map_err(IngestionError::Parse)?;
     let metadata = root.document_metadata();
 
@@ -91,7 +103,7 @@ pub fn prepare_html_page(
 
     Ok(PreparedPage {
         document: SearchDocument {
-            id: document_id.into(),
+            id: document_id,
             url: index_url,
             title,
             snippet,
@@ -200,6 +212,22 @@ mod tests {
         ).unwrap();
         assert!(!prepared.used_canonical_url);
         assert_eq!(prepared.document.url, "https://example.org/page");
+    }
+
+    #[test]
+    fn rejects_http_final_responses_and_invalid_document_ids() {
+        assert_eq!(
+            prepare_html_page("page", "http://example.org/page", "<body>text</body>"),
+            Err(IngestionError::HttpsRequired)
+        );
+        assert_eq!(
+            prepare_html_page("", "https://example.org/page", "<body>text</body>"),
+            Err(IngestionError::InvalidDocumentId)
+        );
+        assert_eq!(
+            prepare_html_page("x".repeat(129), "https://example.org/page", "<body>text</body>"),
+            Err(IngestionError::InvalidDocumentId)
+        );
     }
 
     #[test]
