@@ -7,6 +7,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, File};
+use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::str;
@@ -243,6 +244,9 @@ pub enum CrawlDecision {
     },
     Deferred {
         retry_at_ms: u64,
+    },
+    SkippedRobots {
+        url: String,
     },
 }
 
@@ -552,6 +556,23 @@ impl CrawlQueue {
     }
 }
 
+fn stable_document_id(url: &str) -> String {
+    let digest = Sha256::digest(url.as_bytes());
+    let mut id = String::with_capacity(68);
+    id.push_str("luo-");
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    for byte in digest {
+        id.push(HEX[(byte >> 4) as usize] as char);
+        id.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    id
+}
+
+fn retry_delay_ms(attempts: u16) -> u64 {
+    1_000u64.saturating_mul(2u64.saturating_pow(u32::from(attempts.min(12))))
+        .min(3_600_000)
+}
+
 fn queue_checksum(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf29ce484222325u64, |hash, byte|
         (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3))
@@ -642,6 +663,44 @@ impl<'a> CrawlCoordinator<'a> {
         let result = self.fetch_and_index(tracker, robots, origin_host, document_id.into()).await;
         drop(reservation);
         result
+    }
+
+    /// Process one durable frontier item. A successful index commit is
+    /// followed by queue acknowledgement; if the process stops between those
+    /// operations, restart replays the URL with the same SHA-256 document ID,
+    /// making the index upsert idempotent.
+    pub async fn crawl_next(
+        &mut self,
+        now_ms: u64,
+        crawler_product_token: &str,
+    ) -> Result<Option<CrawlDecision>, CoordinatorError> {
+        let Some(lease) = self.queue.claim_next(now_ms)? else { return Ok(None) };
+        let url = lease.url.clone();
+        let robots = retrieve_robots_policy(&url, &self.fetch_config, crawler_product_token).await?;
+        let document_id = stable_document_id(&url);
+        match self.crawl_one(&url, &robots, now_ms, document_id).await {
+            Ok(decision @ CrawlDecision::Indexed { .. }) => {
+                self.queue.acknowledge(&url)?;
+                Ok(Some(decision))
+            }
+            Ok(decision @ CrawlDecision::Deferred { retry_at_ms }) => {
+                self.queue.retry(&url, retry_at_ms)?;
+                Ok(Some(decision))
+            }
+            Ok(decision @ CrawlDecision::SkippedRobots { .. }) => {
+                self.queue.acknowledge(&url)?;
+                Ok(Some(decision))
+            }
+            Err(CoordinatorError::RobotsDenied) => {
+                self.queue.acknowledge(&url)?;
+                Ok(Some(CrawlDecision::SkippedRobots { url }))
+            }
+            Err(error) => {
+                let delay_ms = retry_delay_ms(lease.attempts);
+                self.queue.retry(&url, now_ms.saturating_add(delay_ms))?;
+                Err(error)
+            }
+        }
     }
 
     async fn fetch_and_index(
