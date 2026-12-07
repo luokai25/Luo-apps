@@ -795,7 +795,7 @@ mod tests {
         let mut commands = Vec::new();
         append_contour_commands(&points, &mut commands).unwrap();
         assert_eq!(commands[0], PathCommand::MoveTo { x: 0, y: 0 });
-        assert!(commands.iter().any(|command| *command == PathCommand::QuadraticTo {
+        assert!(commands.contains(&PathCommand::QuadraticTo {
             control_x: 10, control_y: 20, x: 20, y: 0
         }));
         assert_eq!(commands.last(), Some(&PathCommand::Close));
