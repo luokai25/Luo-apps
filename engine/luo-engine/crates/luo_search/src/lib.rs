@@ -71,7 +71,7 @@ struct IndexedDocument {
     body_length: usize,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct SearchIndex {
     documents: HashMap<String, IndexedDocument>,
     postings: BTreeMap<String, HashMap<String, TermFrequency>>,
@@ -270,6 +270,70 @@ impl SearchIndex {
     }
 }
 
+
+/// Errors returned by the disk-backed index owner.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StoreError {
+    Persistence(PersistenceError),
+    Index(IndexError),
+    LockPoisoned,
+}
+
+/// Owns one index snapshot and commits mutations to disk before publishing them
+/// to readers. Keep the snapshot in a private application-owned directory.
+pub struct PersistentSearchIndex {
+    path: PathBuf,
+    index: std::sync::Mutex<SearchIndex>,
+}
+
+impl PersistentSearchIndex {
+    /// Open an existing snapshot, or start with an empty index when it is absent.
+    pub fn open(path: impl Into<PathBuf>) -> Result<Self, PersistenceError> {
+        let path = path.into();
+        let index = if path.exists() {
+            SearchIndex::load_from(&path)?
+        } else {
+            SearchIndex::new()
+        };
+        Ok(Self { path, index: std::sync::Mutex::new(index) })
+    }
+
+    /// Commit a validated replacement to disk before making it visible in memory.
+    pub fn upsert(&self, document: SearchDocument) -> Result<(), StoreError> {
+        let mut current = self.index.lock().map_err(|_| StoreError::LockPoisoned)?;
+        let mut candidate = current.clone();
+        candidate.upsert(document).map_err(StoreError::Index)?;
+        candidate.save_to(&self.path).map_err(StoreError::Persistence)?;
+        *current = candidate;
+        Ok(())
+    }
+
+    /// Commit a deletion to disk before publishing the deletion to readers.
+    pub fn remove(&self, id: &str) -> Result<bool, StoreError> {
+        let mut current = self.index.lock().map_err(|_| StoreError::LockPoisoned)?;
+        let mut candidate = current.clone();
+        if !candidate.remove(id) {
+            return Ok(false);
+        }
+        candidate.save_to(&self.path).map_err(StoreError::Persistence)?;
+        *current = candidate;
+        Ok(true)
+    }
+
+    pub fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>, StoreError> {
+        let current = self.index.lock().map_err(|_| StoreError::LockPoisoned)?;
+        current.search(query, limit).map_err(StoreError::Index)
+    }
+
+    pub fn len(&self) -> Result<usize, StoreError> {
+        self.index.lock().map(|index| index.len()).map_err(|_| StoreError::LockPoisoned)
+    }
+
+    pub fn is_empty(&self) -> Result<bool, StoreError> {
+        self.index.lock().map(|index| index.is_empty()).map_err(|_| StoreError::LockPoisoned)
+    }
+}
+
 fn io_error(error: std::io::Error) -> PersistenceError {
     PersistenceError::Io(error.to_string())
 }
@@ -375,6 +439,40 @@ mod tests {
             snippet: format!("Snippet for {title}"),
             body: body.into(),
         }
+    }
+
+
+    #[test]
+    fn persistent_store_commits_updates_and_deletions_across_reopen() {
+        let path = std::env::temp_dir().join(format!("luo-search-{}-store.idx", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        {
+            let store = PersistentSearchIndex::open(&path).unwrap();
+            store.upsert(doc("one", "Luo Browser", "independent rendering engine")).unwrap();
+            store.upsert(doc("two", "Luo Notes", "private documents")).unwrap();
+            assert_eq!(store.len().unwrap(), 2);
+            assert!(store.remove("two").unwrap());
+        }
+        let reopened = PersistentSearchIndex::open(&path).unwrap();
+        assert_eq!(reopened.len().unwrap(), 1);
+        assert_eq!(reopened.search("rendering", 5).unwrap()[0].id, "one");
+        assert!(reopened.search("private", 5).unwrap().is_empty());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn failed_disk_commit_does_not_publish_mutation_in_memory() {
+        let root = std::env::temp_dir().join(format!("luo-search-{}-missing", std::process::id()));
+        let path = root.join("nested").join("index.idx");
+        let _ = std::fs::remove_dir_all(&root);
+        let store = PersistentSearchIndex::open(&path).unwrap();
+
+        assert!(matches!(
+            store.upsert(doc("one", "Luo Search", "must remain uncommitted")),
+            Err(StoreError::Persistence(PersistenceError::Io(_)))
+        ));
+        assert_eq!(store.len().unwrap(), 0);
+        assert!(store.search("uncommitted", 5).unwrap().is_empty());
     }
 
     #[test]
