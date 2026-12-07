@@ -19,6 +19,7 @@ The validator currently:
 - bounds URL and hostname lengths.
 - parses robots.txt user-agent groups, Allow/Disallow rules, wildcard and end-anchor patterns, crawl-delay, and bounded sitemap directives;
 - evaluates robots patterns with a linear-time wildcard matcher and bounded input sizes;
+- fails closed (disallows crawling) when the robots document exceeds the parser limit or the crawler product token is missing;
 - provides bounded page/byte/redirect budgets and a deterministic per-host scheduler for crawl-delay and global/per-host concurrency.
 
 ## Important limitation: this is not the complete SSRF defense
