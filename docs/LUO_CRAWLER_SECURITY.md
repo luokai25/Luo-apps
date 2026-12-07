@@ -15,7 +15,8 @@ The validator currently:
 - strips fragments because fragments are not sent in HTTP requests;
 - bounds URL and hostname lengths.
 - parses robots.txt user-agent groups, Allow/Disallow rules, wildcard and end-anchor patterns, crawl-delay, and bounded sitemap directives;
-- evaluates robots patterns with a linear-time wildcard matcher and bounded input sizes.
+- evaluates robots patterns with a linear-time wildcard matcher and bounded input sizes;
+- provides bounded page/byte/redirect budgets and a deterministic per-host scheduler for crawl-delay and global/per-host concurrency.
 
 ## Important limitation: this is not the complete SSRF defense
 
@@ -40,7 +41,7 @@ The fetcher must not have access to cloud metadata services, loopback services, 
 - HTTP client / fetcher
 - redirect handling
 - sitemap document parsing and recursive sitemap discovery
-- crawl scheduling, per-host concurrency, and enforcement of parsed crawl-delay values
+- production queue integration and durable scheduler state
 - HTML extraction and document-type sandboxing
 
 No network requests are made by the current crate. Luo Search must not claim public-web crawling or search results are live until those components are implemented, deployed, and tested.
