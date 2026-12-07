@@ -1158,7 +1158,7 @@ mod tests {
         let index = PersistentSearchIndex::open(&index_path).unwrap();
         let mut queue = CrawlQueue::open(&queue_path).unwrap();
         queue.try_enqueue(seed_url.clone(), 0).unwrap();
-        let mut scheduler = HostScheduler::new(SchedulerConfig {
+        let mut scheduler = HostScheduler::new(luo_crawler::SchedulerConfig {
             max_global_in_flight: 1,
             max_per_host_in_flight: 1,
             default_delay_ms: 1_000,
