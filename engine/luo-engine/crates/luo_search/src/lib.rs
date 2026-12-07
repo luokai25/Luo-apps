@@ -273,7 +273,8 @@ fn io_error(error: std::io::Error) -> PersistenceError {
 
 fn temporary_path(path: &Path) -> PathBuf {
     let mut name = path.as_os_str().to_os_string();
-    let sequence = TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);\n    name.push(format!(".tmp-{}-{sequence}", std::process::id()));
+    let sequence = TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
+    name.push(format!(".tmp-{}-{sequence}", std::process::id()));
     PathBuf::from(name)
 }
 
