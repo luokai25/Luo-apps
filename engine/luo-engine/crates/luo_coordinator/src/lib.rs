@@ -14,7 +14,7 @@ use luo_crawler::{
 };
 use luo_fetch::{fetch_once, FetchConfig, FetchError, FetchOutcome};
 use luo_pipeline::{ingest_html_page, IngestionError, PreparedPage};
-use luo_search::{PersistentSearchIndex, StoreError};
+use luo_search::PersistentSearchIndex;
 
 const MAX_QUEUE_ITEMS: usize = 10_000;
 const MAX_REDIRECTS: u8 = 5;
@@ -29,7 +29,6 @@ pub enum CoordinatorError {
     Fetch(FetchError),
     InvalidUtf8,
     Ingestion(IngestionError),
-    Store(StoreError),
 }
 
 impl From<SchedulerError> for CoordinatorError {
@@ -43,9 +42,6 @@ impl From<FetchError> for CoordinatorError {
 }
 impl From<IngestionError> for CoordinatorError {
     fn from(value: IngestionError) -> Self { Self::Ingestion(value) }
-}
-impl From<StoreError> for CoordinatorError {
-    fn from(value: StoreError) -> Self { Self::Store(value) }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -155,6 +151,7 @@ impl<'a> CrawlCoordinator<'a> {
         document_id: String,
     ) -> Result<CrawlDecision, CoordinatorError> {
         loop {
+            self.budget.check_redirects(tracker.redirects_followed())?;
             let current_url = tracker.current().canonical_url().to_owned();
             if tracker.current().host() != origin_host {
                 return Err(CoordinatorError::CrossOriginRedirect);
