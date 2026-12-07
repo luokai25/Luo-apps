@@ -941,6 +941,21 @@ mod tests {
     }
 
     #[test]
+    fn durable_queue_deferral_does_not_consume_retry_attempts() {
+        let path = std::env::temp_dir().join(format!("luo-coordinator-{}-defer.bin", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let mut queue = CrawlQueue::open(&path).unwrap();
+        queue.try_enqueue("https://defer-example.com/page".into(), 0).unwrap();
+        let lease = queue.claim_next(0).unwrap().unwrap();
+        assert!(queue.defer(&lease.url, 2_000).unwrap());
+        assert!(queue.claim_next(1_999).unwrap().is_none());
+        let next = queue.claim_next(2_000).unwrap().unwrap();
+        assert_eq!(next.attempts, 0);
+        let _ = queue.acknowledge(&next.url).unwrap();
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
     fn durable_queue_retries_only_after_backoff_and_tracks_attempts() {
         let path = std::env::temp_dir().join(format!("luo-coordinator-{}-retry.bin", std::process::id()));
         let _ = std::fs::remove_file(&path);
@@ -1017,6 +1032,12 @@ mod tests {
         let failed = OriginRobotsPolicy::deny_all("https://failure.example.org/robots.txt").unwrap();
         assert!(failed.is_fail_closed());
         assert!(!failed.can_fetch("https://failure.example.org/page"));
+        let oversized = OriginRobotsPolicy::from_robots_text(
+            "https://oversized.example.org/robots.txt",
+            &"x".repeat(512 * 1024 + 1),
+            "LuoBot",
+        ).unwrap();
+        assert!(oversized.is_fail_closed());
 
         let published = OriginRobotsPolicy::from_robots_text(
             "https://published.example.org/robots.txt",
