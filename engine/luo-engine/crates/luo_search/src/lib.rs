@@ -165,10 +165,18 @@ impl SearchIndex {
         snapshot.extend_from_slice(&payload);
 
         let destination = path.as_ref();
-        let temporary = temporary_path(destination);
+        // A previous process may have left a temp file with the same PID and
+        // sequence after a crash. Retry collisions; create_new prevents
+        // following a pre-existing symlink or overwriting another writer's temp.
+        let (temporary, mut file) = loop {
+            let candidate = temporary_path(destination);
+            match OpenOptions::new().write(true).create_new(true).open(&candidate) {
+                Ok(file) => break (candidate, file),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(io_error(error)),
+            }
+        };
         let write_result = (|| {
-            let mut file = OpenOptions::new().write(true).create_new(true).open(&temporary)
-                .map_err(io_error)?;
             file.write_all(&snapshot).map_err(io_error)?;
             file.sync_all().map_err(io_error)?;
             fs::rename(&temporary, destination).map_err(io_error)?;
