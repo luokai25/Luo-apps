@@ -116,8 +116,8 @@ impl OriginRobotsPolicy {
         body: &str,
         crawler_product_token: &str,
     ) -> Result<Self, CoordinatorError> {
-        let fail_closed = body.len() > 512 * 1024 || crawler_product_token.trim().is_empty();
         let policy = RobotsPolicy::parse(body, crawler_product_token);
+        let fail_closed = policy.is_deny_all();
         let mut bound = Self::bind(robots_url, policy)?;
         bound.fail_closed = fail_closed;
         Ok(bound)
