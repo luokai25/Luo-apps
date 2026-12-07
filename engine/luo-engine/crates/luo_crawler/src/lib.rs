@@ -1324,6 +1324,40 @@ mod tests {
     }
 
     #[test]
+    fn scheduler_reservation_releases_capacity_when_dropped() {
+        let mut scheduler = HostScheduler::new(SchedulerConfig {
+            max_global_in_flight: 1,
+            max_per_host_in_flight: 1,
+            default_delay_ms: 0,
+        }).unwrap();
+        let reservation = match scheduler.reserve("example.com", 0).unwrap() {
+            ReservationDecision::Started(reservation) => reservation,
+            ReservationDecision::Deferred(_) => panic!("first reservation should start"),
+        };
+        assert_eq!(scheduler.global_in_flight(), 1);
+        assert_eq!(scheduler.host_in_flight("example.com"), 1);
+        drop(reservation);
+        assert_eq!(scheduler.global_in_flight(), 0);
+        assert_eq!(scheduler.host_in_flight("example.com"), 0);
+        assert!(matches!(
+            scheduler.reserve("example.com", 1).unwrap(),
+            ReservationDecision::Started(_),
+        ));
+    }
+
+    #[test]
+    fn scheduler_reservation_can_be_released_explicitly_once() {
+        let mut scheduler = HostScheduler::new(SchedulerConfig::conservative_default()).unwrap();
+        let reservation = match scheduler.reserve("explicit.example", 0).unwrap() {
+            ReservationDecision::Started(reservation) => reservation,
+            ReservationDecision::Deferred(_) => panic!("reservation should start"),
+        };
+        assert!(reservation.release());
+        assert_eq!(scheduler.global_in_flight(), 0);
+        assert!(!scheduler.finish("explicit.example"));
+    }
+
+    #[test]
     fn scheduler_conservative_defaults_are_polite() {
         let config = SchedulerConfig::conservative_default();
         assert_eq!(config.max_per_host_in_flight, 1);
