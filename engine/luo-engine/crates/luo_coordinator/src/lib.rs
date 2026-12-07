@@ -113,8 +113,11 @@ impl OriginRobotsPolicy {
         body: &str,
         crawler_product_token: &str,
     ) -> Result<Self, CoordinatorError> {
+        let fail_closed = body.len() > 512 * 1024 || crawler_product_token.trim().is_empty();
         let policy = RobotsPolicy::parse(body, crawler_product_token);
-        Self::bind(robots_url, policy)
+        let mut bound = Self::bind(robots_url, policy)?;
+        bound.fail_closed = fail_closed;
+        Ok(bound)
     }
 
     /// Fail-closed policy for unavailable, malformed, or unsafe robots retrieval.
@@ -767,6 +770,11 @@ impl<'a> CrawlCoordinator<'a> {
             self.queue.defer(&url, retry_at_ms)?;
             return Ok(Some(CrawlDecision::Deferred { retry_at_ms }));
         };
+        if robots.is_fail_closed() {
+            let retry_at_ms = now_ms.saturating_add(ROBOTS_FAILURE_RETRY_MS);
+            self.queue.defer(&url, retry_at_ms)?;
+            return Ok(Some(CrawlDecision::Deferred { retry_at_ms }));
+        }
         let document_id = stable_document_id(&url);
         match self.crawl_one(&url, &robots, now_ms, document_id).await {
             Ok(decision @ CrawlDecision::Indexed { .. }) => {
