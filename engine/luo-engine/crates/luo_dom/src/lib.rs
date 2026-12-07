@@ -276,7 +276,7 @@ pub fn parse_fragment(input: &str) -> Result<Node, ParseError> {
 
 fn close_implied_elements(stack: &mut Vec<Node>, incoming_tag: &str) {
     if incoming_tag == "li" {
-        close_open_element(stack, "li");
+        close_list_item_in_scope(stack);
     }
     if matches!(incoming_tag, "dt" | "dd") {
         close_open_element(stack, "dt");
@@ -296,6 +296,22 @@ fn close_implied_elements(stack: &mut Vec<Node>, incoming_tag: &str) {
     }
     if incoming_tag == "p" || closes_paragraph(incoming_tag) {
         close_open_element(stack, "p");
+    }
+}
+
+fn close_list_item_in_scope(stack: &mut Vec<Node>) {
+    let Some(index) = stack
+        .iter()
+        .rposition(|node| matches!(node, Node::Element { tag, .. } if tag == "li"))
+    else {
+        return;
+    };
+
+    let has_nested_list_boundary = stack[index + 1..].iter().any(
+        |node| matches!(node, Node::Element { tag, .. } if tag == "ul" || tag == "ol"),
+    );
+    if !has_nested_list_boundary {
+        close_open_element(stack, "li");
     }
 }
 
@@ -410,6 +426,20 @@ mod tests {
         let list = document.find_first("ul").unwrap();
         assert_eq!(list.children().len(), 2);
         assert_eq!(list.text_content(), "onetwo");
+    }
+
+    #[test]
+    fn preserves_nested_list_items_when_opening_inner_list_item() {
+        let document = parse_fragment(
+            "<ul><li>outer<ul><li>inner</li></ul></li></ul>"
+        )
+        .unwrap();
+        let outer_list = document.find_first("ul").unwrap();
+        let outer_item = outer_list.children().first().unwrap();
+        assert_eq!(outer_item.text_content(), "outerinner");
+        let inner_list = outer_item.find_first("ul").unwrap();
+        assert_eq!(inner_list.children().len(), 1);
+        assert_eq!(inner_list.children()[0].text_content(), "inner");
     }
 
     #[test]
