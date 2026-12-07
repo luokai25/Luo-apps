@@ -111,11 +111,22 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, TokenizeError> {
                 if bytes[i] == b'\n' || bytes[i] == b'\r' || bytes[i] == 0x0c {
                     return Err(TokenizeError::NewlineInString { offset: i });
                 }
-                if bytes[i] == b'\\' && i + 1 < bytes.len() {
-                    let next = input[i + 1..].chars().next().expect("valid UTF-8 boundary");
-                    value.push(next);
-                    i += 1 + next.len_utf8();
-                } else {
+                if bytes[i] == b'\\' {
+                    if i + 1 < bytes.len() && matches!(bytes[i + 1], b'\n' | b'\r' | 0x0c) {
+                        i += 1;
+                        if bytes[i] == b'\r' && i + 1 < bytes.len() && bytes[i + 1] == b'\n' {
+                            i += 2;
+                        } else {
+                            i += 1;
+                        }
+                        continue;
+                    }
+                    if i + 1 < bytes.len() {
+                        value.push(consume_escape(input, &mut i));
+                        continue;
+                    }
+                }
+                {
                     let ch = input[i..].chars().next().expect("valid UTF-8 boundary");
                     value.push(ch);
                     i += ch.len_utf8();
@@ -136,7 +147,7 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, TokenizeError> {
             continue;
         }
 
-        if b == b'#' && i + 1 < bytes.len() && is_name_byte(bytes[i + 1]) {
+        if b == b'#' && i + 1 < bytes.len() && (is_name_byte(bytes[i + 1]) || valid_escape(bytes, i + 1)) {
             i += 1;
             let name = consume_name(input, &mut i);
             push(&mut tokens, TokenKind::Hash(name), start, i);
@@ -197,25 +208,26 @@ fn push(tokens: &mut Vec<Token>, kind: TokenKind, start: usize, end: usize) {
 }
 
 fn is_name_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b >= 0x80 || matches!(b, b'-' | b'_' | b'\\')
+    b.is_ascii_alphanumeric() || b >= 0x80 || matches!(b, b'-' | b'_')
+}
+
+fn is_name_start_byte(b: u8) -> bool {
+    b.is_ascii_alphabetic() || b == b'_' || b >= 0x80
+}
+
+fn valid_escape(bytes: &[u8], i: usize) -> bool {
+    i + 1 < bytes.len()
+        && bytes[i] == b'\\'
+        && !matches!(bytes[i + 1], b'\n' | b'\r' | 0x0c)
 }
 
 fn would_start_ident(bytes: &[u8], i: usize) -> bool {
-    if i >= bytes.len() {
-        return false;
-    }
-
+    if i >= bytes.len() { return false; }
     match bytes[i] {
-        b'-' => {
-            i + 1 < bytes.len()
-                && (bytes[i + 1] == b'-'
-                    || bytes[i + 1] == b'_'
-                    || bytes[i + 1].is_ascii_alphabetic()
-                    || bytes[i + 1] >= 0x80
-                    || (bytes[i + 1] == b'\\' && i + 2 < bytes.len()))
-        }
-        b'_' | b'\\' => true,
-        b if b.is_ascii_alphabetic() || b >= 0x80 => true,
+        b'-' => i + 1 < bytes.len()
+            && (bytes[i + 1] == b'-' || is_name_start_byte(bytes[i + 1]) || valid_escape(bytes, i + 1)),
+        b if is_name_start_byte(b) => true,
+        b'\\' => valid_escape(bytes, i),
         _ => false,
     }
 }
@@ -251,20 +263,48 @@ fn consume_number(input: &str, i: &mut usize) -> String {
 
 fn consume_name(input: &str, i: &mut usize) -> String {
     let bytes = input.as_bytes();
-    let start = *i;
-    while *i < bytes.len() && is_name_byte(bytes[*i]) {
-        if bytes[*i] == b'\\' && *i + 1 < bytes.len() {
-            *i += 1;
+    let mut value = String::new();
+    while *i < bytes.len() {
+        if is_name_byte(bytes[*i]) {
             let ch = input[*i..].chars().next().expect("valid UTF-8 boundary");
+            value.push(ch);
             *i += ch.len_utf8();
-        } else if bytes[*i] >= 0x80 {
-            let ch = input[*i..].chars().next().expect("valid UTF-8 boundary");
-            *i += ch.len_utf8();
+        } else if valid_escape(bytes, *i) {
+            value.push(consume_escape(input, i));
         } else {
-            *i += 1;
+            break;
         }
     }
-    input[start..*i].to_string()
+    value
+}
+
+/// Decode one CSS escape. Invalid scalar values become U+FFFD.
+fn consume_escape(input: &str, i: &mut usize) -> char {
+    let bytes = input.as_bytes();
+    debug_assert!(*i < bytes.len() && bytes[*i] == b'\\');
+    *i += 1;
+    if *i >= bytes.len() { return '\u{fffd}'; }
+
+    if bytes[*i].is_ascii_hexdigit() {
+        let mut value = 0u32;
+        let mut digits = 0;
+        while *i < bytes.len() && digits < 6 && bytes[*i].is_ascii_hexdigit() {
+            value = value.saturating_mul(16)
+                .saturating_add((bytes[*i] as char).to_digit(16).unwrap_or(0));
+            *i += 1;
+            digits += 1;
+        }
+        if *i < bytes.len() && bytes[*i].is_ascii_whitespace() {
+            if bytes[*i] == b'\r' && *i + 1 < bytes.len() && bytes[*i + 1] == b'\n' {
+                *i += 2;
+            } else { *i += 1; }
+        }
+        return char::from_u32(value).filter(|ch| *ch != '\0').unwrap_or('\u{fffd}');
+    }
+
+    let ch = input[*i..].chars().next().expect("valid UTF-8 boundary");
+    *i += ch.len_utf8();
+    if ch == '\0' { '\u{fffd}' } else { ch }
 }
 
 #[cfg(test)]
@@ -346,6 +386,31 @@ mod tests {
                 TokenKind::Ident("-webkit-test".into()),
             ]
         );
+    }
+
+    #[test]
+    fn decodes_css_identifier_escapes() {
+        assert_eq!(kinds(r".\31 0px { color: r\65 d; }"), vec![
+            TokenKind::Delim('.'), TokenKind::Ident("10px".into()), TokenKind::Whitespace,
+            TokenKind::OpenCurly, TokenKind::Whitespace, TokenKind::Ident("color".into()),
+            TokenKind::Colon, TokenKind::Whitespace, TokenKind::Ident("red".into()),
+            TokenKind::Semicolon, TokenKind::Whitespace, TokenKind::CloseCurly,
+        ]);
+    }
+
+    #[test]
+    fn invalid_newline_escape_does_not_start_identifier() {
+        assert_eq!(kinds("\\\\\nname"), vec![
+            TokenKind::Delim('\\'), TokenKind::Whitespace, TokenKind::Ident("name".into()),
+        ]);
+    }
+
+    #[test]
+    fn decodes_string_hex_escapes_and_line_continuations() {
+        assert_eq!(kinds("content: \"\\4c uo\\\n Kai\";"), vec![
+            TokenKind::Ident("content".into()), TokenKind::Colon, TokenKind::Whitespace,
+            TokenKind::String("Luo Kai".into()), TokenKind::Semicolon,
+        ]);
     }
 
     #[test]
