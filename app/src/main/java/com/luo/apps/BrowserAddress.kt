@@ -23,7 +23,12 @@ internal fun parseBrowserAddress(raw: String): BrowserAddressResult {
         return BrowserAddressResult.Invalid("That address format is not supported.")
     }
 
-    val scheme = Regex("^([A-Za-z][A-Za-z0-9+.-]*):").find(value)?.groupValues?.get(1)
+    val schemeMatch = Regex("^([A-Za-z][A-Za-z0-9+.-]*):").find(value)
+    val prefix = schemeMatch?.groupValues?.get(1).orEmpty()
+    val suffix = schemeMatch?.let { value.substring(it.range.last + 1) }.orEmpty()
+    val isHostPort = suffix.firstOrNull()?.isDigit() == true &&
+        (prefix.contains(".") || prefix.equals("localhost", true))
+    val scheme = if (isHostPort) null else schemeMatch?.groupValues?.get(1)
     if (scheme != null && !scheme.equals("http", true) && !scheme.equals("https", true)) {
         return BrowserAddressResult.Invalid("Only HTTP and HTTPS addresses are allowed.")
     }

@@ -42,7 +42,7 @@ class BrowserAddressTest {
     }
 
     @Test fun rejectsControlCharacters() {
-        assertTrue(parseBrowserAddress("example.com\\u0000") is BrowserAddressResult.Invalid)
+        assertTrue(parseBrowserAddress("example.com" + 0.toChar()) is BrowserAddressResult.Invalid)
     }
 
     @Test fun acceptsLocalhostForDevelopment() {
