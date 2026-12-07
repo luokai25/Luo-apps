@@ -37,3 +37,23 @@ jobs:
         run: cargo test --workspace
       - name: Build Luo crawler and search binaries (release)
         run: cargo build --release -p luo_coordinator --bins
+
+  windows-release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: engine/luo-engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine/luo-engine
+      - name: Build Windows Luo crawler and search binaries
+        run: cargo build --release -p luo_coordinator --bins
+      - uses: actions/upload-artifact@v4
+        with:
+          name: luo-search-tools-windows-x64
+          path: |
+            engine/luo-engine/target/release/luo-crawl.exe
+            engine/luo-engine/target/release/luo-search.exe
