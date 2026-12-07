@@ -11,7 +11,8 @@ use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::str;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use luo_crawler::{
     validate_crawl_url, CrawlBudget, CrawlBudgetError, HostScheduler, RedirectTracker,
@@ -45,6 +46,8 @@ pub enum CoordinatorError {
     Ingestion(IngestionError),
     Queue(QueueError),
     RobotsCacheCapacityReached,
+    InvalidWorkerConfiguration,
+    ClockUnavailable,
 }
 
 impl From<SchedulerError> for CoordinatorError {
@@ -719,12 +722,16 @@ impl<'a> CrawlCoordinator<'a> {
     /// followed by queue acknowledgement; if the process stops between those
     /// operations, restart replays the URL with the same SHA-256 document ID,
     /// making the index upsert idempotent.
+    /// Process one durable frontier item. Queue deadlines use wall-clock Unix
+    /// milliseconds so they survive process restarts; scheduler deadlines use
+    /// monotonic milliseconds so clock adjustments cannot weaken politeness.
     pub async fn crawl_next(
         &mut self,
-        now_ms: u64,
+        wall_now_ms: u64,
+        monotonic_now_ms: u64,
         crawler_product_token: &str,
     ) -> Result<Option<CrawlDecision>, CoordinatorError> {
-        let Some(lease) = self.queue.claim_next(now_ms)? else { return Ok(None) };
+        let Some(lease) = self.queue.claim_next(wall_now_ms)? else { return Ok(None) };
         let url = lease.url.clone();
         let origin = match validate_crawl_url(&url) {
             Ok(origin) => origin,
@@ -734,27 +741,30 @@ impl<'a> CrawlCoordinator<'a> {
             }
         };
         let cache_key = format!("https://{}:{}", origin.host(), origin.port());
-        let robots = if let Some(policy) = self.robots_cache.get(&cache_key, now_ms).cloned() {
+        let robots = if let Some(policy) = self.robots_cache.get(&cache_key, wall_now_ms).cloned() {
             policy
         } else {
-            let reservation = match self.scheduler.reserve(origin.host(), now_ms) {
+            let reservation = match self.scheduler.reserve(origin.host(), monotonic_now_ms) {
                 Ok(ReservationDecision::Started(reservation)) => reservation,
-                Ok(ReservationDecision::Deferred(StartDecision::WaitUntil(retry_at_ms))) => {
-                    self.queue.defer(&url, retry_at_ms)?;
-                    return Ok(Some(CrawlDecision::Deferred { retry_at_ms }));
+                Ok(ReservationDecision::Deferred(StartDecision::WaitUntil(retry_mono_ms))) => {
+                    let retry_wall_ms = wall_now_ms.saturating_add(
+                        retry_mono_ms.saturating_sub(monotonic_now_ms),
+                    );
+                    self.queue.defer(&url, retry_wall_ms)?;
+                    return Ok(Some(CrawlDecision::Deferred { retry_at_ms: retry_wall_ms }));
                 }
                 Ok(ReservationDecision::Deferred(StartDecision::AtGlobalCapacity))
                 | Ok(ReservationDecision::Deferred(StartDecision::AtHostCapacity)) => {
-                    let retry_at_ms = now_ms.saturating_add(250);
+                    let retry_at_ms = wall_now_ms.saturating_add(250);
                     self.queue.defer(&url, retry_at_ms)?;
                     return Ok(Some(CrawlDecision::Deferred { retry_at_ms }));
                 }
                 Ok(ReservationDecision::Deferred(StartDecision::Started)) => {
-                    self.queue.retry(&url, now_ms.saturating_add(retry_delay_ms(lease.attempts)))?;
+                    self.queue.retry(&url, wall_now_ms.saturating_add(retry_delay_ms(lease.attempts)))?;
                     return Err(CoordinatorError::Scheduler(SchedulerError::InvalidConfiguration));
                 }
                 Err(error) => {
-                    self.queue.retry(&url, now_ms.saturating_add(retry_delay_ms(lease.attempts)))?;
+                    self.queue.retry(&url, wall_now_ms.saturating_add(retry_delay_ms(lease.attempts)))?;
                     return Err(CoordinatorError::Scheduler(error));
                 }
             };
@@ -763,16 +773,16 @@ impl<'a> CrawlCoordinator<'a> {
             let policy = match retrieved {
                 Ok(policy) => policy,
                 Err(error) => {
-                    self.queue.retry(&url, now_ms.saturating_add(retry_delay_ms(lease.attempts)))?;
+                    self.queue.retry(&url, wall_now_ms.saturating_add(retry_delay_ms(lease.attempts)))?;
                     return Err(error);
                 }
             };
             if policy.is_fail_closed() {
-                if !self.robots_cache.insert(policy, now_ms, ROBOTS_FAILURE_RETRY_MS) {
-                    self.queue.retry(&url, now_ms.saturating_add(retry_delay_ms(lease.attempts)))?;
+                if !self.robots_cache.insert(policy, wall_now_ms, ROBOTS_FAILURE_RETRY_MS) {
+                    self.queue.retry(&url, wall_now_ms.saturating_add(retry_delay_ms(lease.attempts)))?;
                     return Err(CoordinatorError::RobotsCacheCapacityReached);
                 }
-                let retry_at_ms = now_ms.saturating_add(ROBOTS_FAILURE_RETRY_MS);
+                let retry_at_ms = wall_now_ms.saturating_add(ROBOTS_FAILURE_RETRY_MS);
                 self.queue.defer(&url, retry_at_ms)?;
                 return Ok(Some(CrawlDecision::Deferred { retry_at_ms }));
             }
@@ -780,11 +790,11 @@ impl<'a> CrawlCoordinator<'a> {
                 origin.host(),
                 policy.crawl_delay_ms().unwrap_or(DEFAULT_POLITE_DELAY_MS),
             ) {
-                self.queue.retry(&url, now_ms.saturating_add(retry_delay_ms(lease.attempts)))?;
+                self.queue.retry(&url, wall_now_ms.saturating_add(retry_delay_ms(lease.attempts)))?;
                 return Err(CoordinatorError::Scheduler(error));
             }
-            if !self.robots_cache.insert(policy.clone(), now_ms, ROBOTS_CACHE_TTL_MS) {
-                self.queue.retry(&url, now_ms.saturating_add(retry_delay_ms(lease.attempts)))?;
+            if !self.robots_cache.insert(policy.clone(), wall_now_ms, ROBOTS_CACHE_TTL_MS) {
+                self.queue.retry(&url, wall_now_ms.saturating_add(retry_delay_ms(lease.attempts)))?;
                 return Err(CoordinatorError::RobotsCacheCapacityReached);
             }
             if !policy.can_fetch(&url) {
@@ -793,24 +803,29 @@ impl<'a> CrawlCoordinator<'a> {
             }
             let delay = policy.crawl_delay_ms().unwrap_or(DEFAULT_POLITE_DELAY_MS)
                 .max(DEFAULT_POLITE_DELAY_MS);
-            let retry_at_ms = now_ms.saturating_add(delay);
+            let retry_at_ms = wall_now_ms.saturating_add(delay);
             self.queue.defer(&url, retry_at_ms)?;
             return Ok(Some(CrawlDecision::Deferred { retry_at_ms }));
         };
         if robots.is_fail_closed() {
-            let retry_at_ms = now_ms.saturating_add(ROBOTS_FAILURE_RETRY_MS);
+            let retry_at_ms = wall_now_ms.saturating_add(ROBOTS_FAILURE_RETRY_MS);
             self.queue.defer(&url, retry_at_ms)?;
             return Ok(Some(CrawlDecision::Deferred { retry_at_ms }));
         }
         let document_id = stable_document_id(&url);
-        match self.crawl_one_at_depth(&url, &robots, now_ms, document_id, lease.depth).await {
+        match self.crawl_one_at_depth(
+            &url, &robots, monotonic_now_ms, document_id, lease.depth,
+        ).await {
             Ok(decision @ CrawlDecision::Indexed { .. }) => {
                 self.queue.acknowledge(&url)?;
                 Ok(Some(decision))
             }
-            Ok(decision @ CrawlDecision::Deferred { retry_at_ms }) => {
-                self.queue.defer(&url, retry_at_ms)?;
-                Ok(Some(decision))
+            Ok(CrawlDecision::Deferred { retry_at_ms: retry_mono_ms }) => {
+                let retry_wall_ms = wall_now_ms.saturating_add(
+                    retry_mono_ms.saturating_sub(monotonic_now_ms),
+                );
+                self.queue.defer(&url, retry_wall_ms)?;
+                Ok(Some(CrawlDecision::Deferred { retry_at_ms: retry_wall_ms }))
             }
             Ok(decision @ CrawlDecision::SkippedRobots { .. }) => {
                 self.queue.acknowledge(&url)?;
@@ -822,10 +837,48 @@ impl<'a> CrawlCoordinator<'a> {
             }
             Err(error) => {
                 let delay_ms = retry_delay_ms(lease.attempts);
-                self.queue.retry(&url, now_ms.saturating_add(delay_ms))?;
+                self.queue.retry(&url, wall_now_ms.saturating_add(delay_ms))?;
                 Err(error)
             }
         }
+    }
+
+    /// Run the single-worker loop until the caller sets the stop flag.
+    /// Transient crawl errors are already persisted as retries; frontier I/O
+    /// errors stop the worker because continuing could lose durable state.
+    pub async fn run_worker(
+        &mut self,
+        crawler_product_token: &str,
+        stop: &AtomicBool,
+        idle_poll: Duration,
+    ) -> Result<(), CoordinatorError> {
+        if idle_poll.is_zero() || idle_poll > Duration::from_secs(60) {
+            return Err(CoordinatorError::InvalidWorkerConfiguration);
+        }
+        let monotonic_origin = Instant::now();
+        loop {
+            if stop.load(Ordering::Acquire) { break; }
+            let wall_now_ms = SystemTime::now().duration_since(UNIX_EPOCH)
+                .map_err(|_| CoordinatorError::ClockUnavailable)?
+                .as_millis().min(u64::MAX as u128) as u64;
+            let monotonic_now_ms = monotonic_origin.elapsed()
+                .as_millis().min(u64::MAX as u128) as u64;
+            let outcome = self.crawl_next(
+                wall_now_ms, monotonic_now_ms, crawler_product_token,
+            ).await;
+            match outcome {
+                Ok(None) => tokio::time::sleep(idle_poll).await,
+                Ok(Some(CrawlDecision::Deferred { retry_at_ms })) => {
+                    let remaining = retry_at_ms.saturating_sub(wall_now_ms);
+                    let wait = Duration::from_millis(remaining).min(idle_poll);
+                    tokio::time::sleep(wait).await;
+                }
+                Ok(Some(_)) => {}
+                Err(CoordinatorError::Queue(error)) => return Err(CoordinatorError::Queue(error)),
+                Err(_) => tokio::time::sleep(idle_poll).await,
+            }
+        }
+        Ok(())
     }
 
     async fn fetch_and_index(
