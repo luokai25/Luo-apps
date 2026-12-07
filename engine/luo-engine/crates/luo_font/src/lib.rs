@@ -168,6 +168,7 @@ impl FontData {
             if loca.len() < required {
                 return Err(FontError::InvalidCoreTable(*b"loca"));
             }
+            let mut offsets = Vec::with_capacity(usize::from(glyph_count) + 1);
             let mut previous = 0usize;
             for index in 0..=usize::from(glyph_count) {
                 let raw = if loca_format == 0 {
@@ -178,7 +179,13 @@ impl FontData {
                 if raw < previous || raw > glyf.len() {
                     return Err(FontError::InvalidCoreTable(*b"loca"));
                 }
+                offsets.push(raw);
                 previous = raw;
+            }
+            for pair in offsets.windows(2) {
+                if pair[0] != pair[1] {
+                    validate_glyph_header(&glyf[pair[0]..pair[1]])?;
+                }
             }
             Some(loca_format)
         } else {
@@ -192,6 +199,41 @@ impl FontData {
     }
 
     pub fn byte_len(&self) -> usize { self.bytes.len() }
+}
+
+/// Validates the fixed TrueType glyph header and the simple-glyph endpoint and
+/// instruction arrays. Composite component programs are intentionally deferred.
+fn validate_glyph_header(glyph: &[u8]) -> Result<(), FontError> {
+    if glyph.len() < 10 { return Err(FontError::InvalidGlyphData); }
+    let contour_count = read_i16(glyph, 0)?;
+    let x_min = read_i16(glyph, 2)?;
+    let y_min = read_i16(glyph, 4)?;
+    let x_max = read_i16(glyph, 6)?;
+    let y_max = read_i16(glyph, 8)?;
+    if x_min > x_max || y_min > y_max { return Err(FontError::InvalidGlyphData); }
+
+    if contour_count >= 0 {
+        let contours = usize::try_from(contour_count).map_err(|_| FontError::OffsetOverflow)?;
+        let endpoints_end = 10usize.checked_add(contours.checked_mul(2).ok_or(FontError::OffsetOverflow)?)
+            .ok_or(FontError::OffsetOverflow)?;
+        if endpoints_end.checked_add(2).filter(|end| *end <= glyph.len()).is_none() {
+            return Err(FontError::InvalidGlyphData);
+        }
+        let mut previous = None;
+        for index in 0..contours {
+            let endpoint = read_u16(glyph, 10 + index * 2)?;
+            if previous.is_some_and(|last| endpoint <= last) {
+                return Err(FontError::InvalidGlyphData);
+            }
+            previous = Some(endpoint);
+        }
+        let instruction_length = usize::from(read_u16(glyph, endpoints_end)?);
+        let instructions_start = endpoints_end + 2;
+        let instructions_end = instructions_start.checked_add(instruction_length)
+            .ok_or(FontError::OffsetOverflow)?;
+        if instructions_end > glyph.len() { return Err(FontError::InvalidGlyphData); }
+    }
+    Ok(())
 }
 
 fn validate_cmap_subtable(cmap: &[u8], offset: usize) -> Result<(), FontError> {
@@ -281,6 +323,7 @@ pub enum FontError {
     MissingRequiredTable([u8; 4]),
     InvalidCoreTable([u8; 4]),
     UnsupportedCmapFormat(u16),
+    InvalidGlyphData,
 }
 
 impl fmt::Display for FontError {
@@ -300,6 +343,7 @@ impl fmt::Display for FontError {
             Self::MissingRequiredTable(tag) => write!(f, "required font table is missing: {:?}", tag),
             Self::InvalidCoreTable(tag) => write!(f, "font core table is malformed: {:?}", tag),
             Self::UnsupportedCmapFormat(format) => write!(f, "cmap format {format} is not supported by the validator"),
+            Self::InvalidGlyphData => write!(f, "TrueType glyph data is malformed"),
         }
     }
 }
@@ -387,6 +431,22 @@ mod tests {
         bytes[36..40].copy_from_slice(&46u32.to_be_bytes());
         bytes[40..44].copy_from_slice(&4u32.to_be_bytes());
         assert!(matches!(FontData::from_bytes(bytes), Err(FontError::OverlappingTables { .. })));
+    }
+
+    #[test]
+    fn rejects_malformed_simple_glyph_header_and_endpoints() {
+        let mut bytes = font_with_core_tables();
+        let glyf_offset = 12 + 7 * 16 + 54 + 6 + 36 + 6 + 36 + 6;
+        let loca_offset = glyf_offset - 6;
+        // First glyph occupies ten bytes; its bounding box is inverted.
+        bytes[loca_offset..loca_offset + 2].copy_from_slice(&0u16.to_be_bytes());
+        bytes[loca_offset + 2..loca_offset + 4].copy_from_slice(&5u16.to_be_bytes());
+        bytes[loca_offset + 4..loca_offset + 6].copy_from_slice(&5u16.to_be_bytes());
+        bytes[glyf_offset..glyf_offset + 10].fill(0);
+        bytes[glyf_offset + 2..glyf_offset + 4].copy_from_slice(&10i16.to_be_bytes());
+        bytes[glyf_offset + 6..glyf_offset + 8].copy_from_slice(&0i16.to_be_bytes());
+        let font = FontData::from_bytes(bytes).unwrap();
+        assert_eq!(font.validate_core_tables().unwrap_err(), FontError::InvalidGlyphData);
     }
 
     #[test]
