@@ -248,6 +248,13 @@ impl RobotsPolicyCache {
     pub fn is_empty(&self) -> bool { self.entries.is_empty() }
 }
 
+#[derive(Clone)]
+struct CrawlOrigin {
+    host: String,
+    port: u16,
+    is_https: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CrawlDecision {
     Indexed {
@@ -715,18 +722,20 @@ impl<'a> CrawlCoordinator<'a> {
     ) -> Result<CrawlDecision, CoordinatorError> {
         let tracker = RedirectTracker::new(url, MAX_REDIRECTS)
             .map_err(|_| CoordinatorError::InvalidUrl)?;
-        let origin_host = tracker.current().host().to_owned();
-        let origin_port = tracker.current().port();
-        let origin_is_https = tracker.current().is_https();
+        let origin = CrawlOrigin {
+            host: tracker.current().host().to_owned(),
+            port: tracker.current().port(),
+            is_https: tracker.current().is_https(),
+        };
         if !robots.can_fetch(tracker.current().canonical_url()) {
             return Err(CoordinatorError::RobotsDenied);
         }
-        self.budget.check_page_capacity(&origin_host)?;
+        self.budget.check_page_capacity(&origin.host)?;
 
         if let Some(delay) = robots.crawl_delay_ms() {
-            self.scheduler.set_host_delay(&origin_host, delay)?;
+            self.scheduler.set_host_delay(&origin.host, delay)?;
         }
-        let reservation = match self.scheduler.reserve(&origin_host, now_ms)? {
+        let reservation = match self.scheduler.reserve(&origin.host, now_ms)? {
             ReservationDecision::Started(reservation) => reservation,
             ReservationDecision::Deferred(StartDecision::WaitUntil(retry_at_ms)) => {
                 return Ok(CrawlDecision::Deferred { retry_at_ms });
@@ -741,8 +750,7 @@ impl<'a> CrawlCoordinator<'a> {
         };
 
         let result = self.fetch_and_index(
-            tracker, robots, origin_host, origin_port, origin_is_https,
-            document_id, discovery_depth,
+            tracker, robots, origin, document_id, discovery_depth,
         ).await;
         drop(reservation);
         result
@@ -914,18 +922,16 @@ impl<'a> CrawlCoordinator<'a> {
         &mut self,
         mut tracker: RedirectTracker,
         robots: &OriginRobotsPolicy,
-        origin_host: String,
-        origin_port: u16,
-        origin_is_https: bool,
+        origin: CrawlOrigin,
         document_id: String,
         discovery_depth: u16,
     ) -> Result<CrawlDecision, CoordinatorError> {
         loop {
             self.budget.check_redirects(tracker.redirects_followed())?;
             let current_url = tracker.current().canonical_url().to_owned();
-            if tracker.current().host() != origin_host
-                || tracker.current().port() != origin_port
-                || tracker.current().is_https() != origin_is_https
+            if tracker.current().host() != origin.host
+                || tracker.current().port() != origin.port
+                || tracker.current().is_https() != origin.is_https
             {
                 return Err(CoordinatorError::CrossOriginRedirect);
             }
@@ -942,9 +948,9 @@ impl<'a> CrawlCoordinator<'a> {
                 FetchOutcome::Redirect { location, .. } => {
                     let next = tracker.follow(&location)
                         .map_err(|_| CoordinatorError::InvalidUrl)?;
-                    if next.host() != origin_host
-                        || next.port() != origin_port
-                        || next.is_https() != origin_is_https
+                    if next.host() != origin.host
+                        || next.port() != origin.port
+                        || next.is_https() != origin.is_https
                     {
                         return Err(CoordinatorError::CrossOriginRedirect);
                     }
@@ -954,7 +960,7 @@ impl<'a> CrawlCoordinator<'a> {
                 }
                 FetchOutcome::Page { url, body, .. } => {
                     let html = str::from_utf8(&body).map_err(|_| CoordinatorError::InvalidUtf8)?;
-                    self.budget.record_page(&origin_host, body.len())?;
+                    self.budget.record_page(&origin.host, body.len())?;
                     let prepared = ingest_html_page(
                         self.index,
                         document_id.clone(),
