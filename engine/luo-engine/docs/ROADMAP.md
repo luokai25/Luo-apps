@@ -21,7 +21,8 @@
 - [x] Initial bounded CSS declaration-list parser with malformed-declaration recovery and `!important` recognition (property-specific validation and stylesheet parsing remain pending).
 - [x] Initial bounded selector parser and DOM matching for type/universal, ID, class, attribute existence/equality, selector lists, and descendant/child/sibling combinators (pseudo-classes, pseudo-elements, namespaces, attribute flags, and browser-complete selector semantics remain pending).
 - [x] Initial author cascade with selector specificity, source order, `!important`, inline-style priority, and case-sensitive custom properties (origins/layers/animations remain pending).
-- [x] First computed-style stage: inherited-property propagation, a bounded initial-value registry, CSS-wide `inherit`/`initial`/`unset`, and custom-property inheritance; `revert`, `var()`, property validation, and property-specific computed values remain pending.
+- [x] First computed-style stage: inherited-property propagation, a bounded initial-value registry, CSS-wide `inherit`/`initial`/`unset`, and custom-property inheritance; `revert`, property validation, and property-specific computed values remain pending.
+- [x] Bounded `var()` substitution with nested fallbacks, missing/cyclic-reference handling, a 64-level expansion-depth limit, and a token-count limit; full CSS custom-property invalid-at-computed-value semantics and complete spec conformance remain pending.
 - [x] Initial length conversion for `px`, `em`, `rem`, `vw`, and `vh`, with finite-number checks and percentages kept unresolved until a property-specific percentage basis is available.
 - [ ] Block and inline layout, Flexbox, Grid.
 - [ ] Font shaping and text measurement.

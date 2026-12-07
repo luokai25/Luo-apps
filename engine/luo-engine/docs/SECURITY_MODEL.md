@@ -39,7 +39,7 @@ Luo Engine must treat every remote document, script, stylesheet, image, font, me
 - Android integration: use explicit exported-component policy, immutable/update-safe intents where appropriate, scoped storage, and strict WebView/bridge separation if any platform WebView is ever used.
 
 ### 5. Resource-exhaustion resistance
-- Every parser and decoder needs bounded work and memory.
+- Every parser and decoder needs bounded work and memory. CSS custom-property substitution must detect cycles and cap recursive expansion depth and emitted token count.
 - Bound nesting, token count, CSS selector complexity, DOM size, layout iterations, script execution, timers, network concurrency, redirects, decompression ratio, and per-origin storage.
 - Cancellation must propagate through parsing, fetch, decode, layout, and script tasks.
 - Renderer crashes or timeouts must be recoverable without taking down browser UI or other isolated sites.
