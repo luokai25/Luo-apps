@@ -173,7 +173,7 @@ impl<'a> CrawlCoordinator<'a> {
     async fn fetch_and_index(
         &mut self,
         mut tracker: RedirectTracker,
-        robots: &RobotsPolicy,
+        robots: &OriginRobotsPolicy,
         origin_host: String,
         document_id: String,
     ) -> Result<CrawlDecision, CoordinatorError> {
@@ -252,13 +252,15 @@ mod tests {
     }
 
     #[test]
-    fn robots_policy_is_required_and_checked_before_fetch() {
+    fn robots_policy_is_bound_to_exact_origin_host() {
         let policy = RobotsPolicy::parse(
             "User-agent: LuoBot\nDisallow: /private",
             "LuoBot",
         );
-        assert!(!policy.can_fetch("https://example.org/private/page"));
-        assert!(policy.can_fetch("https://example.org/public"));
+        let bound = OriginRobotsPolicy::bind("https://example.org/robots.txt", policy).unwrap();
+        assert!(!bound.can_fetch("https://example.org/private/page"));
+        assert!(bound.can_fetch("https://example.org/public"));
+        assert!(!bound.can_fetch("https://other.example/public"));
     }
 
     #[test]
