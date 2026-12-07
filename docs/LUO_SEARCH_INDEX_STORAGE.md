@@ -25,14 +25,15 @@ that file, then renames it over the destination. Stale temporary-name collisions
 untouched and attempts to remove the temporary file.
 
 `PersistentSearchIndex` owns a mutex-protected in-memory index plus a write-ahead log
-(`<snapshot>.wal`). Opening a store acquires an exclusive `<snapshot>.lock` file using
-`create_new`; a second store/process for the same snapshot fails closed instead of
-interleaving WAL writes or compacting another writer's state. The lock is held for the
-store lifetime and removed on normal drop. An unclean process exit can leave a stale lock;
-operators must verify that no writer is active before removing it. If the snapshot's parent
-directory does not exist, no lock can be created and persistent writes will fail until the
-application provisions that directory. Mutations are validated, encoded as one transaction,
-appended to the WAL, and synced before changes are published to readers.
+(`<snapshot>.wal`). Opening a store acquires an exclusive OS-level lock on `<snapshot>.lock` using
+`File::try_lock`; a second store/process for the same snapshot fails closed instead of
+interleaving WAL writes or compacting another writer's state. The file handle is held for the
+store lifetime. The lock file itself remains on disk and is deliberately never unlinked:
+the OS releases the lock when the handle closes or the process exits, including an unclean
+crash, so a later process can safely resume without manual stale-lock deletion. If the
+snapshot's parent directory does not exist, the lock cannot be created and opening fails
+closed until the application provisions that directory. Mutations are validated, encoded as
+one transaction, appended to the WAL, and synced before changes are published to readers.
 Normal upserts and removals therefore append only the changed records instead of rewriting
 the complete index. `apply_batch` writes multiple replacements and removals as one WAL
 transaction.
@@ -62,13 +63,16 @@ ordered transactions is safe: upserts replace by stable ID and removals are idem
 - Do not load snapshots supplied by untrusted users or downloaded from arbitrary websites.
 - Snapshot loading is bounded to 256 MiB and 100,000 documents; each document is validated
   with the same constraints as a newly indexed document.
-- This is a storage primitive, not a deployed search service. The Android app does not yet
-  use this file format, and Luo Search does not yet crawl or index the public web.
+- This is a storage primitive plus a first runnable local crawler/query CLI, not a deployed
+  public search service. The Android app does not yet use this file format; no production
+  public-web crawl has been run or verified.
 
 ## Next integration work
 
-1. Add crash/fault-injection tests around snapshot replacement, WAL truncation, and
-   filesystem sync failures; verify stale-lock recovery procedures on Android and desktop.
-2. Add a Luo-owned ingestion service that validates crawler output and calls `apply_batch`.
-3. Add authenticated/authorized administration for index updates and deletion.
+1. Add fault-injection tests around snapshot replacement, WAL truncation, and filesystem sync
+   failures; verify OS file-lock behavior on Android and desktop.
+2. Run the first controlled HTTPS crawl against an origin the operator owns or is authorized
+   to crawl, then verify persisted results after restart.
+3. Add a Luo-owned query/ingestion API and authenticated administration for index updates
+   and deletion.
 4. Connect the mobile UI only after a Luo-controlled HTTPS API is deployed and audited.
