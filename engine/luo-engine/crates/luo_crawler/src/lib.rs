@@ -821,6 +821,7 @@ mod tests {
         assert_eq!(plan_pinned_connection(&target, &answers), Err(DnsSafetyError::HostMismatch));
     }
 
+    #[test]
     fn dns_policy_accepts_only_complete_public_answer_sets() {
         let answers = [
             "93.184.216.34".parse::<IpAddr>().unwrap(),
