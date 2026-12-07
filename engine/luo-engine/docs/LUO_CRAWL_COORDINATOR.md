@@ -49,7 +49,8 @@ future releases the in-flight slot even when cancellation happens during fetch.
 - The frontier snapshot is bounded to 8 MiB, 10,000 active URLs, and 20,000
   total deduplication keys. It stores pending, in-flight, and completed states;
   startup recovers in-flight leases to pending. The snapshot uses a versioned
-  binary format, checksum, temporary-file write, fsync, and atomic rename.
+  binary format, checksum, exclusive temporary-file creation (no symlink
+  following), file and directory fsync, and atomic rename.
 - `CrawlCoordinator::crawl_next` claims one item, retrieves robots policy,
   crawls and ingests it, then acknowledges success or schedules an exponential
   retry (capped at one hour). Robots-denied URLs are acknowledged as skipped.
@@ -65,9 +66,10 @@ future releases the in-flight slot even when cancellation happens during fetch.
   Scheduler reservations use a separate monotonic clock so wall-clock changes
   cannot shorten host delays. The worker supplies both clocks internally.
 - Page-count, per-host, and remaining total-byte limits are preflighted before
-  network access. The fetcher's streaming body cap is clamped to both the
-  per-page and remaining total-byte budgets. Actual bytes are charged only
-  after a complete response has been received.
+  network access. Before every request and redirect hop, the fetcher's
+  streaming body cap is recalculated against both the per-page limit and the
+  currently remaining total-byte budget. Actual bytes are charged only after
+  a complete response has been received.
 - Direct `crawl_one` callers supply a monotonic scheduler timestamp. The
   managed worker handles wall-clock queue deadlines and monotonic scheduler
   time separately.
