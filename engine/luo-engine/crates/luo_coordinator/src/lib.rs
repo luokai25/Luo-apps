@@ -1066,6 +1066,165 @@ fn is_same_origin_url(url: &str, origin: &CrawlOrigin) -> bool {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn coordinator_crawls_seed_and_discovered_page_into_durable_index() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+        use tokio_rustls::rustls::{
+            pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer},
+            ServerConfig,
+        };
+        use tokio_rustls::TlsAcceptor;
+
+        let mut ca_params = rcgen::CertificateParams::new(Vec::new()).unwrap();
+        ca_params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        let ca_key = rcgen::KeyPair::generate().unwrap();
+        let ca_cert = ca_params.self_signed(&ca_key).unwrap();
+        let mut leaf_params =
+            rcgen::CertificateParams::new(vec!["example.com".to_owned()]).unwrap();
+        leaf_params.is_ca = rcgen::IsCa::NoCa;
+        let leaf_key = rcgen::KeyPair::generate().unwrap();
+        let leaf_cert = leaf_params.signed_by(&leaf_key, &ca_cert, &ca_key).unwrap();
+
+        let server_config = ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![leaf_cert.der().clone()],
+                PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(leaf_key.serialize_der())),
+            )
+            .unwrap();
+        let acceptor = TlsAcceptor::from(std::sync::Arc::new(server_config));
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let origin = format!("https://example.com:{}", address.port());
+        let seed_url = format!("{origin}/");
+        let next_url = format!("{origin}/next");
+
+        let server = tokio::spawn(async move {
+            for _ in 0..3 {
+                let (socket, _) = listener.accept().await.unwrap();
+                let mut stream = acceptor.accept(socket).await.unwrap();
+                let mut request = Vec::new();
+                let mut buffer = [0_u8; 1024];
+                loop {
+                    let count = stream.read(&mut buffer).await.unwrap();
+                    if count == 0 {
+                        break;
+                    }
+                    request.extend_from_slice(&buffer[..count]);
+                    if request.windows(4).any(|window| window == b"\\r\\n\\r\\n") {
+                        break;
+                    }
+                }
+
+                let request_line = String::from_utf8_lossy(&request);
+                let (content_type, body): (&str, &[u8]) =
+                    if request_line.starts_with("GET /robots.txt ") {
+                        (
+                            "text/plain; charset=utf-8",
+                            b"User-agent: LuoBot\\nAllow: /\\nDisallow: /private\\n",
+                        )
+                    } else if request_line.starts_with("GET / ") {
+                        (
+                            "text/html; charset=utf-8",
+                            b"<html><head><title>Seed Page</title></head><body>seedterm alpha<a href=\"/next\">next</a></body></html>",
+                        )
+                    } else if request_line.starts_with("GET /next ") {
+                        (
+                            "text/html; charset=utf-8",
+                            b"<html><head><title>Next Page</title></head><body>nextterm beta</body></html>",
+                        )
+                    } else {
+                        panic!("unexpected coordinator test request: {request_line}");
+                    };
+                let headers = format!(
+                    "HTTP/1.1 200 OK\\r\\nContent-Type: {content_type}\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n\\r\\n",
+                    body.len()
+                );
+                stream.write_all(headers.as_bytes()).await.unwrap();
+                stream.write_all(body).await.unwrap();
+                stream.shutdown().await.unwrap();
+            }
+        });
+
+        let data_dir = std::env::temp_dir().join(format!(
+            "luo-coordinator-e2e-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        std::fs::create_dir_all(&data_dir).unwrap();
+        let index_path = data_dir.join("search.idx");
+        let queue_path = data_dir.join("frontier.queue");
+        let index = PersistentSearchIndex::open(&index_path).unwrap();
+        let mut queue = CrawlQueue::open(&queue_path).unwrap();
+        queue.try_enqueue(seed_url.clone(), 0).unwrap();
+        let mut scheduler = HostScheduler::new(SchedulerConfig {
+            max_global_in_flight: 1,
+            max_per_host_in_flight: 1,
+            default_delay_ms: 1_000,
+        }).unwrap();
+        let mut budget = CrawlBudget::new(luo_crawler::CrawlBudgetConfig {
+            max_pages: 5,
+            max_pages_per_host: 5,
+            max_page_bytes: 1024 * 1024,
+            max_total_bytes: 5 * 1024 * 1024,
+            max_redirects: 5,
+        }).unwrap();
+        let fetch_config = FetchConfig {
+            user_agent: "LuoBot/0.1 (+https://luo.local/bot)".to_owned(),
+            test_connect_addr: Some(address),
+            test_root_cert_der: Some(ca_cert.der().as_ref().to_vec()),
+            ..FetchConfig::default()
+        };
+
+        let mut indexed = Vec::new();
+        {
+            let mut coordinator = CrawlCoordinator::new(
+                &index,
+                &mut scheduler,
+                &mut budget,
+                &mut queue,
+                fetch_config,
+            );
+            let mut wall_now_ms = 100_000_u64;
+            let mut monotonic_now_ms = 0_u64;
+            for _ in 0..20 {
+                match coordinator
+                    .crawl_next(wall_now_ms, monotonic_now_ms, "LuoBot")
+                    .await
+                {
+                    Ok(Some(CrawlDecision::Indexed { final_url, .. })) => indexed.push(final_url),
+                    Ok(Some(CrawlDecision::Deferred { .. })) | Ok(None) => {}
+                    Ok(Some(CrawlDecision::SkippedRobots { url })) => {
+                        panic!("robots unexpectedly denied {url}");
+                    }
+                    Err(error) => panic!("coordinator crawl failed: {error:?}"),
+                }
+                wall_now_ms = wall_now_ms.saturating_add(2_000);
+                monotonic_now_ms = monotonic_now_ms.saturating_add(2_000);
+                if indexed.len() == 2 {
+                    break;
+                }
+            }
+        }
+
+        assert_eq!(indexed, vec![seed_url, next_url]);
+        assert_eq!(index.search("seedterm", 5).unwrap()[0].title, "Seed Page");
+        assert_eq!(index.search("nextterm", 5).unwrap()[0].title, "Next Page");
+        drop(index);
+        drop(queue);
+
+        let reopened_index = PersistentSearchIndex::open(&index_path).unwrap();
+        assert_eq!(reopened_index.search("seedterm", 5).unwrap()[0].title, "Seed Page");
+        assert_eq!(reopened_index.search("nextterm", 5).unwrap()[0].title, "Next Page");
+        drop(reopened_index);
+        let reopened_queue = CrawlQueue::open(&queue_path).unwrap();
+        assert_eq!(reopened_queue.known_len(), 2);
+        assert_eq!(reopened_queue.len(), 0);
+        server.await.unwrap();
+        std::fs::remove_dir_all(data_dir).unwrap();
+    }
+
     #[test]
     fn first_crawler_only_queues_same_origin_https_links() {
         let origin = CrawlOrigin {
