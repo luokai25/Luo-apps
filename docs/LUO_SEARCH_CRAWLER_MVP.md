@@ -57,16 +57,19 @@ external search provider.
 
 ## Automated verification
 
-The Rust CI suite now includes a local HTTPS crawl-path integration test. It
-generates a private test CA and server certificate in memory, then verifies
-robots retrieval and policy parsing, HTTPS HTML fetching, link extraction,
-durable indexing, closing/reopening the index, and retrieving the saved page
-through Luo Search. Separate coordinator tests cover durable frontier recovery,
-retry behavior, and same-origin link filtering.
+The Rust CI suite includes a full coordinator integration test against a
+local HTTPS origin. It generates a private test CA and server certificate in
+memory, then runs the actual coordinator from a seed URL: robots retrieval and
+policy enforcement, page fetching, same-origin link discovery, fetching the
+discovered page, durable frontier acknowledgements, index persistence,
+closing/reopening the index, and retrieving both pages through Luo Search.
 
-This validates the connected components without relying on a public website or
-weakening production DNS/TLS protections. It does not replace a live run of the
-`luo-crawl` executable against a site you own or are authorized to crawl.
+The test-only loopback transport is opt-in through a dev-only Cargo feature and
+is explicitly rejected in release builds. Production DNS validation and TLS
+verification remain enabled. This automated test proves the coordinator's
+crawl path without depending on a public website; a separate live run of the
+`luo-crawl` executable against a site you own or are authorized to crawl is
+still required before calling the deployed runtime operationally proven.
 
 ## What is not claimed yet
 
