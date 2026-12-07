@@ -10,7 +10,21 @@ package com.luo.apps
 internal data class NavigationEntry(
     val url: String,
     val title: String = url
-)
+) {
+    init {
+        require(url.length in 1..MAX_URL_LENGTH) { "Navigation URL length is outside the allowed range." }
+        require(title.length <= MAX_TITLE_LENGTH) { "Navigation title is too long." }
+        val parsed = parseBrowserAddress(url)
+        require(parsed is BrowserAddressResult.Open && parsed.url == url) {
+            "Navigation history accepts only validated, canonical HTTP(S) URLs."
+        }
+    }
+
+    companion object {
+        const val MAX_URL_LENGTH = 8_192
+        const val MAX_TITLE_LENGTH = 512
+    }
+}
 
 internal class NavigationHistory(
     entries: List<NavigationEntry> = emptyList(),
@@ -20,7 +34,9 @@ internal class NavigationHistory(
     val entries: List<NavigationEntry> = entries.toList()
 
     init {
-        require(maxEntries > 0) { "maxEntries must be positive." }
+        require(maxEntries in 1..MAX_ALLOWED_ENTRIES) {
+            "maxEntries must be between 1 and $MAX_ALLOWED_ENTRIES."
+        }
         require(this.entries.size <= maxEntries) { "History exceeds its configured limit." }
         require(
             (this.entries.isEmpty() && currentIndex == -1) ||
@@ -64,5 +80,6 @@ internal class NavigationHistory(
 
     companion object {
         const val DEFAULT_MAX_ENTRIES = 100
+        const val MAX_ALLOWED_ENTRIES = 500
     }
 }

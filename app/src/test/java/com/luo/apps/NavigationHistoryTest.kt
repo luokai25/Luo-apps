@@ -101,7 +101,32 @@ class NavigationHistoryTest {
     }
 
     @Test(expected = IllegalArgumentException::class)
+    fun rejectsExcessiveHistoryLimit() {
+        NavigationHistory(maxEntries = NavigationHistory.MAX_ALLOWED_ENTRIES + 1)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
     fun rejectsOutOfRangeCurrentIndex() {
         NavigationHistory(entries = listOf(entry("https://one.example")), currentIndex = 1)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsJavascriptHistoryEntry() {
+        NavigationEntry("javascript:alert(1)")
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsCredentialBearingHistoryEntry() {
+        NavigationEntry("https://user:pass@example.com")
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsNonCanonicalHistoryEntry() {
+        NavigationEntry(" https://example.com ")
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsOversizedHistoryTitle() {
+        NavigationEntry("https://example.com", "x".repeat(NavigationEntry.MAX_TITLE_LENGTH + 1))
     }
 }
