@@ -310,7 +310,7 @@ pub struct PersistentSearchIndex {
 
 struct StoreWriterLock {
     path: PathBuf,
-    _file: File,
+    file: Option<File>,
 }
 
 impl StoreWriterLock {
@@ -330,7 +330,7 @@ impl StoreWriterLock {
                     let _ = fs::remove_file(&lock_path);
                     return Err(error);
                 }
-                Ok(Some(Self { path: lock_path, _file: file }))
+                Ok(Some(Self { path: lock_path, file: Some(file) }))
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
@@ -343,6 +343,9 @@ impl StoreWriterLock {
 
 impl Drop for StoreWriterLock {
     fn drop(&mut self) {
+        // Close before unlinking so cleanup also works on platforms that do
+        // not permit removing an open file.
+        self.file.take();
         let _ = fs::remove_file(&self.path);
     }
 }
