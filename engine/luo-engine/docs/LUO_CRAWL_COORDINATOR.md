@@ -1,7 +1,7 @@
 # Luo Crawl Coordinator
 
 The `luo_coordinator` crate connects the crawler policy layer, HTTPS fetcher,
-HTML ingestion pipeline, and durable Luo Search index.
+HTML ingestion pipeline, durable Luo Search index, and bounded crawl frontier.
 
 ## Current scope
 
@@ -26,9 +26,12 @@ path follows at most three same-origin redirects and limits the response to 512 
    original host, and is checked against the supplied robots policy.
 7. The response body is charged against the crawl budget and passed to
    `luo_pipeline::ingest_html_page` for durable indexing.
-8. Bounded outbound links are added to a deduplicating in-memory queue.
+8. Bounded outbound links are added to a deduplicating queue. Use
+   `CrawlQueue::open(path)` for durable operation; `CrawlQueue::new()` is
+   intentionally in-memory for tests and ephemeral use.
 
-The scheduler slot is released on both success and ordinary error returns.
+The scheduler slot is held by an RAII reservation. Dropping the async crawl
+future releases the in-flight slot even when cancellation happens during fetch.
 
 ## Deliberate limitations
 
@@ -39,9 +42,16 @@ The scheduler slot is released on both success and ordinary error returns.
 - Cross-origin redirects are rejected. Supporting them requires fetching and
   caching a separate robots policy for every destination origin before
   following the redirect.
-- The queue is in-memory, bounded to 10,000 pending URLs and 20,000 total deduplication keys; it is not durable.
-- The coordinator is a serialized single-worker component. It does not yet run
-  concurrent workers or persist crawl state.
+- The frontier snapshot is bounded to 8 MiB, 10,000 active URLs, and 20,000
+  total deduplication keys. It stores pending, in-flight, and completed states;
+  startup recovers in-flight leases to pending. The snapshot uses a versioned
+  binary format, checksum, temporary-file write, fsync, and atomic rename.
+- A worker must use `claim_next`, then `acknowledge` on success or `retry`
+  with a scheduled timestamp on failure. The legacy `pop` helper is destructive
+  and should not be used by durable workers.
+- The coordinator remains a serialized single-worker component. The durable
+  frontier is now available, but the coordinator does not yet run a background
+  worker loop or atomically commit the frontier acknowledgement with index ingestion.
 - Page-count, per-host, and remaining total-byte limits are preflighted before
   network access. The fetcher's streaming body cap is clamped to both the
   per-page and remaining total-byte budgets. Actual bytes are charged only
