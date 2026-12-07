@@ -666,6 +666,9 @@ fn validate_cmap_format_14(cmap: &[u8], offset: usize, length: usize, glyph_coun
         let nondefault_rel = usize::try_from(read_u32(cmap, rec + 7)?).map_err(|_| FontError::OffsetOverflow)?;
         if default_rel != 0 {
             let start = offset.checked_add(default_rel).ok_or(FontError::OffsetOverflow)?;
+            if start < offset + records_end || start.checked_add(4).is_none_or(|end| end > subtable_end) {
+                return Err(invalid());
+            }
             let n = usize::try_from(read_u32(cmap, start)?).map_err(|_| FontError::OffsetOverflow)?;
             let end = start.checked_add(4usize.checked_add(n.checked_mul(4).ok_or(FontError::OffsetOverflow)?)
                 .ok_or(FontError::OffsetOverflow)?).ok_or(FontError::OffsetOverflow)?;
@@ -683,6 +686,9 @@ fn validate_cmap_format_14(cmap: &[u8], offset: usize, length: usize, glyph_coun
         }
         if nondefault_rel != 0 {
             let start = offset.checked_add(nondefault_rel).ok_or(FontError::OffsetOverflow)?;
+            if start < offset + records_end || start.checked_add(4).is_none_or(|end| end > subtable_end) {
+                return Err(invalid());
+            }
             let n = usize::try_from(read_u32(cmap, start)?).map_err(|_| FontError::OffsetOverflow)?;
             let end = start.checked_add(4usize.checked_add(n.checked_mul(5).ok_or(FontError::OffsetOverflow)?)
                 .ok_or(FontError::OffsetOverflow)?).ok_or(FontError::OffsetOverflow)?;
