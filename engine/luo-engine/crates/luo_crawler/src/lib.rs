@@ -911,7 +911,7 @@ mod tests {
     #[test]
     fn resolves_document_references_then_applies_url_safety_policy() {
         let target = resolve_crawl_reference("https://example.com/articles/2026/page.html", "../next?q=one#section").unwrap();
-        assert_eq!(target.canonical_url(), "https://example.com/next?q=one");
+        assert_eq!(target.canonical_url(), "https://example.com/articles/next?q=one");
         assert_eq!(resolve_crawl_reference("https://example.com/path/", "//other.com/resource").unwrap().canonical_url(), "https://other.com/resource");
     }
 
