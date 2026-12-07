@@ -1221,7 +1221,7 @@ mod tests {
 
     #[test]
     fn skips_at_rules_without_evaluating_nested_rules() {
-        let rules = parse_stylesheet("@charset \\"utf-8\\"; @media screen { p { color: red } } p { color: blue }").unwrap();
+        let rules = parse_stylesheet(r#"@charset "utf-8"; @media screen { p { color: red } } p { color: blue }"#).unwrap();
         assert_eq!(rules.len(), 1);
         assert_eq!(rules[0].source_order, 0);
     }
