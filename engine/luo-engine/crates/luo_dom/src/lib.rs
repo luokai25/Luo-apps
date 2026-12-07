@@ -21,6 +21,36 @@ pub enum Node {
 }
 
 impl Node {
+    /// Extract normalized text suitable for indexing. Executable and non-visible
+    /// containers are deliberately omitted; this method never interprets or runs code.
+    pub fn searchable_text(&self) -> String {
+        let mut parts = Vec::new();
+        collect_searchable_text(self, &mut parts);
+        let mut output = String::new();
+        for part in parts {
+            for word in part.split_whitespace() {
+                let extra = word.len() + usize::from(!output.is_empty());
+                if output.len().saturating_add(extra) > MAX_EXTRACTED_TEXT_BYTES {
+                    return output;
+                }
+                if !output.is_empty() {
+                    output.push(' ');
+                }
+                output.push_str(word);
+            }
+        }
+        output
+    }
+
+    /// Return raw href values from links. Values are untrusted and MUST be
+    /// resolved against the final document URL and passed through crawler URL
+    /// and DNS policy before any network request.
+    pub fn link_targets(&self) -> Vec<String> {
+        let mut links = Vec::new();
+        collect_link_targets(self, &mut links);
+        links
+    }
+
     pub fn children(&self) -> &[Node] {
         match self {
             Self::Document { children } | Self::Element { children, .. } => children,
@@ -120,6 +150,55 @@ impl Node {
                 }
             }
             Self::Document { .. } | Self::Text(_) => Err(DomMutationError::NotElement),
+        }
+    }
+}
+
+const MAX_EXTRACTED_TEXT_BYTES: usize = 2 * 1024 * 1024;
+const MAX_EXTRACTED_LINKS: usize = 10_000;
+const MAX_EXTRACTED_LINK_BYTES: usize = 8_192;
+
+fn collect_searchable_text<'a>(node: &'a Node, output: &mut Vec<&'a str>) {
+    match node {
+        Node::Text(value) => output.push(value),
+        Node::Document { children } => {
+            for child in children { collect_searchable_text(child, output); }
+        }
+        Node::Element { tag, children, .. } => {
+            if matches!(tag.as_str(), "script" | "style" | "noscript" | "template") {
+                return;
+            }
+            for child in children { collect_searchable_text(child, output); }
+        }
+    }
+}
+
+fn collect_link_targets(node: &Node, output: &mut Vec<String>) {
+    if output.len() >= MAX_EXTRACTED_LINKS { return; }
+    match node {
+        Node::Text(_) => {}
+        Node::Document { children } => {
+            for child in children {
+                if output.len() >= MAX_EXTRACTED_LINKS { break; }
+                collect_link_targets(child, output);
+            }
+        }
+        Node::Element { tag, attributes, children } => {
+            if matches!(tag.as_str(), "a" | "area") {
+                if let Some((_, href)) = attributes.iter().find(|(name, _)| name == "href") {
+                    if !href.is_empty()
+                        && href.len() <= MAX_EXTRACTED_LINK_BYTES
+                        && !href.chars().any(char::is_control)
+                        && output.len() < MAX_EXTRACTED_LINKS
+                    {
+                        output.push(href.clone());
+                    }
+                }
+            }
+            for child in children {
+                if output.len() >= MAX_EXTRACTED_LINKS { break; }
+                collect_link_targets(child, output);
+            }
         }
     }
 }
@@ -384,6 +463,26 @@ fn is_void(tag: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn searchable_text_excludes_script_style_noscript_and_template_content() {
+        let document = parse_fragment(
+            "<main><h1> Luo </h1><script>secret()</script><style>.x{}</style><noscript>fallback</noscript><template>hidden</template><p>Engine</p></main>"
+        ).unwrap();
+        assert_eq!(document.searchable_text(), "Luo Engine");
+        assert!(document.text_content().contains("secret()"));
+    }
+
+    #[test]
+    fn link_extraction_returns_bounded_untrusted_href_values() {
+        let document = parse_fragment(
+            r#"<main><a href="/relative">one</a><area href="https://example.com/x"><a href="javascript:alert(1)">bad scheme</a><a href="bad&#10;value">bad control</a><div href="/not-a-link">no</div></main>"#
+        ).unwrap();
+        assert_eq!(
+            document.link_targets(),
+            vec!["/relative".to_owned(), "https://example.com/x".to_owned(), "javascript:alert(1)".to_owned()]
+        );
+    }
 
     #[test]
     fn parses_nested_elements_and_text_through_tokenizer() {
