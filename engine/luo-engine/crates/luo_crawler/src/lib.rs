@@ -909,7 +909,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn resolves_document_references_then_applies_url_safety_policy() {
         let target = resolve_crawl_reference("https://example.com/articles/2026/page.html", "../next?q=one#section").unwrap();
         assert_eq!(target.canonical_url(), "https://example.com/next?q=one");
@@ -930,6 +929,7 @@ mod tests {
         assert_eq!(resolve_crawl_reference("https://example.com/", "/bad\npath"), Err(UrlSafetyError::InvalidUrl));
     }
 
+    #[test]
     fn canonicalizes_safe_https_and_removes_fragment() {
         let target = validate_crawl_url("HTTPS://Example.COM:443/a/../b?q=1#section").unwrap();
         assert_eq!(target.canonical_url(), "https://example.com/b?q=1");
