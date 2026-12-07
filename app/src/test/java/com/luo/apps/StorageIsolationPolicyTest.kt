@@ -1,5 +1,6 @@
 package com.luo.apps
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -39,5 +40,37 @@ class StorageIsolationPolicyTest {
             val foreign = policy.keyFor("https://other.example", "https://b.example")!!
             assertFalse(policy.evaluate("https://a.example", "https://b.example", foreign, area).allowed)
         }
+    }
+    @Test fun sessionStorageIsPartitionedPerTab() {
+        val tabOne = policy.authorize("https://a.example", "https://a.example", WebStorageArea.SESSION_STORAGE, 1)!!
+        val tabTwo = policy.authorize("https://a.example", "https://a.example", WebStorageArea.SESSION_STORAGE, 2)!!
+        assertEquals(StorageLifetime.TAB_SESSION, tabOne.lifetime)
+        assertFalse(tabOne.bucket == tabTwo.bucket)
+    }
+    @Test fun localStorageDoesNotAccidentallySplitByTab() {
+        val tabOne = policy.authorize("https://a.example", "https://a.example", WebStorageArea.LOCAL_STORAGE, 1)!!
+        val tabTwo = policy.authorize("https://a.example", "https://a.example", WebStorageArea.LOCAL_STORAGE, 2)!!
+        assertEquals(StorageLifetime.PERSISTENT, tabOne.lifetime)
+        assertEquals(tabOne.bucket, tabTwo.bucket)
+    }
+    @Test fun privateBucketsAreMemoryOnlyAndSeparateFromNormalBrowsing() {
+        val regular = policy.authorize("https://a.example", "https://a.example", WebStorageArea.LOCAL_STORAGE, 1)!!
+        val privateA = policy.authorize("https://a.example", "https://a.example", WebStorageArea.LOCAL_STORAGE, 2, "private-session-a")!!
+        val privateB = policy.authorize("https://a.example", "https://a.example", WebStorageArea.LOCAL_STORAGE, 3, "private-session-b")!!
+        assertEquals(StorageLifetime.MEMORY_ONLY, privateA.lifetime)
+        assertFalse(regular.bucket == privateA.bucket)
+        assertFalse(privateA.bucket == privateB.bucket)
+    }
+    @Test fun privateSessionStorageRemainsTabScopedInsidePrivateSession() {
+        val one = policy.authorize("https://a.example", "https://a.example", WebStorageArea.SESSION_STORAGE, 1, "private-session")!!
+        val two = policy.authorize("https://a.example", "https://a.example", WebStorageArea.SESSION_STORAGE, 2, "private-session")!!
+        assertEquals(StorageLifetime.MEMORY_ONLY, one.lifetime)
+        assertFalse(one.bucket == two.bucket)
+    }
+    @Test fun invalidTabAndPrivateSessionIdentifiersAreRejected() {
+        assertNull(policy.authorize("https://a.example", "https://a.example", WebStorageArea.SESSION_STORAGE, 0))
+        assertNull(policy.authorize("https://a.example", "https://a.example", WebStorageArea.LOCAL_STORAGE, 1, " "))
+        assertNull(policy.authorize("https://a.example", "https://a.example", WebStorageArea.LOCAL_STORAGE, 1, "x".repeat(129)))
+        assertNull(policy.authorize("javascript:alert(1)", "https://a.example", WebStorageArea.LOCAL_STORAGE, 1))
     }
 }
