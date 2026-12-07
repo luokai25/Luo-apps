@@ -167,12 +167,15 @@ pub struct RobotsPolicy {
     rules: Vec<RobotsRule>,
     crawl_delay_ms: Option<u64>,
     sitemaps: Vec<String>,
+    deny_all: bool,
 }
 
 impl RobotsPolicy {
     pub fn parse(body: &str, crawler_product_token: &str) -> Self {
+        // An oversized or misconfigured robots policy must fail closed. Treating
+        // an unreadable policy as allow-all could cause the crawler to ignore site rules.
         if body.len() > MAX_ROBOTS_BYTES || crawler_product_token.trim().is_empty() {
-            return Self::default();
+            return Self { deny_all: true, ..Self::default() };
         }
 
         let crawler = crawler_product_token.trim().to_ascii_lowercase();
@@ -273,6 +276,7 @@ impl RobotsPolicy {
     /// Check a canonical HTTP(S) URL against the selected robots rules.
     /// The most specific matching rule wins; Allow wins ties.
     pub fn can_fetch(&self, url: &str) -> bool {
+        if self.deny_all { return false; }
         let Ok(target) = validate_crawl_url(url) else { return false };
         let Ok(url) = Url::parse(target.canonical_url()) else { return false };
         if !matches!(url.scheme(), "http" | "https") || url.host().is_none() { return false; }
@@ -812,10 +816,16 @@ mod tests {
     }
 
     #[test]
-    fn robots_policy_ignores_oversized_document() {
+    fn robots_policy_fails_closed_for_oversized_document() {
         let huge = "x".repeat(MAX_ROBOTS_BYTES + 1);
         let policy = RobotsPolicy::parse(&huge, "LuoBot");
-        assert!(policy.can_fetch("https://example.com/private"));
+        assert!(!policy.can_fetch("https://example.com/private"));
+    }
+
+    #[test]
+    fn robots_policy_fails_closed_when_crawler_token_is_missing() {
+        let policy = RobotsPolicy::parse("User-agent: *\\nDisallow: /private", " ");
+        assert!(!policy.can_fetch("https://example.com/public"));
     }
 
     #[test]
