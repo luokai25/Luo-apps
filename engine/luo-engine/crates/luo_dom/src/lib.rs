@@ -476,7 +476,7 @@ mod tests {
     #[test]
     fn link_extraction_returns_bounded_untrusted_href_values() {
         let document = parse_fragment(
-            r#"<main><a href="/relative">one</a><area href="https://example.com/x"><a href="javascript:alert(1)">bad scheme</a><a href="bad&#10;value">bad control</a><div href="/not-a-link">no</div></main>"#
+            "<main><a href=\"/relative\">one</a><area href=\"https://example.com/x\"><a href=\"javascript:alert(1)\">bad scheme</a><a href=\"bad\\nvalue\">bad control</a><div href=\"/not-a-link\">no</div></main>"
         ).unwrap();
         assert_eq!(
             document.link_targets(),
