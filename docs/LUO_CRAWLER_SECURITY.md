@@ -10,7 +10,7 @@ The validator currently:
 - rejects embedded username/password credentials;
 - rejects local-only hostnames and single-label names;
 - rejects loopback, private, shared-address, link-local, documentation, benchmarking, multicast, reserved, and broadcast IPv4 literals;
-- validates complete DNS answer sets and rejects mixed public/private A/AAAA answers (the resolver and pinned connector are still not implemented);
+- validates complete DNS answer sets and rejects mixed public/private A/AAAA answers;
 - tracks relative and absolute redirects, rejects loops, limits hops, blocks HTTPS-to-HTTP downgrades, and revalidates every destination URL;
 - offers a conservative scheduler preset with one active request per host and a one-second default delay.
 - accepts only global-unicast IPv6 literals and rejects known special/transition ranges;
@@ -24,11 +24,11 @@ The validator currently:
 - caps scheduler host-state entries and rejects malformed or oversized host keys to prevent unbounded memory growth from attacker-controlled hostnames;
 - caps crawl-budget host counters at 4,096 distinct hosts and rejects malformed host keys, preventing attacker-controlled host diversity from growing budget memory without bound.
 
-## Important limitation: this is not the complete SSRF defense
+## Important limitation: network egress still needs independent enforcement
 
 A hostname that looks public can resolve to a private address. DNS can also change between validation and connection (DNS rebinding). Therefore this validator MUST NOT be treated as permission to connect directly.
 
-Before a production fetcher is enabled, its network boundary must:
+The current fetcher implements the application-level DNS pinning and redirect checks below. Before production deployment, the network boundary must still:
 
 1. Resolve A and AAAA records using a controlled resolver.
 2. Pass the complete answer set through the current address-set validator and reject the request if any returned address is not globally routable under the crawler's explicit address policy.
@@ -43,9 +43,8 @@ The fetcher must not have access to cloud metadata services, loopback services, 
 
 ## Explicitly not implemented yet
 
-- DNS resolution and socket-level address pinning
-- HTTP client / fetcher
-- HTTP client / fetcher and socket-level redirect execution
+- operating-system/container egress restrictions independently blocking private, loopback, link-local and metadata destinations
+- production DNS resolver monitoring and controlled integration tests
 - sitemap document parsing and recursive sitemap discovery
 - production queue integration and durable scheduler state
 - HTML extraction and document-type sandboxing
@@ -74,6 +73,6 @@ These are response-policy primitives, not an HTTP parser or network fetcher. Hea
 
 ## Luo Fetch transport
 
-The new `luo_fetch` crate implements a single-hop HTTPS fetch path. It resolves hostnames with Tokio, validates the entire returned A/AAAA set, binds the set to the queried hostname, selects a vetted IP, and configures reqwest's per-host address override so the socket connects to that IP while the URL hostname remains the TLS certificate identity and HTTP authority. Environment proxies are disabled to prevent proxy-side DNS resolution from bypassing the pin. Automatic redirects are disabled; `fetch_with_redirects` routes each Location through `RedirectTracker` and calls `fetch_once` again, forcing fresh DNS validation and pinning for every hop. Response headers are inspected before body consumption, content compression is not accepted, HTML/XHTML content types are enforced when supplied, and streamed bytes are counted against a hard limit.
+The new `luo_fetch` crate implements a single-hop HTTPS fetch path. It resolves hostnames with Tokio, validates the entire returned A/AAAA set, binds the set to the queried hostname, selects a vetted IP, and configures reqwest's per-host address override so the socket connects to that IP while the URL hostname remains the TLS certificate identity and HTTP authority. Environment proxies are disabled to prevent proxy-side DNS resolution from bypassing the pin. Automatic redirects are disabled; `fetch_with_redirects` routes each Location through `RedirectTracker` and calls `fetch_once` again, forcing fresh DNS validation and pinning for every hop. Response headers are inspected before body consumption, content compression is not accepted, exactly one explicit HTML/XHTML content type is required for page responses (and exactly one text/plain type for robots responses), duplicate or missing content-type headers are rejected, and streamed bytes are counted against a hard limit.
 
-The transport uses Rustls certificate verification and does not disable certificate validation. It does not forward cookies or authorization headers between hops. Current limits default to 2 MiB response bodies, 8 seconds for connection/DNS resolution, and 20 seconds for the request. The implementation is newly added and still requires CI plus live HTTPS integration tests before it should be treated as production-ready; no broad web crawl or search index service is deployed yet.
+The transport uses Rustls certificate verification and does not disable certificate validation. It does not forward cookies or authorization headers between hops. Current limits default to 2 MiB response bodies, 8 seconds for connection/DNS resolution, and 20 seconds for the request. The implementation is newly added and still requires CI plus controlled local HTTPS integration tests (trusted test CA, untrusted CA, hostname mismatch, redirect re-resolution, oversized/chunked bodies and cancellation) before it should be treated as production-ready; no broad web crawl or search index service is deployed yet.
