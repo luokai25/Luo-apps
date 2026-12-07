@@ -485,6 +485,29 @@ mod tests {
     }
 
     #[test]
+    fn searchable_text_output_is_capped_without_splitting_utf8() {
+        let content = "界 ".repeat((MAX_EXTRACTED_TEXT_BYTES / 4) + 10);
+        let input = format!("<p>{content}</p>");
+        let document = parse_fragment(&input).unwrap();
+        let extracted = document.searchable_text();
+        assert!(extracted.len() <= MAX_EXTRACTED_TEXT_BYTES);
+        assert!(extracted.is_char_boundary(extracted.len()));
+    }
+
+    #[test]
+    fn link_extraction_enforces_count_and_value_size_limits() {
+        let long_value = "x".repeat(MAX_EXTRACTED_LINK_BYTES + 1);
+        let mut input = format!("<a href=\"{long_value}\">long</a>");
+        for _ in 0..=MAX_EXTRACTED_LINKS {
+            input.push_str("<a href=\"/ok\">link</a>");
+        }
+        let document = parse_fragment(&input).unwrap();
+        let links = document.link_targets();
+        assert_eq!(links.len(), MAX_EXTRACTED_LINKS);
+        assert!(links.iter().all(|link| link == "/ok"));
+    }
+
+    #[test]
     fn parses_nested_elements_and_text_through_tokenizer() {
         let document = parse_fragment("<main><h1>Luo</h1><p>Engine</p></main>").unwrap();
         assert_eq!(document.text_content(), "LuoEngine");
