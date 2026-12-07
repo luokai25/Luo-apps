@@ -436,6 +436,9 @@ mod tests {
     #[test]
     fn rejects_malformed_simple_glyph_header_and_endpoints() {
         let mut bytes = font_with_core_tables();
+        bytes.resize(bytes.len() + 9, 0);
+        let glyf_record = 12 + 6 * 16;
+        bytes[glyf_record + 12..glyf_record + 16].copy_from_slice(&10u32.to_be_bytes());
         let glyf_offset = 12 + 7 * 16 + 54 + 6 + 36 + 6 + 36 + 6;
         let loca_offset = glyf_offset - 6;
         // First glyph occupies ten bytes; its bounding box is inverted.
