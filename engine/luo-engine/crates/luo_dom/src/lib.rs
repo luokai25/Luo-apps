@@ -204,7 +204,7 @@ pub fn parse_fragment(input: &str) -> Result<Node, ParseError> {
                         element,
                     );
                 } else {
-                    if stack.len() - 1 >= MAX_DOM_NESTING_DEPTH {
+                    if stack.len() > MAX_DOM_NESTING_DEPTH {
                         return Err(ParseError::NestingLimitExceeded);
                     }
                     stack.push(element);
