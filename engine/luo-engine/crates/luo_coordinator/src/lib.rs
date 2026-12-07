@@ -595,6 +595,24 @@ impl CrawlQueue {
     }
 }
 
+fn bounded_page_fetch_config(
+    base: &FetchConfig,
+    budget: &CrawlBudget,
+) -> Result<FetchConfig, CrawlBudgetError> {
+    let remaining_total = budget.remaining_total_bytes();
+    if remaining_total == 0 {
+        return Err(CrawlBudgetError::TotalBytesExceeded);
+    }
+    let mut bounded = base.clone();
+    bounded.max_body_bytes = bounded.max_body_bytes
+        .min(budget.max_page_bytes() as u64)
+        .min(remaining_total);
+    if bounded.max_body_bytes == 0 {
+        return Err(CrawlBudgetError::TotalBytesExceeded);
+    }
+    Ok(bounded)
+}
+
 fn stable_document_id(url: &str) -> String {
     let digest = Sha256::digest(url.as_bytes());
     let mut id = String::with_capacity(68);
@@ -901,17 +919,8 @@ impl<'a> CrawlCoordinator<'a> {
             // Recalculate the streaming cap before every network hop. The
             // remaining total-byte budget shrinks after each successfully indexed
             // page, so a stale constructor-time cap could over-download later pages.
-            let remaining_total = self.budget.remaining_total_bytes();
-            if remaining_total == 0 {
-                return Err(CoordinatorError::CrawlBudget(CrawlBudgetError::TotalBytesExceeded));
-            }
-            let mut page_config = self.fetch_config.clone();
-            page_config.max_body_bytes = page_config.max_body_bytes
-                .min(self.budget.max_page_bytes() as u64)
-                .min(remaining_total);
-            if page_config.max_body_bytes == 0 {
-                return Err(CoordinatorError::CrawlBudget(CrawlBudgetError::TotalBytesExceeded));
-            }
+            let page_config = bounded_page_fetch_config(&self.fetch_config, self.budget)
+                .map_err(CoordinatorError::CrawlBudget)?;
             match fetch_once(&current_url, &page_config).await? {
                 FetchOutcome::Redirect { location, .. } => {
                     let next = tracker.follow(&location)
@@ -964,6 +973,40 @@ impl<'a> CrawlCoordinator<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn per_request_body_limit_shrinks_with_remaining_crawl_budget() {
+        let mut budget = CrawlBudget::new(luo_crawler::CrawlBudgetConfig {
+            max_pages: 10,
+            max_pages_per_host: 10,
+            max_page_bytes: 1_000_000,
+            max_total_bytes: 1_500_000,
+            max_redirects: 5,
+        }).unwrap();
+        let base = FetchConfig::default();
+        let first = bounded_page_fetch_config(&base, &budget).unwrap();
+        assert_eq!(first.max_body_bytes, 1_000_000);
+        budget.record_page("example.org", 1_100_000).unwrap();
+        let second = bounded_page_fetch_config(&base, &budget).unwrap();
+        assert_eq!(second.max_body_bytes, 400_000);
+    }
+
+    #[test]
+    fn per_request_body_limit_rejects_exhausted_total_budget() {
+        let budget = CrawlBudget::new(luo_crawler::CrawlBudgetConfig {
+            max_pages: 10,
+            max_pages_per_host: 10,
+            max_page_bytes: 1_000_000,
+            max_total_bytes: 1_000_000,
+            max_redirects: 5,
+        }).unwrap();
+        let mut exhausted = budget;
+        exhausted.record_page("example.org", 1_000_000).unwrap();
+        assert_eq!(
+            bounded_page_fetch_config(&FetchConfig::default(), &exhausted),
+            Err(CrawlBudgetError::TotalBytesExceeded),
+        );
+    }
 
     #[test]
     fn crawl_document_ids_are_stable_sha256_digests() {
