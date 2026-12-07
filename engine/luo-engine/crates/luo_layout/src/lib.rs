@@ -377,8 +377,8 @@ fn display_for(node: &LayoutNode) -> String {
     }
     match &node.kind {
         LayoutNodeKind::Document => "block".into(),
-        LayoutNodeKind::Element(tag) if is_ua_block_element(tag) => "block".into(),
-        LayoutNodeKind::Element(_) => "inline".into(),
+        LayoutNodeKind::Element(tag) if is_ua_block_element(tag) && display == "inline" => "block".into(),
+        LayoutNodeKind::Element(_) => display,
     }
 }
 
