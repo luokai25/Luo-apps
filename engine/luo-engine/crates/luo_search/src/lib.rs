@@ -971,8 +971,11 @@ mod tests {
         let path = root.join("nested").join("index.idx");
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        // A directory at the WAL path makes the append fail after the
-        // writer lock is acquired, without weakening the lock precondition.
+        let store = PersistentSearchIndex::open(&path).unwrap();
+        // Replace the initialized WAL file with a directory after open. This
+        // makes the next append fail while keeping the mandatory writer lock.
+        drop(store);
+        std::fs::remove_file(wal_path(&path)).unwrap();
         std::fs::create_dir(wal_path(&path)).unwrap();
         let store = PersistentSearchIndex::open(&path).unwrap();
 
