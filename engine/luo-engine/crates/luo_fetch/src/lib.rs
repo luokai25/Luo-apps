@@ -68,6 +68,7 @@ pub enum FetchError {
     Transport(String),
     InvalidResponse(FetchResponseError),
     UnsupportedContentType,
+    MissingContentType,
     BodyReadFailed(String),
 }
 
@@ -88,6 +89,19 @@ pub enum FetchOutcome {
     RobotsStatus {
         status: u16,
     },
+}
+
+fn validate_response_content_type(
+    content_type: Option<&str>,
+    allowed_mimes: &[&str],
+) -> Result<(), FetchError> {
+    let content_type = content_type.ok_or(FetchError::MissingContentType)?;
+    let mime = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    if allowed_mimes.iter().any(|allowed| mime == *allowed) {
+        Ok(())
+    } else {
+        Err(FetchError::UnsupportedContentType)
+    }
 }
 
 /// Resolve and validate every DNS answer, pin one vetted IP in reqwest, and fetch
@@ -181,12 +195,7 @@ async fn fetch_once_with_types(
         return Err(FetchError::InvalidResponse(FetchResponseError::InvalidStatus));
     }
 
-    if let Some(content_type) = metadata.content_type() {
-        let mime = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
-        if !allowed_mimes.iter().any(|allowed| mime == *allowed) {
-            return Err(FetchError::UnsupportedContentType);
-        }
-    }
+    validate_response_content_type(metadata.content_type(), allowed_mimes)?;
 
     let mut budget = ResponseBodyBudget::new(config.max_body_bytes)
         .map_err(FetchError::InvalidResponse)?;
@@ -248,6 +257,14 @@ pub async fn fetch_with_redirects(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn response_content_type_is_required_and_must_match_allowlist() {
+        assert_eq!(validate_response_content_type(None, &["text/html"]), Err(FetchError::MissingContentType));
+        assert_eq!(validate_response_content_type(Some("application/octet-stream"), &["text/html"]), Err(FetchError::UnsupportedContentType));
+        assert_eq!(validate_response_content_type(Some("Text/HTML; charset=utf-8"), &["text/html"]), Ok(()));
+        assert_eq!(validate_response_content_type(Some("text/plain"), &["text/plain"]), Ok(()));
+    }
 
     #[test]
     fn fetch_config_has_bounded_defaults() {
