@@ -684,7 +684,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                             }
                             Text("Done", color = BrowserAccent, modifier = Modifier.clickable { showDownloads = false }.padding(8.dp))
                         }
-                        Text("HTTPS only • up to 512 MB per file • no website cookies are forwarded. Downloads stop if Luo Browser is closed.",
+                        Text("HTTPS only • up to 512 MB per file • no website cookies are forwarded. Paused downloads can resume when you reopen Luo Browser.",
                             color = BrowserMuted, fontSize = 10.sp)
                         if (activity.browserDownloads.isEmpty()) {
                             Text("Your downloaded files will appear here.", color = BrowserMuted, fontSize = 13.sp,
@@ -706,6 +706,9 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                                             if (item.state == "Downloading") {
                                                 Icon(Icons.Rounded.Close, contentDescription = "Cancel download", tint = BrowserMuted,
                                                     modifier = Modifier.clickable { activity.cancelBrowserDownload(item.id) }.padding(7.dp))
+                                            } else if (item.state == "Paused") {
+                                                Text("RESUME", color = BrowserAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.clickable { activity.resumeBrowserDownload(item.id) }.padding(7.dp))
                                             } else if (item.state == "Completed") {
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                                     Text("OPEN", color = BrowserAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold,
