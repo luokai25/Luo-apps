@@ -779,6 +779,62 @@ mod tests {
     }
 
     #[test]
+    fn empty_wal_is_a_valid_recovery_state() {
+        let path = std::env::temp_dir().join(format!("luo-search-{}-wal-empty.idx", std::process::id()));
+        let wal = wal_path(&path);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&wal);
+        {
+            let store = PersistentSearchIndex::open(&path).unwrap();
+            store.upsert(doc("empty-wal", "Empty log", "snapshot and empty wal")).unwrap();
+            store.compact().unwrap();
+        }
+        let reopened = PersistentSearchIndex::open(&path).unwrap();
+        assert_eq!(reopened.search("snapshot", 5).unwrap()[0].id, "empty-wal");
+        assert_eq!(reopened.wal_size_bytes().unwrap(), 0);
+        drop(reopened);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&wal);
+    }
+
+    #[test]
+    fn wal_rejects_record_length_above_configured_limit() {
+        let path = std::env::temp_dir().join(format!("luo-search-{}-wal-length.idx", std::process::id()));
+        let wal = wal_path(&path);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&wal);
+        let store = PersistentSearchIndex::open(&path).unwrap();
+        drop(store);
+        let mut file = File::create(&wal).unwrap();
+        file.write_all(WAL_MAGIC).unwrap();
+        file.write_all(&((MAX_WAL_RECORD_BYTES as u32) + 1).to_le_bytes()).unwrap();
+        file.write_all(&0u64.to_le_bytes()).unwrap();
+        file.sync_all().unwrap();
+        assert!(matches!(PersistentSearchIndex::open(&path), Err(PersistenceError::WalRecordTooLarge)));
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&wal);
+    }
+
+    #[test]
+    fn wal_hard_file_cap_blocks_new_commits() {
+        let path = std::env::temp_dir().join(format!("luo-search-{}-wal-cap.idx", std::process::id()));
+        let wal = wal_path(&path);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&wal);
+        let store = PersistentSearchIndex::open(&path).unwrap();
+        let file = OpenOptions::new().write(true).create_new(true).open(&wal).unwrap();
+        file.set_len(MAX_WAL_FILE_BYTES).unwrap();
+        assert!(matches!(
+            store.upsert(doc("over-cap", "WAL cap", "must not commit")),
+            Err(StoreError::Persistence(PersistenceError::WalTooLarge))
+        ));
+        assert_eq!(store.len().unwrap(), 0);
+        drop(store);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&wal);
+    }
+
+    #[test]
     fn wal_discards_only_an_incomplete_final_record() {
         let path = std::env::temp_dir().join(format!("luo-search-{}-wal-torn.idx", std::process::id()));
         let wal = wal_path(&path);
