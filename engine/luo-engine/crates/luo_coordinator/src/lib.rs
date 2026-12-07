@@ -873,7 +873,10 @@ impl<'a> CrawlCoordinator<'a> {
     fn enqueue_links(&mut self, prepared: &PreparedPage, parent_depth: u16) -> Result<usize, QueueError> {
         if parent_depth >= MAX_QUEUE_DEPTH { return Ok(0); }
         let child_depth = parent_depth + 1;
-        let urls = prepared.outbound_links.iter().cloned().map(|url| (url, child_depth));
+        let urls = prepared.outbound_links.iter()
+            .filter(|url| url.starts_with("https://"))
+            .cloned()
+            .map(|url| (url, child_depth));
         self.queue.try_enqueue_batch(urls)
     }
 }
