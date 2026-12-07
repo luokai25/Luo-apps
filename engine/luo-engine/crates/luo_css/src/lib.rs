@@ -307,6 +307,154 @@ fn consume_escape(input: &str, i: &mut usize) -> char {
     if ch == '\0' { '\u{fffd}' } else { ch }
 }
 
+
+const MAX_DECLARATIONS: usize = 10_000;
+
+/// One parsed declaration from a CSS declaration list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Declaration {
+    pub property: String,
+    pub value: Vec<Token>,
+    pub important: bool,
+    pub start: usize,
+    pub end: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeclarationError {
+    Tokenize(TokenizeError),
+    TooManyDeclarations { max: usize },
+}
+
+impl fmt::Display for DeclarationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Tokenize(error) => write!(f, "CSS tokenization failed: {error}"),
+            Self::TooManyDeclarations { max } => write!(f, "CSS declaration limit exceeded ({max})"),
+        }
+    }
+}
+
+impl std::error::Error for DeclarationError {}
+
+impl From<TokenizeError> for DeclarationError {
+    fn from(error: TokenizeError) -> Self {
+        Self::Tokenize(error)
+    }
+}
+
+/// Parses a CSS declaration list. Invalid declarations are discarded and
+/// parsing resumes at the next top-level semicolon. Property-specific value
+/// validation and full stylesheet parsing are intentionally out of scope.
+pub fn parse_declarations(input: &str) -> Result<Vec<Declaration>, DeclarationError> {
+    let tokens = tokenize(input)?;
+    let mut declarations = Vec::new();
+    let mut segment_start = 0;
+    let mut paren_depth = 0usize;
+    let mut square_depth = 0usize;
+    let mut curly_depth = 0usize;
+
+    for index in 0..=tokens.len() {
+        let at_end = index == tokens.len();
+        let separator = !at_end
+            && matches!(&tokens[index].kind, TokenKind::Semicolon)
+            && paren_depth == 0
+            && square_depth == 0
+            && curly_depth == 0;
+
+        if at_end || separator {
+            if let Some(declaration) = parse_declaration_segment(&tokens[segment_start..index]) {
+                if declarations.len() >= MAX_DECLARATIONS {
+                    return Err(DeclarationError::TooManyDeclarations {
+                        max: MAX_DECLARATIONS,
+                    });
+                }
+                declarations.push(declaration);
+            }
+            segment_start = index + 1;
+            continue;
+        }
+
+        match &tokens[index].kind {
+            TokenKind::Function(_) | TokenKind::OpenParen => {
+                paren_depth = paren_depth.saturating_add(1);
+            }
+            TokenKind::CloseParen => paren_depth = paren_depth.saturating_sub(1),
+            TokenKind::OpenSquare => square_depth = square_depth.saturating_add(1),
+            TokenKind::CloseSquare => square_depth = square_depth.saturating_sub(1),
+            TokenKind::OpenCurly => curly_depth = curly_depth.saturating_add(1),
+            TokenKind::CloseCurly => curly_depth = curly_depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+
+    Ok(declarations)
+}
+
+fn parse_declaration_segment(segment: &[Token]) -> Option<Declaration> {
+    let start_index = segment.iter().position(|token| !is_whitespace(&token.kind))?;
+    let end_index = segment.iter().rposition(|token| !is_whitespace(&token.kind))? + 1;
+    let meaningful = &segment[start_index..end_index];
+
+    let property = match &meaningful.first()?.kind {
+        TokenKind::Ident(name) => name.clone(),
+        _ => return None,
+    };
+
+    let mut colon_index = 1;
+    while colon_index < meaningful.len() && is_whitespace(&meaningful[colon_index].kind) {
+        colon_index += 1;
+    }
+    if !matches!(&meaningful.get(colon_index)?.kind, TokenKind::Colon) {
+        return None;
+    }
+
+    let mut value_start = colon_index + 1;
+    while value_start < meaningful.len() && is_whitespace(&meaningful[value_start].kind) {
+        value_start += 1;
+    }
+    let mut value_end = meaningful.len();
+    while value_end > value_start && is_whitespace(&meaningful[value_end - 1].kind) {
+        value_end -= 1;
+    }
+    if value_start == value_end {
+        return None;
+    }
+
+    let mut important = false;
+    if value_end >= value_start + 2
+        && matches!(&meaningful[value_end - 2].kind, TokenKind::Delim('!'))
+        && matches!(
+            &meaningful[value_end - 1].kind,
+            TokenKind::Ident(word) if word.eq_ignore_ascii_case("important")
+        )
+    {
+        important = true;
+        value_end -= 2;
+        while value_end > value_start && is_whitespace(&meaningful[value_end - 1].kind) {
+            value_end -= 1;
+        }
+        if value_start == value_end {
+            return None;
+        }
+    }
+
+    let value = meaningful[value_start..value_end].to_vec();
+    let first = meaningful.first()?;
+    let last = meaningful.last()?;
+    Some(Declaration {
+        property,
+        value,
+        important,
+        start: first.start,
+        end: last.end,
+    })
+}
+
+fn is_whitespace(kind: &TokenKind) -> bool {
+    matches!(kind, TokenKind::Whitespace)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -316,6 +464,60 @@ mod tests {
     }
 
     #[test]
+
+    #[test]
+    fn parses_basic_declaration_list() {
+        let declarations = parse_declarations("color: red; margin: 0 2px").unwrap();
+        assert_eq!(declarations.len(), 2);
+        assert_eq!(declarations[0].property, "color");
+        assert_eq!(declarations[0].value.len(), 1);
+        assert_eq!(declarations[0].value[0].kind, TokenKind::Ident("red".into()));
+        assert!(!declarations[0].important);
+        assert_eq!(declarations[1].property, "margin");
+    }
+
+    #[test]
+    fn parses_important_case_insensitively() {
+        let declarations = parse_declarations("color: red !IMPORTANT;").unwrap();
+        assert_eq!(declarations.len(), 1);
+        assert!(declarations[0].important);
+        assert_eq!(declarations[0].value.len(), 1);
+        assert_eq!(declarations[0].value[0].kind, TokenKind::Ident("red".into()));
+    }
+
+    #[test]
+    fn keeps_semicolons_inside_functions_and_brackets() {
+        let declarations = parse_declarations(
+            "background: image-set(url(\"a;b.png\") 1x); --payload: [a;b]; color: blue"
+        ).unwrap();
+        assert_eq!(declarations.len(), 3);
+        assert_eq!(declarations[0].property, "background");
+        assert_eq!(declarations[1].property, "--payload");
+        assert_eq!(declarations[2].property, "color");
+    }
+
+    #[test]
+    fn recovers_after_malformed_declarations() {
+        let declarations = parse_declarations("broken; : no; color: blue; width 10px; height: 2px").unwrap();
+        assert_eq!(declarations.len(), 2);
+        assert_eq!(declarations[0].property, "color");
+        assert_eq!(declarations[1].property, "height");
+    }
+
+    #[test]
+    fn rejects_empty_values_and_important_without_value() {
+        assert!(parse_declarations("color:; width: !important").unwrap().is_empty());
+    }
+
+    #[test]
+    fn enforces_declaration_count_limit() {
+        let input = "a:b;".repeat(MAX_DECLARATIONS + 1);
+        assert_eq!(
+            parse_declarations(&input),
+            Err(DeclarationError::TooManyDeclarations { max: MAX_DECLARATIONS })
+        );
+    }
+
     fn tokenizes_basic_rule() {
         assert_eq!(kinds("p { color: red; }"), vec![
             TokenKind::Ident("p".into()), TokenKind::Whitespace, TokenKind::OpenCurly,

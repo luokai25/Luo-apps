@@ -17,7 +17,7 @@
 ## Phase 2 — CSS and layout
 - [x] Initial CSS tokenizer crate with source ranges and focused tests (subset; not CSS Syntax Level 3 complete).
 - [ ] Standards-complete CSS tokenization and escape handling.
-- [ ] CSS declaration and stylesheet parser.
+- [x] Initial bounded CSS declaration-list parser with malformed-declaration recovery and `!important` recognition (property-specific validation and stylesheet parsing remain pending).
 - [ ] Selector parser and matching.
 - [ ] Cascade and computed style.
 - [ ] Block and inline layout, Flexbox, Grid.
