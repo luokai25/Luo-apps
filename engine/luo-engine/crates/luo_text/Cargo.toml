@@ -1,0 +1,11 @@
+[package]
+name = "luo_text"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Bounded Unicode text input and shaping contracts for Luo Engine"
+
+[dependencies]
+
+[lints]
+workspace = true
