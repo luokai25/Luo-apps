@@ -17,6 +17,7 @@ use luo_pipeline::{ingest_html_page, IngestionError, PreparedPage};
 use luo_search::PersistentSearchIndex;
 
 const MAX_QUEUE_ITEMS: usize = 10_000;
+const MAX_KNOWN_URLS: usize = 20_000;
 const MAX_REDIRECTS: u8 = 5;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -152,7 +153,9 @@ impl CrawlQueue {
     /// Add a URL once. The queue is bounded to prevent untrusted pages from
     /// growing crawler memory without limit.
     pub fn enqueue(&mut self, url: String) -> bool {
-        if self.pending.len() >= MAX_QUEUE_ITEMS || !self.known.insert(url.clone()) {
+        if self.pending.len() >= MAX_QUEUE_ITEMS
+            || self.known.len() >= MAX_KNOWN_URLS
+            || !self.known.insert(url.clone()) {
             return false;
         }
         self.pending.push_back(url);
@@ -311,6 +314,17 @@ mod tests {
         }
         assert!(!queue.enqueue("https://overflow.example/".into()));
         assert_eq!(queue.len(), MAX_QUEUE_ITEMS);
+    }
+
+    #[test]
+    fn queue_bounds_total_deduplication_state_after_items_are_popped() {
+        let mut queue = CrawlQueue::new();
+        for index in 0..MAX_KNOWN_URLS {
+            assert!(queue.enqueue(format!("https://bounded.example/{index}")));
+            assert!(queue.pop().is_some());
+        }
+        assert!(!queue.enqueue("https://bounded.example/overflow".into()));
+        assert!(queue.is_empty());
     }
 
     #[test]
