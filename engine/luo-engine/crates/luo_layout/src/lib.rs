@@ -806,7 +806,7 @@ pub mod paint {
                 ".card { background-color: #123456; color: white; border-width: 2px; border-color: red }"
             ).unwrap();
             let styled = luo_css::compute_document_styles(&document, &rules);
-            let tree = luo_layout::build_styled_layout_tree(&styled).unwrap();
+            let tree = crate::build_styled_layout_tree(&styled).unwrap();
             let geometry = layout(&tree, LayoutViewport {
                 width: 320.0, height: 200.0, root_font_size: 16.0,
             }).unwrap();
@@ -832,7 +832,7 @@ pub mod paint {
             let document = luo_dom::parse_fragment("<div>text</div>").unwrap();
             let rules = Vec::new();
             let styled = luo_css::compute_document_styles(&document, &rules);
-            let tree = luo_layout::build_styled_layout_tree(&styled).unwrap();
+            let tree = crate::build_styled_layout_tree(&styled).unwrap();
             let geometry = layout(&tree, LayoutViewport {
                 width: 100.0, height: 100.0, root_font_size: 16.0,
             }).unwrap();
