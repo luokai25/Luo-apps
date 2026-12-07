@@ -331,7 +331,7 @@ impl CrawlQueue {
         if !path.exists() {
             return Ok(Self { path: Some(path), ..Self::new() });
         }
-        let mut file = File::open(&path).map_err(|error| QueueError::Io(error.to_string()))?;
+        let file = File::open(&path).map_err(|error| QueueError::Io(error.to_string()))?;
         let metadata = file.metadata().map_err(|error| QueueError::Io(error.to_string()))?;
         if metadata.len() > MAX_QUEUE_FILE_BYTES as u64 {
             return Err(QueueError::TooLarge);
