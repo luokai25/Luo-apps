@@ -6,7 +6,11 @@
 //! under the same DNS-pinning, scheduler, and budget rules before following it.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 use std::str;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use luo_crawler::{
     validate_crawl_url, CrawlBudget, CrawlBudgetError, HostScheduler, RedirectTracker,
@@ -19,6 +23,11 @@ use luo_search::PersistentSearchIndex;
 const MAX_QUEUE_ITEMS: usize = 10_000;
 const MAX_KNOWN_URLS: usize = 20_000;
 const MAX_REDIRECTS: u8 = 5;
+const MAX_QUEUE_FILE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_QUEUE_DEPTH: u16 = 64;
+const MAX_QUEUE_RETRY_ATTEMPTS: u16 = 12;
+const QUEUE_MAGIC: &[u8; 8] = b"LUOQ0001";
+static QUEUE_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CoordinatorError {
@@ -30,6 +39,7 @@ pub enum CoordinatorError {
     Fetch(FetchError),
     InvalidUtf8,
     Ingestion(IngestionError),
+    Queue(QueueError),
 }
 
 impl From<SchedulerError> for CoordinatorError {
@@ -43,6 +53,9 @@ impl From<FetchError> for CoordinatorError {
 }
 impl From<IngestionError> for CoordinatorError {
     fn from(value: IngestionError) -> Self { Self::Ingestion(value) }
+}
+impl From<QueueError> for CoordinatorError {
+    fn from(value: QueueError) -> Self { Self::Queue(value) }
 }
 
 /// A robots policy explicitly bound to the host whose robots.txt produced it.
@@ -233,30 +246,284 @@ pub enum CrawlDecision {
     },
 }
 
-#[derive(Default)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum QueueError {
+    Io(String),
+    InvalidFormat,
+    ChecksumMismatch,
+    InvalidUrl,
+    InvalidDepth,
+    CapacityReached,
+    TooLarge,
+    NotLeased,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum QueueStatus { Pending, InFlight, Complete }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct QueueRecord {
+    url: String,
+    depth: u16,
+    attempts: u16,
+    retry_at_ms: u64,
+    status: QueueStatus,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QueueLease {
+    pub url: String,
+    pub depth: u16,
+    pub attempts: u16,
+}
+
+/// Bounded crawl frontier. The persistent form stores pending, leased, and
+/// completed URL states so a restart can safely recover work without
+/// re-enqueueing already completed URLs.
 pub struct CrawlQueue {
-    pending: VecDeque<String>,
+    path: Option<PathBuf>,
+    records: VecDeque<QueueRecord>,
     known: HashSet<String>,
 }
 
-impl CrawlQueue {
-    pub fn new() -> Self { Self::default() }
+impl Default for CrawlQueue {
+    fn default() -> Self { Self::new() }
+}
 
-    /// Add a URL once. The queue is bounded to prevent untrusted pages from
-    /// growing crawler memory without limit.
-    pub fn enqueue(&mut self, url: String) -> bool {
-        if self.pending.len() >= MAX_QUEUE_ITEMS
-            || self.known.len() >= MAX_KNOWN_URLS
-            || !self.known.insert(url.clone()) {
-            return false;
-        }
-        self.pending.push_back(url);
-        true
+impl CrawlQueue {
+    pub fn new() -> Self {
+        Self { path: None, records: VecDeque::new(), known: HashSet::new() }
     }
 
-    pub fn pop(&mut self) -> Option<String> { self.pending.pop_front() }
-    pub fn len(&self) -> usize { self.pending.len() }
-    pub fn is_empty(&self) -> bool { self.pending.is_empty() }
+    /// Open a durable frontier. In-flight leases are returned to pending on
+    /// startup because the previous worker may have stopped before ack.
+    pub fn open(path: impl Into<PathBuf>) -> Result<Self, QueueError> {
+        let path = path.into();
+        if !path.exists() {
+            return Ok(Self { path: Some(path), ..Self::new() });
+        }
+        let mut file = File::open(&path).map_err(|error| QueueError::Io(error.to_string()))?;
+        let metadata = file.metadata().map_err(|error| QueueError::Io(error.to_string()))?;
+        if metadata.len() as usize > MAX_QUEUE_FILE_BYTES {
+            return Err(QueueError::TooLarge);
+        }
+        let mut bytes = Vec::with_capacity(metadata.len() as usize);
+        file.read_to_end(&mut bytes).map_err(|error| QueueError::Io(error.to_string()))?;
+        let mut queue = Self::decode(path, &bytes)?;
+        let mut recovered = false;
+        for record in &mut queue.records {
+            if record.status == QueueStatus::InFlight {
+                record.status = QueueStatus::Pending;
+                recovered = true;
+            }
+        }
+        if recovered { queue.persist()?; }
+        Ok(queue)
+    }
+
+    /// Add a canonical HTTPS URL once, with a bounded discovery depth.
+    pub fn try_enqueue(&mut self, url: String, depth: u16) -> Result<bool, QueueError> {
+        if depth > MAX_QUEUE_DEPTH { return Err(QueueError::InvalidDepth); }
+        let target = validate_crawl_url(&url).map_err(|_| QueueError::InvalidUrl)?;
+        if !target.is_https() { return Err(QueueError::InvalidUrl); }
+        let url = target.canonical_url().to_owned();
+        if self.known.contains(&url) { return Ok(false); }
+        if self.records.iter().filter(|record| record.status != QueueStatus::Complete).count() >= MAX_QUEUE_ITEMS
+            || self.known.len() >= MAX_KNOWN_URLS {
+            return Err(QueueError::CapacityReached);
+        }
+        let mut candidate = self.clone();
+        candidate.known.insert(url.clone());
+        candidate.records.push_back(QueueRecord {
+            url, depth, attempts: 0, retry_at_ms: 0, status: QueueStatus::Pending,
+        });
+        candidate.persist()?;
+        *self = candidate;
+        Ok(true)
+    }
+
+    /// Compatibility helper for in-memory callers. Persistent callers should
+    /// use try_enqueue so storage failures are visible to the worker.
+    pub fn enqueue(&mut self, url: String) -> bool {
+        self.try_enqueue(url, 0).unwrap_or(false)
+    }
+
+    /// Lease the next eligible item. The lease is durably recorded before it
+    /// is returned to the caller.
+    pub fn claim_next(&mut self, now_ms: u64) -> Result<Option<QueueLease>, QueueError> {
+        let Some(index) = self.records.iter().position(|record|
+            record.status == QueueStatus::Pending && record.retry_at_ms <= now_ms
+        ) else { return Ok(None) };
+        let mut candidate = self.clone();
+        let record = candidate.records.get_mut(index).ok_or(QueueError::InvalidFormat)?;
+        record.status = QueueStatus::InFlight;
+        let lease = QueueLease {
+            url: record.url.clone(), depth: record.depth, attempts: record.attempts,
+        };
+        candidate.persist()?;
+        *self = candidate;
+        Ok(Some(lease))
+    }
+
+    /// Acknowledge successful processing. Completed URLs remain in the bounded
+    /// deduplication ledger to prevent crawl loops.
+    pub fn acknowledge(&mut self, url: &str) -> Result<bool, QueueError> {
+        let Some(index) = self.records.iter().position(|record|
+            record.url == url && record.status == QueueStatus::InFlight
+        ) else { return Ok(false) };
+        let mut candidate = self.clone();
+        candidate.records.get_mut(index).ok_or(QueueError::InvalidFormat)?.status = QueueStatus::Complete;
+        candidate.persist()?;
+        *self = candidate;
+        Ok(true)
+    }
+
+    /// Return a failed lease to pending with an explicit retry time. After the
+    /// bounded attempt count, the URL is marked complete to stop infinite loops.
+    pub fn retry(&mut self, url: &str, retry_at_ms: u64) -> Result<bool, QueueError> {
+        let Some(index) = self.records.iter().position(|record|
+            record.url == url && record.status == QueueStatus::InFlight
+        ) else { return Ok(false) };
+        let mut candidate = self.clone();
+        let record = candidate.records.get_mut(index).ok_or(QueueError::InvalidFormat)?;
+        record.attempts = record.attempts.saturating_add(1);
+        record.retry_at_ms = retry_at_ms;
+        record.status = if record.attempts >= MAX_QUEUE_RETRY_ATTEMPTS {
+            QueueStatus::Complete
+        } else {
+            QueueStatus::Pending
+        };
+        candidate.persist()?;
+        *self = candidate;
+        Ok(true)
+    }
+
+    /// Legacy destructive pop. New workers should use claim_next + ack/retry.
+    pub fn pop(&mut self) -> Option<String> {
+        let lease = self.claim_next(0).ok().flatten()?;
+        self.acknowledge(&lease.url).ok()?;
+        Some(lease.url)
+    }
+
+    pub fn len(&self) -> usize {
+        self.records.iter().filter(|record| record.status == QueueStatus::Pending).count()
+    }
+    pub fn is_empty(&self) -> bool { self.len() == 0 }
+    pub fn known_len(&self) -> usize { self.known.len() }
+
+    fn persist(&self) -> Result<(), QueueError> {
+        let Some(path) = &self.path else { return Ok(()) };
+        let bytes = self.encode()?;
+        let parent = path.parent().filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        fs::create_dir_all(parent).map_err(|error| QueueError::Io(error.to_string()))?;
+        let sequence = QUEUE_TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let mut temp_name = path.as_os_str().to_os_string();
+        temp_name.push(format!(".tmp-{}-{sequence}", std::process::id()));
+        let temp_path = PathBuf::from(temp_name);
+        let result = (|| {
+            let mut file = File::create(&temp_path).map_err(|error| QueueError::Io(error.to_string()))?;
+            file.write_all(&bytes).map_err(|error| QueueError::Io(error.to_string()))?;
+            file.sync_all().map_err(|error| QueueError::Io(error.to_string()))?;
+            fs::rename(&temp_path, path).map_err(|error| QueueError::Io(error.to_string()))?;
+            Ok(())
+        })();
+        if result.is_err() { let _ = fs::remove_file(&temp_path); }
+        result
+    }
+
+    fn encode(&self) -> Result<Vec<u8>, QueueError> {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(QUEUE_MAGIC);
+        bytes.extend_from_slice(&(self.records.len() as u32).to_le_bytes());
+        for record in &self.records {
+            let status = match record.status {
+                QueueStatus::Pending => 0,
+                QueueStatus::InFlight => 1,
+                QueueStatus::Complete => 2,
+            };
+            bytes.push(status);
+            bytes.extend_from_slice(&record.depth.to_le_bytes());
+            bytes.extend_from_slice(&record.attempts.to_le_bytes());
+            bytes.extend_from_slice(&record.retry_at_ms.to_le_bytes());
+            let url = record.url.as_bytes();
+            let length = u32::try_from(url.len()).map_err(|_| QueueError::TooLarge)?;
+            bytes.extend_from_slice(&length.to_le_bytes());
+            bytes.extend_from_slice(url);
+            if bytes.len() > MAX_QUEUE_FILE_BYTES - 8 { return Err(QueueError::TooLarge); }
+        }
+        let checksum = queue_checksum(&bytes);
+        bytes.extend_from_slice(&checksum.to_le_bytes());
+        Ok(bytes)
+    }
+
+    fn decode(path: PathBuf, bytes: &[u8]) -> Result<Self, QueueError> {
+        if bytes.len() < 20 || bytes.len() > MAX_QUEUE_FILE_BYTES { return Err(QueueError::InvalidFormat); }
+        if bytes.get(..8) != Some(QUEUE_MAGIC.as_slice()) { return Err(QueueError::InvalidFormat); }
+        let checksum_offset = bytes.len() - 8;
+        let expected = u64::from_le_bytes(bytes[checksum_offset..].try_into().map_err(|_| QueueError::InvalidFormat)?);
+        if queue_checksum(&bytes[..checksum_offset]) != expected { return Err(QueueError::ChecksumMismatch); }
+        let mut cursor = 8usize;
+        let count = queue_read_u32(bytes, &mut cursor, checksum_offset)? as usize;
+        if count > MAX_KNOWN_URLS { return Err(QueueError::TooLarge); }
+        let mut queue = Self { path: Some(path), records: VecDeque::new(), known: HashSet::new() };
+        for _ in 0..count {
+            let status = match *bytes.get(cursor).ok_or(QueueError::InvalidFormat)? {
+                0 => QueueStatus::Pending,
+                1 => QueueStatus::InFlight,
+                2 => QueueStatus::Complete,
+                _ => return Err(QueueError::InvalidFormat),
+            };
+            cursor += 1;
+            let depth = queue_read_u16(bytes, &mut cursor, checksum_offset)?;
+            let attempts = queue_read_u16(bytes, &mut cursor, checksum_offset)?;
+            let retry_at_ms = queue_read_u64(bytes, &mut cursor, checksum_offset)?;
+            let length = queue_read_u32(bytes, &mut cursor, checksum_offset)? as usize;
+            if depth > MAX_QUEUE_DEPTH || attempts > MAX_QUEUE_RETRY_ATTEMPTS || length == 0
+                || length > 8_192 || cursor > checksum_offset || length > checksum_offset - cursor {
+                return Err(QueueError::InvalidFormat);
+            }
+            let url = std::str::from_utf8(&bytes[cursor..cursor + length])
+                .map_err(|_| QueueError::InvalidFormat)?.to_owned();
+            cursor += length;
+            let target = validate_crawl_url(&url).map_err(|_| QueueError::InvalidFormat)?;
+            if !target.is_https() || target.canonical_url() != url || !queue.known.insert(url.clone()) {
+                return Err(QueueError::InvalidFormat);
+            }
+            queue.records.push_back(QueueRecord { url, depth, attempts, retry_at_ms, status });
+        }
+        if cursor != checksum_offset { return Err(QueueError::InvalidFormat); }
+        if queue.records.iter().filter(|record| record.status != QueueStatus::Complete).count() > MAX_QUEUE_ITEMS {
+            return Err(QueueError::TooLarge);
+        }
+        Ok(queue)
+    }
+}
+
+fn queue_checksum(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf29ce484222325u64, |hash, byte|
+        (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3))
+}
+
+fn queue_read_u16(bytes: &[u8], cursor: &mut usize, end: usize) -> Result<u16, QueueError> {
+    if *cursor > end || end - *cursor < 2 { return Err(QueueError::InvalidFormat); }
+    let value = u16::from_le_bytes(bytes[*cursor..*cursor + 2].try_into().map_err(|_| QueueError::InvalidFormat)?);
+    *cursor += 2;
+    Ok(value)
+}
+
+fn queue_read_u32(bytes: &[u8], cursor: &mut usize, end: usize) -> Result<u32, QueueError> {
+    if *cursor > end || end - *cursor < 4 { return Err(QueueError::InvalidFormat); }
+    let value = u32::from_le_bytes(bytes[*cursor..*cursor + 4].try_into().map_err(|_| QueueError::InvalidFormat)?);
+    *cursor += 4;
+    Ok(value)
+}
+
+fn queue_read_u64(bytes: &[u8], cursor: &mut usize, end: usize) -> Result<u64, QueueError> {
+    if *cursor > end || end - *cursor < 8 { return Err(QueueError::InvalidFormat); }
+    let value = u64::from_le_bytes(bytes[*cursor..*cursor + 8].try_into().map_err(|_| QueueError::InvalidFormat)?);
+    *cursor += 8;
+    Ok(value)
 }
 
 /// Owns the durable index, polite host scheduler, crawl budget, and bounded queue.
@@ -381,7 +648,7 @@ impl<'a> CrawlCoordinator<'a> {
 
     fn enqueue_links(&mut self, prepared: &PreparedPage) -> usize {
         prepared.outbound_links.iter()
-            .filter(|url| self.queue.enqueue((*url).clone()))
+            .filter(|url| self.queue.try_enqueue((*url).clone(), 1).unwrap_or(false))
             .count()
     }
 }
