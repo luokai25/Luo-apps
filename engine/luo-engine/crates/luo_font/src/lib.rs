@@ -625,15 +625,15 @@ fn validate_cmap_subtable(cmap: &[u8], offset: usize, glyph_count: u16) -> Resul
                 // mapping and is valid; all nonzero results must exist.
                 let delta = read_u16(cmap, start_codes + segments * 2 + index * 2)?;
                 for codepoint in start_code..=end_code {
-                    let raw_glyph = if let Some(base) = glyph_array_base {
+                    let glyph = if let Some(base) = glyph_array_base {
                         let entry_index = usize::from(codepoint - start_code);
                         let glyph_offset = base.checked_add(entry_index.checked_mul(2)
                             .ok_or(FontError::OffsetOverflow)?).ok_or(FontError::OffsetOverflow)?;
-                        read_u16(cmap, glyph_offset)?
+                        let glyph_index = read_u16(cmap, glyph_offset)?;
+                        if glyph_index == 0 { 0 } else { glyph_index.wrapping_add(delta) }
                     } else {
-                        codepoint
+                        codepoint.wrapping_add(delta)
                     };
-                    let glyph = if raw_glyph == 0 { 0 } else { raw_glyph.wrapping_add(delta) };
                     if glyph != 0 && glyph >= glyph_count {
                         return Err(FontError::InvalidCoreTable(*b"cmap"));
                     }
