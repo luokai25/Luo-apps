@@ -55,6 +55,7 @@ class BrowserActivity : ComponentActivity() {
 
 @Composable
 private fun LuoBrowserHome() {
+    val navigationController = remember { NavigationController() }
     val tabs = remember { mutableStateListOf(BrowserTab(1)) }
     var activeTabId by remember { mutableIntStateOf(1) }
     var nextTabId by remember { mutableIntStateOf(2) }
@@ -81,10 +82,10 @@ private fun LuoBrowserHome() {
     }
 
     fun submitAddress() {
-        when (val intent = parseBrowserAddress(address)) {
-            is BrowserAddressResult.Open -> message = "Ready to open ${intent.url}. Secure navigation is not connected in this preview yet."
-            is BrowserAddressResult.Search -> message = "Search prepared for: ${intent.query}. Connect a search provider to continue."
-            is BrowserAddressResult.Invalid -> message = intent.reason
+        when (val intent = navigationController.prepare(address)) {
+            is NavigationIntent.OpenUrl -> message = "Ready to open ${intent.url}. Secure navigation is not connected in this preview yet."
+            is NavigationIntent.Search -> message = "Search prepared for: ${intent.query}. Choose a search provider to continue."
+            is NavigationIntent.Reject -> message = intent.reason
         }
     }
 
@@ -146,10 +147,10 @@ private fun LuoBrowserHome() {
                     }
                     Text("Address checking is local only. Network navigation is not enabled yet.", color = BrowserMuted, fontSize = 10.sp, modifier = Modifier.padding(start = 8.dp, top = 6.dp))
                     if (address.isNotBlank()) {
-                        when (val intent = parseBrowserAddress(address)) {
-                            is BrowserAddressResult.Open -> AddressSuggestion("Open website", intent.url, Icons.Rounded.Language) { submitAddress() }
-                            is BrowserAddressResult.Search -> AddressSuggestion("Search the web for", intent.query, Icons.Rounded.Search) { submitAddress() }
-                            is BrowserAddressResult.Invalid -> AddressSuggestion("Can't use this address", intent.reason, Icons.Rounded.Security) { message = intent.reason }
+                        when (val intent = navigationController.prepare(address)) {
+                            is NavigationIntent.OpenUrl -> AddressSuggestion("Open website", intent.url, Icons.Rounded.Language) { submitAddress() }
+                            is NavigationIntent.Search -> AddressSuggestion("Search the web for", intent.query, Icons.Rounded.Search) { submitAddress() }
+                            is NavigationIntent.Reject -> AddressSuggestion("Can't use this address", intent.reason, Icons.Rounded.Security) { message = intent.reason }
                         }
                     }
                 }
