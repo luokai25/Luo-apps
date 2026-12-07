@@ -1,0 +1,44 @@
+# Luo Crawler — URL safety boundary
+
+## Current implementation
+
+The `luo_crawler` Rust crate starts with a pure URL-validation boundary. It uses the maintained Rust `url` parser for WHATWG-style parsing and canonicalization rather than attempting to parse authorities with string splitting.
+
+The validator currently:
+
+- accepts only HTTP and HTTPS URLs;
+- rejects embedded username/password credentials;
+- rejects local-only hostnames and single-label names;
+- rejects loopback, private, shared-address, link-local, documentation, benchmarking, multicast, reserved, and broadcast IPv4 literals;
+- accepts only global-unicast IPv6 literals and rejects known special/transition ranges;
+- relies on URL parser normalization before checking IP literals, including non-standard IPv4 spellings;
+- strips fragments because fragments are not sent in HTTP requests;
+- bounds URL and hostname lengths.
+
+## Important limitation: this is not the complete SSRF defense
+
+A hostname that looks public can resolve to a private address. DNS can also change between validation and connection (DNS rebinding). Therefore this validator MUST NOT be treated as permission to connect directly.
+
+Before a production fetcher is enabled, its network boundary must:
+
+1. Resolve A and AAAA records using a controlled resolver.
+2. Reject the request if any returned address is not globally routable under the crawler's explicit address policy.
+3. Pin one vetted IP address for the actual socket connection; do not resolve the hostname again implicitly during connect.
+4. Preserve the original hostname for HTTP Host and TLS SNI/certificate validation.
+5. Revalidate and pin every redirect target, with a small redirect-count ceiling.
+6. Reject redirects to different schemes when policy disallows them, and never forward credentials or cookies.
+7. Enforce connect, header, total-transfer and decompressed-body time/size limits.
+8. Apply the same policy to sitemap URLs, extracted links, retries, and conditional requests.
+
+The fetcher must not have access to cloud metadata services, loopback services, private network ranges, or arbitrary proxy configuration. Network-level egress controls should independently enforce the same restrictions.
+
+## Explicitly not implemented yet
+
+- DNS resolution and address pinning
+- HTTP client / fetcher
+- redirect handling
+- robots.txt and sitemap parsing
+- crawl scheduling, per-host concurrency, and crawl-delay enforcement
+- HTML extraction and document-type sandboxing
+
+No network requests are made by the current crate. Luo Search must not claim public-web crawling or search results are live until those components are implemented, deployed, and tested.
