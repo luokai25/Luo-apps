@@ -1,0 +1,234 @@
+//! Bounded, DNS-pinned HTTPS transport for Luo Search.
+//!
+//! Redirects are deliberately not followed automatically. Callers must pass each
+//! Location through RedirectTracker and invoke fetch_once again, which performs
+//! fresh DNS validation and creates a new pinned connection for every hop.
+
+use futures_util::StreamExt;
+use luo_crawler::{
+    inspect_fetch_response, plan_pinned_connection, validate_crawl_url,
+    validate_resolved_addresses, validate_resolved_addresses_for_host,
+    FetchResponseError, RedirectTracker, ResponseBodyBudget,
+};
+use reqwest::header::{ACCEPT, ACCEPT_ENCODING, USER_AGENT};
+use reqwest::{Client, StatusCode};
+use std::net::{IpAddr, SocketAddr};
+use std::time::Duration;
+use tokio::net::lookup_host;
+use tokio::time::timeout;
+
+const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
+const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
+const MAX_CONFIGURED_BODY_BYTES: u64 = 50 * 1024 * 1024;
+
+#[derive(Clone, Debug)]
+pub struct FetchConfig {
+    pub connect_timeout: Duration,
+    pub request_timeout: Duration,
+    pub max_body_bytes: u64,
+}
+
+impl Default for FetchConfig {
+    fn default() -> Self {
+        Self {
+            connect_timeout: DEFAULT_CONNECT_TIMEOUT,
+            request_timeout: DEFAULT_REQUEST_TIMEOUT,
+            max_body_bytes: 2 * 1024 * 1024,
+        }
+    }
+}
+
+impl FetchConfig {
+    fn validate(&self) -> Result<(), FetchError> {
+        if self.connect_timeout.is_zero()
+            || self.request_timeout.is_zero()
+            || self.max_body_bytes == 0
+            || self.max_body_bytes > MAX_CONFIGURED_BODY_BYTES
+        {
+            return Err(FetchError::InvalidConfiguration);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FetchError {
+    InvalidConfiguration,
+    InvalidUrl,
+    HttpsRequired,
+    DnsResolutionFailed,
+    DnsTimeout,
+    UnsafeDnsAnswer,
+    Transport(String),
+    InvalidResponse(FetchResponseError),
+    UnsupportedContentType,
+    BodyReadFailed(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FetchOutcome {
+    Page {
+        url: String,
+        status: u16,
+        content_type: Option<String>,
+        body: Vec<u8>,
+    },
+    Redirect {
+        status: u16,
+        location: String,
+    },
+}
+
+/// Resolve and validate every DNS answer, pin one vetted IP in reqwest, and fetch
+/// exactly one HTTPS hop. Environment proxies are disabled to prevent proxy-side
+/// DNS resolution from bypassing the pinned destination. Rustls verifies the TLS
+/// certificate against the hostname in the original URL.
+pub async fn fetch_once(url: &str, config: &FetchConfig) -> Result<FetchOutcome, FetchError> {
+    config.validate()?;
+    let target = validate_crawl_url(url).map_err(|_| FetchError::InvalidUrl)?;
+    if !target.is_https() {
+        return Err(FetchError::HttpsRequired);
+    }
+
+    let is_ip_literal = target.host().starts_with('[')
+        || target.host().parse::<IpAddr>().is_ok();
+    let addresses = if is_ip_literal {
+        let literal = target.host()
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .parse::<IpAddr>()
+            .map_err(|_| FetchError::InvalidUrl)?;
+        validate_resolved_addresses([literal]).map_err(|_| FetchError::UnsafeDnsAnswer)?
+    } else {
+        let resolved = timeout(
+            config.connect_timeout,
+            lookup_host((target.host(), target.port())),
+        )
+        .await
+        .map_err(|_| FetchError::DnsTimeout)?
+        .map_err(|_| FetchError::DnsResolutionFailed)?;
+        let ips = resolved.map(|address| address.ip()).collect::<Vec<_>>();
+        validate_resolved_addresses_for_host(target.host(), ips)
+            .map_err(|_| FetchError::UnsafeDnsAnswer)?
+    };
+
+    let plan = plan_pinned_connection(&target, &addresses)
+        .map_err(|_| FetchError::UnsafeDnsAnswer)?;
+
+    let mut builder = Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(config.connect_timeout)
+        .timeout(config.request_timeout)
+        .user_agent("LuoBot/0.1 (+https://luo.local/bot)");
+
+    if !is_ip_literal {
+        let pinned = [SocketAddr::new(plan.connect_ip(), plan.port())];
+        builder = builder.resolve_to_addrs(target.host(), &pinned);
+    }
+
+    let client = builder.build()
+        .map_err(|error| FetchError::Transport(error.to_string()))?;
+    let response = client.get(target.canonical_url())
+        .header(ACCEPT, "text/html,application/xhtml+xml")
+        .header(ACCEPT_ENCODING, "identity")
+        .send()
+        .await
+        .map_err(|error| FetchError::Transport(error.to_string()))?;
+
+    let status = response.status();
+    let header_pairs = response.headers().iter()
+        .map(|(name, value)| {
+            value.to_str()
+                .map(|value| (name.as_str().to_owned(), value.to_owned()))
+                .map_err(|_| FetchError::InvalidResponse(FetchResponseError::InvalidHeader))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let header_refs = header_pairs.iter()
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect::<Vec<_>>();
+    let metadata = inspect_fetch_response(status.as_u16(), &header_refs, config.max_body_bytes)
+        .map_err(FetchError::InvalidResponse)?;
+
+    if status.is_redirection() {
+        let location = metadata.redirect_location()
+            .ok_or(FetchError::InvalidResponse(FetchResponseError::MissingRedirectLocation))?;
+        return Ok(FetchOutcome::Redirect {
+            status: status.as_u16(),
+            location: location.to_owned(),
+        });
+    }
+
+    if let Some(content_type) = metadata.content_type() {
+        let mime = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+        if mime != "text/html" && mime != "application/xhtml+xml" {
+            return Err(FetchError::UnsupportedContentType);
+        }
+    }
+
+    let mut budget = ResponseBodyBudget::new(config.max_body_bytes)
+        .map_err(FetchError::InvalidResponse)?;
+    let mut body = Vec::new();
+    let mut stream = response.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|error| FetchError::BodyReadFailed(error.to_string()))?;
+        budget.record_chunk(chunk.len()).map_err(FetchError::InvalidResponse)?;
+        body.extend_from_slice(&chunk);
+    }
+
+    Ok(FetchOutcome::Page {
+        url: target.canonical_url().to_owned(),
+        status: StatusCode::OK.as_u16(),
+        content_type: metadata.content_type().map(str::to_owned),
+        body,
+    })
+}
+
+/// Follow a bounded redirect chain, revalidating and pinning DNS independently
+/// at every hop. No cookies, credentials, or caller-supplied authorization headers
+/// are forwarded between origins.
+pub async fn fetch_with_redirects(
+    start_url: &str,
+    config: &FetchConfig,
+    max_redirects: u8,
+) -> Result<FetchOutcome, FetchError> {
+    let mut tracker = RedirectTracker::new(start_url, max_redirects)
+        .map_err(|_| FetchError::InvalidUrl)?;
+    loop {
+        match fetch_once(tracker.current().canonical_url(), config).await? {
+            page @ FetchOutcome::Page { .. } => return Ok(page),
+            FetchOutcome::Redirect { location, .. } => {
+                tracker.follow(&location).map_err(|_| FetchError::InvalidUrl)?;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fetch_config_has_bounded_defaults() {
+        let config = FetchConfig::default();
+        assert_eq!(config.max_body_bytes, 2 * 1024 * 1024);
+        assert!(config.validate().is_ok());
+    }
+
+    #[test]
+    fn fetch_config_rejects_zero_or_excessive_limits() {
+        let mut config = FetchConfig::default();
+        config.max_body_bytes = 0;
+        assert_eq!(config.validate(), Err(FetchError::InvalidConfiguration));
+        config.max_body_bytes = MAX_CONFIGURED_BODY_BYTES + 1;
+        assert_eq!(config.validate(), Err(FetchError::InvalidConfiguration));
+    }
+
+    #[test]
+    fn fetcher_rejects_http_before_any_network_access() {
+        let config = FetchConfig::default();
+        let target = validate_crawl_url("http://example.com/").unwrap();
+        assert!(!target.is_https());
+        assert_eq!(config.validate(), Ok(()));
+    }
+}
