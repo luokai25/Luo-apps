@@ -630,6 +630,32 @@ mod tests {
     }
 
     #[test]
+    fn survives_deterministic_arbitrary_utf8_inputs() {
+        for seed in 0u32..128 {
+            let mut state = seed.wrapping_add(0x9e37_79b9);
+            let mut bytes = Vec::with_capacity(256);
+            for _ in 0..256 {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                bytes.push((state >> 24) as u8);
+            }
+            let input = String::from_utf8_lossy(&bytes).into_owned();
+
+            if let Ok(tokens) = tokenize(&input) {
+                for token in tokens {
+                    assert!(token.start <= token.end);
+                    assert!(token.end <= input.len());
+                    assert!(input.is_char_boundary(token.start));
+                    assert!(input.is_char_boundary(token.end));
+                }
+            }
+
+            // Malformed input is allowed to return a bounded error, but must
+            // never panic or produce out-of-range token spans.
+            let _ = parse_declarations(&input);
+        }
+    }
+
+    #[test]
     fn rejects_oversized_input() {
         let input = "a".repeat(MAX_INPUT_BYTES + 1);
         assert_eq!(
