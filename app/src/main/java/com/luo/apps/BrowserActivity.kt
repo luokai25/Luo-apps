@@ -454,9 +454,17 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x557FA8C8)),
                         modifier = Modifier.align(Alignment.BottomCenter).padding(14.dp).fillMaxWidth()
                     ) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             Text("Couldn't load this page", color = BrowserText, fontWeight = FontWeight.SemiBold)
                             Text(activeTab.error.orEmpty(), color = BrowserMuted, fontSize = 12.sp)
+                            if (activeTab.address.startsWith("https://", true)) {
+                                Text("RELOAD", color = BrowserAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.clickable {
+                                        val retryAddress = activeTab.address
+                                        activeTab.error = null
+                                        updateTab(activeTab, retryAddress)
+                                    }.padding(vertical = 5.dp))
+                            }
                         }
                     }
                 }
@@ -856,10 +864,12 @@ private fun createLuoWebView(activity: BrowserActivity, tab: BrowserTab): WebVie
             }
 
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                (view.parent as? ViewGroup)?.removeView(view)
                 activity.unregisterBrowserWebView(view)
                 tab.webView = null
                 tab.webViewGeneration++
                 tab.isLoading = false
+                tab.progress = 0
                 tab.error = "The web renderer stopped unexpectedly. Reload the page to restart it."
                 view.destroy()
                 return true
