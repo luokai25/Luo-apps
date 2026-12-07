@@ -716,6 +716,8 @@ impl<'a> CrawlCoordinator<'a> {
         let tracker = RedirectTracker::new(url, MAX_REDIRECTS)
             .map_err(|_| CoordinatorError::InvalidUrl)?;
         let origin_host = tracker.current().host().to_owned();
+        let origin_port = tracker.current().port();
+        let origin_is_https = tracker.current().is_https();
         if !robots.can_fetch(tracker.current().canonical_url()) {
             return Err(CoordinatorError::RobotsDenied);
         }
@@ -739,7 +741,8 @@ impl<'a> CrawlCoordinator<'a> {
         };
 
         let result = self.fetch_and_index(
-            tracker, robots, origin_host, document_id, discovery_depth,
+            tracker, robots, origin_host, origin_port, origin_is_https,
+            document_id, discovery_depth,
         ).await;
         drop(reservation);
         result
@@ -912,13 +915,18 @@ impl<'a> CrawlCoordinator<'a> {
         mut tracker: RedirectTracker,
         robots: &OriginRobotsPolicy,
         origin_host: String,
+        origin_port: u16,
+        origin_is_https: bool,
         document_id: String,
         discovery_depth: u16,
     ) -> Result<CrawlDecision, CoordinatorError> {
         loop {
             self.budget.check_redirects(tracker.redirects_followed())?;
             let current_url = tracker.current().canonical_url().to_owned();
-            if tracker.current().host() != origin_host {
+            if tracker.current().host() != origin_host
+                || tracker.current().port() != origin_port
+                || tracker.current().is_https() != origin_is_https
+            {
                 return Err(CoordinatorError::CrossOriginRedirect);
             }
             if !robots.can_fetch(&current_url) {
@@ -934,7 +942,10 @@ impl<'a> CrawlCoordinator<'a> {
                 FetchOutcome::Redirect { location, .. } => {
                     let next = tracker.follow(&location)
                         .map_err(|_| CoordinatorError::InvalidUrl)?;
-                    if next.host() != origin_host {
+                    if next.host() != origin_host
+                        || next.port() != origin_port
+                        || next.is_https() != origin_is_https
+                    {
                         return Err(CoordinatorError::CrossOriginRedirect);
                     }
                     if !robots.can_fetch(next.canonical_url()) {
