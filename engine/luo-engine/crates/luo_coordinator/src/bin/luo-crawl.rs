@@ -10,9 +10,9 @@ use std::env;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use luo_coordinator::{CrawlCoordinator, CrawlQueue};
+use luo_coordinator::{CoordinatorError, CrawlCoordinator, CrawlDecision, CrawlQueue};
 use luo_crawler::{CrawlBudget, CrawlBudgetConfig, HostScheduler, SchedulerConfig};
 use luo_fetch::FetchConfig;
 use luo_search::PersistentSearchIndex;
@@ -99,7 +99,7 @@ async fn run() -> Result<(), String> {
     );
     println!("Press Ctrl+C to stop safely.");
 
-    let result = {
+    {
         let mut coordinator = CrawlCoordinator::new(
             &index,
             &mut scheduler,
@@ -107,11 +107,48 @@ async fn run() -> Result<(), String> {
             &mut queue,
             fetch_config,
         );
-        coordinator
-            .run_worker(&product_token, &stop, Duration::from_secs(2))
-            .await
-    };
-    result.map_err(|error| format!("{error:?}"))?;
+        let monotonic_origin = Instant::now();
+        while !stop.load(Ordering::Acquire) {
+            let wall_now_ms = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_err(|error| error.to_string())?
+                .as_millis()
+                .min(u64::MAX as u128) as u64;
+            let monotonic_now_ms = monotonic_origin
+                .elapsed()
+                .as_millis()
+                .min(u64::MAX as u128) as u64;
+            match coordinator
+                .crawl_next(wall_now_ms, monotonic_now_ms, &product_token)
+                .await
+            {
+                Ok(Some(CrawlDecision::Indexed {
+                    final_url,
+                    discovered_links,
+                    body_bytes,
+                    ..
+                })) => println!(
+                    "INDEXED {final_url} ({body_bytes} bytes; {discovered_links} same-origin links queued)"
+                ),
+                Ok(Some(CrawlDecision::Deferred { retry_at_ms })) => {
+                    println!("Deferred until Unix ms {retry_at_ms}");
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+                Ok(Some(CrawlDecision::SkippedRobots { url })) => {
+                    println!("ROBOTS DENIED {url}");
+                }
+                Ok(None) => tokio::time::sleep(Duration::from_secs(2)).await,
+                Err(error @ CoordinatorError::Queue(_))
+                | Err(error @ CoordinatorError::CrawlBudget(_)) => {
+                    return Err(format!("crawler reached a terminal condition: {error:?}"));
+                }
+                Err(error) => {
+                    eprintln!("Crawl attempt deferred after error: {error:?}");
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+            }
+        }
+    }
     println!(
         "Stopped. {} pages indexed; {} bytes fetched in this process.",
         budget.pages(),
