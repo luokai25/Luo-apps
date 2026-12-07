@@ -5,7 +5,7 @@
 //! multi-origin coordinator must fetch and cache each destination's robots.txt
 //! under the same DNS-pinning, scheduler, and budget rules before following it.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::str;
 
 use luo_crawler::{
@@ -47,6 +47,7 @@ impl From<IngestionError> for CoordinatorError {
 /// A robots policy explicitly bound to the host whose robots.txt produced it.
 /// The caller is responsible for obtaining and parsing the policy from that origin;
 /// this wrapper prevents accidentally reusing one host's policy for another host.
+#[derive(Clone)]
 pub struct OriginRobotsPolicy {
     host: String,
     policy: RobotsPolicy,
@@ -66,6 +67,63 @@ impl OriginRobotsPolicy {
 
     pub fn crawl_delay_ms(&self) -> Option<u64> { self.policy.crawl_delay_ms() }
     pub fn host(&self) -> &str { &self.host }
+
+    /// Build a host-bound policy from robots.txt bytes after the caller has
+    /// fetched them using the secure transport path.
+    pub fn from_robots_text(
+        robots_url: &str,
+        body: &str,
+        crawler_product_token: &str,
+    ) -> Result<Self, CoordinatorError> {
+        let policy = RobotsPolicy::parse(body, crawler_product_token);
+        Self::bind(robots_url, policy)
+    }
+
+    /// Fail-closed policy for unavailable, malformed, or unsafe robots retrieval.
+    pub fn deny_all(robots_url: &str) -> Result<Self, CoordinatorError> {
+        Self::bind(robots_url, RobotsPolicy::parse("", ""))
+    }
+}
+
+const MAX_ROBOTS_CACHE_ENTRIES: usize = 4_096;
+
+/// Bounded in-memory robots cache. Expired entries are removed on access and
+/// opportunistically pruned on insertion. The caller chooses a conservative TTL.
+#[derive(Default)]
+pub struct RobotsPolicyCache {
+    entries: HashMap<String, (OriginRobotsPolicy, u64)>,
+}
+
+impl RobotsPolicyCache {
+    pub fn new() -> Self { Self::default() }
+
+    pub fn insert(
+        &mut self,
+        policy: OriginRobotsPolicy,
+        now_ms: u64,
+        ttl_ms: u64,
+    ) -> bool {
+        let Some(expires_at) = now_ms.checked_add(ttl_ms) else { return false };
+        if ttl_ms == 0 { return false; }
+        self.entries.retain(|_, (_, expiry)| *expiry > now_ms);
+        let host = policy.host().to_owned();
+        if !self.entries.contains_key(&host) && self.entries.len() >= MAX_ROBOTS_CACHE_ENTRIES {
+            return false;
+        }
+        self.entries.insert(host, (policy, expires_at));
+        true
+    }
+
+    pub fn get(&mut self, host: &str, now_ms: u64) -> Option<&OriginRobotsPolicy> {
+        let key = host.trim_end_matches('.').to_ascii_lowercase();
+        if self.entries.get(&key).is_some_and(|(_, expiry)| *expiry <= now_ms) {
+            self.entries.remove(&key);
+        }
+        self.entries.get(&key).map(|(policy, _)| policy)
+    }
+
+    pub fn len(&self) -> usize { self.entries.len() }
+    pub fn is_empty(&self) -> bool { self.entries.is_empty() }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -265,6 +323,23 @@ mod tests {
         assert!(!bound.can_fetch("https://example.org/private/page"));
         assert!(bound.can_fetch("https://example.org/public"));
         assert!(!bound.can_fetch("https://other.example/public"));
+    }
+
+    #[test]
+    fn robots_cache_is_host_bound_bounded_by_ttl_and_fail_closed() {
+        let policy = OriginRobotsPolicy::from_robots_text(
+            "https://example.org/robots.txt",
+            "User-agent: LuoBot\\nDisallow: /private",
+            "LuoBot",
+        ).unwrap();
+        let mut cache = RobotsPolicyCache::new();
+        assert!(cache.insert(policy, 100, 50));
+        assert!(cache.get("EXAMPLE.ORG", 149).unwrap().can_fetch("https://example.org/public"));
+        assert!(cache.get("example.org", 150).is_none());
+        assert!(cache.is_empty());
+
+        let denied = OriginRobotsPolicy::deny_all("https://blocked.example/robots.txt").unwrap();
+        assert!(!denied.can_fetch("https://blocked.example/public"));
     }
 
     #[test]
