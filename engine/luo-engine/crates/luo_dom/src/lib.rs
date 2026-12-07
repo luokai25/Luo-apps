@@ -213,7 +213,7 @@ pub fn parse_fragment(input: &str) -> Result<Node, ParseError> {
             }
             Token::EndTag { name } => {
                 match name.as_str() {
-                    "ul" | "ol" => close_open_element(&mut stack, "li"),
+                    "ul" | "ol" => close_list_item_for_container(&mut stack, &name),
                     "dl" => {
                         close_open_element(&mut stack, "dt");
                         close_open_element(&mut stack, "dd");
@@ -296,6 +296,21 @@ fn close_implied_elements(stack: &mut Vec<Node>, incoming_tag: &str) {
     }
     if incoming_tag == "p" || closes_paragraph(incoming_tag) {
         close_open_element(stack, "p");
+    }
+}
+
+fn close_list_item_for_container(stack: &mut Vec<Node>, container: &str) {
+    let Some(container_index) = stack
+        .iter()
+        .rposition(|node| matches!(node, Node::Element { tag, .. } if tag == container))
+    else {
+        return;
+    };
+    let has_item_inside_container = stack[container_index + 1..]
+        .iter()
+        .any(|node| matches!(node, Node::Element { tag, .. } if tag == "li"));
+    if has_item_inside_container {
+        close_open_element(stack, "li");
     }
 }
 
