@@ -36,7 +36,7 @@ The scheduler slot is released on both success and ordinary error returns.
 - Cross-origin redirects are rejected. Supporting them requires fetching and
   caching a separate robots policy for every destination origin before
   following the redirect.
-- The queue is in-memory and bounded to 10,000 pending URLs; it is not durable.
+- The queue is in-memory, bounded to 10,000 pending URLs and 20,000 total deduplication keys; it is not durable.
 - The coordinator is a serialized single-worker component. It does not yet run
   concurrent workers or persist crawl state.
 - Page-count, per-host, and remaining total-byte limits are preflighted before
