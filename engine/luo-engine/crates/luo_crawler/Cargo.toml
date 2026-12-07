@@ -1,0 +1,12 @@
+[package]
+name = "luo_crawler"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "First-party crawler URL safety and policy primitives for Luo Search"
+
+[dependencies]
+url = "2.5.4"
+
+[lints]
+workspace = true
