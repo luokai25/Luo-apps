@@ -140,6 +140,44 @@ where
     }
 }
 
+/// Builds a layout tree directly from the DOM and its computed CSS styles.
+pub fn build_styled_layout_tree(
+    styled_root: &luo_css::StyledNode<'_>,
+) -> Result<LayoutNode, LayoutBuildError> {
+    fn build(
+        styled: &luo_css::StyledNode<'_>,
+        depth: usize,
+        count: &mut usize,
+    ) -> Result<LayoutNode, LayoutBuildError> {
+        if depth > MAX_LAYOUT_DEPTH {
+            return Err(LayoutBuildError::DepthExceeded { max: MAX_LAYOUT_DEPTH });
+        }
+        *count = count.saturating_add(1);
+        if *count > MAX_LAYOUT_NODES {
+            return Err(LayoutBuildError::TooManyNodes { max: MAX_LAYOUT_NODES });
+        }
+
+        let (kind, text) = match styled.node {
+            Node::Document { .. } => (LayoutNodeKind::Document, None),
+            Node::Element { tag, .. } => (LayoutNodeKind::Element(tag.clone()), None),
+            Node::Text(value) => (LayoutNodeKind::Element("#text".into()), Some(value.clone())),
+        };
+        let mut children = Vec::with_capacity(styled.children.len());
+        for child in &styled.children {
+            children.push(build(child, depth + 1, count)?);
+        }
+        Ok(LayoutNode {
+            kind,
+            style: styled.style.clone(),
+            text,
+            children,
+        })
+    }
+
+    let mut count = 0;
+    build(styled_root, 0, &mut count)
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextLine {
     pub text: String,
@@ -675,6 +713,38 @@ mod tests {
     fn rejects_invalid_viewport_dimensions() {
         let root = element("body", empty_style(), vec![]);
         assert_eq!(layout(&root, LayoutViewport { width: f64::NAN, height: 100.0, root_font_size: 16.0 }), Err(LayoutError::InvalidViewport));
+    }
+
+    #[test]
+    fn builds_and_lays_out_html_dom_with_computed_css_styles() {
+        let document = luo_dom::parse_fragment(
+            "<main><p class=lead>Hello <strong>world</strong></p></main>"
+        )
+        .unwrap();
+        let rules = luo_css::parse_stylesheet(
+            "main { display: block } .lead { width: 50%; color: red }"
+        )
+        .unwrap();
+        let styled = luo_css::compute_document_styles(&document, &rules);
+        let tree = build_styled_layout_tree(&styled).unwrap();
+        let result = layout(
+            &tree,
+            LayoutViewport {
+                width: 400.0,
+                height: 600.0,
+                root_font_size: 16.0,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(result.children.len(), 1);
+        assert_eq!(result.children[0].children.len(), 1);
+        let paragraph = &result.children[0].children[0];
+        assert!((paragraph.rect.width - 200.0).abs() < 0.001);
+        assert_eq!(
+            paragraph.text_lines.iter().map(|line| line.text.as_str()).collect::<Vec<_>>(),
+            vec!["Hello world"]
+        );
     }
 
     #[test]
