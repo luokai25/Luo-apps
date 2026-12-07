@@ -139,9 +139,10 @@ impl FontData {
             let record = 4 + index * 8;
             let subtable_offset = usize::try_from(read_u32(cmap, record + 4)?)
                 .map_err(|_| FontError::OffsetOverflow)?;
-            if subtable_offset < records_end || subtable_offset.checked_add(2).filter(|end| *end <= cmap.len()).is_none() {
+            if subtable_offset < records_end {
                 return Err(FontError::InvalidCoreTable(*b"cmap"));
             }
+            validate_cmap_subtable(cmap, subtable_offset)?;
         }
 
         if self.flavor == SfntFlavor::CffOpenType
@@ -153,6 +154,51 @@ impl FontData {
     }
 
     pub fn byte_len(&self) -> usize { self.bytes.len() }
+}
+
+fn validate_cmap_subtable(cmap: &[u8], offset: usize) -> Result<(), FontError> {
+    let format = read_u16(cmap, offset)?;
+    let (length, minimum) = match format {
+        0 => (usize::from(read_u16(cmap, offset + 2)?), 262usize),
+        2 => (usize::from(read_u16(cmap, offset + 2)?), 518usize),
+        4 => (usize::from(read_u16(cmap, offset + 2)?), 16usize),
+        6 => (usize::from(read_u16(cmap, offset + 2)?), 10usize),
+        8 => (usize::try_from(read_u32(cmap, offset + 4)?).map_err(|_| FontError::OffsetOverflow)?, 8208usize),
+        10 => (usize::try_from(read_u32(cmap, offset + 4)?).map_err(|_| FontError::OffsetOverflow)?, 20usize),
+        12 | 13 => (usize::try_from(read_u32(cmap, offset + 4)?).map_err(|_| FontError::OffsetOverflow)?, 16usize),
+        14 => (usize::try_from(read_u32(cmap, offset + 2)?).map_err(|_| FontError::OffsetOverflow)?, 10usize),
+        other => return Err(FontError::UnsupportedCmapFormat(other)),
+    };
+    let end = offset.checked_add(length).ok_or(FontError::OffsetOverflow)?;
+    if length < minimum || end > cmap.len() {
+        return Err(FontError::InvalidCoreTable(*b"cmap"));
+    }
+
+    // Validate the variable-length group/record arrays before a backend sees them.
+    match format {
+        12 | 13 => {
+            let groups = usize::try_from(read_u32(cmap, offset + 12)?)
+                .map_err(|_| FontError::OffsetOverflow)?;
+            let expected = 16usize.checked_add(groups.checked_mul(12).ok_or(FontError::OffsetOverflow)?)
+                .ok_or(FontError::OffsetOverflow)?;
+            if expected > length { return Err(FontError::InvalidCoreTable(*b"cmap")); }
+        }
+        14 => {
+            let selectors = usize::try_from(read_u32(cmap, offset + 6)?)
+                .map_err(|_| FontError::OffsetOverflow)?;
+            let expected = 10usize.checked_add(selectors.checked_mul(11).ok_or(FontError::OffsetOverflow)?)
+                .ok_or(FontError::OffsetOverflow)?;
+            if expected > length { return Err(FontError::InvalidCoreTable(*b"cmap")); }
+        }
+        6 => {
+            let entries = usize::from(read_u16(cmap, offset + 8)?);
+            let expected = 10usize.checked_add(entries.checked_mul(2).ok_or(FontError::OffsetOverflow)?)
+                .ok_or(FontError::OffsetOverflow)?;
+            if expected > length { return Err(FontError::InvalidCoreTable(*b"cmap")); }
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 fn read_u16(bytes: &[u8], offset: usize) -> Result<u16, FontError> {
@@ -181,6 +227,7 @@ pub enum FontError {
     TableOutOfBounds { tag: [u8; 4] },
     MissingRequiredTable([u8; 4]),
     InvalidCoreTable([u8; 4]),
+    UnsupportedCmapFormat(u16),
 }
 
 impl fmt::Display for FontError {
@@ -198,6 +245,7 @@ impl fmt::Display for FontError {
             Self::TableOutOfBounds { tag } => write!(f, "font table is outside the input: {:?}", tag),
             Self::MissingRequiredTable(tag) => write!(f, "required font table is missing: {:?}", tag),
             Self::InvalidCoreTable(tag) => write!(f, "font core table is malformed: {:?}", tag),
+            Self::UnsupportedCmapFormat(format) => write!(f, "cmap format {format} is not supported by the validator"),
         }
     }
 }
@@ -225,7 +273,7 @@ mod tests {
             (b"maxp", { let mut v = vec![0u8; 6]; v[4..6].copy_from_slice(&2u16.to_be_bytes()); v }),
             (b"hhea", { let mut v = vec![0u8; 36]; v[34..36].copy_from_slice(&1u16.to_be_bytes()); v }),
             (b"hmtx", vec![0u8; 6]),
-            (b"cmap", { let mut v = vec![0u8; 14]; v[2..4].copy_from_slice(&1u16.to_be_bytes()); v[4..6].copy_from_slice(&3u16.to_be_bytes()); v[6..8].copy_from_slice(&1u16.to_be_bytes()); v[8..12].copy_from_slice(&12u32.to_be_bytes()); v[12..14].copy_from_slice(&4u16.to_be_bytes()); v }),
+            (b"cmap", { let mut v = vec![0u8; 28]; v[2..4].copy_from_slice(&1u16.to_be_bytes()); v[4..6].copy_from_slice(&3u16.to_be_bytes()); v[6..8].copy_from_slice(&1u16.to_be_bytes()); v[8..12].copy_from_slice(&12u32.to_be_bytes()); v[12..14].copy_from_slice(&4u16.to_be_bytes()); v[14..16].copy_from_slice(&16u16.to_be_bytes()); v }),
         ];
         let directory_end = 12 + tables.len() * 16;
         let total: usize = tables.iter().map(|(_, data)| data.len()).sum();
@@ -252,6 +300,22 @@ mod tests {
         assert_eq!(metadata.glyph_count, 2);
         assert_eq!(metadata.horizontal_metric_count, 1);
         assert_eq!(metadata.cmap_encoding_count, 1);
+    }
+
+    #[test]
+    fn rejects_truncated_and_unknown_cmap_subtables() {
+        let mut bytes = font_with_core_tables();
+        // cmap is the fifth table; its subtable claims to exceed the table.
+        let cmap_offset = 12 + 5 * 16 + 54 + 6 + 36 + 6;
+        bytes[cmap_offset + 14..cmap_offset + 16].copy_from_slice(&u16::MAX.to_be_bytes());
+        let font = FontData::from_bytes(bytes).unwrap();
+        assert_eq!(font.validate_core_tables().unwrap_err(), FontError::InvalidCoreTable(*b"cmap"));
+
+        let mut bytes = font_with_core_tables();
+        let cmap_offset = 12 + 5 * 16 + 54 + 6 + 36 + 6;
+        bytes[cmap_offset + 12..cmap_offset + 14].copy_from_slice(&99u16.to_be_bytes());
+        let font = FontData::from_bytes(bytes).unwrap();
+        assert_eq!(font.validate_core_tables().unwrap_err(), FontError::UnsupportedCmapFormat(99));
     }
 
     #[test]
