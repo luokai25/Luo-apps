@@ -57,15 +57,20 @@ future releases the in-flight slot even when cancellation happens during fetch.
   cross-file transaction. Replay is made safe with a deterministic SHA-256
   document ID: if indexing commits but acknowledgement does not, restart
   reprocesses the URL as an idempotent document replacement and then acks it.
-- The coordinator remains a serialized single-worker component; a supervised
-  loop, graceful shutdown, and multi-worker coordination are still outstanding.
+- `CrawlCoordinator::run_worker` provides a serialized single-worker loop with
+  an atomic stop flag and bounded polling interval. An in-flight fetch is allowed
+  to finish or time out before shutdown completes; the stop flag is checked
+  between work items.
+- Queue retry deadlines use Unix wall-clock milliseconds and survive restarts.
+  Scheduler reservations use a separate monotonic clock so wall-clock changes
+  cannot shorten host delays. The worker supplies both clocks internally.
 - Page-count, per-host, and remaining total-byte limits are preflighted before
   network access. The fetcher's streaming body cap is clamped to both the
   per-page and remaining total-byte budgets. Actual bytes are charged only
   after a complete response has been received.
-- The caller supplies the scheduler clock value. A production worker must use
-  a monotonic clock and wait/requeue when the scheduler returns a deferred
-  decision.
+- Direct `crawl_one` callers supply a monotonic scheduler timestamp. The
+  managed worker handles wall-clock queue deadlines and monotonic scheduler
+  time separately.
 
 ## Next engineering steps
 
