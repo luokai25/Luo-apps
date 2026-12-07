@@ -10,6 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.UUID
+import java.net.URLConnection
 import android.net.Uri
 import android.os.Bundle
 import android.webkit.CookieManager
@@ -75,6 +76,7 @@ private val BrowserText = Color(0xFFF0F4FA)
 private val BrowserMuted = Color(0xFF91A0B4)
 private val BrowserAccent = Color(0xFF80C8E8)
 private const val MAX_TABS = 20
+private const val MAX_ACTIVE_DOWNLOADS = 3
 
 private class SharedPreferencesBrowserStore(private val preferences: android.content.SharedPreferences) : BrowserKeyValueStore {
     override fun getString(key: String): String? = preferences.getString(key, null)
@@ -112,6 +114,27 @@ class BrowserActivity : ComponentActivity() {
     private val browserWebViews = linkedSetOf<WebView>()
     internal val browserDownloads = mutableStateListOf<BrowserDownloadUi>()
     private val downloadJobs = mutableMapOf<String, Job>()
+
+    private fun browserDownloadDirectory(): File =
+        getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: File(filesDir, "downloads")
+
+    private fun restoreBrowserDownloads() {
+        val directory = browserDownloadDirectory()
+        directory.listFiles()
+            ?.filter { it.isFile && !it.name.endsWith(".part", ignoreCase = true) }
+            ?.sortedByDescending { it.lastModified() }
+            ?.take(100)
+            ?.forEach { file ->
+                browserDownloads.add(BrowserDownloadUi(
+                    id = file.absolutePath,
+                    url = "",
+                    fileName = file.name,
+                    state = "Completed",
+                    mimeType = URLConnection.guessContentTypeFromName(file.name) ?: "application/octet-stream",
+                    file = file
+                ))
+            }
+    }
     internal val browserLibrary by lazy {
         BrowserLibraryStore(SharedPreferencesBrowserStore(getSharedPreferences("luo_browser_library", MODE_PRIVATE)))
     }
@@ -128,8 +151,14 @@ class BrowserActivity : ComponentActivity() {
         val id = UUID.randomUUID().toString()
         val suggestedName = BrowserDownloadPolicy.fileNameFromContentDisposition(contentDisposition)
             ?: url.substringAfterLast('/').substringBefore('?')
+        val activeCount = browserDownloads.count { it.state == "Downloading" }
+        if (activeCount >= MAX_ACTIVE_DOWNLOADS) {
+            browserDownloads.add(BrowserDownloadUi(id, url, BrowserDownloadPolicy.safeFileName(suggestedName),
+                state = "Failed", error = "Luo Browser supports up to $MAX_ACTIVE_DOWNLOADS active downloads at once."))
+            return id
+        }
         browserDownloads.add(BrowserDownloadUi(id = id, url = url, fileName = BrowserDownloadPolicy.safeFileName(suggestedName)))
-        val directory = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: File(filesDir, "downloads")
+        val directory = browserDownloadDirectory()
         val job = lifecycleScope.launch {
             try {
                 val result = BrowserDownloadClient(directory).download(url, suggestedName, mimeType) { written, total ->
@@ -164,6 +193,7 @@ class BrowserActivity : ComponentActivity() {
     internal fun openBrowserDownload(item: BrowserDownloadUi): Boolean {
         val file = item.file ?: return false
         return try {
+            if (file.canonicalFile.parentFile != browserDownloadDirectory().canonicalFile) return false
             val uri = FileProvider.getUriForFile(this, "$packageName.provider", file)
             val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, item.mimeType)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -172,8 +202,19 @@ class BrowserActivity : ComponentActivity() {
         } catch (_: Exception) { false }
     }
 
+    internal fun deleteBrowserDownload(item: BrowserDownloadUi): Boolean {
+        val file = item.file ?: return false
+        return try {
+            if (file.canonicalFile.parentFile != browserDownloadDirectory().canonicalFile) return false
+            if (!file.delete()) return false
+            browserDownloads.removeAll { it.id == item.id }
+            true
+        } catch (_: Exception) { false }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        restoreBrowserDownloads()
         setContent { LuoBrowserHome(this) }
     }
 
@@ -461,7 +502,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Connection & site security", color = BrowserText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                         Text(
-                            "Luo Browser uses the Android System WebView renderer in this first working build. HTTPS is required. Certificate errors are blocked. File access, content-provider access, mixed content, third-party cookies, site permissions and native JavaScript bridges are disabled.",
+                            "Luo Browser uses Android System WebView in this first working build. HTTPS is required and certificate errors are blocked. File access, content-provider access, mixed content, third-party cookies, site permissions and native JavaScript bridges are disabled. Downloads use a separate HTTPS-only transfer and do not reuse website cookies or credentials.",
                             color = BrowserMuted,
                             fontSize = 12.sp
                         )
@@ -582,10 +623,12 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("Downloads", color = BrowserText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                                Text("Saved privately on this device", color = BrowserMuted, fontSize = 11.sp)
+                                Text("Stored in Luo Browser on this device", color = BrowserMuted, fontSize = 11.sp)
                             }
                             Text("Done", color = BrowserAccent, modifier = Modifier.clickable { showDownloads = false }.padding(8.dp))
                         }
+                        Text("HTTPS only • up to 512 MB per file • no website cookies are forwarded. Downloads stop if Luo Browser is closed.",
+                            color = BrowserMuted, fontSize = 10.sp)
                         if (activity.browserDownloads.isEmpty()) {
                             Text("Your downloaded files will appear here.", color = BrowserMuted, fontSize = 13.sp,
                                 modifier = Modifier.padding(vertical = 28.dp))
@@ -607,8 +650,12 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                                                 Icon(Icons.Rounded.Close, contentDescription = "Cancel download", tint = BrowserMuted,
                                                     modifier = Modifier.clickable { activity.cancelBrowserDownload(item.id) }.padding(7.dp))
                                             } else if (item.state == "Completed") {
-                                                Text("OPEN", color = BrowserAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                                                    modifier = Modifier.clickable { if (!activity.openBrowserDownload(item)) notice = "No app can open this file type." }.padding(7.dp))
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Text("OPEN", color = BrowserAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                                                        modifier = Modifier.clickable { if (!activity.openBrowserDownload(item)) notice = "No app can open this file type." }.padding(7.dp))
+                                                    Icon(Icons.Rounded.DeleteSweep, contentDescription = "Delete downloaded file", tint = BrowserMuted,
+                                                        modifier = Modifier.clickable { if (!activity.deleteBrowserDownload(item)) notice = "The downloaded file could not be deleted." }.padding(7.dp))
+                                                }
                                             }
                                         }
                                         if (item.state == "Downloading") {

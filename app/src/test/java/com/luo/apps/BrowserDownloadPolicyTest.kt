@@ -28,6 +28,7 @@ class BrowserDownloadPolicyTest {
         assertFalse(sanitized.contains('/'))
         assertFalse(sanitized.contains('?'))
         assertTrue(sanitized.endsWith(".txt"))
+        assertFalse(BrowserDownloadPolicy.safeFileName("invoice\u202Efdp.exe").contains('\u202E'))
     }
 
     @Test fun invalidMimeTypesFallBackToBinary() {

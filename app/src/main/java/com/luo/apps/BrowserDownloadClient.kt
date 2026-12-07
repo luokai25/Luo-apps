@@ -71,6 +71,9 @@ internal class BrowserDownloadClient(
                 if (status !in 200..299) throw IllegalStateException("The server returned HTTP $status for this download.")
 
                 val declaredLength = connection.contentLengthLong.takeIf { it >= 0L }
+                if (declaredLength != null && declaredLength > downloadsDirectory.usableSpace) {
+                    throw IllegalStateException("There is not enough free space for this download.")
+                }
                 if (declaredLength != null && declaredLength > maxBytes) {
                     throw IllegalStateException("This file is larger than the configured download limit.")
                 }
@@ -171,7 +174,9 @@ internal object BrowserDownloadPolicy {
         val cleaned = (raw ?: "download")
             .substringAfterLast('/')
             .substringAfterLast('\\')
-            .map { if (it.isISOControl() || it in "<>:\"|?*") '_' else it }
+            .map {
+                if (it.isISOControl() || Character.getType(it) == Character.FORMAT || it in "<>:\"|?*") '_' else it
+            }
             .joinToString("")
             .trim().trim('.').take(120)
         return cleaned.ifBlank { "download" }

@@ -35,7 +35,7 @@ Luo Browser should feel like a premium instrument for exploring the web: calm, p
 ## Current implementation boundary
 The Android app now contains a **first working browser host** backed by Android System WebView. It can navigate HTTPS pages, run the JavaScript required by modern websites, maintain multiple in-memory WebView tabs, and provide back/forward/reload controls. This uses the device's installed WebView provider; it is not yet rendered by Luo Engine.
 
-The initial host explicitly disables file and content-provider access, file-origin cross-access, mixed content, third-party cookies, geolocation, web permission grants, file chooser access, pop-up windows, and native JavaScript bridges. It requires HTTPS, cancels TLS certificate errors, enables Android Safe Browsing, and blocks unsafe schemes and HTTPS-to-HTTP navigation. JavaScript remains enabled for site compatibility, so the browser still requires ongoing hardening and testing. Downloads, bookmarks, persistent history, and full site-permission controls are not implemented yet. Do not describe this milestone as a complete or vulnerability-free browser.
+The initial host explicitly disables file and content-provider access, file-origin cross-access, mixed content, third-party cookies, geolocation, web permission grants, file chooser access, pop-up windows, and native JavaScript bridges. It requires HTTPS, cancels TLS certificate errors, enables Android Safe Browsing, and blocks unsafe schemes and HTTPS-to-HTTP navigation. JavaScript remains enabled for site compatibility, so the browser still requires ongoing hardening and testing. Do not describe this milestone as a complete or vulnerability-free browser.
 
 ## Next implementation milestones
 1. Tab overview with real tab model and lifecycle.
@@ -48,3 +48,12 @@ The initial host explicitly disables file and content-provider access, file-orig
 ## First browser library milestone
 
 The Android browser host stores a bounded, on-device HTTPS browsing history (up to 300 visits) and up to 100 bookmarks using app-private SharedPreferences. It does not sync browsing data to an account or send it to a server. History can be cleared from the library dialog; bookmarks can be removed individually. Private browsing and per-profile storage separation remain future work and must not reuse this persistent library.
+
+
+## Browser library and download milestone
+
+The browser stores a bounded on-device history (up to 300 visits) and up to 100 bookmarks using app-private SharedPreferences. History can be cleared and bookmarks removed individually.
+
+Downloads use a dedicated HTTPS-only `HttpURLConnection` transfer client rather than delegating redirects to the platform DownloadManager. Every redirect is resolved and validated before following it; HTTP downgrade, URL credentials, unsafe schemes, malformed MIME types, and unsafe filename characters are rejected. Browser cookies, authorization headers, and referrers are deliberately not copied into downloads. Each file is limited to 512 MiB, at most three downloads run concurrently, partial files are removed on cancellation or failure, and completed files are stored in the app-specific Downloads directory. The in-app list restores completed files on activity recreation, supports explicit opening through a narrowly scoped FileProvider URI, and allows deletion from that directory.
+
+Current limitations: downloads are cancelled when BrowserActivity is closed; background transfers, pause/resume, durable transfer metadata, and a public shared Downloads destination are not implemented. Downloads requiring an authenticated website session may fail because credentials are not forwarded. Private browsing and per-profile WebView cookie/storage isolation remain future work and must not reuse the persistent history or bookmarks.
