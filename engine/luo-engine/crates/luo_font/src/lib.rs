@@ -319,9 +319,10 @@ fn decode_coordinate_axis(
         } else if flag & same_or_positive_bit != 0 {
             0
         } else {
-            let value = read_i16(glyph, *cursor)?;
-            *cursor = cursor.checked_add(2).ok_or(FontError::OffsetOverflow)?;
-            i32::from(value)
+            let end = cursor.checked_add(2).ok_or(FontError::OffsetOverflow)?;
+            let pair = glyph.get(*cursor..end).ok_or(FontError::InvalidGlyphData)?;
+            *cursor = end;
+            i32::from(i16::from_be_bytes([pair[0], pair[1]]))
         };
         position = position.checked_add(delta).ok_or(FontError::InvalidGlyphData)?;
         if i16::try_from(position).is_err() {
