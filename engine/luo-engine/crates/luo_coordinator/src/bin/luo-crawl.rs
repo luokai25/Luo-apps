@@ -25,7 +25,7 @@ async fn main() {
     }
 }
 
-async fn run() -> Result<(), Box<dyn std::error::Error>> {
+async fn run() -> Result<(), String> {
     let mut args = env::args().skip(1);
     let seed = args.next().ok_or("missing seed URL")?;
     let data_dir = PathBuf::from(args.next().ok_or("missing data directory")?);
@@ -43,10 +43,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Err("crawler product token must be 1-64 ASCII letters, digits, '-' or '_'".into());
     }
 
-    std::fs::create_dir_all(&data_dir)?;
-    let index = PersistentSearchIndex::open(data_dir.join("search.idx"))?;
-    let mut queue = CrawlQueue::open(data_dir.join("frontier.queue"))?;
-    let inserted = queue.try_enqueue(seed, 0)?;
+    std::fs::create_dir_all(&data_dir).map_err(|error| error.to_string())?;
+    let index = PersistentSearchIndex::open(data_dir.join("search.idx")).map_err(|error| format!("{error:?}"))?;;
+    let mut queue = CrawlQueue::open(data_dir.join("frontier.queue")).map_err(|error| format!("{error:?}"))?;;
+    let inserted = queue.try_enqueue(seed, 0).map_err(|error| format!("{error:?}"))?;
     if inserted {
         println!("Seed queued. Durable frontier now contains {} pending URLs.", queue.len());
     } else {
@@ -57,14 +57,14 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         max_global_in_flight: 1,
         max_per_host_in_flight: 1,
         default_delay_ms: 1_000,
-    })?;
+    }).map_err(|error| format!("{error:?}"))?;
     let mut budget = CrawlBudget::new(CrawlBudgetConfig {
         max_pages: 100,
         max_pages_per_host: 100,
         max_page_bytes: 2 * 1024 * 1024,
         max_total_bytes: 100 * 1024 * 1024,
         max_redirects: 5,
-    })?;
+    }).map_err(|error| format!("{error:?}"))?;
     let mut fetch_config = FetchConfig::default();
     fetch_config.max_body_bytes = 2 * 1024 * 1024;
 
@@ -92,7 +92,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         );
         coordinator.run_worker(&product_token, &stop, Duration::from_secs(2)).await
     };
-    result?;
+    result.map_err(|error| format!("{error:?}"))?;
     println!("Stopped. {} pages indexed; {} bytes fetched in this process.", budget.pages(), budget.total_bytes());
     Ok(())
 }
