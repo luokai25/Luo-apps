@@ -286,7 +286,7 @@ mod tests {
     #[test]
     fn fetch_config_rejects_invalid_user_agents() {
         let empty = FetchConfig { user_agent: String::new(), ..FetchConfig::default() };
-        let control = FetchConfig { user_agent: "LuoBot\\nInjected".to_owned(), ..FetchConfig::default() };
+        let control = FetchConfig { user_agent: "LuoBot\nInjected".to_owned(), ..FetchConfig::default() };
         let too_long = FetchConfig { user_agent: "x".repeat(257), ..FetchConfig::default() };
         assert_eq!(empty.validate(), Err(FetchError::InvalidConfiguration));
         assert_eq!(control.validate(), Err(FetchError::InvalidConfiguration));
