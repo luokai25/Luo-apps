@@ -273,7 +273,7 @@ fn valid_attribute_name(name: &str) -> bool {
     !name.is_empty()
         && !name
             .bytes()
-            .any(|byte| matches!(byte, b'\\0' | b'"' | b'\\'' | b'<' | b'>' | b'/' | b'='))
+            .any(|byte| matches!(byte, 0 | 34 | 39 | 60 | 62 | 47 | 61))
 }
 
 #[cfg(test)]
