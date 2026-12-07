@@ -1,6 +1,15 @@
 package com.luo.apps
 
 import android.graphics.Bitmap
+import android.content.Intent
+import android.os.Environment
+import androidx.core.content.FileProvider
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.UUID
 import android.net.Uri
 import android.os.Bundle
 import android.webkit.CookieManager
@@ -35,6 +44,7 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
@@ -75,6 +85,18 @@ private class SharedPreferencesBrowserStore(private val preferences: android.con
     override fun keys(prefix: String): Set<String> = preferences.all.keys.filter { it.startsWith(prefix) }.toSet()
 }
 
+internal data class BrowserDownloadUi(
+    val id: String,
+    val url: String,
+    val fileName: String,
+    val bytes: Long = 0L,
+    val totalBytes: Long? = null,
+    val state: String = "Downloading",
+    val mimeType: String = "application/octet-stream",
+    val file: File? = null,
+    val error: String? = null
+)
+
 private class BrowserTab(val id: Int) {
     var address by mutableStateOf("")
     var addressInput by mutableStateOf("")
@@ -88,6 +110,8 @@ private class BrowserTab(val id: Int) {
 
 class BrowserActivity : ComponentActivity() {
     private val browserWebViews = linkedSetOf<WebView>()
+    internal val browserDownloads = mutableStateListOf<BrowserDownloadUi>()
+    private val downloadJobs = mutableMapOf<String, Job>()
     internal val browserLibrary by lazy {
         BrowserLibraryStore(SharedPreferencesBrowserStore(getSharedPreferences("luo_browser_library", MODE_PRIVATE)))
     }
@@ -98,6 +122,54 @@ class BrowserActivity : ComponentActivity() {
 
     internal fun unregisterBrowserWebView(view: WebView) {
         browserWebViews.remove(view)
+    }
+
+    internal fun startBrowserDownload(url: String, contentDisposition: String?, mimeType: String?): String {
+        val id = UUID.randomUUID().toString()
+        val suggestedName = BrowserDownloadPolicy.fileNameFromContentDisposition(contentDisposition)
+            ?: url.substringAfterLast('/').substringBefore('?')
+        browserDownloads.add(BrowserDownloadUi(id = id, url = url, fileName = BrowserDownloadPolicy.safeFileName(suggestedName)))
+        val directory = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: File(filesDir, "downloads")
+        val job = lifecycleScope.launch {
+            try {
+                val result = BrowserDownloadClient(directory).download(url, suggestedName, mimeType) { written, total ->
+                    runOnUiThread {
+                        val index = browserDownloads.indexOfFirst { it.id == id && it.state == "Downloading" }
+                        if (index >= 0) browserDownloads[index] = browserDownloads[index].copy(bytes = written, totalBytes = total)
+                    }
+                }
+                updateBrowserDownload(id) { it.copy(state = "Completed", fileName = result.fileName,
+                    bytes = result.bytesWritten, totalBytes = result.totalBytes, mimeType = result.mimeType, file = result.file) }
+            } catch (_: CancellationException) {
+                updateBrowserDownload(id) { it.copy(state = "Cancelled") }
+            } catch (error: Exception) {
+                updateBrowserDownload(id) { it.copy(state = "Failed", error = error.message ?: "Download failed.") }
+            } finally {
+                downloadJobs.remove(id)
+            }
+        }
+        downloadJobs[id] = job
+        return id
+    }
+
+    private fun updateBrowserDownload(id: String, transform: (BrowserDownloadUi) -> BrowserDownloadUi) {
+        val index = browserDownloads.indexOfFirst { it.id == id }
+        if (index >= 0) browserDownloads[index] = transform(browserDownloads[index])
+    }
+
+    internal fun cancelBrowserDownload(id: String) {
+        downloadJobs[id]?.cancel()
+    }
+
+    internal fun openBrowserDownload(item: BrowserDownloadUi): Boolean {
+        val file = item.file ?: return false
+        return try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.provider", file)
+            val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, item.mimeType)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            startActivity(Intent.createChooser(intent, "Open download"))
+            true
+        } catch (_: Exception) { false }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -122,6 +194,8 @@ class BrowserActivity : ComponentActivity() {
             view.destroy()
         }
         browserWebViews.clear()
+        downloadJobs.values.toList().forEach { it.cancel() }
+        downloadJobs.clear()
         super.onDestroy()
     }
 }
@@ -135,6 +209,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
     var showTabs by remember { mutableStateOf(false) }
     var showPrivacy by remember { mutableStateOf(false) }
     var showLibrary by remember { mutableStateOf(false) }
+    var showDownloads by remember { mutableStateOf(false) }
     var libraryMode by remember { mutableStateOf("Bookmarks") }
     var libraryRevision by remember { mutableIntStateOf(0) }
     var notice by remember { mutableStateOf("Luo Browser is ready. Enter a website or search term.") }
@@ -246,6 +321,9 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                 }
                 IconButton(onClick = { libraryMode = "Bookmarks"; showLibrary = true; libraryRevision++ }) {
                     Icon(Icons.Rounded.History, contentDescription = "History and bookmarks", tint = BrowserText)
+                }
+                IconButton(onClick = { showDownloads = true }) {
+                    Icon(Icons.Rounded.FileDownload, contentDescription = "Downloads", tint = BrowserText)
                 }
                 IconButton(onClick = { showPrivacy = !showPrivacy }) {
                     Icon(Icons.Rounded.Security, contentDescription = "Security information", tint = BrowserText)
@@ -493,6 +571,61 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
             }
         }
 
+        if (showDownloads) {
+            Dialog(onDismissRequest = { showDownloads = false }) {
+                Surface(
+                    color = BrowserPanel,
+                    shape = RoundedCornerShape(24.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x557FA8C8))
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Downloads", color = BrowserText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Saved privately on this device", color = BrowserMuted, fontSize = 11.sp)
+                            }
+                            Text("Done", color = BrowserAccent, modifier = Modifier.clickable { showDownloads = false }.padding(8.dp))
+                        }
+                        if (activity.browserDownloads.isEmpty()) {
+                            Text("Your downloaded files will appear here.", color = BrowserMuted, fontSize = 13.sp,
+                                modifier = Modifier.padding(vertical = 28.dp))
+                        } else {
+                            LazyColumn(modifier = Modifier.heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(activity.browserDownloads, key = { it.id }) { item ->
+                                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
+                                        .background(Color(0xFF182230)).padding(11.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(item.fileName, color = BrowserText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                val progressText = if (item.totalBytes != null && item.totalBytes > 0) {
+                                                    " • ${item.bytes / 1024} / ${item.totalBytes / 1024} KB"
+                                                } else if (item.bytes > 0) " • ${item.bytes / 1024} KB" else ""
+                                                Text(item.state + progressText, color = BrowserMuted, fontSize = 10.sp)
+                                            }
+                                            if (item.state == "Downloading") {
+                                                Icon(Icons.Rounded.Close, contentDescription = "Cancel download", tint = BrowserMuted,
+                                                    modifier = Modifier.clickable { activity.cancelBrowserDownload(item.id) }.padding(7.dp))
+                                            } else if (item.state == "Completed") {
+                                                Text("OPEN", color = BrowserAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.clickable { if (!activity.openBrowserDownload(item)) notice = "No app can open this file type." }.padding(7.dp))
+                                            }
+                                        }
+                                        if (item.state == "Downloading") {
+                                            val fraction = item.totalBytes?.takeIf { it > 0 }?.let { (item.bytes.toFloat() / it).coerceIn(0f, 1f) }
+                                            if (fraction == null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = BrowserAccent)
+                                            else LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(), color = BrowserAccent)
+                                        }
+                                        item.error?.let { Text(it, color = Color(0xFFFFA7A7), fontSize = 10.sp) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         if (showTabs) {
             Dialog(onDismissRequest = { showTabs = false }) {
                 Surface(
@@ -715,8 +848,8 @@ private fun createLuoWebView(activity: BrowserActivity, tab: BrowserTab): WebVie
 
             override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message?): Boolean = false
         }
-        setDownloadListener { _, _, _, _, _ ->
-            tab.error = "Downloads are not enabled in this first working build."
+        setDownloadListener { url, _, contentDisposition, mimeType, _ ->
+            activity.startBrowserDownload(url, contentDisposition, mimeType)
         }
     }
 }
