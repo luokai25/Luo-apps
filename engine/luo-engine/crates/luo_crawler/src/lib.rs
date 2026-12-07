@@ -1,8 +1,10 @@
-//! Security-first URL validation primitives for the first-party Luo Search crawler.
+//! Security-first policy and transport primitives for the first-party Luo Search crawler.
 //!
-//! This crate does not resolve DNS or make network requests. A future fetcher MUST resolve
-//! each hostname, reject every non-public answer, pin the vetted address for the connection,
-//! preserve the original hostname for TLS SNI/Host, and repeat validation after every redirect.
+//! This crate provides URL/robots policy, bounded scheduling and crawl budgets, DNS answer
+//! validation, pinned-connection planning, redirect tracking, and bounded HTTP response
+//! inspection. The `luo_fetch` crate performs HTTPS transport using these primitives.
+//! A crawl coordinator must still enforce robots policy and scheduler/budget decisions before
+//! every request, and must pass each redirect through `RedirectTracker` before the next hop.
 
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
