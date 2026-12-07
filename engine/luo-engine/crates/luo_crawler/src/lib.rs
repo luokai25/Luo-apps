@@ -371,12 +371,14 @@ fn robots_pattern_matches(pattern: &str, path: &str) -> bool {
 pub enum DnsSafetyError {
     NoAddresses,
     UnsafeAddress,
+    HostMismatch,
 }
 
 /// A fully validated DNS answer set. The eventual connector must choose one address
 /// from this set and pin that exact IP for the socket; it must not resolve again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResolvedAddressSet {
+    hostname: Option<String>,
     addresses: Vec<IpAddr>,
 }
 
@@ -397,7 +399,21 @@ pub fn validate_resolved_addresses(
     }
     addresses.sort();
     addresses.dedup();
-    Ok(ResolvedAddressSet { addresses })
+    Ok(ResolvedAddressSet { hostname: None, addresses })
+}
+
+/// Validate and bind a complete answer set to the exact hostname queried.
+pub fn validate_resolved_addresses_for_host(
+    hostname: &str,
+    answers: impl IntoIterator<Item = IpAddr>,
+) -> Result<ResolvedAddressSet, DnsSafetyError> {
+    let normalized = hostname.trim_end_matches('.').to_ascii_lowercase();
+    if normalized.is_empty() || normalized.chars().any(char::is_control) || normalized.contains('/') {
+        return Err(DnsSafetyError::HostMismatch);
+    }
+    let mut validated = validate_resolved_addresses(answers)?;
+    validated.hostname = Some(normalized);
+    Ok(validated)
 }
 
 /// Immutable connection instructions from a validated URL and complete vetted DNS set.
@@ -428,8 +444,14 @@ pub fn plan_pinned_connection(
     target: &CrawlerTarget,
     answers: &ResolvedAddressSet,
 ) -> Result<PinnedConnectionPlan, DnsSafetyError> {
-    let connect_ip = answers.primary().ok_or(DnsSafetyError::NoAddresses)?;
     let is_ip_literal = target.host().starts_with('[') || target.host().parse::<IpAddr>().is_ok();
+    if is_ip_literal {
+        let target_ip = target.host().trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>().map_err(|_| DnsSafetyError::HostMismatch)?;
+        if !answers.addresses().contains(&target_ip) { return Err(DnsSafetyError::HostMismatch); }
+    } else if answers.hostname.as_deref() != Some(target.host()) {
+        return Err(DnsSafetyError::HostMismatch);
+    }
+    let connect_ip = answers.primary().ok_or(DnsSafetyError::NoAddresses)?;
     let default_port = if target.is_https() { 443 } else { 80 };
     let host_header = if target.port() == default_port {
         target.host().to_owned()
@@ -758,7 +780,7 @@ mod tests {
     #[test]
     fn pinned_connection_plan_keeps_hostname_identity_and_uses_vetted_ip() {
         let target = validate_crawl_url("https://Example.com:8443/path").unwrap();
-        let answers = validate_resolved_addresses([
+        let answers = validate_resolved_addresses_for_host("example.com", [
             "93.184.216.34".parse::<IpAddr>().unwrap(),
             "2606:4700:4700::1111".parse::<IpAddr>().unwrap(),
         ]).unwrap();
@@ -774,7 +796,7 @@ mod tests {
     fn pinned_connection_plan_handles_ip_literal_without_dns_sni() {
         let target = validate_crawl_url("https://93.184.216.34/").unwrap();
         let answers = validate_resolved_addresses([
-            "93.184.216.35".parse::<IpAddr>().unwrap(),
+            "93.184.216.34".parse::<IpAddr>().unwrap(),
         ]).unwrap();
         let plan = plan_pinned_connection(&target, &answers).unwrap();
         assert_eq!(plan.host_header(), "93.184.216.34");
@@ -785,8 +807,18 @@ mod tests {
     #[test]
     fn pinned_connection_plan_rejects_empty_answer_set() {
         let target = validate_crawl_url("https://example.com/").unwrap();
-        let answers = ResolvedAddressSet { addresses: Vec::new() };
+        let answers = ResolvedAddressSet { hostname: Some("example.com".into()), addresses: Vec::new() };
         assert_eq!(plan_pinned_connection(&target, &answers), Err(DnsSafetyError::NoAddresses));
+    }
+
+    #[test]
+    fn pinned_connection_plan_rejects_answer_sets_bound_to_another_host() {
+        let target = validate_crawl_url("https://example.com/").unwrap();
+        let answers = validate_resolved_addresses_for_host(
+            "attacker.example",
+            ["93.184.216.34".parse::<IpAddr>().unwrap()],
+        ).unwrap();
+        assert_eq!(plan_pinned_connection(&target, &answers), Err(DnsSafetyError::HostMismatch));
     }
 
     fn dns_policy_accepts_only_complete_public_answer_sets() {
