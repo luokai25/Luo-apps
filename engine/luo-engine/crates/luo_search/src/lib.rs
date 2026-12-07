@@ -2,6 +2,9 @@
 //! This crate deliberately performs no network access and parses no untrusted HTML.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 
 const MAX_QUERY_CHARS: usize = 512;
 const MAX_QUERY_TERMS: usize = 64;
@@ -11,6 +14,10 @@ const MAX_SNIPPET_CHARS: usize = 2_048;
 const MAX_BODY_CHARS: usize = 100_000;
 const K1: f64 = 1.2;
 const B: f64 = 0.75;
+const SNAPSHOT_MAGIC: &[u8; 8] = b"LUOIDX01";
+const SNAPSHOT_VERSION: u32 = 1;
+const MAX_SNAPSHOT_BYTES: usize = 256 * 1024 * 1024;
+const MAX_SNAPSHOT_DOCUMENTS: usize = 100_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SearchDocument {
@@ -109,6 +116,101 @@ impl SearchIndex {
         true
     }
 
+    /// Persist a versioned snapshot. The temporary file is synced before replacement.
+    /// The checksum detects accidental corruption; it is not an authenticity mechanism.
+    pub fn save_to(&self, path: impl AsRef<Path>) -> Result<(), PersistenceError> {
+        if self.documents.len() > MAX_SNAPSHOT_DOCUMENTS {
+            return Err(PersistenceError::SnapshotTooLarge);
+        }
+        let mut payload = Vec::new();
+        put_u32(&mut payload, self.documents.len() as u32);
+        let mut documents: Vec<&SearchDocument> =
+            self.documents.values().map(|entry| &entry.document).collect();
+        documents.sort_by(|a, b| a.id.cmp(&b.id));
+        for document in documents {
+            put_string(&mut payload, &document.id)?;
+            put_string(&mut payload, &document.url)?;
+            put_string(&mut payload, &document.title)?;
+            put_string(&mut payload, &document.snippet)?;
+            put_string(&mut payload, &document.body)?;
+            if payload.len() > MAX_SNAPSHOT_BYTES {
+                return Err(PersistenceError::SnapshotTooLarge);
+            }
+        }
+
+        let mut snapshot = Vec::with_capacity(8 + 4 + 8 + payload.len());
+        snapshot.extend_from_slice(SNAPSHOT_MAGIC);
+        put_u32(&mut snapshot, SNAPSHOT_VERSION);
+        put_u64(&mut snapshot, payload.len() as u64);
+        put_u64(&mut snapshot, checksum(&payload));
+        snapshot.extend_from_slice(&payload);
+
+        let destination = path.as_ref();
+        let temporary = temporary_path(destination);
+        let write_result = (|| {
+            let mut file = OpenOptions::new().write(true).create_new(true).open(&temporary)
+                .map_err(io_error)?;
+            file.write_all(&snapshot).map_err(io_error)?;
+            file.sync_all().map_err(io_error)?;
+            fs::rename(&temporary, destination).map_err(io_error)?;
+            Ok(())
+        })();
+        if write_result.is_err() {
+            let _ = fs::remove_file(&temporary);
+        }
+        write_result
+    }
+
+    /// Load a snapshot only after validating its size, format, checksum and every document.
+    pub fn load_from(path: impl AsRef<Path>) -> Result<Self, PersistenceError> {
+        let mut file = File::open(path).map_err(io_error)?;
+        let metadata = file.metadata().map_err(io_error)?;
+        if metadata.len() > MAX_SNAPSHOT_BYTES as u64 + 28 {
+            return Err(PersistenceError::SnapshotTooLarge);
+        }
+        let mut bytes = Vec::with_capacity(metadata.len() as usize);
+        file.take((MAX_SNAPSHOT_BYTES as u64) + 29)
+            .read_to_end(&mut bytes).map_err(io_error)?;
+        if bytes.len() > MAX_SNAPSHOT_BYTES + 28 || bytes.len() < 28
+            || &bytes[..8] != SNAPSHOT_MAGIC {
+            return Err(PersistenceError::InvalidFormat);
+        }
+        let version = read_u32(&bytes, 8)?;
+        if version != SNAPSHOT_VERSION {
+            return Err(PersistenceError::UnsupportedVersion);
+        }
+        let payload_len = read_u64(&bytes, 12)? as usize;
+        let expected_checksum = read_u64(&bytes, 20)?;
+        if payload_len > MAX_SNAPSHOT_BYTES || bytes.len() != 28 + payload_len {
+            return Err(PersistenceError::InvalidFormat);
+        }
+        let payload = &bytes[28..];
+        if checksum(payload) != expected_checksum {
+            return Err(PersistenceError::ChecksumMismatch);
+        }
+
+        let mut cursor = 0usize;
+        let count = take_u32(payload, &mut cursor)? as usize;
+        if count > MAX_SNAPSHOT_DOCUMENTS {
+            return Err(PersistenceError::SnapshotTooLarge);
+        }
+        let mut index = Self::new();
+        for _ in 0..count {
+            let document = SearchDocument {
+                id: take_string(payload, &mut cursor, MAX_ID_CHARS)?,
+                url: take_string(payload, &mut cursor, 8_192)?,
+                title: take_string(payload, &mut cursor, MAX_TITLE_CHARS)?,
+                snippet: take_string(payload, &mut cursor, MAX_SNIPPET_CHARS)?,
+                body: take_string(payload, &mut cursor, MAX_BODY_CHARS)?,
+            };
+            index.upsert(document).map_err(PersistenceError::Index)?;
+        }
+        if cursor != payload.len() {
+            return Err(PersistenceError::InvalidFormat);
+        }
+        Ok(index)
+    }
+
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>, IndexError> {
         if query.chars().count() > MAX_QUERY_CHARS { return Err(IndexError::InvalidQuery); }
         let terms = tokenize(query);
@@ -147,6 +249,63 @@ impl SearchIndex {
         hits.truncate(limit.clamp(1, 50));
         Ok(hits)
     }
+}
+
+fn io_error(error: std::io::Error) -> PersistenceError {
+    PersistenceError::Io(error.to_string())
+}
+
+fn temporary_path(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(format!(".tmp-{}", std::process::id()));
+    PathBuf::from(name)
+}
+
+fn put_u32(output: &mut Vec<u8>, value: u32) { output.extend_from_slice(&value.to_le_bytes()); }
+fn put_u64(output: &mut Vec<u8>, value: u64) { output.extend_from_slice(&value.to_le_bytes()); }
+
+fn put_string(output: &mut Vec<u8>, value: &str) -> Result<(), PersistenceError> {
+    let length = u32::try_from(value.len()).map_err(|_| PersistenceError::SnapshotTooLarge)?;
+    put_u32(output, length);
+    output.extend_from_slice(value.as_bytes());
+    Ok(())
+}
+
+fn read_u32(bytes: &[u8], offset: usize) -> Result<u32, PersistenceError> {
+    let data = bytes.get(offset..offset + 4).ok_or(PersistenceError::InvalidFormat)?;
+    Ok(u32::from_le_bytes(data.try_into().map_err(|_| PersistenceError::InvalidFormat)?))
+}
+
+fn read_u64(bytes: &[u8], offset: usize) -> Result<u64, PersistenceError> {
+    let data = bytes.get(offset..offset + 8).ok_or(PersistenceError::InvalidFormat)?;
+    Ok(u64::from_le_bytes(data.try_into().map_err(|_| PersistenceError::InvalidFormat)?))
+}
+
+fn take_u32(bytes: &[u8], cursor: &mut usize) -> Result<u32, PersistenceError> {
+    let value = read_u32(bytes, *cursor)?;
+    *cursor = cursor.checked_add(4).ok_or(PersistenceError::InvalidFormat)?;
+    Ok(value)
+}
+
+fn take_string(bytes: &[u8], cursor: &mut usize, max_chars: usize) -> Result<String, PersistenceError> {
+    let length = take_u32(bytes, cursor)? as usize;
+    if length > MAX_BODY_CHARS * 4 || *cursor > bytes.len() || length > bytes.len() - *cursor {
+        return Err(PersistenceError::InvalidFormat);
+    }
+    let value = std::str::from_utf8(&bytes[*cursor..*cursor + length])
+        .map_err(|_| PersistenceError::InvalidFormat)?;
+    if value.chars().count() > max_chars {
+        return Err(PersistenceError::SnapshotTooLarge);
+    }
+    *cursor += length;
+    Ok(value.to_owned())
+}
+
+// FNV-1a is used only for accidental-corruption detection, never for security decisions.
+fn checksum(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf29ce484222325u64, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
+    })
 }
 
 fn validate_document(document: &SearchDocument) -> Result<(), IndexError> {
