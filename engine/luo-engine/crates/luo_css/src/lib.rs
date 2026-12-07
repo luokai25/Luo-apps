@@ -1035,6 +1035,130 @@ pub fn compute_style(cascaded: &CascadedStyle, parent: Option<&ComputedStyle>) -
 }
 
 
+
+const MAX_VAR_EXPANSION_DEPTH: usize = 64;
+
+/// Failure to substitute a CSS custom property reference.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VariableResolutionError {
+    InvalidVarFunction,
+    MissingCustomProperty(String),
+    CyclicReference(String),
+    ExpansionDepthExceeded,
+    ExpansionTokenLimitExceeded,
+}
+
+/// Resolves var() references using the custom properties stored in a computed
+/// style. Fallback arguments are used for missing or cyclic references.
+/// Expansion is bounded to protect the engine from adversarial CSS input.
+pub fn resolve_custom_properties(
+    style: &ComputedStyle,
+    tokens: &[Token],
+) -> Result<Vec<Token>, VariableResolutionError> {
+    let mut output = Vec::new();
+    let mut stack = Vec::new();
+    substitute_var_tokens(tokens, style, &mut stack, 0, &mut output)?;
+    Ok(output)
+}
+
+fn substitute_var_tokens(
+    tokens: &[Token],
+    style: &ComputedStyle,
+    stack: &mut Vec<String>,
+    depth: usize,
+    output: &mut Vec<Token>,
+) -> Result<(), VariableResolutionError> {
+    if depth > MAX_VAR_EXPANSION_DEPTH {
+        return Err(VariableResolutionError::ExpansionDepthExceeded);
+    }
+
+    let mut index = 0usize;
+    while index < tokens.len() {
+        let is_var = matches!(
+            &tokens[index].kind,
+            TokenKind::Function(name) if name.eq_ignore_ascii_case("var")
+        );
+        if !is_var {
+            output.push(tokens[index].clone());
+            if output.len() > MAX_TOKENS {
+                return Err(VariableResolutionError::ExpansionTokenLimitExceeded);
+            }
+            index += 1;
+            continue;
+        }
+
+        let open_index = index;
+        let mut nesting = 1usize;
+        let mut close_index = None;
+        let mut comma_index = None;
+        let mut scan = index + 1;
+        while scan < tokens.len() {
+            match &tokens[scan].kind {
+                TokenKind::Function(_) | TokenKind::OpenParen => nesting = nesting.saturating_add(1),
+                TokenKind::CloseParen => {
+                    nesting = nesting.saturating_sub(1);
+                    if nesting == 0 {
+                        close_index = Some(scan);
+                        break;
+                    }
+                }
+                TokenKind::Comma if nesting == 1 && comma_index.is_none() => comma_index = Some(scan),
+                _ => {}
+            }
+            scan += 1;
+        }
+        let Some(close) = close_index else {
+            return Err(VariableResolutionError::InvalidVarFunction);
+        };
+
+        let argument_end = comma_index.unwrap_or(close);
+        let argument = &tokens[open_index + 1..argument_end];
+        let meaningful: Vec<&Token> = argument.iter()
+            .filter(|token| !is_whitespace(&token.kind))
+            .collect();
+        let property = match meaningful.as_slice() {
+            [Token { kind: TokenKind::Ident(name), .. }] if name.starts_with("--") && name.len() > 2 => name.clone(),
+            _ => return Err(VariableResolutionError::InvalidVarFunction),
+        };
+
+        let mut resolved = Vec::new();
+        let custom_value = style.properties.get(&property);
+        let reference_result = if stack.iter().any(|active| active == &property) {
+            Err(VariableResolutionError::CyclicReference(property.clone()))
+        } else if let Some(value) = custom_value {
+            stack.push(property.clone());
+            let result = substitute_var_tokens(value, style, stack, depth + 1, &mut resolved);
+            stack.pop();
+            result
+        } else {
+            Err(VariableResolutionError::MissingCustomProperty(property.clone()))
+        };
+
+        match reference_result {
+            Ok(()) => output.extend(resolved),
+            Err(error) => {
+                if let Some(comma) = comma_index {
+                    substitute_var_tokens(
+                        &tokens[comma + 1..close],
+                        style,
+                        stack,
+                        depth + 1,
+                        output,
+                    )?;
+                } else {
+                    return Err(error);
+                }
+            }
+        }
+
+        if output.len() > MAX_TOKENS {
+            return Err(VariableResolutionError::ExpansionTokenLimitExceeded);
+        }
+        index = close + 1;
+    }
+    Ok(())
+}
+
 /// Inputs needed for early CSS absolute-length conversion.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LengthContext {
@@ -1706,6 +1830,76 @@ mod tests {
         assert_eq!(computed.get("color"), Some(tokenize("revert").unwrap().as_slice()));
     }
 
+
+    #[test]
+    fn resolves_custom_property_values_and_nested_fallbacks() {
+        let style = ComputedStyle {
+            properties: BTreeMap::from([
+                ("--brand".into(), tokenize("rebeccapurple").unwrap()),
+                ("--spacing".into(), tokenize("calc(2px + 1em)").unwrap()),
+            ]),
+        };
+        let input = tokenize("color: var(--brand); margin: var(--missing, var(--spacing, 4px))").unwrap();
+        let resolved = resolve_custom_properties(&style, &input).unwrap();
+        let kinds: Vec<TokenKind> = resolved.into_iter().map(|token| token.kind).collect();
+        assert!(kinds.contains(&TokenKind::Ident("rebeccapurple".into())));
+        assert!(kinds.contains(&TokenKind::Dimension { number: "2".into(), unit: "px".into() }));
+    }
+
+    #[test]
+    fn uses_fallback_for_missing_and_cyclic_custom_properties() {
+        let style = ComputedStyle {
+            properties: BTreeMap::from([
+                ("--a".into(), tokenize("var(--b)").unwrap()),
+                ("--b".into(), tokenize("var(--a)").unwrap()),
+            ]),
+        };
+        let missing = resolve_custom_properties(
+            &style,
+            &tokenize("var(--not-found, 7px)").unwrap(),
+        ).unwrap();
+        assert_eq!(missing, tokenize("7px").unwrap());
+
+        let cyclic = resolve_custom_properties(
+            &style,
+            &tokenize("var(--a, 9px)").unwrap(),
+        ).unwrap();
+        assert_eq!(cyclic, tokenize("9px").unwrap());
+    }
+
+    #[test]
+    fn reports_invalid_var_syntax_and_missing_values_without_fallback() {
+        let style = ComputedStyle { properties: BTreeMap::new() };
+        assert_eq!(
+            resolve_custom_properties(&style, &tokenize("var(color)").unwrap()),
+            Err(VariableResolutionError::InvalidVarFunction)
+        );
+        assert_eq!(
+            resolve_custom_properties(&style, &tokenize("var(--missing)").unwrap()),
+            Err(VariableResolutionError::MissingCustomProperty("--missing".into()))
+        );
+    }
+
+    #[test]
+    fn bounds_custom_property_expansion_depth() {
+        let mut properties = BTreeMap::new();
+        for index in 0..(MAX_VAR_EXPANSION_DEPTH + 2) {
+            let next = format!("--v{}", index + 1);
+            properties.insert(
+                format!("--v{index}"),
+                tokenize(&format!("var({next})")).unwrap(),
+            );
+        }
+        properties.insert(
+            format!("--v{}", MAX_VAR_EXPANSION_DEPTH + 2),
+            tokenize("done").unwrap(),
+        );
+        let style = ComputedStyle { properties };
+        assert_eq!(
+            resolve_custom_properties(&style, &tokenize("var(--v0)").unwrap()),
+            Err(VariableResolutionError::ExpansionDepthExceeded)
+        );
+    }
 
     #[test]
     fn resolves_supported_css_length_units_and_keeps_percentages_relative() {
