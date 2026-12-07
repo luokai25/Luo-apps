@@ -19,8 +19,9 @@ snapshot bytes. Loading validates the total file size, version, payload length, 
 UTF-8, field limits, document constraints, duplicate IDs, and trailing bytes before
 returning an index.
 
-Saving writes to a uniquely named temporary file in the destination directory, syncs
-that file, then renames it over the destination. A failed write leaves the old destination
+Saving writes to an exclusively created temporary file in the destination directory, syncs
+that file, then renames it over the destination. Stale temporary-name collisions are retried;
+`create_new` prevents following a pre-existing symlink. A failed write leaves the old destination
 untouched and attempts to remove the temporary file.
 
 `PersistentSearchIndex` owns a mutex-protected in-memory index plus a write-ahead log
@@ -37,9 +38,11 @@ treated as a torn append and truncated to the last valid record; a complete reco
 invalid magic, malformed payload, or checksum mismatch fails closed.
 
 `PersistentSearchIndex::compact` writes the current state to a new snapshot and then
-truncates and syncs the WAL. `compact_if_wal_exceeds` provides a threshold-based hook for
-an ingestion service to schedule compaction, and `wal_size_bytes` exposes the current log
-size. The hard WAL cap prevents unbounded disk growth if compaction is not scheduled. If
+truncates and syncs the WAL. `compact_if_wal_exceeds` provides threshold-based compaction, and `wal_size_bytes` exposes the current log
+size. The crawler coordinator invokes compaction after durable page ingestion when the WAL reaches
+32 MiB. Compaction is best-effort maintenance: a failed snapshot rewrite is recorded in coordinator
+maintenance diagnostics and does not turn an already committed page into a crawl failure. The WAL
+remains authoritative and the hard 512 MiB cap prevents unbounded disk growth. If
 the process stops after the snapshot rename but before WAL truncation, replaying the older
 ordered transactions is safe: upserts replace by stable ID and removals are idempotent.
 
