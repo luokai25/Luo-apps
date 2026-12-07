@@ -182,11 +182,13 @@ impl FontData {
                 offsets.push(raw);
                 previous = raw;
             }
-            for pair in offsets.windows(2) {
+            let mut component_graph = vec![Vec::new(); usize::from(glyph_count)];
+            for (glyph_index, pair) in offsets.windows(2).enumerate() {
                 if pair[0] != pair[1] {
-                    validate_glyph(&glyf[pair[0]..pair[1]], glyph_count)?;
+                    component_graph[glyph_index] = validate_glyph(&glyf[pair[0]..pair[1]], glyph_count)?;
                 }
             }
+            validate_composite_graph(&component_graph)?;
             Some(loca_format)
         } else {
             if self.table(*b"CFF ").is_none() && self.table(*b"CFF2").is_none() {
@@ -203,7 +205,8 @@ impl FontData {
 
 /// Validates bounded simple-glyph coordinate streams and composite component
 /// records. It does not expand composites or execute hinting instructions.
-fn validate_glyph(glyph: &[u8], glyph_count: u16) -> Result<(), FontError> {
+fn validate_glyph(glyph: &[u8], glyph_count: u16) -> Result<Vec<u16>, FontError> {
+    let mut components = Vec::new();
     if glyph.len() < 10 { return Err(FontError::InvalidGlyphData); }
     let contour_count = read_i16(glyph, 0)?;
     let x_min = read_i16(glyph, 2)?;
@@ -285,6 +288,7 @@ fn validate_glyph(glyph: &[u8], glyph_count: u16) -> Result<(), FontError> {
             cursor = cursor.checked_add(transform_bytes).ok_or(FontError::OffsetOverflow)?;
             if cursor > glyph.len() { return Err(FontError::InvalidGlyphData); }
             component_count += 1;
+            components.push(component_id);
             if component_count > usize::from(glyph_count) {
                 return Err(FontError::InvalidGlyphData);
             }
@@ -296,6 +300,42 @@ fn validate_glyph(glyph: &[u8], glyph_count: u16) -> Result<(), FontError> {
             cursor = cursor.checked_add(2).and_then(|n| n.checked_add(instruction_length))
                 .ok_or(FontError::OffsetOverflow)?;
             if cursor > glyph.len() { return Err(FontError::InvalidGlyphData); }
+        }
+    }
+    Ok(components)
+}
+
+/// Iterative graph walk: rejects cycles and limits nested composite depth.
+/// The stack is bounded by MAX_COMPOSITE_DEPTH, avoiding attacker-controlled
+/// recursive call stacks.
+const MAX_COMPOSITE_DEPTH: usize = 64;
+
+fn validate_composite_graph(graph: &[Vec<u16>]) -> Result<(), FontError> {
+    let mut state = vec![0u8; graph.len()];
+    for root in 0..graph.len() {
+        if state[root] != 0 { continue; }
+        let mut stack = vec![(root, 0usize)];
+        state[root] = 1;
+        while let Some((node, next_edge)) = stack.last_mut() {
+            if *next_edge >= graph[*node].len() {
+                state[*node] = 2;
+                stack.pop();
+                continue;
+            }
+            let child = usize::from(graph[*node][*next_edge]);
+            *next_edge += 1;
+            if child >= graph.len() { return Err(FontError::InvalidGlyphData); }
+            match state[child] {
+                1 => return Err(FontError::CompositeCycle),
+                2 => continue,
+                _ => {
+                    if stack.len() >= MAX_COMPOSITE_DEPTH {
+                        return Err(FontError::CompositeDepthExceeded);
+                    }
+                    state[child] = 1;
+                    stack.push((child, 0));
+                }
+            }
         }
     }
     Ok(())
@@ -389,6 +429,8 @@ pub enum FontError {
     InvalidCoreTable([u8; 4]),
     UnsupportedCmapFormat(u16),
     InvalidGlyphData,
+    CompositeCycle,
+    CompositeDepthExceeded,
 }
 
 impl fmt::Display for FontError {
@@ -409,6 +451,8 @@ impl fmt::Display for FontError {
             Self::InvalidCoreTable(tag) => write!(f, "font core table is malformed: {:?}", tag),
             Self::UnsupportedCmapFormat(format) => write!(f, "cmap format {format} is not supported by the validator"),
             Self::InvalidGlyphData => write!(f, "TrueType glyph data is malformed"),
+            Self::CompositeCycle => write!(f, "composite glyph references contain a cycle"),
+            Self::CompositeDepthExceeded => write!(f, "composite glyph nesting exceeds the configured limit"),
         }
     }
 }
@@ -515,6 +559,26 @@ mod tests {
         bytes[glyf_offset + 6..glyf_offset + 8].copy_from_slice(&0i16.to_be_bytes());
         let font = FontData::from_bytes(bytes).unwrap();
         assert_eq!(font.validate_core_tables().unwrap_err(), FontError::InvalidGlyphData);
+    }
+
+    #[test]
+    fn rejects_composite_glyph_cycles() {
+        let graph = vec![vec![1], vec![0]];
+        assert_eq!(validate_composite_graph(&graph), Err(FontError::CompositeCycle));
+    }
+
+    #[test]
+    fn accepts_acyclic_composite_graph() {
+        let graph = vec![vec![1, 2], vec![3], vec![], vec![]];
+        assert_eq!(validate_composite_graph(&graph), Ok(()));
+    }
+
+    #[test]
+    fn rejects_composite_depth_over_limit() {
+        let graph: Vec<Vec<u16>> = (0..=MAX_COMPOSITE_DEPTH)
+            .map(|index| if index == MAX_COMPOSITE_DEPTH { Vec::new() } else { vec![(index + 1) as u16] })
+            .collect();
+        assert_eq!(validate_composite_graph(&graph), Err(FontError::CompositeDepthExceeded));
     }
 
     #[test]
