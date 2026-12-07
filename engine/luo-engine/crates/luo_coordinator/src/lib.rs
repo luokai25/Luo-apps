@@ -1,9 +1,9 @@
 //! Conservative single-origin crawl coordinator for Luo Search.
 //!
-//! The coordinator is intentionally restrictive: it requires a caller-supplied,
-//! already-fetched robots policy and refuses cross-origin redirects. A later
-//! multi-origin coordinator must fetch and cache each destination's robots.txt
-//! under the same DNS-pinning, scheduler, and budget rules before following it.
+//! The coordinator is intentionally restrictive: it retrieves an origin's
+//! robots policy over pinned HTTPS and refuses cross-origin redirects. Durable
+//! queue processing is serialized; multi-origin support must fetch and cache
+//! each destination's robots policy before following it.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, File};
@@ -767,6 +767,36 @@ impl<'a> CrawlCoordinator<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crawl_document_ids_are_stable_sha256_digests() {
+        let first = stable_document_id("https://example.org/page");
+        assert_eq!(first, stable_document_id("https://example.org/page"));
+        assert_ne!(first, stable_document_id("https://example.org/other"));
+        assert_eq!(first.len(), 68);
+        assert!(first.starts_with("luo-"));
+    }
+
+    #[test]
+    fn retry_backoff_is_exponential_and_capped() {
+        assert_eq!(retry_delay_ms(0), 1_000);
+        assert_eq!(retry_delay_ms(1), 2_000);
+        assert_eq!(retry_delay_ms(12), 3_600_000);
+        assert_eq!(retry_delay_ms(u16::MAX), 3_600_000);
+    }
+
+    #[test]
+    fn queue_batch_deduplicates_canonical_urls() {
+        let mut queue = CrawlQueue::new();
+        let added = queue.try_enqueue_batch([
+            ("https://example.org/a#fragment".into(), 1),
+            ("https://example.org/a".into(), 1),
+            ("https://example.org/b".into(), 2),
+        ]).unwrap();
+        assert_eq!(added, 2);
+        assert_eq!(queue.len(), 2);
+        assert_eq!(queue.known_len(), 2);
+    }
 
     #[test]
     fn durable_queue_recovers_unacked_leases_and_persists_acknowledgements() {
