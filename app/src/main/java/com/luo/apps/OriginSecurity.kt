@@ -83,7 +83,10 @@ internal class OriginSecurityPolicy {
             ?: return OriginPolicyDecision(false, "Target is not a validated HTTP(S) origin.")
 
         if (resourceKind == NavigationResourceKind.DOCUMENT) {
-            if (isRedirect && initiatorOrigin?.scheme == "https" && targetOrigin.scheme == "http") {
+            if (isRedirect && initiatorOrigin == null) {
+                return OriginPolicyDecision(false, "Redirects require a trusted previous-hop origin.")
+            }
+            if (isRedirect && initiatorOrigin!!.scheme == "https" && targetOrigin.scheme == "http") {
                 return OriginPolicyDecision(false, "HTTPS-to-HTTP navigation downgrade is blocked.")
             }
             return OriginPolicyDecision(true, "Top-level HTTP(S) navigation is permitted by origin policy.")

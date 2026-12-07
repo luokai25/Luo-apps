@@ -62,6 +62,32 @@ class OriginSecurityPolicyTest {
         assertTrue(decision.allowed)
     }
 
+    @Test fun redirectWithoutTrustedPreviousHopOriginIsBlocked() {
+        val decision = policy.evaluate(
+            "https://example.com/next",
+            null,
+            NavigationResourceKind.DOCUMENT,
+            isRedirect = true
+        )
+        assertFalse(decision.allowed)
+    }
+
+    @Test fun idnPunycodeHostIsCanonicalized() {
+        val unicode = WebOrigin.fromHttpUrl("https://xn--bcher-kva.example")
+        val ascii = WebOrigin.fromHttpUrl("https://XN--BCHER-KVA.EXAMPLE:443")
+        assertNotNull(unicode)
+        assertTrue(unicode!!.isSameOrigin(ascii!!))
+    }
+
+    @Test fun ipv6ZoneIdentifierIsRejected() {
+        assertEquals(null, WebOrigin.fromHttpUrl("https://[fe80::1%25eth0]/"))
+    }
+
+    @Test fun invalidExplicitPortsAreRejected() {
+        assertEquals(null, WebOrigin.fromHttpUrl("https://example.com:0"))
+        assertEquals(null, WebOrigin.fromHttpUrl("https://example.com:65536"))
+    }
+
     @Test fun embeddedRequestWithoutInitiatorIsBlocked() {
         val decision = policy.evaluate("https://example.com/app.js", null, NavigationResourceKind.SCRIPT)
         assertFalse(decision.allowed)
