@@ -90,18 +90,19 @@ impl SearchIndex {
 
     /// Insert or replace a document. Replacing an ID first removes its old postings.
     pub fn upsert(&mut self, document: SearchDocument) -> Result<(), IndexError> {
-        validate_document(&document)?;
+        validate_indexable_document(&document)?;
+        self.upsert_validated(document);
+        Ok(())
+    }
 
+    fn upsert_validated(&mut self, document: SearchDocument) {
         let title_terms = tokenize(&document.title);
         let body_terms = tokenize(&document.body);
-        if title_terms.is_empty() && body_terms.is_empty() {
-            return Err(IndexError::EmptyDocument);
-        }
 
-        // Validate the complete replacement before removing the existing version.
-        // A rejected update must never make a previously indexed page disappear.
+        // Validation happens before removing the old record. The private
+        // insertion path is used only after the caller has validated every
+        // transaction member, so it cannot fail halfway through a WAL commit.
         self.remove(&document.id);
-
         let body_length = body_terms.len();
         let mut frequencies: HashMap<String, TermFrequency> = HashMap::new();
         for term in title_terms {
@@ -115,7 +116,6 @@ impl SearchIndex {
         }
         self.total_body_terms = self.total_body_terms.saturating_add(body_length);
         self.documents.insert(document.id.clone(), IndexedDocument { document, body_length });
-        Ok(())
     }
 
     pub fn remove(&mut self, id: &str) -> bool {
@@ -322,16 +322,18 @@ impl PersistentSearchIndex {
         if upserts.len() > MAX_WAL_BATCH_DOCUMENTS || removals.len() > MAX_WAL_BATCH_DOCUMENTS {
             return Err(StoreError::Persistence(PersistenceError::WalRecordTooLarge));
         }
-        let mut current = self.index.lock().map_err(|_| StoreError::LockPoisoned)?;
-        let mut candidate = current.clone();
-        for id in removals { candidate.remove(id); }
+        // Validate the complete transaction before touching the WAL or live
+        // index. Once the WAL is synced, applying these already-validated
+        // operations is infallible and avoids cloning the entire index per page.
         for document in upserts {
-            candidate.upsert(document.clone()).map_err(StoreError::Index)?;
+            validate_indexable_document(document).map_err(StoreError::Index)?;
         }
         let record = encode_wal_transaction(upserts, removals)
             .map_err(StoreError::Persistence)?;
+        let mut current = self.index.lock().map_err(|_| StoreError::LockPoisoned)?;
         append_wal_record(&self.wal_path, &record).map_err(StoreError::Persistence)?;
-        *current = candidate;
+        for id in removals { current.remove(id); }
+        for document in upserts { current.upsert_validated(document.clone()); }
         Ok(())
     }
 
@@ -339,12 +341,10 @@ impl PersistentSearchIndex {
     pub fn remove(&self, id: &str) -> Result<bool, StoreError> {
         let mut current = self.index.lock().map_err(|_| StoreError::LockPoisoned)?;
         if !current.documents.contains_key(id) { return Ok(false); }
-        let mut candidate = current.clone();
-        candidate.remove(id);
         let record = encode_wal_transaction(&[], &[id.to_owned()])
             .map_err(StoreError::Persistence)?;
         append_wal_record(&self.wal_path, &record).map_err(StoreError::Persistence)?;
-        *current = candidate;
+        current.remove(id);
         Ok(true)
     }
 
@@ -548,6 +548,14 @@ fn checksum(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf29ce484222325u64, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
     })
+}
+
+fn validate_indexable_document(document: &SearchDocument) -> Result<(), IndexError> {
+    validate_document(document)?;
+    if tokenize(&document.title).is_empty() && tokenize(&document.body).is_empty() {
+        return Err(IndexError::EmptyDocument);
+    }
+    Ok(())
 }
 
 fn validate_document(document: &SearchDocument) -> Result<(), IndexError> {
