@@ -192,3 +192,23 @@ async fn run() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn durable_data_directory_cannot_be_retargeted_to_another_origin() {
+        let path = std::env::temp_dir().join(format!(
+            "luo-crawl-origin-lock-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        std::fs::create_dir_all(&path).unwrap();
+        assert!(pin_seed_origin(&path, "https://example.org/start").is_ok());
+        assert!(pin_seed_origin(&path, "https://example.org/another-page").is_ok());
+        assert!(pin_seed_origin(&path, "https://example.net/").is_err());
+        assert!(pin_seed_origin(&path, "http://example.org/").is_err());
+        std::fs::remove_dir_all(path).unwrap();
+    }
+}
