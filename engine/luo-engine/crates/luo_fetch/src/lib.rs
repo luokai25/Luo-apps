@@ -279,7 +279,18 @@ mod tests {
     fn fetch_config_has_bounded_defaults() {
         let config = FetchConfig::default();
         assert_eq!(config.max_body_bytes, 2 * 1024 * 1024);
+        assert_eq!(config.user_agent, "LuoBot/0.1 (+https://luo.local/bot)");
         assert!(config.validate().is_ok());
+    }
+
+    #[test]
+    fn fetch_config_rejects_invalid_user_agents() {
+        let empty = FetchConfig { user_agent: String::new(), ..FetchConfig::default() };
+        let control = FetchConfig { user_agent: "LuoBot\\nInjected".to_owned(), ..FetchConfig::default() };
+        let too_long = FetchConfig { user_agent: "x".repeat(257), ..FetchConfig::default() };
+        assert_eq!(empty.validate(), Err(FetchError::InvalidConfiguration));
+        assert_eq!(control.validate(), Err(FetchError::InvalidConfiguration));
+        assert_eq!(too_long.validate(), Err(FetchError::InvalidConfiguration));
     }
 
     #[test]
