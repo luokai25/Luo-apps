@@ -122,8 +122,11 @@ impl<'a> CrawlCoordinator<'a> {
         scheduler: &'a mut HostScheduler,
         budget: &'a mut CrawlBudget,
         queue: &'a mut CrawlQueue,
-        fetch_config: FetchConfig,
+        mut fetch_config: FetchConfig,
     ) -> Self {
+        fetch_config.max_body_bytes = fetch_config.max_body_bytes
+            .min(budget.max_page_bytes() as u64)
+            .min(budget.remaining_total_bytes());
         Self { index, scheduler, budget, queue, fetch_config }
     }
 
@@ -148,6 +151,7 @@ impl<'a> CrawlCoordinator<'a> {
         if !robots.can_fetch(tracker.current().canonical_url()) {
             return Err(CoordinatorError::RobotsDenied);
         }
+        self.budget.check_page_capacity(&origin_host)?;
 
         if let Some(delay) = robots.crawl_delay_ms() {
             self.scheduler.set_host_delay(&origin_host, delay)?;
