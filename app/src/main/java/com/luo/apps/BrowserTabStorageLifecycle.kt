@@ -1,17 +1,18 @@
 package com.luo.apps
 
 /**
- * Owns the browser-tab lifecycle boundary for document-scoped storage authority.
+ * Owns the browser-tab lifecycle boundary for document-scoped storage and frame authority.
  *
- * This coordinator deliberately does not perform navigation or commit documents
- * on its own. The host must call beginNavigation before a real load and may call
- * commitDocument only after the final validated document has actually committed.
+ * This coordinator does not perform navigation. The host must call beginNavigation
+ * before a real load and commitDocument only after the final validated document commits.
  */
 internal class BrowserTabStorageLifecycle(
-    private val sessions: BrowserStorageSessionManager = BrowserStorageSessionManager()
+    private val sessions: BrowserStorageSessionManager = BrowserStorageSessionManager(),
+    private val frames: BrowserFrameRegistry = BrowserFrameRegistry()
 ) {
     private val openTabs = LinkedHashSet<Long>()
     private val pendingNavigation = HashSet<Long>()
+    private val activeDocuments = HashMap<Long, BrowserStorageSessionManager.DocumentToken>()
 
     fun createPrivateSession(): BrowserStorageSessionManager.PrivateSessionHandle =
         sessions.createPrivateSession()
@@ -27,11 +28,12 @@ internal class BrowserTabStorageLifecycle(
         return true
     }
 
-    /** Invalidates the previous document immediately, before any future network work. */
+    /** Revokes the old document and every frame capability before navigation proceeds. */
     @Synchronized
     fun beginNavigation(tabId: Long): Boolean {
         if (tabId !in openTabs) return false
         if (!sessions.beginNavigation(tabId)) return false
+        activeDocuments.remove(tabId)?.let { frames.revokeDocument(tabId, it) }
         pendingNavigation.add(tabId)
         return true
     }
@@ -44,14 +46,49 @@ internal class BrowserTabStorageLifecycle(
     ): BrowserStorageSessionManager.DocumentToken? {
         if (tabId !in openTabs || tabId !in pendingNavigation) return null
         val token = sessions.commitDocument(tabId, committedUrl)
-        if (token != null) pendingNavigation.remove(tabId)
+        if (token != null) {
+            activeDocuments[tabId] = token
+            pendingNavigation.remove(tabId)
+        }
         return token
+    }
+
+    /**
+     * Host-only bridge for a frame that has independently completed a validated commit.
+     * This is not a renderer callback API and must never be exposed to page script.
+     */
+    @Synchronized
+    fun registerCommittedFrame(
+        tabId: Long,
+        documentToken: BrowserStorageSessionManager.DocumentToken,
+        frameId: String,
+        topLevelUrl: String,
+        committedFrameUrl: String
+    ): BrowserFrameRegistry.FrameHandle? {
+        if (tabId !in openTabs || tabId in pendingNavigation) return null
+        if (activeDocuments[tabId] !== documentToken) return null
+        return frames.registerCommittedFrame(
+            tabId, documentToken, frameId, topLevelUrl, committedFrameUrl
+        )
+    }
+
+    @Synchronized
+    fun resolveFrame(
+        handle: BrowserFrameRegistry.FrameHandle,
+        tabId: Long,
+        documentToken: BrowserStorageSessionManager.DocumentToken
+    ): BrowserFrameRegistry.FrameIdentity? {
+        if (tabId !in openTabs || tabId in pendingNavigation) return null
+        if (activeDocuments[tabId] !== documentToken) return null
+        return frames.resolve(handle, tabId, documentToken)
     }
 
     @Synchronized
     fun closeTab(tabId: Long): Boolean {
         if (tabId !in openTabs) return false
         pendingNavigation.remove(tabId)
+        activeDocuments.remove(tabId)
+        frames.revokeTab(tabId)
         val closed = sessions.closeTab(tabId)
         if (closed) openTabs.remove(tabId)
         return closed
@@ -71,4 +108,7 @@ internal class BrowserTabStorageLifecycle(
 
     @Synchronized
     fun pendingNavigationCount(): Int = pendingNavigation.size
+
+    @Synchronized
+    fun activeFrameHandleCount(): Int = frames.activeHandleCount()
 }
