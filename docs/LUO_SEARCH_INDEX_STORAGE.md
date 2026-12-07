@@ -37,10 +37,11 @@ treated as a torn append and truncated to the last valid record; a complete reco
 invalid magic, malformed payload, or checksum mismatch fails closed.
 
 `PersistentSearchIndex::compact` writes the current state to a new snapshot and then
-truncates and syncs the WAL. If the process stops after the snapshot rename but before WAL
-truncation, replaying the older ordered transactions is safe: upserts replace by stable ID
-and removals are idempotent. Compaction is currently explicit; an operational policy for
-triggering it based on WAL size and write volume remains future work.
+truncates and syncs the WAL. `compact_if_wal_exceeds` provides a threshold-based hook for
+an ingestion service to schedule compaction, and `wal_size_bytes` exposes the current log
+size. The hard WAL cap prevents unbounded disk growth if compaction is not scheduled. If
+the process stops after the snapshot rename but before WAL truncation, replaying the older
+ordered transactions is safe: upserts replace by stable ID and removals are idempotent.
 
 ## Security and operational boundaries
 
@@ -57,8 +58,9 @@ triggering it based on WAL size and write volume remains future work.
 
 ## Next integration work
 
-1. Add an operational compaction policy and crash/fault-injection tests around snapshot
-   replacement, WAL truncation, and filesystem sync failures.
+1. Wire threshold-based compaction into the crawler ingestion service and add
+   crash/fault-injection tests around snapshot replacement, WAL truncation, and filesystem
+   sync failures.
 2. Add a Luo-owned ingestion service that validates crawler output and calls `apply_batch`.
 3. Add authenticated/authorized administration for index updates and deletion.
 4. Connect the mobile UI only after a Luo-controlled HTTPS API is deployed and audited.
