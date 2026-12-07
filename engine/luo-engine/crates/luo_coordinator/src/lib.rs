@@ -1009,10 +1009,10 @@ mod tests {
         }).unwrap();
         let mut exhausted = budget;
         exhausted.record_page("example.org", 1_000_000).unwrap();
-        assert_eq!(
+        assert!(matches!(
             bounded_page_fetch_config(&FetchConfig::default(), &exhausted),
             Err(CrawlBudgetError::TotalBytesExceeded),
-        );
+        ));
     }
 
     #[test]
