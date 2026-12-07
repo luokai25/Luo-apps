@@ -7,7 +7,7 @@ use std::collections::HashSet;
 
 use luo_crawler::{resolve_crawl_reference, validate_crawl_url, CrawlerTarget, UrlSafetyError};
 use luo_dom::{parse_fragment, ParseError};
-use luo_search::SearchDocument;
+use luo_search::{PersistentSearchIndex, SearchDocument, StoreError};
 
 const MAX_HTML_BYTES: usize = 2 * 1024 * 1024;
 const MAX_INDEX_BODY_CHARS: usize = 100_000;
@@ -19,6 +19,7 @@ pub enum IngestionError {
     HtmlTooLarge,
     InvalidFinalUrl(UrlSafetyError),
     Parse(ParseError),
+    Store(StoreError),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,6 +103,21 @@ pub fn prepare_html_page(
     })
 }
 
+/// Prepare a page and durably commit it to the persistent Luo Search index.
+/// The store publishes the new in-memory snapshot only after the disk commit succeeds.
+pub fn ingest_html_page(
+    store: &PersistentSearchIndex,
+    document_id: impl Into<String>,
+    final_response_url: &str,
+    html: &str,
+) -> Result<PreparedPage, IngestionError> {
+    let prepared = prepare_html_page(document_id, final_response_url, html)?;
+    store
+        .upsert(prepared.document.clone())
+        .map_err(IngestionError::Store)?;
+    Ok(prepared)
+}
+
 fn same_origin(left: &CrawlerTarget, right: &CrawlerTarget) -> bool {
     left.host() == right.host()
         && left.port() == right.port()
@@ -150,6 +166,29 @@ mod tests {
         let mut index = SearchIndex::new();
         index.upsert(prepared.document).unwrap();
         assert_eq!(index.search("Independent", 5).unwrap()[0].id, "page-1");
+    }
+
+    #[test]
+    fn ingests_page_into_durable_index_before_returning_success() {
+        let path = std::env::temp_dir().join(format!(
+            "luo-pipeline-{}-{}.idx",
+            std::process::id(),
+            std::thread::current().name().unwrap_or("test")
+        ));
+        let _ = std::fs::remove_file(&path);
+        let store = PersistentSearchIndex::open(&path).unwrap();
+        let prepared = ingest_html_page(
+            &store,
+            "durable-page",
+            "https://example.org/page",
+            "<title>Luo Engine</title><body>Durable searchable content</body>",
+        ).unwrap();
+        assert_eq!(prepared.document.id, "durable-page");
+        assert_eq!(store.search("searchable", 5).unwrap()[0].id, "durable-page");
+        drop(store);
+        let reopened = PersistentSearchIndex::open(&path).unwrap();
+        assert_eq!(reopened.search("Durable", 5).unwrap()[0].url, "https://example.org/page");
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
