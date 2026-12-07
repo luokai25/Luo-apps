@@ -29,6 +29,29 @@ pub struct FontMetadata {
     pub loca_format: Option<i16>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GlyphPoint {
+    pub x: i32,
+    pub y: i32,
+    pub on_curve: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PathCommand {
+    MoveTo { x: i32, y: i32 },
+    LineTo { x: i32, y: i32 },
+    QuadraticTo { control_x: i32, control_y: i32, x: i32, y: i32 },
+    Close,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct GlyphOutline {
+    /// Original decoded points grouped by contour.
+    pub contours: Vec<Vec<GlyphPoint>>,
+    /// Closed path commands; quadratic segments retain their off-curve control points.
+    pub commands: Vec<PathCommand>,
+}
+
 #[derive(Debug, Clone)]
 pub struct FontData {
     bytes: Arc<[u8]>,
@@ -200,6 +223,34 @@ impl FontData {
         Ok(FontMetadata { units_per_em, glyph_count, horizontal_metric_count, cmap_encoding_count, loca_format })
     }
 
+    /// Extracts a validated TrueType simple-glyph outline. Composite glyph
+    /// expansion is intentionally deferred until component transforms and
+    /// point-attachment semantics are implemented.
+    pub fn glyph_outline(&self, glyph_id: u16) -> Result<GlyphOutline, FontError> {
+        let metadata = self.validate_core_tables()?;
+        if self.flavor != SfntFlavor::TrueType || glyph_id >= metadata.glyph_count {
+            return Err(FontError::InvalidGlyphData);
+        }
+        let head = self.table(*b"head").ok_or(FontError::MissingRequiredTable(*b"head"))?;
+        let loca_format = read_i16(head, 50)?;
+        let loca = self.table(*b"loca").ok_or(FontError::MissingRequiredTable(*b"loca"))?;
+        let glyf = self.table(*b"glyf").ok_or(FontError::MissingRequiredTable(*b"glyf"))?;
+        let index = usize::from(glyph_id);
+        let start = if loca_format == 0 {
+            usize::from(read_u16(loca, index * 2)?).checked_mul(2).ok_or(FontError::OffsetOverflow)?
+        } else {
+            usize::try_from(read_u32(loca, index * 4)?).map_err(|_| FontError::OffsetOverflow)?
+        };
+        let end = if loca_format == 0 {
+            usize::from(read_u16(loca, (index + 1) * 2)?).checked_mul(2).ok_or(FontError::OffsetOverflow)?
+        } else {
+            usize::try_from(read_u32(loca, (index + 1) * 4)?).map_err(|_| FontError::OffsetOverflow)?
+        };
+        let glyph = glyf.get(start..end).ok_or(FontError::InvalidGlyphData)?;
+        if glyph.is_empty() { return Ok(GlyphOutline::default()); }
+        parse_simple_glyph_outline(glyph)
+    }
+
     pub fn byte_len(&self) -> usize { self.bytes.len() }
 }
 
@@ -298,6 +349,109 @@ fn validate_glyph(glyph: &[u8], glyph_count: u16) -> Result<Vec<u16>, FontError>
         }
     }
     Ok(components)
+}
+
+fn midpoint(a: i32, b: i32) -> Result<i32, FontError> {
+    let sum = a.checked_add(b).ok_or(FontError::InvalidGlyphData)?;
+    Ok(sum / 2)
+}
+
+fn parse_simple_glyph_outline(glyph: &[u8]) -> Result<GlyphOutline, FontError> {
+    if glyph.len() < 10 { return Err(FontError::InvalidGlyphData); }
+    let contour_count = read_i16(glyph, 0)?;
+    if contour_count < 0 { return Err(FontError::CompositeOutlineUnsupported); }
+    let contour_count = usize::try_from(contour_count).map_err(|_| FontError::InvalidGlyphData)?;
+    let endpoints_end = 10usize.checked_add(contour_count.checked_mul(2).ok_or(FontError::OffsetOverflow)?)
+        .ok_or(FontError::OffsetOverflow)?;
+    let instruction_length = usize::from(read_u16(glyph, endpoints_end)?);
+    let mut cursor = endpoints_end.checked_add(2).and_then(|n| n.checked_add(instruction_length))
+        .ok_or(FontError::OffsetOverflow)?;
+    if cursor > glyph.len() { return Err(FontError::InvalidGlyphData); }
+
+    let mut endpoints = Vec::with_capacity(contour_count);
+    let mut previous = None;
+    for index in 0..contour_count {
+        let endpoint = read_u16(glyph, 10 + index * 2)?;
+        if previous.is_some_and(|last| endpoint <= last) { return Err(FontError::InvalidGlyphData); }
+        endpoints.push(usize::from(endpoint));
+        previous = Some(endpoint);
+    }
+    let point_count = previous.map_or(0, |last| last + 1);
+    let mut flags = Vec::with_capacity(point_count);
+    while flags.len() < point_count {
+        let flag = *glyph.get(cursor).ok_or(FontError::InvalidGlyphData)?;
+        cursor += 1;
+        if flag & 0xC0 != 0 { return Err(FontError::InvalidGlyphData); }
+        flags.push(flag);
+        if flag & 0x08 != 0 {
+            let repeat = usize::from(*glyph.get(cursor).ok_or(FontError::InvalidGlyphData)?);
+            cursor += 1;
+            if flags.len().checked_add(repeat).filter(|count| *count <= point_count).is_none() {
+                return Err(FontError::InvalidGlyphData);
+            }
+            flags.extend(std::iter::repeat_n(flag, repeat));
+        }
+    }
+    let xs = decode_coordinate_axis(&flags, glyph, &mut cursor, 0x02, 0x10)?;
+    let ys = decode_coordinate_axis(&flags, glyph, &mut cursor, 0x04, 0x20)?;
+    let mut points = Vec::with_capacity(point_count);
+    for index in 0..point_count {
+        points.push(GlyphPoint { x: xs[index], y: ys[index], on_curve: flags[index] & 0x01 != 0 });
+    }
+
+    let mut outline = GlyphOutline::default();
+    let mut first = 0usize;
+    for endpoint in endpoints {
+        let contour = points.get(first..=endpoint).ok_or(FontError::InvalidGlyphData)?.to_vec();
+        append_contour_commands(&contour, &mut outline.commands)?;
+        outline.contours.push(contour);
+        first = endpoint + 1;
+    }
+    Ok(outline)
+}
+
+fn append_contour_commands(points: &[GlyphPoint], commands: &mut Vec<PathCommand>) -> Result<(), FontError> {
+    if points.is_empty() { return Ok(()); }
+    let first = points[0];
+    let last = *points.last().ok_or(FontError::InvalidGlyphData)?;
+    let start = if first.on_curve { (first.x, first.y) }
+        else if last.on_curve { (last.x, last.y) }
+        else { (midpoint(first.x, last.x)?, midpoint(first.y, last.y)?) };
+    commands.push(PathCommand::MoveTo { x: start.0, y: start.1 });
+
+    let mut index = if first.on_curve { 1 } else { 0 };
+    let mut consumed = 0usize;
+    let mut current = start;
+    while consumed < points.len() {
+        let point = points[index % points.len()];
+        if point.on_curve {
+            commands.push(PathCommand::LineTo { x: point.x, y: point.y });
+            current = (point.x, point.y);
+            index += 1;
+            consumed += 1;
+        } else {
+            let next = points[(index + 1) % points.len()];
+            let end = if next.on_curve {
+                index += 2;
+                consumed += 2;
+                (next.x, next.y)
+            } else {
+                index += 1;
+                consumed += 1;
+                (midpoint(point.x, next.x)?, midpoint(point.y, next.y)?)
+            };
+            commands.push(PathCommand::QuadraticTo {
+                control_x: point.x, control_y: point.y, x: end.0, y: end.1,
+            });
+            current = end;
+        }
+        if consumed > points.len() { return Err(FontError::InvalidGlyphData); }
+    }
+    if current != start {
+        commands.push(PathCommand::LineTo { x: start.0, y: start.1 });
+    }
+    commands.push(PathCommand::Close);
+    Ok(())
 }
 
 /// Decodes one TrueType coordinate axis from signed deltas into absolute
@@ -461,6 +615,7 @@ pub enum FontError {
     InvalidGlyphData,
     CompositeCycle,
     CompositeDepthExceeded,
+    CompositeOutlineUnsupported,
 }
 
 impl fmt::Display for FontError {
@@ -483,6 +638,7 @@ impl fmt::Display for FontError {
             Self::InvalidGlyphData => write!(f, "TrueType glyph data is malformed"),
             Self::CompositeCycle => write!(f, "composite glyph references contain a cycle"),
             Self::CompositeDepthExceeded => write!(f, "composite glyph nesting exceeds the configured limit"),
+            Self::CompositeOutlineUnsupported => write!(f, "composite glyph outline expansion is not supported yet"),
         }
     }
 }
@@ -627,6 +783,28 @@ mod tests {
             decode_coordinate_axis(&flags, &bytes, &mut cursor, 0x02, 0x10),
             Err(FontError::InvalidGlyphData)
         );
+    }
+
+    #[test]
+    fn builds_quadratic_contour_from_off_curve_points() {
+        let points = [
+            GlyphPoint { x: 0, y: 0, on_curve: true },
+            GlyphPoint { x: 10, y: 20, on_curve: false },
+            GlyphPoint { x: 20, y: 0, on_curve: true },
+        ];
+        let mut commands = Vec::new();
+        append_contour_commands(&points, &mut commands).unwrap();
+        assert_eq!(commands[0], PathCommand::MoveTo { x: 0, y: 0 });
+        assert!(commands.iter().any(|command| *command == PathCommand::QuadraticTo {
+            control_x: 10, control_y: 20, x: 20, y: 0
+        }));
+        assert_eq!(commands.last(), Some(&PathCommand::Close));
+    }
+
+    #[test]
+    fn rejects_composite_outline_until_component_expansion_exists() {
+        let glyph = [0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0];
+        assert_eq!(parse_simple_glyph_outline(&glyph), Err(FontError::CompositeOutlineUnsupported));
     }
 
     #[test]
