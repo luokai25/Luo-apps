@@ -11,6 +11,8 @@ The validator currently:
 - rejects local-only hostnames and single-label names;
 - rejects loopback, private, shared-address, link-local, documentation, benchmarking, multicast, reserved, and broadcast IPv4 literals;
 - validates complete DNS answer sets and rejects mixed public/private A/AAAA answers (the resolver and pinned connector are still not implemented);
+- tracks relative and absolute redirects, rejects loops, limits hops, blocks HTTPS-to-HTTP downgrades, and revalidates every destination URL;
+- offers a conservative scheduler preset with one active request per host and a one-second default delay.
 - accepts only global-unicast IPv6 literals and rejects known special/transition ranges;
 - relies on URL parser normalization before checking IP literals, including non-standard IPv4 spellings;
 - strips fragments because fragments are not sent in HTTP requests;
@@ -40,7 +42,7 @@ The fetcher must not have access to cloud metadata services, loopback services, 
 
 - DNS resolution and socket-level address pinning
 - HTTP client / fetcher
-- redirect handling
+- HTTP client / fetcher and socket-level redirect execution
 - sitemap document parsing and recursive sitemap discovery
 - production queue integration and durable scheduler state
 - HTML extraction and document-type sandboxing
