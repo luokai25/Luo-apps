@@ -174,7 +174,7 @@ internal class BrowserResumableDownloadClient(
                     java.io.RandomAccessFile(partial, "rw").use { it.setLength(0L) }
                     written = 0L
                 }
-                var nextCheckpoint = written + CHECKPOINT_BYTES
+                var nextCheckpoint = if (written == 0L) 1L else written + CHECKPOINT_BYTES
                 BufferedInputStream(request.inputStream).use { input ->
                     FileOutputStream(partial, append).use { output ->
                         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
