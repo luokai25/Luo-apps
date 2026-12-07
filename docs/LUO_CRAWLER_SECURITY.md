@@ -56,3 +56,10 @@ No network requests are made by the current crate. Luo Search must not claim pub
 ## Resolving document references
 
 `resolve_crawl_reference(final_response_url, raw_reference)` resolves a raw link or canonical candidate against the final response URL and then runs the same HTTP(S), credential, host, and IP-literal validation as a direct crawl target. It rejects unsupported schemes and unsafe destinations after resolution. This is still only URL-level validation: the future network fetcher must validate the complete DNS answer set, pin a vetted IP for the connection, preserve the original hostname for TLS SNI/Host, and repeat the process after redirects.
+
+
+## DNS-pinned connection planning
+
+`validate_resolved_addresses_for_host(hostname, answers)` validates the complete A/AAAA answer set and binds it to the normalized queried hostname. Mixed public/private answer sets are rejected. `plan_pinned_connection(target, answers)` refuses a hostname mismatch, chooses one vetted address, and exposes the exact IP, port, HTTP Host authority, and TLS server name required by a transport adapter. The adapter must connect directly to the selected IP without a second DNS lookup, send the original hostname as HTTP authority, and verify TLS certificates for that hostname. For IP-literal URLs, the answer set must contain the exact literal address and certificate verification must use the IP identity rather than DNS SNI.
+
+This is a connection contract and policy primitive, not a network implementation. No socket or TLS connection is opened by this crate yet.
