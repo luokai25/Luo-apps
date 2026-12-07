@@ -253,17 +253,12 @@ fn validate_glyph(glyph: &[u8], glyph_count: u16) -> Result<Vec<u16>, FontError>
             }
         }
 
-        let x_bytes = flags.iter().try_fold(0usize, |total, flag| {
-            let count = if flag & 0x02 != 0 { 1 } else if flag & 0x10 == 0 { 2 } else { 0 };
-            total.checked_add(count).ok_or(FontError::OffsetOverflow)
-        })?;
-        let y_bytes = flags.iter().try_fold(0usize, |total, flag| {
-            let count = if flag & 0x04 != 0 { 1 } else if flag & 0x20 == 0 { 2 } else { 0 };
-            total.checked_add(count).ok_or(FontError::OffsetOverflow)
-        })?;
-        cursor = cursor.checked_add(x_bytes).and_then(|n| n.checked_add(y_bytes))
-            .ok_or(FontError::OffsetOverflow)?;
-        if cursor > glyph.len() { return Err(FontError::InvalidGlyphData); }
+        let x_coordinates = decode_coordinate_axis(&flags, glyph, &mut cursor, 0x02, 0x10)?;
+        let y_coordinates = decode_coordinate_axis(&flags, glyph, &mut cursor, 0x04, 0x20)?;
+        if x_coordinates.iter().any(|value| *value < i32::from(x_min) || *value > i32::from(x_max))
+            || y_coordinates.iter().any(|value| *value < i32::from(y_min) || *value > i32::from(y_max)) {
+            return Err(FontError::InvalidGlyphData);
+        }
     } else {
         let mut cursor = 10usize;
         let mut component_count = 0usize;
@@ -303,6 +298,38 @@ fn validate_glyph(glyph: &[u8], glyph_count: u16) -> Result<Vec<u16>, FontError>
         }
     }
     Ok(components)
+}
+
+/// Decodes one TrueType coordinate axis from signed deltas into absolute
+/// positions. The cursor advances only after each bounded read succeeds.
+fn decode_coordinate_axis(
+    flags: &[u8],
+    glyph: &[u8],
+    cursor: &mut usize,
+    short_vector_bit: u8,
+    same_or_positive_bit: u8,
+) -> Result<Vec<i32>, FontError> {
+    let mut coordinates = Vec::with_capacity(flags.len());
+    let mut position = 0i32;
+    for flag in flags {
+        let delta = if flag & short_vector_bit != 0 {
+            let magnitude = i32::from(*glyph.get(*cursor).ok_or(FontError::InvalidGlyphData)?);
+            *cursor = cursor.checked_add(1).ok_or(FontError::OffsetOverflow)?;
+            if flag & same_or_positive_bit != 0 { magnitude } else { -magnitude }
+        } else if flag & same_or_positive_bit != 0 {
+            0
+        } else {
+            let value = read_i16(glyph, *cursor)?;
+            *cursor = cursor.checked_add(2).ok_or(FontError::OffsetOverflow)?;
+            i32::from(value)
+        };
+        position = position.checked_add(delta).ok_or(FontError::InvalidGlyphData)?;
+        if i16::try_from(position).is_err() {
+            return Err(FontError::InvalidGlyphData);
+        }
+        coordinates.push(position);
+    }
+    Ok(coordinates)
 }
 
 /// Iterative graph walk: rejects cycles and limits nested composite depth.
@@ -397,7 +424,9 @@ fn validate_cmap_subtable(cmap: &[u8], offset: usize) -> Result<(), FontError> {
 }
 
 fn read_i16(bytes: &[u8], offset: usize) -> Result<i16, FontError> {
-    Ok(read_u16(bytes, offset)? as i16)
+    let slice = bytes.get(offset..offset.checked_add(2).ok_or(FontError::OffsetOverflow)?)
+        .ok_or(FontError::TruncatedDirectory)?;
+    Ok(i16::from_be_bytes([slice[0], slice[1]]))
 }
 
 fn read_u16(bytes: &[u8], offset: usize) -> Result<u16, FontError> {
@@ -559,6 +588,44 @@ mod tests {
         bytes[glyf_offset + 6..glyf_offset + 8].copy_from_slice(&0i16.to_be_bytes());
         let font = FontData::from_bytes(bytes).unwrap();
         assert_eq!(font.validate_core_tables().unwrap_err(), FontError::InvalidGlyphData);
+    }
+
+    #[test]
+    fn decodes_short_positive_negative_and_zero_coordinate_deltas() {
+        // +5, -3, 0: short-vector flags use the axis-specific sign bit.
+        let flags = [0x02 | 0x10, 0x02, 0x10];
+        let mut cursor = 0;
+        let coords = decode_coordinate_axis(&flags, &[5, 3], &mut cursor, 0x02, 0x10).unwrap();
+        assert_eq!(coords, vec![5, 2, 2]);
+        assert_eq!(cursor, 2);
+    }
+
+    #[test]
+    fn decodes_signed_word_coordinate_deltas() {
+        let flags = [0, 0];
+        let bytes = [0x01, 0x2C, 0xFE, 0xD4]; // +300, -300
+        let mut cursor = 0;
+        let coords = decode_coordinate_axis(&flags, &bytes, &mut cursor, 0x02, 0x10).unwrap();
+        assert_eq!(coords, vec![300, 0]);
+        assert_eq!(cursor, 4);
+    }
+
+    #[test]
+    fn rejects_truncated_coordinate_stream_and_accumulator_overflow() {
+        let flags = [0, 0];
+        let mut cursor = 0;
+        assert_eq!(
+            decode_coordinate_axis(&flags, &[0, 1], &mut cursor, 0x02, 0x10),
+            Err(FontError::InvalidGlyphData)
+        );
+
+        let flags = [0, 0];
+        let bytes = [0x7F, 0xFF, 0x00, 0x01];
+        let mut cursor = 0;
+        assert_eq!(
+            decode_coordinate_axis(&flags, &bytes, &mut cursor, 0x02, 0x10),
+            Err(FontError::InvalidGlyphData)
+        );
     }
 
     #[test]
