@@ -51,9 +51,9 @@ internal class StorageIsolationPolicy {
     }
 
     /**
-     * Issues a scoped bucket description only after deriving the origin partition
-     * from the active document. A backend must not persist MEMORY_ONLY grants and
-     * must discard all buckets bearing a private-session identifier at session end.
+     * Issues grants only for storage areas backed by the current implementation.
+     * Isolation evaluation remains area-agnostic, but an authorization grant must
+     * never imply support for a backend that does not exist yet.
      */
     fun authorize(
         activeTopLevelUrl: String,
@@ -62,10 +62,10 @@ internal class StorageIsolationPolicy {
         tabId: Long,
         privateBrowsingSessionId: String? = null
     ): StorageAccessGrant? {
+        if (area != WebStorageArea.LOCAL_STORAGE && area != WebStorageArea.SESSION_STORAGE) return null
         val partition = keyFor(activeTopLevelUrl, activeOwnerUrl) ?: return null
         if (tabId <= 0L) return null
         if (privateBrowsingSessionId != null && (privateBrowsingSessionId.isBlank() || privateBrowsingSessionId.length > MAX_PRIVATE_SESSION_ID_LENGTH)) return null
-        if (privateBrowsingSessionId == null && area == WebStorageArea.SESSION_STORAGE && tabId <= 0L) return null
         val lifetime = when {
             privateBrowsingSessionId != null -> StorageLifetime.MEMORY_ONLY
             area == WebStorageArea.SESSION_STORAGE -> StorageLifetime.TAB_SESSION

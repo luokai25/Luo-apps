@@ -2,7 +2,6 @@ package com.luo.apps
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,6 +38,15 @@ class StorageIsolationPolicyTest {
             assertTrue(policy.evaluate("https://a.example", "https://b.example", trusted, area).allowed)
             val foreign = policy.keyFor("https://other.example", "https://b.example")!!
             assertFalse(policy.evaluate("https://a.example", "https://b.example", foreign, area).allowed)
+        }
+    }
+    @Test fun onlyImplementedStorageAreasReceiveAuthorizationGrants() {
+        val local = policy.authorize("https://a.example", "https://a.example", WebStorageArea.LOCAL_STORAGE, 1)
+        val session = policy.authorize("https://a.example", "https://a.example", WebStorageArea.SESSION_STORAGE, 1)
+        assertEquals(StorageLifetime.PERSISTENT, local?.lifetime)
+        assertEquals(StorageLifetime.TAB_SESSION, session?.lifetime)
+        listOf(WebStorageArea.COOKIES, WebStorageArea.INDEXED_DB, WebStorageArea.CACHE_STORAGE, WebStorageArea.SERVICE_WORKERS).forEach { area ->
+            assertNull("Unexpected grant for $area", policy.authorize("https://a.example", "https://a.example", area, 1))
         }
     }
     @Test fun sessionStorageIsPartitionedPerTab() {

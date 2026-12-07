@@ -100,8 +100,12 @@ class OriginStorageStoreTest {
 
     @Test fun rejectsUnsupportedStorageAreasAndInconsistentLifetimes() {
         val store = OriginStorageStore()
-        val cookies = grant(WebStorageArea.COOKIES)
-        assertFalse(store.put(cookies, "session", "x"))
+        val partition = policy.keyFor("https://shop.example", "https://shop.example")!!
+        val forgedCookiesGrant = StorageAccessGrant(
+            StorageBucketKey(partition, WebStorageArea.COOKIES, null, null),
+            StorageLifetime.PERSISTENT
+        )
+        assertFalse(store.put(forgedCookiesGrant, "session", "x"))
         val normal = grant()
         val forgedLifetime = StorageAccessGrant(normal.bucket, StorageLifetime.MEMORY_ONLY)
         assertFalse(store.put(forgedLifetime, "key", "value"))
