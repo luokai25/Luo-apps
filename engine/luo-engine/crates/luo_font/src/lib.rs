@@ -376,7 +376,7 @@ fn parse_simple_glyph_outline(glyph: &[u8]) -> Result<GlyphOutline, FontError> {
         endpoints.push(usize::from(endpoint));
         previous = Some(endpoint);
     }
-    let point_count = previous.map_or(0, |last| last + 1);
+    let point_count = previous.map_or(0usize, |last| usize::from(last) + 1);
     let mut flags = Vec::with_capacity(point_count);
     while flags.len() < point_count {
         let flag = *glyph.get(cursor).ok_or(FontError::InvalidGlyphData)?;
