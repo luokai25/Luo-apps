@@ -864,7 +864,8 @@ mod tests {
         // startCode[0..2]
         cmap[20..22].copy_from_slice(&0x0041u16.to_be_bytes());
         cmap[22..24].copy_from_slice(&0xFFFFu16.to_be_bytes());
-        // idDelta[0..2]
+        // idDelta maps U+0041 to .notdef and the terminal sentinel to glyph 0.
+        cmap[26..28].copy_from_slice(&1u16.to_be_bytes());
         // idRangeOffset[0..2] = 0 (direct delta mapping)
         assert_eq!(validate_cmap_subtable(&cmap, 0, 10), Ok(()));
 
