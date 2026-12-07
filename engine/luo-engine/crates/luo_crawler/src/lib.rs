@@ -273,7 +273,8 @@ impl RobotsPolicy {
     /// Check a canonical HTTP(S) URL against the selected robots rules.
     /// The most specific matching rule wins; Allow wins ties.
     pub fn can_fetch(&self, url: &str) -> bool {
-        let Ok(url) = Url::parse(url) else { return false };
+        let Ok(target) = validate_crawl_url(url) else { return false };
+        let Ok(url) = Url::parse(target.canonical_url()) else { return false };
         if !matches!(url.scheme(), "http" | "https") || url.host().is_none() { return false; }
         let mut request_path = url.path().to_owned();
         if let Some(query) = url.query() {
