@@ -601,6 +601,75 @@ mod tests {
 
 
     #[test]
+    fn wal_replays_transactions_and_compaction_preserves_search_results() {
+        let path = std::env::temp_dir().join(format!("luo-search-{}-wal-compact.idx", std::process::id()));
+        let wal = wal_path(&path);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&wal);
+        {
+            let store = PersistentSearchIndex::open(&path).unwrap();
+            store.upsert(doc("wal-a", "Luo Browser", "durable write ahead log")).unwrap();
+            store.apply_batch(
+                &[doc("wal-b", "Luo Search", "transaction replay")],
+                &[],
+            ).unwrap();
+            assert_eq!(store.len().unwrap(), 2);
+            store.compact().unwrap();
+            assert_eq!(std::fs::metadata(&wal).unwrap().len(), 0);
+        }
+        let reopened = PersistentSearchIndex::open(&path).unwrap();
+        assert_eq!(reopened.search("durable", 5).unwrap()[0].id, "wal-a");
+        assert_eq!(reopened.search("transaction", 5).unwrap()[0].id, "wal-b");
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&wal);
+    }
+
+    #[test]
+    fn wal_discards_only_an_incomplete_final_record() {
+        let path = std::env::temp_dir().join(format!("luo-search-{}-wal-torn.idx", std::process::id()));
+        let wal = wal_path(&path);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&wal);
+        {
+            let store = PersistentSearchIndex::open(&path).unwrap();
+            store.upsert(doc("wal-torn", "Luo Search", "recover after interrupted append")).unwrap();
+        }
+        let valid_length = std::fs::metadata(&wal).unwrap().len();
+        {
+            let mut file = OpenOptions::new().append(true).open(&wal).unwrap();
+            file.write_all(b"LUOWAL").unwrap();
+            file.sync_all().unwrap();
+        }
+        let reopened = PersistentSearchIndex::open(&path).unwrap();
+        assert_eq!(reopened.search("interrupted", 5).unwrap()[0].id, "wal-torn");
+        assert_eq!(std::fs::metadata(&wal).unwrap().len(), valid_length);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&wal);
+    }
+
+    #[test]
+    fn wal_rejects_complete_record_with_invalid_checksum() {
+        let path = std::env::temp_dir().join(format!("luo-search-{}-wal-corrupt.idx", std::process::id()));
+        let wal = wal_path(&path);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&wal);
+        {
+            let store = PersistentSearchIndex::open(&path).unwrap();
+            store.upsert(doc("wal-corrupt", "Luo Search", "checksum validation")).unwrap();
+        }
+        let mut bytes = std::fs::read(&wal).unwrap();
+        let last = bytes.len() - 1;
+        bytes[last] ^= 0x40;
+        std::fs::write(&wal, bytes).unwrap();
+        assert!(matches!(
+            PersistentSearchIndex::open(&path),
+            Err(PersistenceError::ChecksumMismatch)
+        ));
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&wal);
+    }
+
+    #[test]
     fn persistent_store_commits_updates_and_deletions_across_reopen() {
         let path = std::env::temp_dir().join(format!("luo-search-{}-store.idx", std::process::id()));
         let _ = std::fs::remove_file(&path);
