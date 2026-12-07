@@ -439,6 +439,166 @@ impl PinnedConnectionPlan {
     pub fn use_tls(&self) -> bool { self.use_tls }
 }
 
+const MAX_RESPONSE_HEADER_COUNT: usize = 64;
+const MAX_RESPONSE_HEADER_BYTES: usize = 32 * 1024;
+const MAX_REDIRECT_LOCATION_BYTES: usize = 8_192;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FetchResponseError {
+    InvalidStatus,
+    InvalidHeader,
+    TooManyHeaders,
+    HeadersTooLarge,
+    ConflictingContentLength,
+    InvalidContentLength,
+    BodyTooLarge,
+    UnsupportedContentEncoding,
+    AmbiguousTransferEncoding,
+    MissingRedirectLocation,
+    InvalidRedirectLocation,
+    InvalidBodyLimit,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FetchResponseMetadata {
+    content_length: Option<u64>,
+    content_type: Option<String>,
+    redirect_location: Option<String>,
+    chunked: bool,
+}
+
+impl FetchResponseMetadata {
+    pub fn content_length(&self) -> Option<u64> { self.content_length }
+    pub fn content_type(&self) -> Option<&str> { self.content_type.as_deref() }
+    pub fn redirect_location(&self) -> Option<&str> { self.redirect_location.as_deref() }
+    pub fn is_chunked(&self) -> bool { self.chunked }
+}
+
+fn is_valid_header_name(name: &str) -> bool {
+    !name.is_empty() && name.bytes().all(|byte| {
+        byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte)
+    })
+}
+
+/// Validate already-parsed HTTP response metadata before accepting a response body.
+/// The transport must enforce the returned limit while streaming; Content-Length alone
+/// is not trusted as a body-size bound.
+pub fn inspect_fetch_response(
+    status: u16,
+    headers: &[(&str, &str)],
+    max_body_bytes: u64,
+) -> Result<FetchResponseMetadata, FetchResponseError> {
+    if max_body_bytes == 0 { return Err(FetchResponseError::InvalidBodyLimit); }
+    let is_redirect = matches!(status, 301 | 302 | 303 | 307 | 308);
+    if status != 200 && !is_redirect { return Err(FetchResponseError::InvalidStatus); }
+    if headers.len() > MAX_RESPONSE_HEADER_COUNT { return Err(FetchResponseError::TooManyHeaders); }
+
+    let mut total_header_bytes = 0usize;
+    let mut content_length: Option<u64> = None;
+    let mut content_type: Option<String> = None;
+    let mut redirect_location: Option<String> = None;
+    let mut transfer_encoding: Option<String> = None;
+
+    for (name, value) in headers {
+        if !is_valid_header_name(name)
+            || value.chars().any(|ch| ch.is_control() && ch != '\\t')
+        {
+            return Err(FetchResponseError::InvalidHeader);
+        }
+        total_header_bytes = total_header_bytes
+            .checked_add(name.len())
+            .and_then(|size| size.checked_add(value.len()))
+            .ok_or(FetchResponseError::HeadersTooLarge)?;
+        if total_header_bytes > MAX_RESPONSE_HEADER_BYTES {
+            return Err(FetchResponseError::HeadersTooLarge);
+        }
+
+        let value = value.trim();
+        match name.to_ascii_lowercase().as_str() {
+            "content-length" => {
+                if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+                    return Err(FetchResponseError::InvalidContentLength);
+                }
+                let parsed = value.parse::<u64>().map_err(|_| FetchResponseError::InvalidContentLength)?;
+                if content_length.is_some_and(|existing| existing != parsed) {
+                    return Err(FetchResponseError::ConflictingContentLength);
+                }
+                content_length = Some(parsed);
+            }
+            "content-type" => {
+                if content_type.is_none() && !value.is_empty() {
+                    content_type = Some(value.chars().take(256).collect());
+                }
+            }
+            "content-encoding" => {
+                if !value.eq_ignore_ascii_case("identity") {
+                    return Err(FetchResponseError::UnsupportedContentEncoding);
+                }
+            }
+            "transfer-encoding" => {
+                if transfer_encoding.replace(value.to_ascii_lowercase()).is_some() {
+                    return Err(FetchResponseError::AmbiguousTransferEncoding);
+                }
+            }
+            "location" => {
+                if value.is_empty() || value.len() > MAX_REDIRECT_LOCATION_BYTES
+                    || value.chars().any(char::is_control)
+                    || redirect_location.is_some()
+                {
+                    return Err(FetchResponseError::InvalidRedirectLocation);
+                }
+                redirect_location = Some(value.to_owned());
+            }
+            _ => {}
+        }
+    }
+
+    let chunked = match transfer_encoding.as_deref() {
+        None => false,
+        Some("chunked") => true,
+        Some(_) => return Err(FetchResponseError::AmbiguousTransferEncoding),
+    };
+    if chunked && content_length.is_some() {
+        return Err(FetchResponseError::AmbiguousTransferEncoding);
+    }
+    if content_length.is_some_and(|length| length > max_body_bytes) {
+        return Err(FetchResponseError::BodyTooLarge);
+    }
+    if is_redirect && redirect_location.is_none() {
+        return Err(FetchResponseError::MissingRedirectLocation);
+    }
+    if !is_redirect && redirect_location.is_some() {
+        return Err(FetchResponseError::InvalidRedirectLocation);
+    }
+
+    Ok(FetchResponseMetadata { content_length, content_type, redirect_location, chunked })
+}
+
+/// Enforces the hard body limit on streamed bytes, regardless of Content-Length.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResponseBodyBudget {
+    max_bytes: u64,
+    received_bytes: u64,
+}
+
+impl ResponseBodyBudget {
+    pub fn new(max_bytes: u64) -> Result<Self, FetchResponseError> {
+        if max_bytes == 0 { return Err(FetchResponseError::InvalidBodyLimit); }
+        Ok(Self { max_bytes, received_bytes: 0 })
+    }
+
+    pub fn received_bytes(&self) -> u64 { self.received_bytes }
+    pub fn remaining_bytes(&self) -> u64 { self.max_bytes - self.received_bytes }
+
+    pub fn record_chunk(&mut self, chunk_bytes: usize) -> Result<(), FetchResponseError> {
+        let chunk_bytes = u64::try_from(chunk_bytes).map_err(|_| FetchResponseError::BodyTooLarge)?;
+        let next = self.received_bytes.checked_add(chunk_bytes).ok_or(FetchResponseError::BodyTooLarge)?;
+        if next > self.max_bytes { return Err(FetchResponseError::BodyTooLarge); }
+        self.received_bytes = next;
+        Ok(())
+    }
+}
+
 /// Bind a validated hostname to one vetted address for the future network adapter.
 pub fn plan_pinned_connection(
     target: &CrawlerTarget,
@@ -774,6 +934,43 @@ mod tests {
     fn redirect_tracker_rejects_unsafe_start_and_excessive_configuration() {
         assert!(matches!(RedirectTracker::new("file:///etc/passwd", 2), Err(RedirectError::InvalidStartUrl)));
         assert_eq!(RedirectTracker::new("https://example.com/", 11).err(), Some(RedirectError::TooManyRedirects));
+    }
+
+    #[test]
+    fn response_guard_accepts_bounded_html_and_records_metadata() {
+        let metadata = inspect_fetch_response(200, &[
+            ("Content-Type", "text/html; charset=utf-8"),
+            ("Content-Length", "120"),
+        ], 1_024).unwrap();
+        assert_eq!(metadata.content_length(), Some(120));
+        assert_eq!(metadata.content_type(), Some("text/html; charset=utf-8"));
+        assert!(!metadata.is_chunked());
+    }
+
+    #[test]
+    fn response_guard_requires_safe_redirect_location() {
+        let metadata = inspect_fetch_response(302, &[("Location", "/next")], 1_024).unwrap();
+        assert_eq!(metadata.redirect_location(), Some("/next"));
+        assert_eq!(inspect_fetch_response(302, &[], 1_024), Err(FetchResponseError::MissingRedirectLocation));
+        assert_eq!(inspect_fetch_response(200, &[("Location", "/unexpected")], 1_024), Err(FetchResponseError::InvalidRedirectLocation));
+    }
+
+    #[test]
+    fn response_guard_rejects_ambiguous_or_oversized_metadata() {
+        assert_eq!(inspect_fetch_response(200, &[("Content-Length", "20"), ("Content-Length", "21")], 100), Err(FetchResponseError::ConflictingContentLength));
+        assert_eq!(inspect_fetch_response(200, &[("Content-Length", "101")], 100), Err(FetchResponseError::BodyTooLarge));
+        assert_eq!(inspect_fetch_response(200, &[("Transfer-Encoding", "chunked"), ("Content-Length", "1")], 100), Err(FetchResponseError::AmbiguousTransferEncoding));
+        assert_eq!(inspect_fetch_response(200, &[("Content-Encoding", "gzip")], 100), Err(FetchResponseError::UnsupportedContentEncoding));
+        assert_eq!(inspect_fetch_response(206, &[], 100), Err(FetchResponseError::InvalidStatus));
+    }
+
+    #[test]
+    fn streamed_body_budget_enforces_limit_without_trusting_headers() {
+        let mut budget = ResponseBodyBudget::new(5).unwrap();
+        budget.record_chunk(3).unwrap();
+        assert_eq!(budget.remaining_bytes(), 2);
+        assert_eq!(budget.record_chunk(3), Err(FetchResponseError::BodyTooLarge));
+        assert_eq!(budget.received_bytes(), 3);
     }
 
     #[test]
