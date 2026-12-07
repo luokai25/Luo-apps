@@ -23,7 +23,7 @@ internal class BrowserFrameRegistry(
 
     private data class Record(
         val tabId: Long,
-        val documentToken: String,
+        val documentToken: BrowserStorageSessionManager.DocumentToken,
         val frameId: String,
         val topLevelOrigin: WebOrigin,
         val frameOrigin: WebOrigin
@@ -32,7 +32,7 @@ internal class BrowserFrameRegistry(
     private val records = HashMap<String, Record>()
     private val frameKeys = HashMap<FrameKey, String>()
 
-    private data class FrameKey(val tabId: Long, val documentToken: String, val frameId: String)
+    private data class FrameKey(val tabId: Long, val documentToken: BrowserStorageSessionManager.DocumentToken, val frameId: String)
 
     /** Issues an opaque capability only for a host-confirmed committed frame. */
     @Synchronized
@@ -46,11 +46,11 @@ internal class BrowserFrameRegistry(
         if (tabId <= 0L || frameId.isBlank() || frameId.length > MAX_FRAME_ID_LENGTH) return null
         val top = WebOrigin.fromHttpUrl(topLevelUrl) ?: return null
         val frame = WebOrigin.fromHttpUrl(committedFrameUrl) ?: return null
-        val key = FrameKey(tabId, documentToken.value, frameId)
+        val key = FrameKey(tabId, documentToken, frameId)
         if (key in frameKeys) return null
 
         val handleValue = randomToken()
-        records[handleValue] = Record(tabId, documentToken.value, frameId, top, frame)
+        records[handleValue] = Record(tabId, documentToken, frameId, top, frame)
         frameKeys[key] = handleValue
         return FrameHandle(handleValue)
     }
@@ -64,14 +64,14 @@ internal class BrowserFrameRegistry(
     ): FrameIdentity? {
         if (tabId <= 0L) return null
         val record = records[handle.value] ?: return null
-        if (record.tabId != tabId || record.documentToken != documentToken.value) return null
+        if (record.tabId != tabId || record.documentToken !== documentToken) return null
         return FrameIdentity(record.tabId, record.frameId, record.topLevelOrigin, record.frameOrigin)
     }
 
     @Synchronized
     fun revokeDocument(tabId: Long, documentToken: BrowserStorageSessionManager.DocumentToken): Int {
         val keys = records.filterValues {
-            it.tabId == tabId && it.documentToken == documentToken.value
+            it.tabId == tabId && it.documentToken === documentToken
         }.keys.toList()
         keys.forEach(::removeRecord)
         return keys.size

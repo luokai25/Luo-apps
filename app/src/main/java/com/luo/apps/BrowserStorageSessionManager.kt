@@ -113,7 +113,7 @@ internal class BrowserStorageSessionManager(
     ): StorageAccessGrant? {
         val tab = tabs[tabId] ?: return null
         val document = tab.document ?: return null
-        if (document.token.value != token.value) return null
+        if (document.token !== token) return null
 
         // Until the host has a trusted frame registry, never accept a caller-
         // supplied cross-origin owner URL. This closes the confused-deputy

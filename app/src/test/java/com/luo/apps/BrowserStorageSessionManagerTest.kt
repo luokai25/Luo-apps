@@ -97,4 +97,15 @@ class BrowserStorageSessionManagerTest {
         assertFalse(manager.put(12, token, "https://shop.example:8443", WebStorageArea.LOCAL_STORAGE, "k", "v"))
     }
 
+
+    @Test fun documentTokenWithSameValueCannotImpersonateCommittedDocument() {
+        val manager = BrowserStorageSessionManager()
+        assertTrue(manager.openTab(13))
+        val original = manager.commitDocument(13, "https://shop.example")!!
+        val forged = BrowserStorageSessionManager.DocumentToken(original.value)
+
+        assertFalse(manager.put(13, forged, "https://shop.example", WebStorageArea.LOCAL_STORAGE, "k", "forged"))
+        assertNull(manager.get(13, forged, "https://shop.example", WebStorageArea.LOCAL_STORAGE, "k"))
+    }
+
 }

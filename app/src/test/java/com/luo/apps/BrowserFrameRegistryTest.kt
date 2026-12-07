@@ -61,4 +61,19 @@ class BrowserFrameRegistryTest {
         assertFalse(old.value == fresh.value)
         assertTrue(registry.resolve(fresh, 5, token) != null)
     }
+
+    @Test fun sameValueDocumentTokenCannotResolveOrRevokeAnotherDocumentsFrame() {
+        val registry = BrowserFrameRegistry()
+        val original = BrowserStorageSessionManager.DocumentToken("same-value")
+        val forged = BrowserStorageSessionManager.DocumentToken("same-value")
+        val handle = registry.registerCommittedFrame(
+            9, original, "child", "https://shop.example", "https://cdn.example"
+        )!!
+
+        assertNull(registry.resolve(handle, 9, forged))
+        assertEquals(0, registry.revokeDocument(9, forged))
+        assertTrue(registry.resolve(handle, 9, original) != null)
+        assertEquals(1, registry.revokeDocument(9, original))
+    }
+
 }
