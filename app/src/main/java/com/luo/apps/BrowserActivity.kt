@@ -118,6 +118,10 @@ class BrowserActivity : ComponentActivity() {
     private fun browserDownloadDirectory(): File =
         getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: File(filesDir, "downloads")
 
+    private val browserResumeStore by lazy {
+        BrowserDownloadResumeStore(SharedPreferencesBrowserStore(getSharedPreferences("luo_browser_downloads", MODE_PRIVATE)))
+    }
+
     private fun restoreBrowserDownloads() {
         val directory = browserDownloadDirectory()
         directory.listFiles()
@@ -134,6 +138,19 @@ class BrowserActivity : ComponentActivity() {
                     file = file
                 ))
             }
+        browserResumeStore.all().forEach { record ->
+            val partial = File(directory, ".${record.id}.part")
+            if (!partial.isFile || partial.length() < record.bytesDownloaded) {
+                browserResumeStore.remove(record.id)
+                partial.delete()
+            } else {
+                browserDownloads.add(BrowserDownloadUi(
+                    id = record.id, url = record.url, fileName = record.fileName,
+                    bytes = record.bytesDownloaded, totalBytes = record.totalBytes,
+                    state = "Paused", mimeType = record.mimeType
+                ))
+            }
+        }
     }
     internal val browserLibrary by lazy {
         BrowserLibraryStore(SharedPreferencesBrowserStore(getSharedPreferences("luo_browser_library", MODE_PRIVATE)))
@@ -158,27 +175,58 @@ class BrowserActivity : ComponentActivity() {
             return id
         }
         browserDownloads.add(BrowserDownloadUi(id = id, url = url, fileName = BrowserDownloadPolicy.safeFileName(suggestedName)))
+        launchResumableBrowserDownload(id, url, suggestedName, mimeType, null)
+        return id
+    }
+
+    internal fun resumeBrowserDownload(id: String) {
+        val item = browserDownloads.firstOrNull { it.id == id && it.state == "Paused" } ?: return
+        val record = browserResumeStore.get(id) ?: run {
+            updateBrowserDownload(id) { it.copy(state = "Failed", error = "The saved resume information is unavailable.") }
+            return
+        }
+        if (browserDownloads.count { it.state == "Downloading" } >= MAX_ACTIVE_DOWNLOADS) {
+            updateBrowserDownload(id) { it.copy(error = "Luo Browser supports up to $MAX_ACTIVE_DOWNLOADS active downloads at once.") }
+            return
+        }
+        updateBrowserDownload(id) { it.copy(state = "Downloading", error = null) }
+        launchResumableBrowserDownload(id, item.url, item.fileName, item.mimeType, record)
+    }
+
+    private fun launchResumableBrowserDownload(
+        id: String,
+        url: String,
+        fileName: String,
+        mimeType: String?,
+        resume: BrowserDownloadResumeRecord?
+    ) {
         val directory = browserDownloadDirectory()
         val job = lifecycleScope.launch {
             try {
-                val result = BrowserDownloadClient(directory).download(url, suggestedName, mimeType) { written, total ->
+                val result = BrowserResumableDownloadClient(directory, browserResumeStore).download(
+                    id, url, fileName, mimeType, resume
+                ) { written, total ->
                     runOnUiThread {
                         val index = browserDownloads.indexOfFirst { it.id == id && it.state == "Downloading" }
                         if (index >= 0) browserDownloads[index] = browserDownloads[index].copy(bytes = written, totalBytes = total)
                     }
                 }
                 updateBrowserDownload(id) { it.copy(state = "Completed", fileName = result.fileName,
-                    bytes = result.bytesWritten, totalBytes = result.totalBytes, mimeType = result.mimeType, file = result.file) }
+                    bytes = result.bytesWritten, totalBytes = result.totalBytes, mimeType = result.mimeType, file = result.file, error = null) }
             } catch (_: CancellationException) {
-                updateBrowserDownload(id) { it.copy(state = "Cancelled") }
+                val saved = browserResumeStore.get(id)
+                updateBrowserDownload(id) { it.copy(state = if (saved != null) "Paused" else "Cancelled",
+                    bytes = saved?.bytesDownloaded ?: it.bytes, totalBytes = saved?.totalBytes ?: it.totalBytes) }
             } catch (error: Exception) {
-                updateBrowserDownload(id) { it.copy(state = "Failed", error = error.message ?: "Download failed.") }
+                val saved = browserResumeStore.get(id)
+                updateBrowserDownload(id) { it.copy(state = if (saved != null) "Paused" else "Failed",
+                    bytes = saved?.bytesDownloaded ?: it.bytes, totalBytes = saved?.totalBytes ?: it.totalBytes,
+                    error = error.message ?: "Download failed.") }
             } finally {
                 downloadJobs.remove(id)
             }
         }
         downloadJobs[id] = job
-        return id
     }
 
     private fun updateBrowserDownload(id: String, transform: (BrowserDownloadUi) -> BrowserDownloadUi) {
