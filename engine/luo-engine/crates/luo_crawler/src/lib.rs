@@ -148,6 +148,7 @@ const MAX_SITEMAPS: usize = 20;
 const MAX_ROBOTS_LINE_BYTES: usize = 2_048;
 const MAX_SCHEDULED_HOSTS: usize = 4_096;
 const MAX_SCHEDULER_HOST_BYTES: usize = 253;
+const MAX_BUDGET_HOSTS: usize = 4_096;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct RobotsRule {
@@ -461,6 +462,7 @@ pub struct CrawlBudgetConfig {
 pub enum CrawlBudgetError {
     InvalidConfiguration,
     InvalidHost,
+    HostCapacityReached,
     TotalPagesReached,
     HostPagesReached,
     PageBytesExceeded,
@@ -489,10 +491,14 @@ impl CrawlBudget {
 
     /// Charge a successfully fetched page atomically against global and per-host budgets.
     pub fn record_page(&mut self, host: &str, body_bytes: usize) -> Result<(), CrawlBudgetError> {
-        if host.trim().is_empty() { return Err(CrawlBudgetError::InvalidHost); }
+        if !is_valid_scheduler_host(host) { return Err(CrawlBudgetError::InvalidHost); }
         if body_bytes > self.config.max_page_bytes { return Err(CrawlBudgetError::PageBytesExceeded); }
         if self.pages >= self.config.max_pages { return Err(CrawlBudgetError::TotalPagesReached); }
         let key = host.to_ascii_lowercase();
+        let is_new_host = !self.host_pages.contains_key(&key);
+        if is_new_host && self.host_pages.len() >= MAX_BUDGET_HOSTS {
+            return Err(CrawlBudgetError::HostCapacityReached);
+        }
         let host_count = self.host_pages.get(&key).copied().unwrap_or(0);
         if host_count >= self.config.max_pages_per_host {
             return Err(CrawlBudgetError::HostPagesReached);
@@ -729,6 +735,28 @@ mod tests {
         budget.record_page("other.example", 70).unwrap();
         assert_eq!(budget.record_page("third.example", 1), Err(CrawlBudgetError::TotalBytesExceeded));
         assert_eq!(budget.pages(), 2);
+    }
+
+    #[test]
+    fn crawl_budget_rejects_invalid_hosts_and_bounds_host_tracking() {
+        let mut budget = CrawlBudget::new(CrawlBudgetConfig {
+            max_pages: 10_000,
+            max_pages_per_host: 2,
+            max_page_bytes: 100,
+            max_total_bytes: 1_000_000,
+            max_redirects: 2,
+        }).unwrap();
+        assert_eq!(budget.record_page("bad host", 1), Err(CrawlBudgetError::InvalidHost));
+        assert_eq!(budget.record_page("example.com/path", 1), Err(CrawlBudgetError::InvalidHost));
+        assert_eq!(budget.pages(), 0);
+        for index in 0..MAX_BUDGET_HOSTS {
+            let host = format!("budget-{index}.example");
+            budget.record_page(&host, 1).unwrap();
+        }
+        assert_eq!(budget.record_page("one-more.example", 1), Err(CrawlBudgetError::HostCapacityReached));
+        assert_eq!(budget.pages(), MAX_BUDGET_HOSTS);
+        assert_eq!(budget.record_page("budget-0.example", 1), Ok(()));
+        assert_eq!(budget.pages_for_host("BUDGET-0.EXAMPLE"), 2);
     }
 
     #[test]
