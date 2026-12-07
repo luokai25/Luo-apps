@@ -193,8 +193,9 @@ impl RobotsPolicyCache {
         true
     }
 
-    pub fn get(&mut self, host: &str, now_ms: u64) -> Option<&OriginRobotsPolicy> {
-        let key = host.trim_end_matches('/').to_ascii_lowercase();
+    /// Look up by canonical origin key, for example "https://example.org:443".
+    pub fn get(&mut self, origin_key: &str, now_ms: u64) -> Option<&OriginRobotsPolicy> {
+        let key = origin_key.trim_end_matches('/').to_ascii_lowercase();
         if self.entries.get(&key).is_some_and(|(_, expiry)| *expiry <= now_ms) {
             self.entries.remove(&key);
         }
@@ -428,8 +429,8 @@ mod tests {
         ).unwrap();
         let mut cache = RobotsPolicyCache::new();
         assert!(cache.insert(policy, 100, 50));
-        assert!(cache.get("EXAMPLE.ORG", 149).unwrap().can_fetch("https://example.org/public"));
-        assert!(cache.get("example.org", 150).is_none());
+        assert!(cache.get("HTTPS://EXAMPLE.ORG:443", 149).unwrap().can_fetch("https://example.org/public"));
+        assert!(cache.get("https://example.org:443", 150).is_none());
         assert!(cache.is_empty());
 
         let denied = OriginRobotsPolicy::deny_all("https://blocked.example.org/robots.txt").unwrap();
