@@ -575,6 +575,78 @@ fn validate_cmap_subtable(cmap: &[u8], offset: usize, glyph_count: u16) -> Resul
             }
         }
         14 => validate_cmap_format_14(cmap, offset, length, glyph_count)?,
+        2 => {
+            let mut max_key = 0usize;
+            for index in 0..256usize {
+                let key = usize::from(read_u16(cmap, offset + 6 + index * 2)?);
+                if key % 8 != 0 {
+                    return Err(FontError::InvalidCoreTable(*b"cmap"));
+                }
+                max_key = max_key.max(key);
+            }
+            let subheader_count = max_key / 8 + 1;
+            let subheaders_start = offset.checked_add(518).ok_or(FontError::OffsetOverflow)?;
+            let subheaders_bytes = subheader_count.checked_mul(8).ok_or(FontError::OffsetOverflow)?;
+            let glyph_array_start = subheaders_start.checked_add(subheaders_bytes)
+                .ok_or(FontError::OffsetOverflow)?;
+            let subtable_end = offset.checked_add(length).ok_or(FontError::OffsetOverflow)?;
+            if glyph_array_start > subtable_end {
+                return Err(FontError::InvalidCoreTable(*b"cmap"));
+            }
+
+            let mut used_subheaders = vec![false; subheader_count];
+            used_subheaders[0] = true;
+            for index in 0..256usize {
+                let key = usize::from(read_u16(cmap, offset + 6 + index * 2)?);
+                let subheader_index = key / 8;
+                if subheader_index >= subheader_count {
+                    return Err(FontError::InvalidCoreTable(*b"cmap"));
+                }
+                used_subheaders[subheader_index] = true;
+            }
+
+            let mut mapping_work = 0usize;
+            for index in 0..subheader_count {
+                let subheader = subheaders_start.checked_add(index.checked_mul(8)
+                    .ok_or(FontError::OffsetOverflow)?).ok_or(FontError::OffsetOverflow)?;
+                let first_code = usize::from(read_u16(cmap, subheader)?);
+                let entry_count = usize::from(read_u16(cmap, subheader + 2)?);
+                if first_code.checked_add(entry_count).is_none_or(|end| end > 256) {
+                    return Err(FontError::InvalidCoreTable(*b"cmap"));
+                }
+
+                if entry_count == 0 {
+                    continue;
+                }
+                let range_word = subheader + 6;
+                let range_offset = usize::from(read_u16(cmap, range_word)?);
+                let first_glyph = range_word.checked_add(range_offset).ok_or(FontError::OffsetOverflow)?;
+                let glyph_bytes = entry_count.checked_mul(2).ok_or(FontError::OffsetOverflow)?;
+                let glyph_end = first_glyph.checked_add(glyph_bytes).ok_or(FontError::OffsetOverflow)?;
+                if range_offset == 0 || range_offset % 2 != 0
+                    || first_glyph < glyph_array_start || glyph_end > subtable_end {
+                    return Err(FontError::InvalidCoreTable(*b"cmap"));
+                }
+
+                if !used_subheaders[index] {
+                    continue;
+                }
+                mapping_work = mapping_work.checked_add(entry_count).ok_or(FontError::OffsetOverflow)?;
+                if mapping_work > 0x1_0100 {
+                    return Err(FontError::InvalidCoreTable(*b"cmap"));
+                }
+                let delta = read_i16(cmap, subheader + 4)? as u16;
+                for entry in 0..entry_count {
+                    let glyph_offset = first_glyph.checked_add(entry.checked_mul(2)
+                        .ok_or(FontError::OffsetOverflow)?).ok_or(FontError::OffsetOverflow)?;
+                    let raw_glyph = read_u16(cmap, glyph_offset)?;
+                    let glyph = if raw_glyph == 0 { 0 } else { raw_glyph.wrapping_add(delta) };
+                    if glyph >= glyph_count {
+                        return Err(FontError::InvalidCoreTable(*b"cmap"));
+                    }
+                }
+            }
+        }
         4 => {
             let segment_count_x2 = usize::from(read_u16(cmap, offset + 6)?);
             if segment_count_x2 == 0 || segment_count_x2 % 2 != 0 {
@@ -950,6 +1022,55 @@ mod tests {
         // Change the actual glyph-array entry to an invalid glyph ID.
         cmap[32..34].copy_from_slice(&2u16.to_be_bytes());
         assert_eq!(validate_cmap_subtable(&cmap, 0, 2), Err(FontError::InvalidCoreTable(*b"cmap")));
+    }
+
+    fn format_2_fixture(glyph: u16, delta: i16) -> Vec<u8> {
+        let mut cmap = vec![0u8; 528];
+        cmap[0..2].copy_from_slice(&2u16.to_be_bytes());
+        cmap[2..4].copy_from_slice(&528u16.to_be_bytes());
+        // SubHeader 0 maps the single-byte value 65 through one glyph entry.
+        cmap[518..520].copy_from_slice(&65u16.to_be_bytes());
+        cmap[520..522].copy_from_slice(&1u16.to_be_bytes());
+        cmap[522..524].copy_from_slice(&delta.to_be_bytes());
+        cmap[524..526].copy_from_slice(&2u16.to_be_bytes());
+        cmap[526..528].copy_from_slice(&glyph.to_be_bytes());
+        cmap
+    }
+
+    #[test]
+    fn validates_format_2_subheader_mapping_and_delta() {
+        // A nonzero glyph-array entry receives idDelta modulo 65536.
+        let cmap = format_2_fixture(1, 1);
+        assert_eq!(validate_cmap_subtable(&cmap, 0, 3), Ok(()));
+
+        // A zero glyph-array entry remains .notdef even with a nonzero delta.
+        let cmap = format_2_fixture(0, 1);
+        assert_eq!(validate_cmap_subtable(&cmap, 0, 3), Ok(()));
+
+        // The resolved glyph ID must be within maxp.numGlyphs.
+        let cmap = format_2_fixture(2, 1);
+        assert_eq!(validate_cmap_subtable(&cmap, 0, 3), Err(FontError::InvalidCoreTable(*b"cmap")));
+    }
+
+    #[test]
+    fn rejects_malformed_format_2_keys_subheaders_and_glyph_offsets() {
+        let mut cmap = format_2_fixture(1, 0);
+        cmap[6..8].copy_from_slice(&1u16.to_be_bytes());
+        assert_eq!(validate_cmap_subtable(&cmap, 0, 3), Err(FontError::InvalidCoreTable(*b"cmap")));
+
+        let mut cmap = format_2_fixture(1, 0);
+        // A key to subHeader 1 requires a second complete subHeader record.
+        cmap[6 + 0x81 * 2..8 + 0x81 * 2].copy_from_slice(&8u16.to_be_bytes());
+        assert_eq!(validate_cmap_subtable(&cmap, 0, 3), Err(FontError::InvalidCoreTable(*b"cmap")));
+
+        let mut cmap = format_2_fixture(1, 0);
+        cmap[524..526].copy_from_slice(&0u16.to_be_bytes());
+        assert_eq!(validate_cmap_subtable(&cmap, 0, 3), Err(FontError::InvalidCoreTable(*b"cmap")));
+
+        let mut cmap = format_2_fixture(1, 0);
+        cmap[518..520].copy_from_slice(&255u16.to_be_bytes());
+        cmap[520..522].copy_from_slice(&2u16.to_be_bytes());
+        assert_eq!(validate_cmap_subtable(&cmap, 0, 3), Err(FontError::InvalidCoreTable(*b"cmap")));
     }
 
     #[test]
