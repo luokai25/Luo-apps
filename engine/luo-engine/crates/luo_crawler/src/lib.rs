@@ -848,11 +848,56 @@ impl SchedulerConfig {
     }
 }
 
-/// Deterministic politeness scheduler. The worker/queue owner must serialize mutations.
+/// Shared scheduler core. Reservations own an Arc to this state so their
+/// Drop implementation can release capacity even if the async worker is cancelled.
+#[derive(Clone)]
 pub struct HostScheduler {
+    inner: std::sync::Arc<std::sync::Mutex<SchedulerCore>>,
+}
+
+struct SchedulerCore {
     config: SchedulerConfig,
     global_in_flight: usize,
     hosts: HashMap<String, HostScheduleState>,
+}
+
+pub enum ReservationDecision {
+    Started(SchedulerReservation),
+    Deferred(StartDecision),
+}
+
+pub struct SchedulerReservation {
+    inner: std::sync::Arc<std::sync::Mutex<SchedulerCore>>,
+    host: String,
+    released: bool,
+}
+
+impl SchedulerReservation {
+    pub fn host(&self) -> &str { &self.host }
+
+    pub fn release(mut self) -> bool {
+        let released = self.release_inner();
+        self.released = true;
+        released
+    }
+
+    fn release_inner(&self) -> bool {
+        let mut core = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Some(state) = core.hosts.get_mut(&self.host) else { return false };
+        if state.in_flight == 0 { return false; }
+        state.in_flight -= 1;
+        core.global_in_flight = core.global_in_flight.saturating_sub(1);
+        true
+    }
+}
+
+impl Drop for SchedulerReservation {
+    fn drop(&mut self) {
+        if !self.released {
+            let _ = self.release_inner();
+            self.released = true;
+        }
+    }
 }
 
 fn is_valid_scheduler_host(host: &str) -> bool {
@@ -870,18 +915,24 @@ impl HostScheduler {
             || config.default_delay_ms > 3_600_000 {
             return Err(SchedulerError::InvalidConfiguration);
         }
-        Ok(Self { config, global_in_flight: 0, hosts: HashMap::new() })
+        Ok(Self {
+            inner: std::sync::Arc::new(std::sync::Mutex::new(SchedulerCore {
+                config, global_in_flight: 0, hosts: HashMap::new(),
+            })),
+        })
     }
 
     pub fn set_host_delay(&mut self, host: &str, delay_ms: u64) -> Result<(), SchedulerError> {
         if !is_valid_scheduler_host(host) { return Err(SchedulerError::InvalidHost); }
         if delay_ms > 3_600_000 { return Err(SchedulerError::DelayTooLong); }
+        let mut core = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let key = host.to_ascii_lowercase();
-        if !self.hosts.contains_key(&key) && self.hosts.len() >= MAX_SCHEDULED_HOSTS {
+        if !core.hosts.contains_key(&key) && core.hosts.len() >= MAX_SCHEDULED_HOSTS {
             return Err(SchedulerError::HostCapacityReached);
         }
-        let state = self.hosts.entry(key).or_insert_with(|| {
-            HostScheduleState { delay_ms: self.config.default_delay_ms, ..HostScheduleState::default() }
+        let default_delay = core.config.default_delay_ms;
+        let state = core.hosts.entry(key).or_insert_with(|| {
+            HostScheduleState { delay_ms: default_delay, ..HostScheduleState::default() }
         });
         state.delay_ms = delay_ms;
         Ok(())
@@ -889,40 +940,61 @@ impl HostScheduler {
 
     pub fn try_start(&mut self, host: &str, now_ms: u64) -> Result<StartDecision, SchedulerError> {
         if !is_valid_scheduler_host(host) { return Err(SchedulerError::InvalidHost); }
-        if self.global_in_flight >= self.config.max_global_in_flight {
+        let mut core = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if core.global_in_flight >= core.config.max_global_in_flight {
             return Ok(StartDecision::AtGlobalCapacity);
         }
         let key = host.to_ascii_lowercase();
-        if !self.hosts.contains_key(&key) && self.hosts.len() >= MAX_SCHEDULED_HOSTS {
+        if !core.hosts.contains_key(&key) && core.hosts.len() >= MAX_SCHEDULED_HOSTS {
             return Err(SchedulerError::HostCapacityReached);
         }
-        let state = self.hosts.entry(key).or_insert_with(|| {
-            HostScheduleState { delay_ms: self.config.default_delay_ms, ..HostScheduleState::default() }
+        let default_delay = core.config.default_delay_ms;
+        let max_per_host = core.config.max_per_host_in_flight;
+        let state = core.hosts.entry(key).or_insert_with(|| {
+            HostScheduleState { delay_ms: default_delay, ..HostScheduleState::default() }
         });
-        if state.in_flight >= self.config.max_per_host_in_flight {
+        if state.in_flight >= max_per_host {
             return Ok(StartDecision::AtHostCapacity);
         }
         if now_ms < state.next_allowed_at_ms {
             return Ok(StartDecision::WaitUntil(state.next_allowed_at_ms));
         }
-
         state.in_flight += 1;
         state.next_allowed_at_ms = now_ms.saturating_add(state.delay_ms);
-        self.global_in_flight += 1;
+        core.global_in_flight += 1;
         Ok(StartDecision::Started)
     }
 
+    /// Acquire a cancellation-safe reservation. Dropping the returned guard
+    /// releases the host/global in-flight counters on every async exit path.
+    pub fn reserve(&mut self, host: &str, now_ms: u64) -> Result<ReservationDecision, SchedulerError> {
+        match self.try_start(host, now_ms)? {
+            StartDecision::Started => Ok(ReservationDecision::Started(SchedulerReservation {
+                inner: self.inner.clone(),
+                host: host.to_ascii_lowercase(),
+                released: false,
+            })),
+            deferred => Ok(ReservationDecision::Deferred(deferred)),
+        }
+    }
+
     pub fn finish(&mut self, host: &str) -> bool {
-        let Some(state) = self.hosts.get_mut(&host.to_ascii_lowercase()) else { return false };
+        let key = host.to_ascii_lowercase();
+        let mut core = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Some(state) = core.hosts.get_mut(&key) else { return false };
         if state.in_flight == 0 { return false; }
         state.in_flight -= 1;
-        self.global_in_flight = self.global_in_flight.saturating_sub(1);
+        core.global_in_flight = core.global_in_flight.saturating_sub(1);
         true
     }
 
-    pub fn global_in_flight(&self) -> usize { self.global_in_flight }
+    pub fn global_in_flight(&self) -> usize {
+        self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).global_in_flight
+    }
+
     pub fn host_in_flight(&self, host: &str) -> usize {
-        self.hosts.get(&host.to_ascii_lowercase()).map(|state| state.in_flight).unwrap_or(0)
+        self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+            .hosts.get(&host.to_ascii_lowercase()).map(|state| state.in_flight).unwrap_or(0)
     }
 }
 
