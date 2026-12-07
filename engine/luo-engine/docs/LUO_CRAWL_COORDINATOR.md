@@ -28,7 +28,10 @@ response to 512 KiB.
 7. Every redirect is validated by `RedirectTracker`, must remain on the
    original host, and is checked against the supplied robots policy.
 8. The response body is charged against the crawl budget and passed to
-   `luo_pipeline::ingest_html_page` for durable indexing.
+   `luo_pipeline::ingest_html_page` for durable indexing. After the durable WAL
+   commit, the coordinator attempts snapshot compaction at a 32 MiB WAL threshold.
+   Compaction failures are retained in `index_maintenance_stats()` diagnostics
+   and do not invalidate the already indexed page.
 9. Bounded outbound HTTPS links are added to a deduplicating queue with a
    maximum discovery depth of 64. Use
    `CrawlQueue::open(path)` for durable operation; `CrawlQueue::new()` is
@@ -58,6 +61,9 @@ future releases the in-flight slot even when cancellation happens during fetch.
   cross-file transaction. Replay is made safe with a deterministic SHA-256
   document ID: if indexing commits but acknowledgement does not, restart
   reprocesses the URL as an idempotent document replacement and then acks it.
+- Index maintenance diagnostics expose completed compactions, compaction failures,
+  and the most recent failure detail. Compaction is best-effort; the synced WAL
+  remains authoritative when snapshot maintenance cannot complete.
 - `CrawlCoordinator::run_worker` provides a serialized single-worker loop with
   an atomic stop flag and bounded polling interval. An in-flight fetch is allowed
   to finish or time out before shutdown completes; the stop flag is checked
