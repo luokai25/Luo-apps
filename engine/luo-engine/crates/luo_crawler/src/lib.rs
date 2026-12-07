@@ -324,6 +324,9 @@ impl RobotsPolicy {
 
     pub fn crawl_delay_ms(&self) -> Option<u64> { self.crawl_delay_ms }
     pub fn sitemaps(&self) -> &[String] { &self.sitemaps }
+    /// Whether parsing deliberately produced a deny-all policy because the
+    /// robots document or crawler identity could not be safely interpreted.
+    pub fn is_deny_all(&self) -> bool { self.deny_all }
 }
 
 fn robots_pattern_matches(pattern: &str, path: &str) -> bool {
