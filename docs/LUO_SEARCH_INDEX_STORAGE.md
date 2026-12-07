@@ -25,8 +25,14 @@ that file, then renames it over the destination. Stale temporary-name collisions
 untouched and attempts to remove the temporary file.
 
 `PersistentSearchIndex` owns a mutex-protected in-memory index plus a write-ahead log
-(`<snapshot>.wal`). Mutations are validated against a candidate index, encoded as one
-transaction, appended to the WAL, and synced before the candidate is published to readers.
+(`<snapshot>.wal`). Opening a store acquires an exclusive `<snapshot>.lock` file using
+`create_new`; a second store/process for the same snapshot fails closed instead of
+interleaving WAL writes or compacting another writer's state. The lock is held for the
+store lifetime and removed on normal drop. An unclean process exit can leave a stale lock;
+operators must verify that no writer is active before removing it. If the snapshot's parent
+directory does not exist, no lock can be created and persistent writes will fail until the
+application provisions that directory. Mutations are validated, encoded as one transaction,
+appended to the WAL, and synced before changes are published to readers.
 Normal upserts and removals therefore append only the changed records instead of rewriting
 the complete index. `apply_batch` writes multiple replacements and removals as one WAL
 transaction.
@@ -61,9 +67,8 @@ ordered transactions is safe: upserts replace by stable ID and removals are idem
 
 ## Next integration work
 
-1. Wire threshold-based compaction into the crawler ingestion service and add
-   crash/fault-injection tests around snapshot replacement, WAL truncation, and filesystem
-   sync failures.
+1. Add crash/fault-injection tests around snapshot replacement, WAL truncation, and
+   filesystem sync failures; verify stale-lock recovery procedures on Android and desktop.
 2. Add a Luo-owned ingestion service that validates crawler output and calls `apply_batch`.
 3. Add authenticated/authorized administration for index updates and deletion.
 4. Connect the mobile UI only after a Luo-controlled HTTPS API is deployed and audited.
