@@ -1,0 +1,54 @@
+# Luo Search crawler MVP
+
+This is the first runnable Luo-owned crawler entry point. It is intentionally
+conservative and is not yet a public search service.
+
+## Run locally
+
+From the repository root:
+
+```sh
+cd engine/luo-engine
+cargo run --release -p luo_coordinator --bin luo-crawl -- \
+  https://example.org/ ./luo-search-data LuoBot
+```
+
+Arguments:
+
+1. An HTTPS seed URL.
+2. A writable data directory.
+3. A robots product token (1-64 ASCII letters, digits, hyphen, or underscore).
+   The same token is used when parsing the site's robots.txt rules.
+
+The process runs until Ctrl+C. It stores the durable frontier in
+`frontier.queue`, and the persistent search index in `search.idx`. Restarting
+with the same data directory resumes pending work and recovers in-flight leases.
+A seed URL already known to the frontier is not duplicated.
+
+## MVP safety limits
+
+- HTTPS only; TLS certificate verification remains enabled.
+- DNS answers are validated and a vetted address is pinned per request.
+- Redirects are disabled in the HTTP client and revalidated hop by hop.
+- The first crawler is restricted to the seed origin; cross-origin redirects
+  are rejected.
+- robots.txt is retrieved before pages and retrieval failures fail closed.
+- One request at a time, with a one-second host politeness delay.
+- 100 pages and 100 MiB of response bodies per process run; 2 MiB per page.
+- HTML/XHTML only; response headers and streamed body bytes are bounded.
+- Queue and search index are durable. Crawl budgets and robots cache are
+  process-local in this MVP and reset on restart.
+
+## What is not claimed yet
+
+This CLI is an executable first crawler, not a production-scale crawl service.
+It has no public API, query endpoint, distributed workers, background service,
+or operational dashboard. A live crawl has not been verified merely by building
+the binary. Before calling the MVP operationally proven, run it against a
+controlled HTTPS test origin with a valid local test certificate and verify:
+robots handling, page fetch, same-origin link discovery, durable indexing,
+restart recovery, and retrieval of indexed results.
+
+Do not use this first MVP for broad internet crawling. Keep test runs limited to
+sites you own or are authorized to crawl, and ensure their robots policy permits
+the requested paths.
