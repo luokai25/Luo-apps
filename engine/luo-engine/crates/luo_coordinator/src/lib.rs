@@ -31,6 +31,7 @@ const MAX_QUEUE_RETRY_ATTEMPTS: u16 = 12;
 const ROBOTS_CACHE_TTL_MS: u64 = 10 * 60 * 1_000;
 const ROBOTS_FAILURE_RETRY_MS: u64 = 30_000;
 const DEFAULT_POLITE_DELAY_MS: u64 = 1_000;
+const DEFAULT_INDEX_WAL_COMPACTION_THRESHOLD_BYTES: u64 = 32 * 1024 * 1024;
 const QUEUE_MAGIC: &[u8; 8] = b"LUOQ0001";
 static QUEUE_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -672,6 +673,15 @@ fn queue_read_u64(bytes: &[u8], cursor: &mut usize, end: usize) -> Result<u64, Q
     Ok(value)
 }
 
+/// Operational counters for best-effort index maintenance. A compaction failure
+/// never changes the outcome of a page whose WAL transaction was already synced.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct IndexMaintenanceStats {
+    pub compactions_completed: u64,
+    pub compaction_failures: u64,
+    pub last_compaction_error: Option<String>,
+}
+
 /// Owns the durable index, polite host scheduler, crawl budget, and bounded queue.
 /// Mutations are deliberately single-worker; callers should serialize access.
 pub struct CrawlCoordinator<'a> {
@@ -681,6 +691,7 @@ pub struct CrawlCoordinator<'a> {
     queue: &'a mut CrawlQueue,
     fetch_config: FetchConfig,
     robots_cache: RobotsPolicyCache,
+    index_maintenance: IndexMaintenanceStats,
 }
 
 impl<'a> CrawlCoordinator<'a> {
@@ -694,7 +705,16 @@ impl<'a> CrawlCoordinator<'a> {
         fetch_config.max_body_bytes = fetch_config.max_body_bytes
             .min(budget.max_page_bytes() as u64)
             .min(budget.remaining_total_bytes());
-        Self { index, scheduler, budget, queue, fetch_config, robots_cache: RobotsPolicyCache::new() }
+        Self {
+            index, scheduler, budget, queue, fetch_config,
+            robots_cache: RobotsPolicyCache::new(),
+            index_maintenance: IndexMaintenanceStats::default(),
+        }
+    }
+
+    /// Snapshot best-effort maintenance outcomes for diagnostics/monitoring.
+    pub fn index_maintenance_stats(&self) -> &IndexMaintenanceStats {
+        &self.index_maintenance
     }
 
     /// Crawl one HTTPS URL using a caller-supplied robots policy for its origin.
@@ -967,6 +987,25 @@ impl<'a> CrawlCoordinator<'a> {
                         &url,
                         html,
                     )?;
+                    // The page is already durably committed at this point. WAL
+                    // compaction is maintenance only: report failures through
+                    // diagnostics, but never retry/reject an indexed page because
+                    // a snapshot rewrite failed. The WAL remains authoritative.
+                    match self.index.compact_if_wal_exceeds(
+                        DEFAULT_INDEX_WAL_COMPACTION_THRESHOLD_BYTES,
+                    ) {
+                        Ok(true) => {
+                            self.index_maintenance.compactions_completed = self
+                                .index_maintenance.compactions_completed.saturating_add(1);
+                            self.index_maintenance.last_compaction_error = None;
+                        }
+                        Ok(false) => {}
+                        Err(error) => {
+                            self.index_maintenance.compaction_failures = self
+                                .index_maintenance.compaction_failures.saturating_add(1);
+                            self.index_maintenance.last_compaction_error = Some(format!("{error:?}"));
+                        }
+                    }
                     let discovered_links = self.enqueue_links(&prepared, discovery_depth)?;
                     return Ok(CrawlDecision::Indexed {
                         document_id,
