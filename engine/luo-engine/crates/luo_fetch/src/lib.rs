@@ -89,7 +89,7 @@ pub enum FetchOutcome {
 /// exactly one HTTPS hop. Environment proxies are disabled to prevent proxy-side
 /// DNS resolution from bypassing the pinned destination. Rustls verifies the TLS
 /// certificate against the hostname in the original URL.
-pub async fn fetch_once(url: &str, config: &FetchConfig) -> Result<FetchOutcome, FetchError> {
+async fn fetch_once_with_types(\n    url: &str,\n    config: &FetchConfig,\n    accept: &str,\n    allowed_mimes: &[&str],\n) -> Result<FetchOutcome, FetchError> {
     config.validate()?;
     let target = validate_fetch_target(url)?;
 
@@ -133,7 +133,7 @@ pub async fn fetch_once(url: &str, config: &FetchConfig) -> Result<FetchOutcome,
     let client = builder.build()
         .map_err(|error| FetchError::Transport(error.to_string()))?;
     let response = client.get(target.canonical_url())
-        .header(ACCEPT, "text/html,application/xhtml+xml")
+        .header(ACCEPT, accept)
         .header(ACCEPT_ENCODING, "identity")
         .send()
         .await
@@ -164,7 +164,7 @@ pub async fn fetch_once(url: &str, config: &FetchConfig) -> Result<FetchOutcome,
 
     if let Some(content_type) = metadata.content_type() {
         let mime = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
-        if mime != "text/html" && mime != "application/xhtml+xml" {
+        if !allowed_mimes.iter().any(|allowed| mime == *allowed) {
             return Err(FetchError::UnsupportedContentType);
         }
     }
@@ -185,6 +185,22 @@ pub async fn fetch_once(url: &str, config: &FetchConfig) -> Result<FetchOutcome,
         content_type: metadata.content_type().map(str::to_owned),
         body,
     })
+}
+
+/// Fetch one HTML/XHTML page using the crawler's standard content policy.
+pub async fn fetch_once(url: &str, config: &FetchConfig) -> Result<FetchOutcome, FetchError> {
+    fetch_once_with_types(
+        url,
+        config,
+        "text/html,application/xhtml+xml",
+        &["text/html", "application/xhtml+xml"],
+    ).await
+}
+
+/// Fetch one plain-text robots policy. This shares the same HTTPS, DNS pinning,
+/// TLS verification, redirect-disabled transport and streaming byte limits as pages.
+pub async fn fetch_robots_once(url: &str, config: &FetchConfig) -> Result<FetchOutcome, FetchError> {
+    fetch_once_with_types(url, config, "text/plain", &["text/plain"]).await
 }
 
 /// Follow a bounded redirect chain, revalidating and pinning DNS independently
