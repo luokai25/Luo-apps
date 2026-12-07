@@ -23,6 +23,7 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+        <activity android:name=".BrowserActivity" android:exported="false" />
         <activity android:name=".VaultBrowserActivity" android:exported="false" />
         <activity android:name=".VaultRecoveryActivity" android:exported="false" />
         <activity android:name=".PasswordVaultActivity" android:exported="false" />

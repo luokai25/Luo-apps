@@ -1,0 +1,265 @@
+package com.luo.apps
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private val BrowserInk = Color(0xFF080B12)
+private val BrowserPanel = Color(0xFF111925)
+private val BrowserText = Color(0xFFF0F4FA)
+private val BrowserMuted = Color(0xFF91A0B4)
+private val BrowserAccent = Color(0xFF80C8E8)
+
+class BrowserActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { LuoBrowserHome(onBack = ::finish) }
+    }
+}
+
+@Composable
+private fun LuoBrowserHome(onBack: () -> Unit) {
+    var address by remember { mutableStateOf("") }
+    var activeTab by remember { mutableIntStateOf(1) }
+    var showPrivacy by remember { mutableStateOf(false) }
+    var showTools by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("Your private space on the web is taking shape.") }
+
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(Color(0xFF18283A), BrowserInk, Color(0xFF07090E)))
+        )
+    ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().statusBarsPadding(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.weight(1f)) {
+                        Text("LUO", color = BrowserText, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 5.sp)
+                        Text("BROWSER", color = BrowserMuted, fontSize = 10.sp, letterSpacing = 3.sp)
+                    }
+                    BrowserIconButton(Icons.Rounded.Security, "Privacy", onClick = { showPrivacy = !showPrivacy })
+                    Spacer(Modifier.width(9.dp))
+                    BrowserIconButton(Icons.Rounded.MoreVert, "More tools", onClick = { showTools = !showTools })
+                }
+            }
+
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("A clearer way\nto explore.", color = BrowserText, fontSize = 34.sp, lineHeight = 39.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1).sp)
+                    Text("Fast by design. Private by default. Yours to shape.", color = BrowserMuted, fontSize = 13.sp)
+                }
+            }
+
+            item {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                        .background(Color(0xFF182434))
+                        .border(1.dp, Color(0x557FA8C8), RoundedCornerShape(22.dp))
+                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.Search, null, tint = BrowserAccent, modifier = Modifier.size(21.dp))
+                    Spacer(Modifier.width(10.dp))
+                    BasicTextField(
+                        value = address,
+                        onValueChange = { address = it },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(color = BrowserText, fontSize = 14.sp),
+                        decorationBox = { inner ->
+                            Box {
+                                if (address.isEmpty()) Text("Search or enter address", color = BrowserMuted, fontSize = 14.sp)
+                                inner()
+                            }
+                        }
+                    )
+                    if (address.isNotBlank()) {
+                        Text("GO", color = BrowserAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clip(CircleShape).clickable { message = "Luo Engine is still in development. Navigation is not enabled yet." }.padding(8.dp))
+                    }
+                }
+                Text("Navigation is not enabled in this preview build.", color = BrowserMuted, fontSize = 10.sp, modifier = Modifier.padding(start = 8.dp, top = 6.dp))
+            }
+
+            if (showPrivacy) {
+                item {
+                    BrowserPanelCard {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Security, null, tint = BrowserAccent)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("Privacy centre", color = BrowserText, fontWeight = FontWeight.SemiBold)
+                                Text("Protection controls will appear here as they are implemented.", color = BrowserMuted, fontSize = 11.sp)
+                            }
+                            Text("PREVIEW", color = BrowserAccent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            if (showTools) {
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        BrowserTool(Icons.Rounded.Bookmarks, "Bookmarks") { message = "Bookmarks are planned for the browser foundation." }
+                        BrowserTool(Icons.Rounded.History, "History") { message = "History is not active in this preview." }
+                        BrowserTool(Icons.Rounded.Download, "Downloads") { message = "Downloads are not active in this preview." }
+                        BrowserTool(Icons.Rounded.Settings, "Settings") { message = "Browser settings are coming with the browser host." }
+                    }
+                }
+            }
+
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Your launchpad", color = BrowserText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text("EDIT SOON", color = BrowserMuted, fontSize = 9.sp, letterSpacing = 1.5.sp)
+                }
+            }
+
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                    BrowserShortcut("Discover", "Explore ideas", "✦", Modifier.weight(1f)) { message = "Discover will be powered by your chosen search provider." }
+                    BrowserShortcut("Read later", "Saved for you", "◈", Modifier.weight(1f)) { message = "Your reading list will live here." }
+                }
+            }
+
+            item {
+                BrowserPanelCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF20364A)), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Language, null, tint = BrowserAccent, modifier = Modifier.size(23.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Luo Engine", color = BrowserText, fontWeight = FontWeight.SemiBold)
+                            Text("Building the web, one layer at a time.", color = BrowserMuted, fontSize = 11.sp)
+                        }
+                        Surface(color = Color(0x2229C78A), shape = CircleShape) {
+                            Text("IN DEV", color = Color(0xFF75DAB4), fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp))
+                        }
+                    }
+                }
+            }
+
+            item {
+                BrowserPanelCard {
+                    Text(message, color = BrowserMuted, fontSize = 12.sp)
+                }
+            }
+        }
+
+        Row(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .background(Color(0xF20C121B))
+                .navigationBarsPadding()
+                .border(width = 1.dp, color = Color(0x223E536A), shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            BrowserBottomAction(Icons.Rounded.ArrowBack, "Back", onBack)
+            BrowserBottomAction(Icons.Rounded.ArrowForward, "Forward") { message = "No page to move forward to yet." }
+            BrowserBottomAction(Icons.Rounded.Refresh, "Refresh") { message = "Nothing to refresh in preview mode." }
+            Surface(onClick = { activeTab = (activeTab + 1).coerceAtMost(99) }, shape = RoundedCornerShape(12.dp), color = Color(0xFF203044)) {
+                Text("$activeTab", color = BrowserText, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+            }
+            BrowserBottomAction(Icons.Rounded.Add, "New tab") { activeTab = (activeTab + 1).coerceAtMost(99) }
+        }
+    }
+}
+
+@Composable
+private fun BrowserPanelCard(content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = BrowserPanel.copy(alpha = 0.86f),
+        shape = RoundedCornerShape(20.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x273F5B77)),
+        tonalElevation = 0.dp
+    ) {
+        Column(Modifier.padding(16.dp), content = content)
+    }
+}
+
+@Composable
+private fun BrowserIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    Surface(onClick = onClick, color = Color(0x332B4057), shape = CircleShape, border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x334F7392))) {
+        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = label, tint = BrowserText, modifier = Modifier.size(19.dp))
+        }
+    }
+}
+
+@Composable
+private fun BrowserTool(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    Column(
+        Modifier.weight(1f).clip(RoundedCornerShape(15.dp)).background(Color(0xFF172333))
+            .clickable(onClick = onClick).padding(vertical = 13.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Icon(icon, null, tint = BrowserAccent, modifier = Modifier.size(19.dp))
+        Text(label, color = BrowserMuted, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun BrowserShortcut(title: String, subtitle: String, glyph: String, modifier: Modifier, onClick: () -> Unit) {
+    Surface(
+        modifier = modifier.height(116.dp).clickable(onClick = onClick),
+        color = Color(0xFF172333),
+        shape = RoundedCornerShape(20.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x294D718E))
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Text(glyph, color = BrowserAccent, fontSize = 23.sp, fontWeight = FontWeight.Light)
+            Column {
+                Text(title, color = BrowserText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(subtitle, color = BrowserMuted, fontSize = 10.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrowserBottomAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(icon, contentDescription = label, tint = BrowserText, modifier = Modifier.size(20.dp))
+    }
+}

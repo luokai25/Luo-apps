@@ -51,7 +51,7 @@ A successful signed APK build proves compilation and packaging only. It does not
 Luo Browser is part of the Luo Apps product family. Its web engine is being developed in the same repository as an independently buildable Rust workspace:
 
 - `engine/luo-engine/` — engine architecture, Rust crates, and engine-specific tests.
-- `apps/luo-browser/` — reserved for the browser host application; it will remain separate from engine internals.
+- `apps/luo-browser/` — browser product design contract and staged host plan; Android UI preview currently lives in `app/` until the browser host is modularized.
 - `docs/LUO_ENGINE_INTEGRATION.md` — repository integration rules and staged embedding plan.
 
 The engine is experimental. Its initial HTML fragment parser is intentionally incomplete and is not suitable for general web browsing. Production navigation will remain out of scope until standards compatibility, process isolation, sandboxing, TLS validation, and security testing are in place.
