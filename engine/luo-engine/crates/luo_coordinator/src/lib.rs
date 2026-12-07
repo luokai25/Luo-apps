@@ -349,8 +349,7 @@ impl CrawlQueue {
             }
         }
         if additions.is_empty() { return Ok(0); }
-        let active_count = self.records.iter()
-            .filter(|record| record.status != QueueStatus::Complete).count();
+        let active_count = self.active_count;
         if active_count.saturating_add(additions.len()) > MAX_QUEUE_ITEMS
             || self.known.len().saturating_add(additions.len()) > MAX_KNOWN_URLS {
             return Err(QueueError::CapacityReached);
