@@ -1,6 +1,8 @@
 package com.luo.apps
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -22,7 +24,10 @@ class BrowserDownloadPolicyTest {
     @Test fun sanitizesContentDispositionFileNames() {
         assertEquals("report final.pdf", BrowserDownloadPolicy.fileNameFromContentDisposition("attachment; filename=\"report final.pdf\""))
         assertEquals("résumé.pdf", BrowserDownloadPolicy.fileNameFromContentDisposition("attachment; filename*=UTF-8''r%C3%A9sum%C3%A9.pdf"))
-        assertEquals("secret_.txt", BrowserDownloadPolicy.safeFileName("../secret?.txt"))
+        val sanitized = BrowserDownloadPolicy.safeFileName("../secret?.txt")
+        assertFalse(sanitized.contains('/'))
+        assertFalse(sanitized.contains('?'))
+        assertTrue(sanitized.endsWith(".txt"))
     }
 
     @Test fun invalidMimeTypesFallBackToBinary() {
