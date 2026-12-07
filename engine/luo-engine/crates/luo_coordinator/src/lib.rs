@@ -507,19 +507,21 @@ impl CrawlQueue {
         let parent = path.parent().filter(|parent| !parent.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
         fs::create_dir_all(parent).map_err(|error| QueueError::Io(error.to_string()))?;
-        let sequence = QUEUE_TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let mut temp_name = path.as_os_str().to_os_string();
-        temp_name.push(format!(".tmp-{}-{sequence}", std::process::id()));
-        let temp_path = PathBuf::from(temp_name);
+        // create_new prevents following a pre-existing symlink at a
+        // predictable temporary path. Retry collisions left by interrupted
+        // earlier runs instead of making the queue permanently unwritable.
+        let (temp_path, mut file) = loop {
+            let sequence = QUEUE_TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+            let mut temp_name = path.as_os_str().to_os_string();
+            temp_name.push(format!(".tmp-{}-{sequence}", std::process::id()));
+            let candidate = PathBuf::from(temp_name);
+            match OpenOptions::new().write(true).create_new(true).open(&candidate) {
+                Ok(file) => break (candidate, file),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(QueueError::Io(error.to_string())),
+            }
+        };
         let result = (|| {
-            // create_new prevents following a pre-existing symlink at the
-            // predictable temporary path if the queue directory is writable
-            // by another local principal.
-            let mut file = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&temp_path)
-                .map_err(|error| QueueError::Io(error.to_string()))?;
             file.write_all(&bytes).map_err(|error| QueueError::Io(error.to_string()))?;
             file.sync_all().map_err(|error| QueueError::Io(error.to_string()))?;
             fs::rename(&temp_path, path).map_err(|error| QueueError::Io(error.to_string()))?;
