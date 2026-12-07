@@ -73,4 +73,28 @@ class BrowserStorageSessionManagerTest {
         assertNull(manager.commitDocument(10, "https://shop.example "))
         assertNull(manager.commitDocument(10, "file:///etc/passwd"))
     }
+    @Test fun callerCannotForgeCrossOriginStorageOwner() {
+        val manager = BrowserStorageSessionManager()
+        assertTrue(manager.openTab(11))
+        val token = manager.commitDocument(11, "https://shop.example")!!
+
+        assertFalse(manager.put(11, token, "https://attacker.example", WebStorageArea.LOCAL_STORAGE, "k", "forged"))
+        assertNull(manager.get(11, token, "https://attacker.example", WebStorageArea.LOCAL_STORAGE, "k"))
+        assertFalse(manager.remove(11, token, "https://attacker.example", WebStorageArea.LOCAL_STORAGE, "k"))
+        assertFalse(manager.clear(11, token, "https://attacker.example", WebStorageArea.LOCAL_STORAGE))
+
+        // Same-origin frames may use their own origin partition, even when
+        // their document URL has a different path.
+        assertTrue(manager.put(11, token, "https://shop.example/frame/child", WebStorageArea.LOCAL_STORAGE, "safe", "value"))
+        assertEquals("value", manager.get(11, token, "https://shop.example/another/path", WebStorageArea.LOCAL_STORAGE, "safe"))
+    }
+
+    @Test fun storageOwnerMustMatchSchemeHostAndEffectivePort() {
+        val manager = BrowserStorageSessionManager()
+        assertTrue(manager.openTab(12))
+        val token = manager.commitDocument(12, "https://shop.example")!!
+        assertFalse(manager.put(12, token, "http://shop.example", WebStorageArea.LOCAL_STORAGE, "k", "v"))
+        assertFalse(manager.put(12, token, "https://shop.example:8443", WebStorageArea.LOCAL_STORAGE, "k", "v"))
+    }
+
 }

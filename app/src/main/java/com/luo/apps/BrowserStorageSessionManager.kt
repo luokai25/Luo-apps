@@ -114,6 +114,14 @@ internal class BrowserStorageSessionManager(
         val tab = tabs[tabId] ?: return null
         val document = tab.document ?: return null
         if (document.token.value != token.value) return null
+
+        // Until the host has a trusted frame registry, never accept a caller-
+        // supplied cross-origin owner URL. This closes the confused-deputy
+        // path where a caller could request another origin's storage bucket.
+        val topOrigin = WebOrigin.fromHttpUrl(document.topLevelUrl) ?: return null
+        val ownerOrigin = WebOrigin.fromHttpUrl(ownerUrl) ?: return null
+        if (topOrigin != ownerOrigin) return null
+
         return policy.authorize(
             activeTopLevelUrl = document.topLevelUrl,
             activeOwnerUrl = ownerUrl,
