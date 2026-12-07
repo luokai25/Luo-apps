@@ -58,7 +58,7 @@ impl Node {
         let head = self.find_first("head");
         let title_node = head.and_then(|node| node.find_first("title"))
             .or_else(|| self.find_first("title"));
-        let title = title_node.map(|node| bounded_normalized_text(node, MAX_METADATA_TITLE_BYTES));
+        let title = title_node.and_then(|node| bounded_normalized_text(node, MAX_METADATA_TITLE_BYTES));
         let description = find_meta_description(self)
             .and_then(|value| bounded_attribute(value, MAX_METADATA_DESCRIPTION_BYTES));
         let language = html.and_then(|node| node.attribute("lang"))
