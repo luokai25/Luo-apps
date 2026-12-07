@@ -25,6 +25,16 @@ The process runs until Ctrl+C. It stores the durable frontier in
 with the same data directory resumes pending work and recovers in-flight leases.
 A seed URL already known to the frontier is not duplicated.
 
+After pages have been indexed, query the local Luo index:
+
+```sh
+cargo run --release -p luo_coordinator --bin luo-search -- \
+  ./luo-search-data "your search terms"
+```
+
+The query command reads only Luo's local persistent index; it does not call an
+external search provider.
+
 ## MVP safety limits
 
 - HTTPS only; TLS certificate verification remains enabled.
