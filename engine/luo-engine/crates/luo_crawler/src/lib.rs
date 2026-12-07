@@ -146,6 +146,8 @@ const MAX_ROBOTS_BYTES: usize = 512 * 1024;
 const MAX_ROBOTS_RULES: usize = 10_000;
 const MAX_SITEMAPS: usize = 20;
 const MAX_ROBOTS_LINE_BYTES: usize = 2_048;
+const MAX_SCHEDULED_HOSTS: usize = 4_096;
+const MAX_SCHEDULER_HOST_BYTES: usize = 253;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct RobotsRule {
@@ -535,6 +537,7 @@ pub enum SchedulerError {
     InvalidConfiguration,
     InvalidHost,
     DelayTooLong,
+    HostCapacityReached,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -570,6 +573,13 @@ pub struct HostScheduler {
     hosts: HashMap<String, HostScheduleState>,
 }
 
+fn is_valid_scheduler_host(host: &str) -> bool {
+    !host.is_empty()
+        && host.len() <= MAX_SCHEDULER_HOST_BYTES
+        && !host.chars().any(|character| character.is_control() || character.is_whitespace())
+        && !host.chars().any(|character| matches!(character, '/' | '?' | '#' | '@'))
+}
+
 impl HostScheduler {
     pub fn new(config: SchedulerConfig) -> Result<Self, SchedulerError> {
         if config.max_global_in_flight == 0 || config.max_global_in_flight > 1_000
@@ -582,9 +592,13 @@ impl HostScheduler {
     }
 
     pub fn set_host_delay(&mut self, host: &str, delay_ms: u64) -> Result<(), SchedulerError> {
-        if host.trim().is_empty() { return Err(SchedulerError::InvalidHost); }
+        if !is_valid_scheduler_host(host) { return Err(SchedulerError::InvalidHost); }
         if delay_ms > 3_600_000 { return Err(SchedulerError::DelayTooLong); }
-        let state = self.hosts.entry(host.to_ascii_lowercase()).or_insert_with(|| {
+        let key = host.to_ascii_lowercase();
+        if !self.hosts.contains_key(&key) && self.hosts.len() >= MAX_SCHEDULED_HOSTS {
+            return Err(SchedulerError::HostCapacityReached);
+        }
+        let state = self.hosts.entry(key).or_insert_with(|| {
             HostScheduleState { delay_ms: self.config.default_delay_ms, ..HostScheduleState::default() }
         });
         state.delay_ms = delay_ms;
@@ -592,11 +606,15 @@ impl HostScheduler {
     }
 
     pub fn try_start(&mut self, host: &str, now_ms: u64) -> Result<StartDecision, SchedulerError> {
-        if host.trim().is_empty() { return Err(SchedulerError::InvalidHost); }
+        if !is_valid_scheduler_host(host) { return Err(SchedulerError::InvalidHost); }
         if self.global_in_flight >= self.config.max_global_in_flight {
             return Ok(StartDecision::AtGlobalCapacity);
         }
-        let state = self.hosts.entry(host.to_ascii_lowercase()).or_insert_with(|| {
+        let key = host.to_ascii_lowercase();
+        if !self.hosts.contains_key(&key) && self.hosts.len() >= MAX_SCHEDULED_HOSTS {
+            return Err(SchedulerError::HostCapacityReached);
+        }
+        let state = self.hosts.entry(key).or_insert_with(|| {
             HostScheduleState { delay_ms: self.config.default_delay_ms, ..HostScheduleState::default() }
         });
         if state.in_flight >= self.config.max_per_host_in_flight {
@@ -798,6 +816,27 @@ mod tests {
         let policy = RobotsPolicy::default();
         assert!(!policy.can_fetch("https://127.0.0.1/admin"));
         assert!(!policy.can_fetch("https://service.internal/"));
+    }
+
+    #[test]
+    fn scheduler_rejects_malformed_and_oversized_host_keys() {
+        let mut scheduler = HostScheduler::new(SchedulerConfig::conservative_default()).unwrap();
+        assert_eq!(scheduler.try_start("bad host", 0), Err(SchedulerError::InvalidHost));
+        assert_eq!(scheduler.set_host_delay("example.com/path", 10), Err(SchedulerError::InvalidHost));
+        assert_eq!(scheduler.try_start(&"a".repeat(MAX_SCHEDULER_HOST_BYTES + 1), 0), Err(SchedulerError::InvalidHost));
+        assert_eq!(scheduler.global_in_flight(), 0);
+    }
+
+    #[test]
+    fn scheduler_bounds_number_of_tracked_hosts() {
+        let mut scheduler = HostScheduler::new(SchedulerConfig::conservative_default()).unwrap();
+        for index in 0..MAX_SCHEDULED_HOSTS {
+            let host = format!("host-{index}.example");
+            assert_eq!(scheduler.try_start(&host, 0).unwrap(), StartDecision::Started);
+            assert!(scheduler.finish(&host));
+        }
+        assert_eq!(scheduler.try_start("one-more.example", 0), Err(SchedulerError::HostCapacityReached));
+        assert_eq!(scheduler.try_start("host-0.example", 2_000), Ok(StartDecision::Started));
     }
 
     #[test]
