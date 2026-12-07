@@ -28,6 +28,7 @@ const MAX_QUEUE_FILE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_QUEUE_DEPTH: u16 = 64;
 const MAX_QUEUE_RETRY_ATTEMPTS: u16 = 12;
 const ROBOTS_CACHE_TTL_MS: u64 = 10 * 60 * 1_000;
+const ROBOTS_FAILURE_RETRY_MS: u64 = 30_000;
 const DEFAULT_POLITE_DELAY_MS: u64 = 1_000;
 const QUEUE_MAGIC: &[u8; 8] = b"LUOQ0001";
 static QUEUE_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -43,6 +44,7 @@ pub enum CoordinatorError {
     InvalidUtf8,
     Ingestion(IngestionError),
     Queue(QueueError),
+    RobotsCacheCapacityReached,
 }
 
 impl From<SchedulerError> for CoordinatorError {
@@ -69,6 +71,7 @@ pub struct OriginRobotsPolicy {
     host: String,
     port: u16,
     is_https: bool,
+    fail_closed: bool,
     policy: RobotsPolicy,
 }
 
@@ -79,6 +82,7 @@ impl OriginRobotsPolicy {
             host: target.host().to_owned(),
             port: target.port(),
             is_https: target.is_https(),
+            fail_closed: false,
             policy,
         })
     }
@@ -95,6 +99,7 @@ impl OriginRobotsPolicy {
     }
 
     pub fn crawl_delay_ms(&self) -> Option<u64> { self.policy.crawl_delay_ms() }
+    pub fn is_fail_closed(&self) -> bool { self.fail_closed }
     pub fn host(&self) -> &str { &self.host }
 
     fn origin_key(&self) -> String {
@@ -114,7 +119,9 @@ impl OriginRobotsPolicy {
 
     /// Fail-closed policy for unavailable, malformed, or unsafe robots retrieval.
     pub fn deny_all(robots_url: &str) -> Result<Self, CoordinatorError> {
-        Self::bind(robots_url, RobotsPolicy::parse("", ""))
+        let mut policy = Self::bind(robots_url, RobotsPolicy::parse("", ""))?;
+        policy.fail_closed = true;
+        Ok(policy)
     }
 }
 
@@ -733,14 +740,22 @@ impl<'a> CrawlCoordinator<'a> {
                     return Err(error);
                 }
             };
+            if policy.is_fail_closed() {
+                if !self.robots_cache.insert(policy, now_ms, ROBOTS_FAILURE_RETRY_MS) {
+                    self.queue.retry(&url, now_ms.saturating_add(retry_delay_ms(lease.attempts)))?;
+                    return Err(CoordinatorError::RobotsCacheCapacityReached);
+                }
+                let retry_at_ms = now_ms.saturating_add(ROBOTS_FAILURE_RETRY_MS);
+                self.queue.defer(&url, retry_at_ms)?;
+                return Ok(Some(CrawlDecision::Deferred { retry_at_ms }));
+            }
             self.scheduler.set_host_delay(
                 origin.host(),
                 policy.crawl_delay_ms().unwrap_or(DEFAULT_POLITE_DELAY_MS),
             )?;
-            let cacheable = self.robots_cache.insert(policy.clone(), now_ms, ROBOTS_CACHE_TTL_MS);
-            if !cacheable {
+            if !self.robots_cache.insert(policy.clone(), now_ms, ROBOTS_CACHE_TTL_MS) {
                 self.queue.retry(&url, now_ms.saturating_add(retry_delay_ms(lease.attempts)))?;
-                return Err(CoordinatorError::Scheduler(SchedulerError::InvalidConfiguration));
+                return Err(CoordinatorError::RobotsCacheCapacityReached);
             }
             if !policy.can_fetch(&url) {
                 self.queue.acknowledge(&url)?;
@@ -968,6 +983,21 @@ mod tests {
         }
         assert!(!queue.enqueue("https://bounded-example.com/overflow".into()));
         assert!(queue.is_empty());
+    }
+
+    #[test]
+    fn robots_retrieval_failure_is_distinguished_from_a_published_disallow_rule() {
+        let failed = OriginRobotsPolicy::deny_all("https://failure.example.org/robots.txt").unwrap();
+        assert!(failed.is_fail_closed());
+        assert!(!failed.can_fetch("https://failure.example.org/page"));
+
+        let published = OriginRobotsPolicy::from_robots_text(
+            "https://published.example.org/robots.txt",
+            "User-agent: LuoBot\\nDisallow: /",
+            "LuoBot",
+        ).unwrap();
+        assert!(!published.is_fail_closed());
+        assert!(!published.can_fetch("https://published.example.org/page"));
     }
 
     #[test]
