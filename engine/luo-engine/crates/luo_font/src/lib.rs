@@ -189,7 +189,11 @@ mod tests {
         bytes[0..4].copy_from_slice(b"OTTO");
         bytes[4..6].copy_from_slice(&2u16.to_be_bytes());
         bytes[12..16].copy_from_slice(b"name");
+        bytes[20..24].copy_from_slice(&44u32.to_be_bytes());
+        bytes[24..28].copy_from_slice(&0u32.to_be_bytes());
         bytes[28..32].copy_from_slice(b"name");
+        bytes[36..40].copy_from_slice(&44u32.to_be_bytes());
+        bytes[40..44].copy_from_slice(&0u32.to_be_bytes());
         assert_eq!(FontData::from_bytes(bytes).unwrap_err(), FontError::DuplicateTableTag(*b"name"));
     }
 
