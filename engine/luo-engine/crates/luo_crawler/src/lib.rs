@@ -979,6 +979,17 @@ mod tests {
     }
 
     #[test]
+    fn response_guard_classifies_robots_missing_and_unreachable_statuses() {
+        assert!(inspect_fetch_response(404, &[], 1_024).is_ok());
+        assert!(inspect_fetch_response(410, &[], 1_024).is_ok());
+        assert!(inspect_fetch_response(503, &[], 1_024).is_ok());
+        assert_eq!(
+            inspect_fetch_response(403, &[], 1_024),
+            Err(FetchResponseError::InvalidStatus),
+        );
+    }
+
+    #[test]
     fn response_guard_requires_safe_redirect_location() {
         let metadata = inspect_fetch_response(302, &[("Location", "/next")], 1_024).unwrap();
         assert_eq!(metadata.redirect_location(), Some("/next"));
