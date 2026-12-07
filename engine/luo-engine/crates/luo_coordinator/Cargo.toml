@@ -12,5 +12,11 @@ luo_search = { path = "../luo_search" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "time"] }
 sha2 = "0.10"
 
+[dev-dependencies]
+luo_fetch = { path = "../luo_fetch", features = ["test-util"] }
+rcgen = "0.13"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tokio = { version = "1", features = ["io-util", "net"] }
+
 [lints]
 workspace = true
