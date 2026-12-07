@@ -25,7 +25,8 @@ The process runs until Ctrl+C. It stores the durable frontier in
 with the same data directory resumes pending work and recovers in-flight leases.
 A seed URL already known to the frontier is not duplicated.
 
-After pages have been indexed, query the local Luo index:
+After pages have been indexed, stop the crawler with Ctrl+C (the current index
+store uses a single-writer lock), then query the local Luo index:
 
 ```sh
 cargo run --release -p luo_coordinator --bin luo-search -- \
