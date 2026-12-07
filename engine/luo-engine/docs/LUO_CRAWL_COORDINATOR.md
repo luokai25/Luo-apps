@@ -5,7 +5,12 @@ HTML ingestion pipeline, and durable Luo Search index.
 
 ## Current scope
 
-The first coordinator milestone is intentionally single-origin:
+The first coordinator milestone is intentionally single-origin. It now includes a
+bounded, host-scoped in-memory robots-policy cache with expiration and an explicit
+fail-closed policy constructor for retrieval failures. Actual robots.txt network
+retrieval is still owned by the caller and is not yet automated.
+
+
 
 1. The caller supplies a `RobotsPolicy` that has already been retrieved and
    parsed for the starting origin.
@@ -25,9 +30,9 @@ The scheduler slot is released on both success and ordinary error returns.
 
 ## Deliberate limitations
 
-- This crate does not fetch `robots.txt`; callers must provide a policy already
-  obtained safely. An empty/default policy must not be treated as proof that a
-  site's robots file was checked.
+- This crate does not yet fetch `robots.txt` itself. Callers must retrieve it
+  safely, then use `OriginRobotsPolicy::from_robots_text`; retrieval failures
+  should use `OriginRobotsPolicy::deny_all`. The cache is in-memory, not durable.
 - Cross-origin redirects are rejected. Supporting them requires fetching and
   caching a separate robots policy for every destination origin before
   following the redirect.
@@ -44,7 +49,7 @@ The scheduler slot is released on both success and ordinary error returns.
 
 ## Next engineering steps
 
-1. Implement safe `robots.txt` retrieval and per-origin policy caching.
+1. Implement safe `robots.txt` retrieval and connect it to the host-scoped cache.
 2. Add a durable frontier with bounded depth, retry state, and deduplication.
 3. Add scheduler reservations and budget preflight before every request.
 4. Add integration tests with a controlled HTTPS fixture for TLS validation,
