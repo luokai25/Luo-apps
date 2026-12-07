@@ -20,10 +20,10 @@ No JavaScript is executed by this crate. Script contents are retained as raw tex
 ## Known limitations
 
 - No HTML5 insertion-mode or error-recovery implementation.
-- No character-reference/entity decoding yet.
+- Limited character-reference decoding for common named entities and numeric decimal/hex references; this is not the full HTML named-entity table.
 - No CSS visibility/layout evaluation; hidden content may still be included in text.
 - No base-URL resolution or canonical link deduplication.
 - No iframe, SVG, MathML, or form-control extraction policy.
 - Parser output is not a safe rendering tree and must not be trusted as sanitized HTML.
 
-Before production search ingestion, add standards-focused tokenizer/tree-builder tests, entity decoding with a reviewed implementation, canonical URL resolution, document language/title extraction, and adversarial parser fuzzing.
+Before production search ingestion, add standards-focused tokenizer/tree-builder tests, complete HTML character-reference decoding with a reviewed implementation, canonical URL resolution, document language/title extraction, and adversarial parser fuzzing.
