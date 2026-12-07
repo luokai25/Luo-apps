@@ -944,6 +944,149 @@ fn apply_declarations(
     }
 }
 
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StyleSheetError {
+    Tokenize(TokenizeError),
+    Selector(SelectorError),
+    Declaration(DeclarationError),
+    UnexpectedClosingBrace { offset: usize },
+    UnterminatedBlock { offset: usize },
+    InvalidAtRule { offset: usize },
+}
+
+impl fmt::Display for StyleSheetError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Tokenize(error) => write!(f, "stylesheet tokenization failed: {error}"),
+            Self::Selector(error) => write!(f, "invalid style rule selector: {error}"),
+            Self::Declaration(error) => write!(f, "invalid style rule declarations: {error}"),
+            Self::UnexpectedClosingBrace { offset } => write!(f, "unexpected closing brace at byte {offset}"),
+            Self::UnterminatedBlock { offset } => write!(f, "unterminated style rule block at byte {offset}"),
+            Self::InvalidAtRule { offset } => write!(f, "invalid at-rule at byte {offset}"),
+        }
+    }
+}
+
+impl std::error::Error for StyleSheetError {}
+
+impl From<TokenizeError> for StyleSheetError {
+    fn from(error: TokenizeError) -> Self { Self::Tokenize(error) }
+}
+
+impl From<SelectorError> for StyleSheetError {
+    fn from(error: SelectorError) -> Self { Self::Selector(error) }
+}
+
+impl From<DeclarationError> for StyleSheetError {
+    fn from(error: DeclarationError) -> Self { Self::Declaration(error) }
+}
+
+/// Parses top-level qualified style rules. At-rules are safely skipped as
+/// whole blocks or semicolon statements; their nested rules are not evaluated.
+/// This is an early stylesheet subset, not a complete CSS parser.
+pub fn parse_stylesheet(input: &str) -> Result<Vec<StyleRule>, StyleSheetError> {
+    let tokens = tokenize(input)?;
+    let mut cursor = 0usize;
+    let mut source_order = 0u64;
+    let mut rules = Vec::new();
+
+    while cursor < tokens.len() {
+        while cursor < tokens.len() && is_whitespace(&tokens[cursor].kind) {
+            cursor += 1;
+        }
+        if cursor >= tokens.len() { break; }
+        if matches!(tokens[cursor].kind, TokenKind::CloseCurly) {
+            return Err(StyleSheetError::UnexpectedClosingBrace { offset: tokens[cursor].start });
+        }
+
+        let prelude_start = cursor;
+        let mut scan = cursor;
+        let mut paren_depth = 0usize;
+        let mut square_depth = 0usize;
+        let mut block_open = None;
+        let mut statement_end = None;
+
+        while scan < tokens.len() {
+            match &tokens[scan].kind {
+                TokenKind::Function(_) | TokenKind::OpenParen => paren_depth = paren_depth.saturating_add(1),
+                TokenKind::CloseParen => paren_depth = paren_depth.saturating_sub(1),
+                TokenKind::OpenSquare => square_depth = square_depth.saturating_add(1),
+                TokenKind::CloseSquare => square_depth = square_depth.saturating_sub(1),
+                TokenKind::OpenCurly if paren_depth == 0 && square_depth == 0 => {
+                    block_open = Some(scan);
+                    break;
+                }
+                TokenKind::Semicolon if paren_depth == 0 && square_depth == 0 => {
+                    statement_end = Some(scan);
+                    break;
+                }
+                TokenKind::CloseCurly if paren_depth == 0 && square_depth == 0 => {
+                    return Err(StyleSheetError::UnexpectedClosingBrace { offset: tokens[scan].start });
+                }
+                _ => {}
+            }
+            scan += 1;
+        }
+
+        if let Some(end) = statement_end {
+            let is_at_rule = tokens[prelude_start..end].iter()
+                .find(|token| !is_whitespace(&token.kind))
+                .is_some_and(|token| matches!(token.kind, TokenKind::AtKeyword(_)));
+            if !is_at_rule {
+                return Err(StyleSheetError::InvalidAtRule { offset: tokens[prelude_start].start });
+            }
+            cursor = end + 1;
+            continue;
+        }
+
+        let Some(open_index) = block_open else {
+            return Err(StyleSheetError::UnterminatedBlock { offset: tokens[prelude_start].start });
+        };
+
+        let is_at_rule = tokens[prelude_start..open_index].iter()
+            .find(|token| !is_whitespace(&token.kind))
+            .is_some_and(|token| matches!(token.kind, TokenKind::AtKeyword(_)));
+
+        let mut depth = 1usize;
+        let mut close_index = None;
+        let mut scan_block = open_index + 1;
+        while scan_block < tokens.len() {
+            match tokens[scan_block].kind {
+                TokenKind::OpenCurly => depth = depth.saturating_add(1),
+                TokenKind::CloseCurly => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        close_index = Some(scan_block);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+            scan_block += 1;
+        }
+
+        let Some(close_index) = close_index else {
+            return Err(StyleSheetError::UnterminatedBlock { offset: tokens[open_index].start });
+        };
+
+        if !is_at_rule {
+            let selector_start = tokens[prelude_start].start;
+            let selector_end = tokens[open_index].start;
+            let body_start = tokens[open_index].end;
+            let body_end = tokens[close_index].start;
+            let selectors = parse_selector_list(&input[selector_start..selector_end])?;
+            let declarations = parse_declarations(&input[body_start..body_end])?;
+            rules.push(StyleRule { selectors, declarations, source_order });
+            source_order = source_order.saturating_add(1);
+        }
+
+        cursor = close_index + 1;
+    }
+
+    Ok(rules)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1063,6 +1206,43 @@ mod tests {
             TokenKind::Whitespace => " ".into(),
             other => format!("{other:?}"),
         }).collect::<String>().trim().to_string()
+    }
+
+
+    #[test]
+    fn parses_stylesheet_rules_and_source_order() {
+        let rules = parse_stylesheet("p { color: red } .note { color: blue; margin: 0 }").unwrap();
+        assert_eq!(rules.len(), 2);
+        assert_eq!(rules[0].source_order, 0);
+        assert_eq!(rules[1].source_order, 1);
+        assert_eq!(rules[0].declarations.len(), 1);
+        assert_eq!(rules[1].declarations.len(), 2);
+    }
+
+    #[test]
+    fn skips_at_rules_without_evaluating_nested_rules() {
+        let rules = parse_stylesheet("@charset \\"utf-8\\"; @media screen { p { color: red } } p { color: blue }").unwrap();
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].source_order, 0);
+    }
+
+    #[test]
+    fn handles_nested_curly_blocks_inside_custom_property_values() {
+        let rules = parse_stylesheet("div { --data: { color: red; }; color: blue }").unwrap();
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].declarations.len(), 2);
+    }
+
+    #[test]
+    fn rejects_unbalanced_stylesheet_braces() {
+        assert!(matches!(
+            parse_stylesheet("p { color: red"),
+            Err(StyleSheetError::UnterminatedBlock { .. })
+        ));
+        assert!(matches!(
+            parse_stylesheet("}"),
+            Err(StyleSheetError::UnexpectedClosingBrace { .. })
+        ));
     }
 
     #[test]

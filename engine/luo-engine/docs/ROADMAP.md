@@ -17,6 +17,7 @@
 ## Phase 2 — CSS and layout
 - [x] Initial CSS tokenizer crate with source ranges and focused tests (subset; not CSS Syntax Level 3 complete).
 - [ ] Standards-complete CSS tokenization and escape handling.
+- [x] Initial top-level qualified stylesheet-rule parser with source ordering and bounded block scanning (at-rules are skipped, not interpreted).
 - [x] Initial bounded CSS declaration-list parser with malformed-declaration recovery and `!important` recognition (property-specific validation and stylesheet parsing remain pending).
 - [x] Initial bounded selector parser and DOM matching for type/universal, ID, class, attribute existence/equality, selector lists, and descendant/child/sibling combinators (pseudo-classes, pseudo-elements, namespaces, attribute flags, and browser-complete selector semantics remain pending).
 - [x] Initial author cascade with selector specificity, source order, `!important`, inline-style priority, and case-sensitive custom properties (origins, layers, inheritance, initial values, animations, and computed-value resolution remain pending).
