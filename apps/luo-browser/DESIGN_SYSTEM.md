@@ -43,3 +43,8 @@ The initial host explicitly disables file and content-provider access, file-orig
 3. Bookmarks and reading list with encrypted/private storage options.
 4. Site identity and permission centre backed by actual origin state.
 5. Renderer surface integration only after the engine host API and isolation boundary are ready.
+
+
+## First browser library milestone
+
+The Android browser host stores a bounded, on-device HTTPS browsing history (up to 300 visits) and up to 100 bookmarks using app-private SharedPreferences. It does not sync browsing data to an account or send it to a server. History can be cleared from the library dialog; bookmarks can be removed individually. Private browsing and per-profile storage separation remain future work and must not reuse this persistent library.

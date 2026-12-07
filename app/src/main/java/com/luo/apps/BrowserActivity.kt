@@ -31,6 +31,10 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
@@ -62,6 +66,15 @@ private val BrowserMuted = Color(0xFF91A0B4)
 private val BrowserAccent = Color(0xFF80C8E8)
 private const val MAX_TABS = 20
 
+private class SharedPreferencesBrowserStore(private val preferences: android.content.SharedPreferences) : BrowserKeyValueStore {
+    override fun getString(key: String): String? = preferences.getString(key, null)
+    override fun getLong(key: String, defaultValue: Long): Long = preferences.getLong(key, defaultValue)
+    override fun putString(key: String, value: String) { preferences.edit().putString(key, value).apply() }
+    override fun putLong(key: String, value: Long) { preferences.edit().putLong(key, value).apply() }
+    override fun remove(key: String) { preferences.edit().remove(key).apply() }
+    override fun keys(prefix: String): Set<String> = preferences.all.keys.filter { it.startsWith(prefix) }.toSet()
+}
+
 private class BrowserTab(val id: Int) {
     var address by mutableStateOf("")
     var addressInput by mutableStateOf("")
@@ -75,6 +88,9 @@ private class BrowserTab(val id: Int) {
 
 class BrowserActivity : ComponentActivity() {
     private val browserWebViews = linkedSetOf<WebView>()
+    internal val browserLibrary by lazy {
+        BrowserLibraryStore(SharedPreferencesBrowserStore(getSharedPreferences("luo_browser_library", MODE_PRIVATE)))
+    }
 
     internal fun registerBrowserWebView(view: WebView) {
         browserWebViews.add(view)
@@ -118,6 +134,9 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
     var nextTabId by remember { mutableIntStateOf(2) }
     var showTabs by remember { mutableStateOf(false) }
     var showPrivacy by remember { mutableStateOf(false) }
+    var showLibrary by remember { mutableStateOf(false) }
+    var libraryMode by remember { mutableStateOf("Bookmarks") }
+    var libraryRevision by remember { mutableIntStateOf(0) }
     var notice by remember { mutableStateOf("Luo Browser is ready. Enter a website or search term.") }
     val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.first()
     val focusManager = LocalFocusManager.current
@@ -212,6 +231,20 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                 Column(Modifier.weight(1f)) {
                     Text("LUO", color = BrowserText, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 5.sp)
                     Text("BROWSER", color = BrowserMuted, fontSize = 10.sp, letterSpacing = 3.sp)
+                }
+                IconButton(onClick = {
+                    val url = activeTab.address
+                    if (url.startsWith("https://", true)) {
+                        if (activity.browserLibrary.isBookmarked(url)) activity.browserLibrary.removeBookmark(url)
+                        else activity.browserLibrary.addBookmark(activeTab.title, url, System.currentTimeMillis())
+                        libraryRevision++
+                    }
+                }, enabled = activeTab.address.startsWith("https://", true)) {
+                    Icon(if (activity.browserLibrary.isBookmarked(activeTab.address)) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                        contentDescription = "Bookmark this page", tint = BrowserText)
+                }
+                IconButton(onClick = { libraryMode = "Bookmarks"; showLibrary = true; libraryRevision++ }) {
+                    Icon(Icons.Rounded.History, contentDescription = "History and bookmarks", tint = BrowserText)
                 }
                 IconButton(onClick = { showPrivacy = !showPrivacy }) {
                     Icon(Icons.Rounded.Security, contentDescription = "Security information", tint = BrowserText)
@@ -356,6 +389,102 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                         Text("This is a secure starting configuration, not a claim that all websites or the renderer are vulnerability-free.", color = BrowserMuted, fontSize = 11.sp)
                         Text("Close", color = BrowserAccent, fontWeight = FontWeight.Bold,
                             modifier = Modifier.align(Alignment.End).clickable { showPrivacy = false }.padding(8.dp))
+                    }
+                }
+            }
+        }
+
+
+        if (showLibrary) {
+            val entries = if (libraryMode == "Bookmarks") activity.browserLibrary.bookmarks() else activity.browserLibrary.history()
+            Dialog(onDismissRequest = { showLibrary = false }) {
+                Surface(
+                    color = BrowserPanel,
+                    shape = RoundedCornerShape(24.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x557FA8C8))
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Your library", color = BrowserText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Saved on this device", color = BrowserMuted, fontSize = 11.sp)
+                            }
+                            if (libraryMode == "History") {
+                                IconButton(onClick = { activity.browserLibrary.clearHistory(); libraryRevision++ }) {
+                                    Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear history", tint = BrowserMuted)
+                                }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("Bookmarks", "History").forEach { mode ->
+                                Surface(
+                                    onClick = { libraryMode = mode; libraryRevision++ },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (libraryMode == mode) Color(0xFF29445A) else Color(0xFF182230)
+                                ) {
+                                    Text(mode, color = if (libraryMode == mode) BrowserText else BrowserMuted,
+                                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 15.dp, vertical = 9.dp))
+                                }
+                            }
+                        }
+                        if (entries.isEmpty()) {
+                            Text(if (libraryMode == "Bookmarks") "Your saved pages will appear here." else "Pages you visit will appear here.",
+                                color = BrowserMuted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 28.dp))
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.heightIn(max = 440.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                items(entries, key = { item ->
+                                    when (item) {
+                                        is BrowserBookmark -> "bookmark:${item.url}"
+                                        is BrowserVisit -> "history:${item.id}"
+                                        else -> item.toString()
+                                    }
+                                }) { item ->
+                                    val title = when (item) {
+                                        is BrowserBookmark -> item.title
+                                        is BrowserVisit -> item.title
+                                        else -> ""
+                                    }
+                                    val url = when (item) {
+                                        is BrowserBookmark -> item.url
+                                        is BrowserVisit -> item.url
+                                        else -> ""
+                                    }
+                                    Row(
+                                        Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
+                                            .background(Color(0xFF182230))
+                                            .clickable {
+                                                updateTab(activeTab, url)
+                                                showLibrary = false
+                                            }
+                                            .padding(11.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(if (libraryMode == "Bookmarks") Icons.Rounded.Bookmark else Icons.Rounded.Language,
+                                            null, tint = BrowserAccent)
+                                        Spacer(Modifier.width(9.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(title, color = BrowserText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(url, color = BrowserMuted, fontSize = 10.sp,
+                                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        if (item is BrowserBookmark) {
+                                            Icon(Icons.Rounded.Close, contentDescription = "Remove bookmark", tint = BrowserMuted,
+                                                modifier = Modifier.clickable {
+                                                    activity.browserLibrary.removeBookmark(item.url)
+                                                    libraryRevision++
+                                                }.padding(7.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Text("Done", color = BrowserAccent, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.align(Alignment.End).clickable { showLibrary = false }.padding(8.dp))
                     }
                 }
             }
@@ -509,6 +638,7 @@ private fun createLuoWebView(activity: BrowserActivity, tab: BrowserTab): WebVie
                 tab.address = view.url ?: url
                 tab.addressInput = tab.address
                 tab.title = view.title?.take(120)?.ifBlank { null } ?: tab.address
+                activity.browserLibrary.recordVisit(tab.title, tab.address, System.currentTimeMillis())
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
