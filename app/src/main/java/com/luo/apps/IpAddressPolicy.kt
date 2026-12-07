@@ -16,8 +16,7 @@ internal object IpAddressPolicy {
         val v4 = parseIpv4(raw)
         if (v4 != null) return classifyIpv4(raw, v4)
         if (!raw.contains(':')) return result(raw, AddressScope.INVALID, "Invalid IP literal.")
-        val mappedPrefix = raw.lowercase(Locale.ROOT).startsWith("::ffff:")
-        if (mappedPrefix) {
+        if (raw.lowercase(Locale.ROOT).startsWith("::ffff:")) {
             val embedded = parseIpv4(raw.substringAfterLast(':'))
                 ?: return result(raw, AddressScope.INVALID, "Invalid IPv4-mapped IPv6 literal.")
             return classifyIpv4(raw, embedded)
@@ -30,14 +29,16 @@ internal object IpAddressPolicy {
         if (bytes.size != 16) return result(raw, AddressScope.INVALID, "Invalid IPv6 literal.")
         val a = bytes[0].toInt() and 255
         val b = bytes[1].toInt() and 255
+        val c = bytes[2].toInt() and 255
+        val d = bytes[3].toInt() and 255
         if (bytes.all { it.toInt() == 0 }) return result(raw, AddressScope.UNSPECIFIED, "IPv6 unspecified.")
         if (bytes.dropLast(1).all { it.toInt() == 0 } && bytes.last().toInt() == 1) return result(raw, AddressScope.LOOPBACK, "IPv6 loopback.")
         if ((a and 0xfe) == 0xfc) return result(raw, AddressScope.PRIVATE, "IPv6 unique-local.")
         if (a == 0xfe && (b and 0xc0) == 0x80) return result(raw, AddressScope.LINK_LOCAL, "IPv6 link-local.")
         if (a == 0xff) return result(raw, AddressScope.MULTICAST, "IPv6 multicast.")
-        if (a == 0x20 && b == 0x01 && bytes[2].toInt() == 0x0d && bytes[3].toInt() == 0xb8)
+        if (a == 0x20 && b == 0x01 && c == 0x0d && d == 0xb8)
             return result(raw, AddressScope.RESERVED, "IPv6 documentation range.")
-        if (a == 0x20 && b == 0x01 && (bytes[2].toInt() and 0xff) == 0 && (bytes[3].toInt() and 0xff) <= 0xff)
+        if (a == 0x20 && b == 0x01 && c == 0x00 && d <= 0x01)
             return result(raw, AddressScope.RESERVED, "IPv6 protocol-assignment range.")
         if ((a and 0xe0) != 0x20) return result(raw, AddressScope.RESERVED, "IPv6 outside global-unicast space.")
         return result(raw, AddressScope.PUBLIC, "IPv6 global-unicast candidate.")
@@ -85,10 +86,7 @@ internal object IpAddressPolicy {
     private fun result(raw: String, scope: AddressScope, reason: String) = AddressClassification(raw, scope, reason)
 }
 
-/**
- * Immutable DNS result snapshot. Connector MUST use one of these exact numeric
- * addresses and verify the connected peer; it must not perform a second DNS lookup.
- */
+/** Immutable DNS result snapshot. Connector MUST use pinned addresses and verify its peer. */
 internal data class ResolvedDestination(val hostname: String, val addresses: Set<String>) {
     init {
         require(hostname.isNotBlank() && hostname.length <= 253)
@@ -117,7 +115,6 @@ internal data class ResolvedDestination(val hostname: String, val addresses: Set
 }
 
 internal data class PrivateNetworkDecision(val allowed: Boolean, val reason: String)
-/** Policy only: no DNS lookup, socket creation, or network access occurs here. */
 internal class PrivateNetworkPolicy {
     fun evaluateEmbedded(destination: ResolvedDestination): PrivateNetworkDecision {
         val blocked = destination.validateForEmbeddedRequest()
