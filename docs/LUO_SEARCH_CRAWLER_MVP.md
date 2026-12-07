@@ -25,7 +25,10 @@ The process runs until Ctrl+C. It stores the durable frontier in
 seed origin in `origin.lock`. The data directory cannot be reused with a different
 origin. Restarting
 with the same data directory resumes pending work and recovers in-flight leases.
-A seed URL already known to the frontier is not duplicated.
+A seed URL already known to the frontier is not duplicated. The origin lock
+is intentionally permanent for that data directory: to start a crawl of a
+different site, use a new empty data directory rather than deleting only
+`origin.lock` and mixing two frontiers.
 
 After pages have been indexed, stop the crawler with Ctrl+C (the current index
 store uses a single-writer lock), then query the local Luo index:
