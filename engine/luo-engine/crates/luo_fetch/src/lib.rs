@@ -30,7 +30,7 @@ pub struct FetchConfig {
     #[cfg(test)]
     test_connect_addr: Option<SocketAddr>,
     #[cfg(test)]
-    test_root_cert_pem: Option<String>,
+    test_root_cert_der: Option<Vec<u8>>,
 }
 
 impl Default for FetchConfig {
@@ -43,7 +43,7 @@ impl Default for FetchConfig {
             #[cfg(test)]
             test_connect_addr: None,
             #[cfg(test)]
-            test_root_cert_pem: None,
+            test_root_cert_der: None,
         }
     }
 }
@@ -191,8 +191,8 @@ async fn fetch_once_with_types(
     }
 
     #[cfg(test)]
-    if let Some(pem) = &config.test_root_cert_pem {
-        let certificate = reqwest::Certificate::from_pem(pem.as_bytes())
+    if let Some(der) = &config.test_root_cert_der {
+        let certificate = reqwest::Certificate::from_der(der)
             .map_err(|error| FetchError::Transport(error.to_string()))?;
         builder = builder.add_root_certificate(certificate);
     }
