@@ -870,6 +870,87 @@ impl CascadedStyle {
     }
 }
 
+/// A computed style paired with its source DOM node and child style nodes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StyledNode<'a> {
+    pub node: &'a luo_dom::Node,
+    pub style: ComputedStyle,
+    pub children: Vec<StyledNode<'a>>,
+}
+
+/// Computes the author cascade and inherited style for every node in a DOM tree.
+///
+/// Selector matching receives full ancestor and previous-sibling context.
+/// Invalid or oversized inline style attributes are ignored as invalid CSS.
+pub fn compute_document_styles<'a>(
+    root: &'a luo_dom::Node,
+    rules: &[StyleRule],
+) -> StyledNode<'a> {
+    fn build<'a>(
+        node: &'a luo_dom::Node,
+        parent_style: Option<&ComputedStyle>,
+        ancestors: &mut Vec<&'a luo_dom::Node>,
+        ancestor_previous_siblings: &mut Vec<Vec<&'a luo_dom::Node>>,
+        previous_siblings: &[&'a luo_dom::Node],
+        rules: &[StyleRule],
+    ) -> StyledNode<'a> {
+        let ancestor_sibling_slices: Vec<&[&'a luo_dom::Node]> =
+            ancestor_previous_siblings.iter().map(Vec::as_slice).collect();
+        let context = SelectorMatchContext {
+            ancestors,
+            previous_siblings,
+            ancestor_previous_siblings: &ancestor_sibling_slices,
+        };
+
+        let inline_declarations = match node {
+            luo_dom::Node::Element { attributes, .. } => attributes
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case("style"))
+                .and_then(|(_, value)| parse_declarations(value).ok())
+                .unwrap_or_default(),
+            luo_dom::Node::Document { .. } | luo_dom::Node::Text(_) => Vec::new(),
+        };
+        let cascaded = match node {
+            luo_dom::Node::Element { .. } => {
+                cascade_for_element(node, &context, rules, &inline_declarations)
+            }
+            luo_dom::Node::Document { .. } | luo_dom::Node::Text(_) => {
+                CascadedStyle::default()
+            }
+        };
+        let style = compute_style(&cascaded, parent_style);
+
+        let source_children = node.children();
+        let siblings: Vec<&'a luo_dom::Node> = source_children.iter().collect();
+        ancestors.push(node);
+        let mut children = Vec::with_capacity(source_children.len());
+        for (index, child) in source_children.iter().enumerate() {
+            ancestor_previous_siblings.push(previous_siblings.to_vec());
+            children.push(build(
+                child,
+                Some(&style),
+                ancestors,
+                ancestor_previous_siblings,
+                &siblings[..index],
+                rules,
+            ));
+            ancestor_previous_siblings.pop();
+        }
+        ancestors.pop();
+
+        StyledNode { node, style, children }
+    }
+
+    build(
+        root,
+        None,
+        &mut Vec::new(),
+        &mut Vec::new(),
+        &[],
+        rules,
+    )
+}
+
 /// Applies author rules to one element. This is a cascade stage, not computed
 /// style: inheritance, initial values, origin layers, animations, and property
 /// validation are intentionally not applied yet. Inline declarations are
@@ -1420,6 +1501,53 @@ mod tests {
         assert!(parse_selector_list("[class]").is_ok());
         assert!(parse_selector_list("[class^=x]").is_err());
         assert!(parse_selector_list("div,,p").is_err());
+    }
+
+    #[test]
+    fn computes_document_styles_with_ancestor_and_sibling_context() {
+        let document = luo_dom::parse_fragment(
+            "<main><ul><li class=item>one</li><li class=item id=target>two</li></ul></main>"
+        )
+        .unwrap();
+        let rules = parse_stylesheet(
+            "main .item { color: red } li + li { font-weight: bold } #target { color: blue }"
+        )
+        .unwrap();
+        let styled = compute_document_styles(&document, &rules);
+        let main = &styled.children[0];
+        let list = &main.children[0];
+        let first = &list.children[0];
+        let second = &list.children[1];
+
+        assert!(matches!(
+            first.style.get("color").and_then(|tokens| tokens.first()).map(|token| &token.kind),
+            Some(TokenKind::Ident(value)) if value == "red"
+        ));
+        assert!(matches!(
+            second.style.get("color").and_then(|tokens| tokens.first()).map(|token| &token.kind),
+            Some(TokenKind::Ident(value)) if value == "blue"
+        ));
+        assert!(second.style.get("font-weight").is_some());
+    }
+
+    #[test]
+    fn inline_style_overrides_selector_and_inherits_to_text_nodes() {
+        let document = luo_dom::parse_fragment(
+            "<div class=box style='color: blue'><span>text</span></div>"
+        )
+        .unwrap();
+        let rules = parse_stylesheet(".box { color: red }").unwrap();
+        let styled = compute_document_styles(&document, &rules);
+        let div = &styled.children[0];
+        let span = &div.children[0];
+        let text = &span.children[0];
+
+        assert!(matches!(
+            div.style.get("color").and_then(|tokens| tokens.first()).map(|token| &token.kind),
+            Some(TokenKind::Ident(value)) if value == "blue"
+        ));
+        assert_eq!(span.style.get("color"), div.style.get("color"));
+        assert_eq!(text.style.get("color"), div.style.get("color"));
     }
 
     #[test]
