@@ -19,6 +19,7 @@ const B: f64 = 0.75;
 const SNAPSHOT_MAGIC: &[u8; 8] = b"LUOIDX01";
 const WAL_MAGIC: &[u8; 8] = b"LUOWAL01";
 const MAX_WAL_RECORD_BYTES: usize = 16 * 1024 * 1024;
+const MAX_WAL_FILE_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_WAL_BATCH_DOCUMENTS: usize = 10_000;
 const SNAPSHOT_VERSION: u32 = 1;
 const MAX_SNAPSHOT_BYTES: usize = 256 * 1024 * 1024;
@@ -60,6 +61,7 @@ pub enum PersistenceError {
     ChecksumMismatch,
     SnapshotTooLarge,
     WalRecordTooLarge,
+    WalTooLarge,
     Index(IndexError),
 }
 
@@ -354,11 +356,29 @@ impl PersistentSearchIndex {
     /// idempotent upserts and removals.
     pub fn compact(&self) -> Result<(), StoreError> {
         let current = self.index.lock().map_err(|_| StoreError::LockPoisoned)?;
-        current.save_to(&self.path).map_err(StoreError::Persistence)?;
-        let file = OpenOptions::new().create(true).write(true).truncate(true)
-            .open(&self.wal_path).map_err(|error| StoreError::Persistence(io_error(error)))?;
-        file.sync_all().map_err(|error| StoreError::Persistence(io_error(error)))?;
-        Ok(())
+        compact_locked(&self.path, &self.wal_path, &current)
+    }
+
+    /// Compact when the WAL reaches the caller's operational threshold.
+    /// The hard 512 MiB file limit remains enforced even if this is not called.
+    pub fn compact_if_wal_exceeds(&self, threshold_bytes: u64) -> Result<bool, StoreError> {
+        let current = self.index.lock().map_err(|_| StoreError::LockPoisoned)?;
+        let size = match std::fs::metadata(&self.wal_path) {
+            Ok(metadata) => metadata.len(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => 0,
+            Err(error) => return Err(StoreError::Persistence(io_error(error))),
+        };
+        if size < threshold_bytes { return Ok(false); }
+        compact_locked(&self.path, &self.wal_path, &current)?;
+        Ok(true)
+    }
+
+    pub fn wal_size_bytes(&self) -> Result<u64, StoreError> {
+        match std::fs::metadata(&self.wal_path) {
+            Ok(metadata) => Ok(metadata.len()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(0),
+            Err(error) => Err(StoreError::Persistence(io_error(error))),
+        }
     }
 
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>, StoreError> {
@@ -373,6 +393,18 @@ impl PersistentSearchIndex {
     pub fn is_empty(&self) -> Result<bool, StoreError> {
         self.index.lock().map(|index| index.is_empty()).map_err(|_| StoreError::LockPoisoned)
     }
+}
+
+fn compact_locked(
+    snapshot_path: &Path,
+    wal_file_path: &Path,
+    index: &SearchIndex,
+) -> Result<(), StoreError> {
+    index.save_to(snapshot_path).map_err(StoreError::Persistence)?;
+    let file = OpenOptions::new().create(true).write(true).truncate(true)
+        .open(wal_file_path).map_err(|error| StoreError::Persistence(io_error(error)))?;
+    file.sync_all().map_err(|error| StoreError::Persistence(io_error(error)))?;
+    Ok(())
 }
 
 fn wal_path(snapshot: &Path) -> PathBuf {
@@ -442,6 +474,11 @@ fn append_wal_record(path: &Path, payload: &[u8]) -> Result<(), PersistenceError
     let mut file = OpenOptions::new().create(true).truncate(false).read(true).write(true)
         .open(path).map_err(io_error)?;
     let start = file.seek(SeekFrom::End(0)).map_err(io_error)?;
+    let record_size = 20u64.checked_add(payload.len() as u64)
+        .ok_or(PersistenceError::WalTooLarge)?;
+    if start.checked_add(record_size).is_none_or(|size| size > MAX_WAL_FILE_BYTES) {
+        return Err(PersistenceError::WalTooLarge);
+    }
     let mut record = Vec::with_capacity(20 + payload.len());
     record.extend_from_slice(WAL_MAGIC);
     put_u32(&mut record, payload.len() as u32);
@@ -459,6 +496,9 @@ fn replay_wal(path: &Path, index: &mut SearchIndex) -> Result<(), PersistenceErr
     if !path.exists() { return Ok(()); }
     let mut file = OpenOptions::new().read(true).write(true).open(path).map_err(io_error)?;
     let file_len = file.metadata().map_err(io_error)?.len();
+    if file_len > MAX_WAL_FILE_BYTES {
+        return Err(PersistenceError::WalTooLarge);
+    }
     let mut offset = 0u64;
     while offset < file_len {
         let remaining = file_len - offset;
@@ -607,6 +647,26 @@ mod tests {
         }
     }
 
+
+    #[test]
+    fn wal_threshold_compaction_is_observable_and_idempotent() {
+        let path = std::env::temp_dir().join(format!("luo-search-{}-wal-threshold.idx", std::process::id()));
+        let wal = wal_path(&path);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&wal);
+        let store = PersistentSearchIndex::open(&path).unwrap();
+        store.upsert(doc("threshold", "Luo Search", "threshold compaction")).unwrap();
+        assert!(store.wal_size_bytes().unwrap() > 0);
+        assert!(store.compact_if_wal_exceeds(1).unwrap());
+        assert_eq!(store.wal_size_bytes().unwrap(), 0);
+        assert!(!store.compact_if_wal_exceeds(1).unwrap());
+        assert_eq!(store.search("threshold", 5).unwrap()[0].id, "threshold");
+        drop(store);
+        let reopened = PersistentSearchIndex::open(&path).unwrap();
+        assert_eq!(reopened.search("compaction", 5).unwrap()[0].id, "threshold");
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&wal);
+    }
 
     #[test]
     fn wal_replays_transactions_and_compaction_preserves_search_results() {
