@@ -721,10 +721,9 @@ impl<'a> CrawlCoordinator<'a> {
     /// Process one durable frontier item. A successful index commit is
     /// followed by queue acknowledgement; if the process stops between those
     /// operations, restart replays the URL with the same SHA-256 document ID,
-    /// making the index upsert idempotent.
-    /// Process one durable frontier item. Queue deadlines use wall-clock Unix
-    /// milliseconds so they survive process restarts; scheduler deadlines use
-    /// monotonic milliseconds so clock adjustments cannot weaken politeness.
+    /// making the index upsert idempotent. Queue deadlines use wall-clock Unix
+    /// milliseconds; scheduler deadlines use monotonic milliseconds so clock
+    /// adjustments cannot weaken politeness.
     pub async fn crawl_next(
         &mut self,
         wall_now_ms: u64,
@@ -899,7 +898,21 @@ impl<'a> CrawlCoordinator<'a> {
                 return Err(CoordinatorError::RobotsDenied);
             }
 
-            match fetch_once(&current_url, &self.fetch_config).await? {
+            // Recalculate the streaming cap before every network hop. The
+            // remaining total-byte budget shrinks after each successfully indexed
+            // page, so a stale constructor-time cap could over-download later pages.
+            let remaining_total = self.budget.remaining_total_bytes();
+            if remaining_total == 0 {
+                return Err(CoordinatorError::CrawlBudget(CrawlBudgetError::TotalBytesExceeded));
+            }
+            let mut page_config = self.fetch_config.clone();
+            page_config.max_body_bytes = page_config.max_body_bytes
+                .min(self.budget.max_page_bytes() as u64)
+                .min(remaining_total);
+            if page_config.max_body_bytes == 0 {
+                return Err(CoordinatorError::CrawlBudget(CrawlBudgetError::TotalBytesExceeded));
+            }
+            match fetch_once(&current_url, &page_config).await? {
                 FetchOutcome::Redirect { location, .. } => {
                     let next = tracker.follow(&location)
                         .map_err(|_| CoordinatorError::InvalidUrl)?;
