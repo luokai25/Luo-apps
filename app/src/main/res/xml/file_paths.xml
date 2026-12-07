@@ -1,5 +1,6 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <files-path name="updates" path="updates/" />
+    <files-path name="browserDownloadsInternal" path="downloads/" />
     <cache-path name="legacyUpdates" path="updates/" />
     <cache-path name="cameraCache" path="camera/" />
     <cache-path name="vaultShare" path="vault-share/" />
