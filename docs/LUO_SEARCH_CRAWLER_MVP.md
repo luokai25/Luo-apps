@@ -21,7 +21,9 @@ Arguments:
    The same token is used when parsing the site's robots.txt rules.
 
 The process runs until Ctrl+C. It stores the durable frontier in
-`frontier.queue`, and the persistent search index in `search.idx`. Restarting
+`frontier.queue`, the persistent search index in `search.idx`, and the pinned
+seed origin in `origin.lock`. The data directory cannot be reused with a different
+origin. Restarting
 with the same data directory resumes pending work and recovers in-flight leases.
 A seed URL already known to the frontier is not duplicated.
 
