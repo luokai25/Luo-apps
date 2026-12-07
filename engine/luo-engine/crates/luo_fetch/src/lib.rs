@@ -26,6 +26,7 @@ pub struct FetchConfig {
     pub connect_timeout: Duration,
     pub request_timeout: Duration,
     pub max_body_bytes: u64,
+    pub user_agent: String,
 }
 
 impl Default for FetchConfig {
@@ -34,6 +35,7 @@ impl Default for FetchConfig {
             connect_timeout: DEFAULT_CONNECT_TIMEOUT,
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
             max_body_bytes: 2 * 1024 * 1024,
+            user_agent: "LuoBot/0.1 (+https://luo.local/bot)".to_owned(),
         }
     }
 }
@@ -50,6 +52,9 @@ impl FetchConfig {
             || self.request_timeout.is_zero()
             || self.max_body_bytes == 0
             || self.max_body_bytes > MAX_CONFIGURED_BODY_BYTES
+            || self.user_agent.is_empty()
+            || self.user_agent.len() > 256
+            || self.user_agent.chars().any(char::is_control)
         {
             return Err(FetchError::InvalidConfiguration);
         }
@@ -148,7 +153,7 @@ async fn fetch_once_with_types(
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(config.connect_timeout)
         .timeout(config.request_timeout)
-        .user_agent("LuoBot/0.1 (+https://luo.local/bot)");
+        .user_agent(&config.user_agent);
 
     if !is_ip_literal {
         let pinned = [SocketAddr::new(plan.connect_ip(), plan.port())];
