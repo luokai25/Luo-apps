@@ -304,6 +304,77 @@ pub async fn fetch_with_redirects(
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn fetcher_downloads_html_over_pinned_local_https() {
+        use std::io::Cursor;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+        use tokio_rustls::rustls::{
+            pki_types::PrivateKeyDer,
+            ServerConfig,
+        };
+        use tokio_rustls::TlsAcceptor;
+
+        const CERT: &str = include_str!("../tests/fixtures/luo-test-cert.pem");
+        const KEY: &str = include_str!("../tests/fixtures/luo-test-key.pem");
+        let certs = rustls_pemfile::certs(&mut Cursor::new(CERT))
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        let mut keys = rustls_pemfile::pkcs8_private_keys(&mut Cursor::new(KEY))
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        let key = PrivateKeyDer::Pkcs8(keys.remove(0));
+        let server_config = ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(certs, key)
+            .unwrap();
+        let acceptor = TlsAcceptor::from(std::sync::Arc::new(server_config));
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let address = listener.local_addr().unwrap();
+
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut stream = acceptor.accept(socket).await.unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0_u8; 1024];
+            loop {
+                let count = stream.read(&mut buffer).await.unwrap();
+                if count == 0 {
+                    break;
+                }
+                request.extend_from_slice(&buffer[..count]);
+                if request.windows(4).any(|window| window == b"\\r\\n\\r\\n") {
+                    break;
+                }
+            }
+            assert!(request.starts_with(b"GET /page HTTP/1.1"));
+            let body = b"<html><title>Luo TLS</title><body>first crawl</body></html>";
+            let headers = format!(
+                "HTTP/1.1 200 OK\\r\\nContent-Type: text/html; charset=utf-8\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n\\r\\n",
+                body.len()
+            );
+            stream.write_all(headers.as_bytes()).await.unwrap();
+            stream.write_all(body).await.unwrap();
+            stream.shutdown().await.unwrap();
+        });
+
+        let config = FetchConfig {
+            test_connect_addr: Some(address),
+            test_root_cert_pem: Some(CERT.to_owned()),
+            ..FetchConfig::default()
+        };
+        let outcome = fetch_once("https://luo.test/page", &config).await.unwrap();
+        match outcome {
+            FetchOutcome::Page { url, content_type, body, .. } => {
+                assert_eq!(url, "https://luo.test/page");
+                assert_eq!(content_type.as_deref(), Some("text/html; charset=utf-8"));
+                assert!(String::from_utf8(body).unwrap().contains("first crawl"));
+            }
+            other => panic!("expected HTML page, received {other:?}"),
+        }
+        server.await.unwrap();
+    }
+
     #[test]
     fn response_content_type_is_required_and_must_match_allowlist() {
         assert_eq!(validate_response_content_type(None, &["text/html"]), Err(FetchError::MissingContentType));
