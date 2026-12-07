@@ -89,7 +89,12 @@ pub enum FetchOutcome {
 /// exactly one HTTPS hop. Environment proxies are disabled to prevent proxy-side
 /// DNS resolution from bypassing the pinned destination. Rustls verifies the TLS
 /// certificate against the hostname in the original URL.
-async fn fetch_once_with_types(\n    url: &str,\n    config: &FetchConfig,\n    accept: &str,\n    allowed_mimes: &[&str],\n) -> Result<FetchOutcome, FetchError> {
+async fn fetch_once_with_types(
+    url: &str,
+    config: &FetchConfig,
+    accept: &str,
+    allowed_mimes: &[&str],
+) -> Result<FetchOutcome, FetchError> {
     config.validate()?;
     let target = validate_fetch_target(url)?;
 
