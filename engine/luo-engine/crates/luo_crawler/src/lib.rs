@@ -777,7 +777,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn pinned_connection_plan_keeps_hostname_identity_and_uses_vetted_ip() {
         let target = validate_crawl_url("https://Example.com:8443/path").unwrap();
         let answers = validate_resolved_addresses_for_host("example.com", [
