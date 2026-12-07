@@ -396,7 +396,9 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
 
 
         if (showLibrary) {
-            val entries = remember(libraryRevision, libraryMode, showLibrary) {\n                if (libraryMode == "Bookmarks") activity.browserLibrary.bookmarks() else activity.browserLibrary.history()\n            }
+            val entries = remember(libraryRevision, libraryMode, showLibrary) {
+                if (libraryMode == "Bookmarks") activity.browserLibrary.bookmarks() else activity.browserLibrary.history()
+            }
             Dialog(onDismissRequest = { showLibrary = false }) {
                 Surface(
                     color = BrowserPanel,
