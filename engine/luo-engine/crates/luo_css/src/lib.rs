@@ -798,6 +798,152 @@ fn matches_compound_selector(compound: &CompoundSelector, node: &luo_dom::Node) 
     })
 }
 
+
+use std::collections::BTreeMap;
+
+/// CSS selector specificity, ordered lexicographically.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub struct Specificity {
+    pub inline: u32,
+    pub ids: u32,
+    pub classes: u32,
+    pub types: u32,
+}
+
+pub fn selector_specificity(selector: &ComplexSelector) -> Specificity {
+    let mut specificity = Specificity::default();
+    for compound in &selector.compounds {
+        if compound.type_name.is_some() {
+            specificity.types = specificity.types.saturating_add(1);
+        }
+        for simple in &compound.simples {
+            match simple {
+                SimpleSelector::Id(_) => specificity.ids = specificity.ids.saturating_add(1),
+                SimpleSelector::Class(_)
+                | SimpleSelector::AttributeExists(_)
+                | SimpleSelector::AttributeEquals(_, _) => {
+                    specificity.classes = specificity.classes.saturating_add(1);
+                }
+            }
+        }
+    }
+    specificity
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StyleRule {
+    pub selectors: SelectorList,
+    pub declarations: Vec<Declaration>,
+    pub source_order: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CascadedValue {
+    pub value: Vec<Token>,
+    pub important: bool,
+    pub specificity: Specificity,
+    pub source_order: u64,
+    pub declaration_order: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CascadedStyle {
+    pub properties: BTreeMap<String, CascadedValue>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct CascadePriority {
+    important: bool,
+    specificity: Specificity,
+    source_order: u64,
+    declaration_order: usize,
+}
+
+impl CascadedStyle {
+    pub fn get(&self, property: &str) -> Option<&CascadedValue> {
+        let key = if property.starts_with("--") {
+            property.to_string()
+        } else {
+            property.to_ascii_lowercase()
+        };
+        self.properties.get(&key)
+    }
+}
+
+/// Applies author rules to one element. This is a cascade stage, not computed
+/// style: inheritance, initial values, origin layers, animations, and property
+/// validation are intentionally not applied yet. Inline declarations are
+/// treated as author inline style with higher specificity than selector rules.
+pub fn cascade_for_element(
+    element: &luo_dom::Node,
+    context: &SelectorMatchContext<'_>,
+    rules: &[StyleRule],
+    inline_declarations: &[Declaration],
+) -> CascadedStyle {
+    let mut winners: BTreeMap<String, (CascadePriority, CascadedValue)> = BTreeMap::new();
+
+    for rule in rules {
+        let matched_specificity = rule.selectors.selectors.iter()
+            .filter(|selector| matches_selector_with_context(selector, element, context))
+            .map(selector_specificity)
+            .max();
+
+        let Some(specificity) = matched_specificity else { continue; };
+        apply_declarations(
+            &mut winners,
+            &rule.declarations,
+            specificity,
+            rule.source_order,
+        );
+    }
+
+    let inline_specificity = Specificity { inline: 1, ..Specificity::default() };
+    apply_declarations(
+        &mut winners,
+        inline_declarations,
+        inline_specificity,
+        u64::MAX,
+    );
+
+    CascadedStyle {
+        properties: winners.into_iter().map(|(name, (_, value))| (name, value)).collect(),
+    }
+}
+
+fn apply_declarations(
+    winners: &mut BTreeMap<String, (CascadePriority, CascadedValue)>,
+    declarations: &[Declaration],
+    specificity: Specificity,
+    source_order: u64,
+) {
+    for (declaration_order, declaration) in declarations.iter().enumerate() {
+        let property = if declaration.property.starts_with("--") {
+            declaration.property.clone()
+        } else {
+            declaration.property.to_ascii_lowercase()
+        };
+        let priority = CascadePriority {
+            important: declaration.important,
+            specificity,
+            source_order,
+            declaration_order,
+        };
+        let value = CascadedValue {
+            value: declaration.value.clone(),
+            important: declaration.important,
+            specificity,
+            source_order,
+            declaration_order,
+        };
+
+        let should_replace = winners.get(&property)
+            .is_none_or(|(current_priority, _)| priority >= *current_priority);
+        if should_replace {
+            winners.insert(property, (priority, value));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -900,6 +1046,109 @@ mod tests {
         let general = parse_selector_list("div ~ p").unwrap();
         assert!(matches_selector(&adjacent.selectors[0], &current, &[], &siblings));
         assert!(matches_selector(&general.selectors[0], &current, &[], &siblings));
+    }
+
+
+    fn rule(selector: &str, declarations: &str, source_order: u64) -> StyleRule {
+        StyleRule {
+            selectors: parse_selector_list(selector).unwrap(),
+            declarations: parse_declarations(declarations).unwrap(),
+            source_order,
+        }
+    }
+
+    fn token_value(style: &CascadedStyle, property: &str) -> String {
+        style.get(property).unwrap().value.iter().map(|token| match &token.kind {
+            TokenKind::Ident(value) | TokenKind::String(value) | TokenKind::Number(value) => value.clone(),
+            TokenKind::Whitespace => " ".into(),
+            other => format!("{other:?}"),
+        }).collect::<String>().trim().to_string()
+    }
+
+    #[test]
+    fn computes_selector_specificity() {
+        let selector = parse_selector_list("main#app.card[data-kind=primary]").unwrap();
+        assert_eq!(selector_specificity(&selector.selectors[0]), Specificity {
+            inline: 0, ids: 1, classes: 2, types: 1,
+        });
+    }
+
+    #[test]
+    fn cascades_by_specificity_then_source_order() {
+        let node = element("p", &[("id", "intro"), ("class", "lead")]);
+        let rules = vec![
+            rule("p", "color: blue", 1),
+            rule(".lead", "color: green", 2),
+            rule("#intro", "color: red", 3),
+            rule("#intro", "background: black", 4),
+        ];
+        let context = SelectorMatchContext {
+            ancestors: &[],
+            previous_siblings: &[],
+            ancestor_previous_siblings: &[],
+        };
+        let style = cascade_for_element(&node, &context, &rules, &[]);
+        assert_eq!(token_value(&style, "color"), "red");
+        assert_eq!(token_value(&style, "background"), "black");
+    }
+
+    #[test]
+    fn important_declarations_beat_normal_declarations() {
+        let node = element("p", &[]);
+        let rules = vec![
+            rule("#target", "color: red", 1),
+            rule("p", "color: blue !important", 2),
+        ];
+        let context = SelectorMatchContext {
+            ancestors: &[],
+            previous_siblings: &[],
+            ancestor_previous_siblings: &[],
+        };
+        let style = cascade_for_element(&node, &context, &rules, &[]);
+        assert_eq!(token_value(&style, "color"), "blue");
+        assert!(style.get("color").unwrap().important);
+    }
+
+    #[test]
+    fn inline_style_wins_over_normal_author_rules() {
+        let node = element("p", &[]);
+        let rules = vec![rule("#target", "color: red", 10)];
+        let inline = parse_declarations("color: purple").unwrap();
+        let context = SelectorMatchContext {
+            ancestors: &[],
+            previous_siblings: &[],
+            ancestor_previous_siblings: &[],
+        };
+        let style = cascade_for_element(&node, &context, &rules, &inline);
+        assert_eq!(token_value(&style, "color"), "purple");
+        assert_eq!(style.get("color").unwrap().specificity.inline, 1);
+    }
+
+    #[test]
+    fn later_declaration_wins_within_same_rule() {
+        let node = element("p", &[]);
+        let rules = vec![rule("p", "color: red; color: orange", 1)];
+        let context = SelectorMatchContext {
+            ancestors: &[],
+            previous_siblings: &[],
+            ancestor_previous_siblings: &[],
+        };
+        let style = cascade_for_element(&node, &context, &rules, &[]);
+        assert_eq!(token_value(&style, "color"), "orange");
+    }
+
+    #[test]
+    fn custom_property_names_remain_case_sensitive() {
+        let node = element("p", &[]);
+        let rules = vec![rule("p", "--Theme: dark; --theme: light", 1)];
+        let context = SelectorMatchContext {
+            ancestors: &[],
+            previous_siblings: &[],
+            ancestor_previous_siblings: &[],
+        };
+        let style = cascade_for_element(&node, &context, &rules, &[]);
+        assert_eq!(token_value(&style, "--Theme"), "dark");
+        assert_eq!(token_value(&style, "--theme"), "light");
     }
 
     #[test]
