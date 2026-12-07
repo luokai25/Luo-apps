@@ -81,7 +81,7 @@ private fun LuoBrowserHome() {
             return
         }
         val id = nextTabId
-        if (!storageLifecycle.openTab(id)) {
+        if (!storageLifecycle.openTab(id.toLong())) {
             message = "Could not initialize the new tab security context."
             return
         }
@@ -254,11 +254,11 @@ private fun LuoBrowserHome() {
                                         modifier = Modifier.clip(CircleShape).clickable {
                                             if (tabs.size > 1) {
                                                 val oldIndex = tabs.indexOfFirst { it.id == tab.id }
-                                                storageLifecycle.closeTab(tab.id)
+                                                storageLifecycle.closeTab(tab.id.toLong())
                                                 tabs.removeAll { it.id == tab.id }
                                                 if (activeTabId == tab.id) activeTabId = tabs[(oldIndex - 1).coerceAtLeast(0)].id
                                             } else {
-                                                storageLifecycle.beginNavigation(tab.id)
+                                                storageLifecycle.beginNavigation(tab.id.toLong())
                                                 tabs[0] = BrowserTab(tab.id)
                                             }
                                         }.padding(6.dp))
