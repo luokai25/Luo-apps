@@ -4,6 +4,7 @@
 //! each hostname, reject every non-public answer, pin the vetted address for the connection,
 //! preserve the original hostname for TLS SNI/Host, and repeat validation after every redirect.
 
+use std::collections::HashMap;
 use std::net::{Ipv4Addr, Ipv6Addr};
 use url::{Host, Url};
 
