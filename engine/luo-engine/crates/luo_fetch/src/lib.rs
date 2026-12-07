@@ -331,6 +331,7 @@ mod tests {
         let acceptor = TlsAcceptor::from(std::sync::Arc::new(server_config));
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let address = listener.local_addr().unwrap();
+        let url = format!("https://example.com:{}/page", address.port());
 
         let server = tokio::spawn(async move {
             let (socket, _) = listener.accept().await.unwrap();
@@ -363,10 +364,10 @@ mod tests {
             test_root_cert_pem: Some(CERT.to_owned()),
             ..FetchConfig::default()
         };
-        let outcome = fetch_once("https://example.com/page", &config).await.unwrap();
+        let outcome = fetch_once(&url, &config).await.unwrap();
         match outcome {
             FetchOutcome::Page { url, content_type, body, .. } => {
-                assert_eq!(url, "https://example.com/page");
+                assert_eq!(url, format!("https://example.com:{}/page", address.port()));
                 assert_eq!(content_type.as_deref(), Some("text/html; charset=utf-8"));
                 assert!(String::from_utf8(body).unwrap().contains("first crawl"));
             }
