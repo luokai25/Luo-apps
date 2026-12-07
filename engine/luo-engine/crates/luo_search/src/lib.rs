@@ -302,8 +302,8 @@ pub struct PersistentSearchIndex {
     wal_path: PathBuf,
     // Held for the complete store lifetime. This prevents separate store
     // instances/processes from interleaving WAL writes or compacting each
-    // other's snapshots. A stale lock after an unclean process death fails
-    // closed and requires operator verification before removal.
+    // other's snapshots. The OS releases this lock automatically on process
+    // death; the persistent lock file is never unlinked.
     _writer_lock: StoreWriterLock,
     index: std::sync::Mutex<SearchIndex>,
 }
