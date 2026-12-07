@@ -7,8 +7,11 @@ HTML ingestion pipeline, durable Luo Search index, and bounded crawl frontier.
 
 The first coordinator milestone is intentionally single-origin. It includes a
 bounded, origin-scoped in-memory robots-policy cache with expiration and automated
-HTTPS retrieval of robots.txt through the DNS-pinned fetch transport. The retrieval
-path follows at most three same-origin redirects and limits the response to 512 KiB.
+HTTPS retrieval of robots.txt through the DNS-pinned fetch transport. Robots
+retrieval itself uses a scheduler reservation; published policies are cached for
+10 minutes, while retrieval failures are fail-closed and retried after 30 seconds.
+The retrieval path follows at most three same-origin redirects and limits the
+response to 512 KiB.
 
 
 
@@ -17,16 +20,17 @@ path follows at most three same-origin redirects and limits the response to 512 
    treated as no published policy (allow by default); 5xx and transport, TLS,
    DNS, UTF-8, or unsafe redirect failures produce deny-all.
 3. The coordinator validates the starting URL and checks robots permission.
-3. It preflights page-count, per-host, and remaining total-byte budgets.
-4. It applies the robots crawl-delay to the host scheduler and acquires one
+4. It preflights page-count, per-host, and remaining total-byte budgets.
+5. It applies the robots crawl-delay to the host scheduler and acquires one
    scheduler slot before network access.
-5. It fetches each HTTPS hop through `luo_fetch::fetch_once`, which resolves
+6. It fetches each HTTPS hop through `luo_fetch::fetch_once`, which resolves
    and validates DNS answers and pins the connection.
-6. Every redirect is validated by `RedirectTracker`, must remain on the
+7. Every redirect is validated by `RedirectTracker`, must remain on the
    original host, and is checked against the supplied robots policy.
-7. The response body is charged against the crawl budget and passed to
+8. The response body is charged against the crawl budget and passed to
    `luo_pipeline::ingest_html_page` for durable indexing.
-8. Bounded outbound links are added to a deduplicating queue. Use
+9. Bounded outbound HTTPS links are added to a deduplicating queue with a
+   maximum discovery depth of 64. Use
    `CrawlQueue::open(path)` for durable operation; `CrawlQueue::new()` is
    intentionally in-memory for tests and ephemeral use.
 
@@ -35,10 +39,10 @@ future releases the in-flight slot even when cancellation happens during fetch.
 
 ## Deliberate limitations
 
-- Robots retrieval currently treats 404/410 as no published policy and 5xx or
-  transport failures as deny-all. Other 4xx responses (including 401, 403, and
-  429) are rejected conservatively rather than treated as absent policy. The
-  cache is in-memory, not durable.
+- Robots retrieval treats 404/410 as no published policy. A 5xx, 401/403/429,
+  TLS, DNS, decoding, or unsafe redirect failure creates a temporary fail-closed
+  policy; the worker retries after 30 seconds rather than permanently discarding
+  the URL. Published policies are cached in memory for 10 minutes.
 - Cross-origin redirects are rejected. Supporting them requires fetching and
   caching a separate robots policy for every destination origin before
   following the redirect.
@@ -65,11 +69,12 @@ future releases the in-flight slot even when cancellation happens during fetch.
 
 ## Next engineering steps
 
-1. Add a durable frontier with bounded depth, retry state, and deduplication.
-2. Add cancellation-safe scheduler reservations so an aborted async task cannot
-   leak an in-flight slot.
-3. Add integration tests with a controlled HTTPS fixture for TLS validation,
-   redirects, robots enforcement, body limits, cancellation, and durable
-   ingestion.
+1. Add a supervised background worker loop with graceful shutdown and a
+   monotonic clock source.
+2. Add controlled HTTPS integration tests for certificate validation,
+   hostname mismatch, DNS pinning, redirect chains, robots status semantics,
+   slow/oversized bodies, and cancellation.
+3. Add restart and fault-injection tests around the boundary between durable
+   index commit and frontier acknowledgement.
 4. Add multi-worker coordination only after the single-worker invariants are
    covered by tests.
