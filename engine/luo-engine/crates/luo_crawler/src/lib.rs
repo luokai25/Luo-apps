@@ -400,6 +400,56 @@ pub fn validate_resolved_addresses(
     Ok(ResolvedAddressSet { addresses })
 }
 
+/// Immutable connection instructions from a validated URL and complete vetted DNS set.
+/// A transport MUST connect to connect_ip directly, never resolve the hostname again.
+/// HTTPS must verify the certificate against tls_server_name (or the IP identity
+/// for an IP-literal URL).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PinnedConnectionPlan {
+    url: String,
+    connect_ip: IpAddr,
+    port: u16,
+    host_header: String,
+    tls_server_name: Option<String>,
+    use_tls: bool,
+}
+
+impl PinnedConnectionPlan {
+    pub fn url(&self) -> &str { &self.url }
+    pub fn connect_ip(&self) -> IpAddr { self.connect_ip }
+    pub fn port(&self) -> u16 { self.port }
+    pub fn host_header(&self) -> &str { &self.host_header }
+    pub fn tls_server_name(&self) -> Option<&str> { self.tls_server_name.as_deref() }
+    pub fn use_tls(&self) -> bool { self.use_tls }
+}
+
+/// Bind a validated hostname to one vetted address for the future network adapter.
+pub fn plan_pinned_connection(
+    target: &CrawlerTarget,
+    answers: &ResolvedAddressSet,
+) -> Result<PinnedConnectionPlan, DnsSafetyError> {
+    let connect_ip = answers.primary().ok_or(DnsSafetyError::NoAddresses)?;
+    let is_ip_literal = target.host().starts_with('[') || target.host().parse::<IpAddr>().is_ok();
+    let default_port = if target.is_https() { 443 } else { 80 };
+    let host_header = if target.port() == default_port {
+        target.host().to_owned()
+    } else {
+        format!("{}:{}", target.host(), target.port())
+    };
+    Ok(PinnedConnectionPlan {
+        url: target.canonical_url().to_owned(),
+        connect_ip,
+        port: target.port(),
+        host_header,
+        tls_server_name: if target.is_https() && !is_ip_literal {
+            Some(target.host().to_owned())
+        } else {
+            None
+        },
+        use_tls: target.is_https(),
+    })
+}
+
 fn is_public_ip(address: IpAddr) -> bool {
     match address {
         IpAddr::V4(ip) => is_public_ipv4(ip),
@@ -705,6 +755,40 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn pinned_connection_plan_keeps_hostname_identity_and_uses_vetted_ip() {
+        let target = validate_crawl_url("https://Example.com:8443/path").unwrap();
+        let answers = validate_resolved_addresses([
+            "93.184.216.34".parse::<IpAddr>().unwrap(),
+            "2606:4700:4700::1111".parse::<IpAddr>().unwrap(),
+        ]).unwrap();
+        let plan = plan_pinned_connection(&target, &answers).unwrap();
+        assert_eq!(plan.connect_ip(), "93.184.216.34".parse::<IpAddr>().unwrap());
+        assert_eq!(plan.port(), 8443);
+        assert_eq!(plan.host_header(), "example.com:8443");
+        assert_eq!(plan.tls_server_name(), Some("example.com"));
+        assert!(plan.use_tls());
+    }
+
+    #[test]
+    fn pinned_connection_plan_handles_ip_literal_without_dns_sni() {
+        let target = validate_crawl_url("https://93.184.216.34/").unwrap();
+        let answers = validate_resolved_addresses([
+            "93.184.216.35".parse::<IpAddr>().unwrap(),
+        ]).unwrap();
+        let plan = plan_pinned_connection(&target, &answers).unwrap();
+        assert_eq!(plan.host_header(), "93.184.216.34");
+        assert_eq!(plan.tls_server_name(), None);
+        assert!(plan.use_tls());
+    }
+
+    #[test]
+    fn pinned_connection_plan_rejects_empty_answer_set() {
+        let target = validate_crawl_url("https://example.com/").unwrap();
+        let answers = ResolvedAddressSet { addresses: Vec::new() };
+        assert_eq!(plan_pinned_connection(&target, &answers), Err(DnsSafetyError::NoAddresses));
+    }
+
     fn dns_policy_accepts_only_complete_public_answer_sets() {
         let answers = [
             "93.184.216.34".parse::<IpAddr>().unwrap(),
