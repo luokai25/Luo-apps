@@ -280,6 +280,7 @@ pub struct QueueLease {
 /// Bounded crawl frontier. The persistent form stores pending, leased, and
 /// completed URL states so a restart can safely recover work without
 /// re-enqueueing already completed URLs.
+#[derive(Clone)]
 pub struct CrawlQueue {
     path: Option<PathBuf>,
     records: VecDeque<QueueRecord>,
@@ -628,7 +629,7 @@ impl<'a> CrawlCoordinator<'a> {
                         &url,
                         html,
                     )?;
-                    let discovered_links = self.enqueue_links(&prepared);
+                    let discovered_links = self.enqueue_links(&prepared)?;
                     return Ok(CrawlDecision::Indexed {
                         document_id,
                         final_url: url,
@@ -646,10 +647,12 @@ impl<'a> CrawlCoordinator<'a> {
         }
     }
 
-    fn enqueue_links(&mut self, prepared: &PreparedPage) -> usize {
-        prepared.outbound_links.iter()
-            .filter(|url| self.queue.try_enqueue((*url).clone(), 1).unwrap_or(false))
-            .count()
+    fn enqueue_links(&mut self, prepared: &PreparedPage) -> Result<usize, QueueError> {
+        let mut added = 0;
+        for url in &prepared.outbound_links {
+            if self.queue.try_enqueue(url.clone(), 1)? { added += 1; }
+        }
+        Ok(added)
     }
 }
 
