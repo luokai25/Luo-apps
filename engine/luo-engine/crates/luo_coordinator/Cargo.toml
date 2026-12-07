@@ -1,0 +1,15 @@
+[package]
+name = "luo_coordinator"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+luo_crawler = { path = "../luo_crawler" }
+luo_fetch = { path = "../luo_fetch" }
+luo_pipeline = { path = "../luo_pipeline" }
+luo_search = { path = "../luo_search" }
+tokio = { version = "1", features = ["time"] }
+
+[lints]
+workspace = true
