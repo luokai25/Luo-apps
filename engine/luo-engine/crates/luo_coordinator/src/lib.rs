@@ -1018,7 +1018,7 @@ impl<'a> CrawlCoordinator<'a> {
                             self.index_maintenance.last_compaction_error = Some(format!("{error:?}"));
                         }
                     }
-                    let discovered_links = self.enqueue_links(&prepared, discovery_depth)?;
+                    let discovered_links = self.enqueue_links(&prepared, discovery_depth, &origin)?;
                     return Ok(CrawlDecision::Indexed {
                         document_id,
                         final_url: url,
@@ -1036,15 +1036,30 @@ impl<'a> CrawlCoordinator<'a> {
         }
     }
 
-    fn enqueue_links(&mut self, prepared: &PreparedPage, parent_depth: u16) -> Result<usize, QueueError> {
+    fn enqueue_links(
+        &mut self,
+        prepared: &PreparedPage,
+        parent_depth: u16,
+        origin: &CrawlOrigin,
+    ) -> Result<usize, QueueError> {
         if parent_depth >= MAX_QUEUE_DEPTH { return Ok(0); }
         let child_depth = parent_depth + 1;
         let urls = prepared.outbound_links.iter()
-            .filter(|url| url.starts_with("https://"))
+            .filter(|url| is_same_origin_url(url, origin))
             .cloned()
             .map(|url| (url, child_depth));
         self.queue.try_enqueue_batch(urls)
     }
+}
+
+fn is_same_origin_url(url: &str, origin: &CrawlOrigin) -> bool {
+    validate_crawl_url(url)
+        .map(|target| {
+            target.is_https() == origin.is_https
+                && target.host() == origin.host
+                && target.port() == origin.port
+        })
+        .unwrap_or(false)
 }
 
 #[cfg(test)]
