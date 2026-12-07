@@ -352,8 +352,8 @@ mod tests {
         assert!(cache.get("example.org", 150).is_none());
         assert!(cache.is_empty());
 
-        let denied = OriginRobotsPolicy::deny_all("https://blocked.example/robots.txt").unwrap();
-        assert!(!denied.can_fetch("https://blocked.example/public"));
+        let denied = OriginRobotsPolicy::deny_all("https://blocked.example.org/robots.txt").unwrap();
+        assert!(!denied.can_fetch("https://blocked.example.org/public"));
     }
 
     #[test]
