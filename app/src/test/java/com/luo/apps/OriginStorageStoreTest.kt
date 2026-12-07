@@ -51,7 +51,7 @@ class OriginStorageStoreTest {
     }
 
     @Test fun quotaFailureDoesNotEvictExistingEntries() {
-        val store = OriginStorageStore(maxBytesPerBucket = 10, maxBytesTotal = 20, maxKeyBytes = 8, maxValueBytes = 8)
+        val store = OriginStorageStore(maxBytesPerBucket = 9, maxBytesTotal = 20, maxKeyBytes = 8, maxValueBytes = 8)
         val g = grant()
         assertTrue(store.put(g, "a", "1234"))
         assertFalse(store.put(g, "b", "1234"))
