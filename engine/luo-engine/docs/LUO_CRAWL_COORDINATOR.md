@@ -46,12 +46,15 @@ future releases the in-flight slot even when cancellation happens during fetch.
   total deduplication keys. It stores pending, in-flight, and completed states;
   startup recovers in-flight leases to pending. The snapshot uses a versioned
   binary format, checksum, temporary-file write, fsync, and atomic rename.
-- A worker must use `claim_next`, then `acknowledge` on success or `retry`
-  with a scheduled timestamp on failure. The legacy `pop` helper is destructive
-  and should not be used by durable workers.
-- The coordinator remains a serialized single-worker component. The durable
-  frontier is now available, but the coordinator does not yet run a background
-  worker loop or atomically commit the frontier acknowledgement with index ingestion.
+- `CrawlCoordinator::crawl_next` claims one item, retrieves robots policy,
+  crawls and ingests it, then acknowledges success or schedules an exponential
+  retry (capped at one hour). Robots-denied URLs are acknowledged as skipped.
+- The index and frontier are separate durable files, so they are not one
+  cross-file transaction. Replay is made safe with a deterministic SHA-256
+  document ID: if indexing commits but acknowledgement does not, restart
+  reprocesses the URL as an idempotent document replacement and then acks it.
+- The coordinator remains a serialized single-worker component; a supervised
+  loop, graceful shutdown, and multi-worker coordination are still outstanding.
 - Page-count, per-host, and remaining total-byte limits are preflighted before
   network access. The fetcher's streaming body cap is clamped to both the
   per-page and remaining total-byte budgets. Actual bytes are charged only
