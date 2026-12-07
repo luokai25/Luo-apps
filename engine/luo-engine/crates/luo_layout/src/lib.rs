@@ -840,7 +840,7 @@ pub mod paint {
         }
         let byte_count = pixel_count.checked_mul(4).ok_or(RasterError::InvalidDimensions)?;
         let mut rgba = vec![0; byte_count];
-        for pixel in rgba.chunks_exact_mut(4) {
+        for pixel in rgba.as_chunks_mut::<4>().0 {
             pixel.copy_from_slice(&[clear.red, clear.green, clear.blue, clear.alpha]);
         }
 
