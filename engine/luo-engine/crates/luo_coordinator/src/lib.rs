@@ -809,7 +809,7 @@ impl<'a> CrawlCoordinator<'a> {
                 Ok(Some(decision))
             }
             Ok(decision @ CrawlDecision::Deferred { retry_at_ms }) => {
-                self.queue.retry(&url, retry_at_ms)?;
+                self.queue.defer(&url, retry_at_ms)?;
                 Ok(Some(decision))
             }
             Ok(decision @ CrawlDecision::SkippedRobots { .. }) => {
