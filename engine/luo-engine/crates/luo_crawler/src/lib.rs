@@ -763,6 +763,32 @@ impl CrawlBudget {
         Ok(())
     }
 
+    /// Preflight page-count and host-capacity limits before opening a network request.
+    /// Body-byte limits are enforced separately by the fetcher's streaming budget.
+    pub fn check_page_capacity(&self, host: &str) -> Result<(), CrawlBudgetError> {
+        if !is_valid_scheduler_host(host) { return Err(CrawlBudgetError::InvalidHost); }
+        if self.pages >= self.config.max_pages {
+            return Err(CrawlBudgetError::TotalPagesReached);
+        }
+        if self.remaining_total_bytes() == 0 {
+            return Err(CrawlBudgetError::TotalBytesExceeded);
+        }
+        let key = host.to_ascii_lowercase();
+        let is_new_host = !self.host_pages.contains_key(&key);
+        if is_new_host && self.host_pages.len() >= MAX_BUDGET_HOSTS {
+            return Err(CrawlBudgetError::HostCapacityReached);
+        }
+        if self.host_pages.get(&key).copied().unwrap_or(0) >= self.config.max_pages_per_host {
+            return Err(CrawlBudgetError::HostPagesReached);
+        }
+        Ok(())
+    }
+
+    pub fn max_page_bytes(&self) -> usize { self.config.max_page_bytes }
+    pub fn remaining_total_bytes(&self) -> u64 {
+        self.config.max_total_bytes.saturating_sub(self.total_bytes)
+    }
+
     pub fn check_redirects(&self, redirect_hops: u8) -> Result<(), CrawlBudgetError> {
         if redirect_hops > self.config.max_redirects {
             Err(CrawlBudgetError::RedirectLimitReached)
