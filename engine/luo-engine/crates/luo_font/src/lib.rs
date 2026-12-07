@@ -587,9 +587,42 @@ fn validate_cmap_subtable(cmap: &[u8], offset: usize, glyph_count: u16) -> Resul
                 return Err(FontError::InvalidCoreTable(*b"cmap"));
             }
             let segments = segment_count_x2 / 2;
-            let expected = 16usize.checked_add(segments.checked_mul(8).ok_or(FontError::OffsetOverflow)?)
+            let arrays_end = 16usize.checked_add(segments.checked_mul(8).ok_or(FontError::OffsetOverflow)?)
                 .ok_or(FontError::OffsetOverflow)?;
-            if expected > length { return Err(FontError::InvalidCoreTable(*b"cmap")); }
+            if arrays_end > length { return Err(FontError::InvalidCoreTable(*b"cmap")); }
+
+            let end_codes = offset + 14;
+            let reserved_pad = end_codes + segments * 2;
+            let start_codes = reserved_pad + 2;
+            let range_offsets = start_codes + segments * 4;
+            if read_u16(cmap, reserved_pad)? != 0
+                || read_u16(cmap, end_codes + (segments - 1) * 2)? != u16::MAX {
+                return Err(FontError::InvalidCoreTable(*b"cmap"));
+            }
+            let glyph_array_start = offset + arrays_end;
+            let subtable_end = offset + length;
+            let mut previous_end = None;
+            for index in 0..segments {
+                let start_code = read_u16(cmap, start_codes + index * 2)?;
+                let end_code = read_u16(cmap, end_codes + index * 2)?;
+                if start_code > end_code || previous_end.is_some_and(|previous| start_code <= previous)
+                    || previous_end.is_some_and(|previous| end_code <= previous) {
+                    return Err(FontError::InvalidCoreTable(*b"cmap"));
+                }
+                previous_end = Some(end_code);
+
+                let range_word = range_offsets + index * 2;
+                let range_offset = usize::from(read_u16(cmap, range_word)?);
+                if range_offset != 0 {
+                    let first_glyph = range_word.checked_add(range_offset).ok_or(FontError::OffsetOverflow)?;
+                    let glyph_count = usize::from(end_code - start_code) + 1;
+                    let last_glyph_end = first_glyph.checked_add(glyph_count.checked_mul(2)
+                        .ok_or(FontError::OffsetOverflow)?).ok_or(FontError::OffsetOverflow)?;
+                    if first_glyph < glyph_array_start || last_glyph_end > subtable_end || range_offset % 2 != 0 {
+                        return Err(FontError::InvalidCoreTable(*b"cmap"));
+                    }
+                }
+            }
         }
         6 => {
             let first_code = usize::from(read_u16(cmap, offset + 6)?);
@@ -728,6 +761,34 @@ mod tests {
         assert_eq!(metadata.horizontal_metric_count, 1);
         assert_eq!(metadata.cmap_encoding_count, 1);
         assert_eq!(metadata.loca_format, Some(0));
+    }
+
+    #[test]
+    fn validates_cmap_format_4_segment_order_and_glyph_array_offsets() {
+        // One segment plus the required 0xFFFF sentinel segment.
+        let mut cmap = vec![0u8; 36];
+        cmap[0..2].copy_from_slice(&4u16.to_be_bytes());
+        cmap[2..4].copy_from_slice(&36u16.to_be_bytes());
+        cmap[6..8].copy_from_slice(&4u16.to_be_bytes());
+        // endCode[0..2]
+        cmap[14..16].copy_from_slice(&0x0041u16.to_be_bytes());
+        cmap[16..18].copy_from_slice(&0xFFFFu16.to_be_bytes());
+        // reservedPad remains zero
+        // startCode[0..2]
+        cmap[20..22].copy_from_slice(&0x0041u16.to_be_bytes());
+        cmap[22..24].copy_from_slice(&0xFFFFu16.to_be_bytes());
+        // idDelta[0..2]
+        // idRangeOffset[0..2] = 0 (direct delta mapping)
+        assert_eq!(validate_cmap_subtable(&cmap, 0, 10), Ok(()));
+
+        // Segments may not overlap or appear out of order.
+        cmap[20..22].copy_from_slice(&0x0040u16.to_be_bytes());
+        assert_eq!(validate_cmap_subtable(&cmap, 0, 10), Err(FontError::InvalidCoreTable(*b"cmap")));
+
+        // Restore and make the nonzero glyph-array offset point outside the subtable.
+        cmap[20..22].copy_from_slice(&0x0041u16.to_be_bytes());
+        cmap[26..28].copy_from_slice(&u16::MAX.to_be_bytes());
+        assert_eq!(validate_cmap_subtable(&cmap, 0, 10), Err(FontError::InvalidCoreTable(*b"cmap")));
     }
 
     #[test]
