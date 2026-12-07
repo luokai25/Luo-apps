@@ -26,6 +26,7 @@ pub struct FontMetadata {
     pub glyph_count: u16,
     pub horizontal_metric_count: u16,
     pub cmap_encoding_count: u16,
+    pub loca_format: Option<i16>,
 }
 
 #[derive(Debug, Clone)]
@@ -88,6 +89,15 @@ impl FontData {
             tables.push(TableRecord { tag, checksum, offset, length });
         }
 
+        let mut ranges: Vec<_> = tables.iter().filter(|table| table.length > 0)
+            .map(|table| (table.offset, table.offset + table.length, table.tag)).collect();
+        ranges.sort_unstable_by_key(|range| range.0);
+        for pair in ranges.windows(2) {
+            if pair[0].1 > pair[1].0 {
+                return Err(FontError::OverlappingTables { first: pair[0].2, second: pair[1].2 });
+            }
+        }
+
         Ok(Self { bytes, flavor, tables })
     }
 
@@ -145,12 +155,40 @@ impl FontData {
             validate_cmap_subtable(cmap, subtable_offset)?;
         }
 
-        if self.flavor == SfntFlavor::CffOpenType
-            && self.table(*b"CFF ").is_none() && self.table(*b"CFF2").is_none() {
-            return Err(FontError::MissingRequiredTable(*b"CFF "));
-        }
+        let loca_format = if self.flavor == SfntFlavor::TrueType {
+            let loca_format = read_i16(head, 50)?;
+            if loca_format != 0 && loca_format != 1 {
+                return Err(FontError::InvalidCoreTable(*b"head"));
+            }
+            let loca = self.table(*b"loca").ok_or(FontError::MissingRequiredTable(*b"loca"))?;
+            let glyf = self.table(*b"glyf").ok_or(FontError::MissingRequiredTable(*b"glyf"))?;
+            let entry_size = if loca_format == 0 { 2usize } else { 4usize };
+            let required = usize::from(glyph_count).checked_add(1)
+                .and_then(|count| count.checked_mul(entry_size)).ok_or(FontError::OffsetOverflow)?;
+            if loca.len() < required {
+                return Err(FontError::InvalidCoreTable(*b"loca"));
+            }
+            let mut previous = 0usize;
+            for index in 0..=usize::from(glyph_count) {
+                let raw = if loca_format == 0 {
+                    usize::from(read_u16(loca, index * 2)?).checked_mul(2).ok_or(FontError::OffsetOverflow)?
+                } else {
+                    usize::try_from(read_u32(loca, index * 4)?).map_err(|_| FontError::OffsetOverflow)?
+                };
+                if raw < previous || raw > glyf.len() {
+                    return Err(FontError::InvalidCoreTable(*b"loca"));
+                }
+                previous = raw;
+            }
+            Some(loca_format)
+        } else {
+            if self.table(*b"CFF ").is_none() && self.table(*b"CFF2").is_none() {
+                return Err(FontError::MissingRequiredTable(*b"CFF "));
+            }
+            None
+        };
 
-        Ok(FontMetadata { units_per_em, glyph_count, horizontal_metric_count, cmap_encoding_count })
+        Ok(FontMetadata { units_per_em, glyph_count, horizontal_metric_count, cmap_encoding_count, loca_format })
     }
 
     pub fn byte_len(&self) -> usize { self.bytes.len() }
@@ -190,6 +228,16 @@ fn validate_cmap_subtable(cmap: &[u8], offset: usize) -> Result<(), FontError> {
                 .ok_or(FontError::OffsetOverflow)?;
             if expected > length { return Err(FontError::InvalidCoreTable(*b"cmap")); }
         }
+        4 => {
+            let segment_count_x2 = usize::from(read_u16(cmap, offset + 6)?);
+            if segment_count_x2 == 0 || segment_count_x2 % 2 != 0 {
+                return Err(FontError::InvalidCoreTable(*b"cmap"));
+            }
+            let segments = segment_count_x2 / 2;
+            let expected = 16usize.checked_add(segments.checked_mul(8).ok_or(FontError::OffsetOverflow)?)
+                .ok_or(FontError::OffsetOverflow)?;
+            if expected > length { return Err(FontError::InvalidCoreTable(*b"cmap")); }
+        }
         6 => {
             let entries = usize::from(read_u16(cmap, offset + 8)?);
             let expected = 10usize.checked_add(entries.checked_mul(2).ok_or(FontError::OffsetOverflow)?)
@@ -199,6 +247,10 @@ fn validate_cmap_subtable(cmap: &[u8], offset: usize) -> Result<(), FontError> {
         _ => {}
     }
     Ok(())
+}
+
+fn read_i16(bytes: &[u8], offset: usize) -> Result<i16, FontError> {
+    Ok(read_u16(bytes, offset)? as i16)
 }
 
 fn read_u16(bytes: &[u8], offset: usize) -> Result<u16, FontError> {
@@ -225,6 +277,7 @@ pub enum FontError {
     OffsetOverflow,
     DuplicateTableTag([u8; 4]),
     TableOutOfBounds { tag: [u8; 4] },
+    OverlappingTables { first: [u8; 4], second: [u8; 4] },
     MissingRequiredTable([u8; 4]),
     InvalidCoreTable([u8; 4]),
     UnsupportedCmapFormat(u16),
@@ -243,6 +296,7 @@ impl fmt::Display for FontError {
             Self::OffsetOverflow => write!(f, "font table offset arithmetic overflowed"),
             Self::DuplicateTableTag(tag) => write!(f, "duplicate font table tag: {:?}", tag),
             Self::TableOutOfBounds { tag } => write!(f, "font table is outside the input: {:?}", tag),
+            Self::OverlappingTables { first, second } => write!(f, "font tables {:?} and {:?} overlap", first, second),
             Self::MissingRequiredTable(tag) => write!(f, "required font table is missing: {:?}", tag),
             Self::InvalidCoreTable(tag) => write!(f, "font core table is malformed: {:?}", tag),
             Self::UnsupportedCmapFormat(format) => write!(f, "cmap format {format} is not supported by the validator"),
@@ -268,12 +322,14 @@ mod tests {
     }
 
     fn font_with_core_tables() -> Vec<u8> {
-        let tables: [(&[u8; 4], Vec<u8>); 5] = [
-            (b"head", { let mut v = vec![0u8; 54]; v[12..16].copy_from_slice(&0x5F0F3CF5u32.to_be_bytes()); v[18..20].copy_from_slice(&1000u16.to_be_bytes()); v }),
+        let tables: [(&[u8; 4], Vec<u8>); 7] = [
+            (b"head", { let mut v = vec![0u8; 54]; v[12..16].copy_from_slice(&0x5F0F3CF5u32.to_be_bytes()); v[18..20].copy_from_slice(&1000u16.to_be_bytes()); v[50..52].copy_from_slice(&0i16.to_be_bytes()); v }),
             (b"maxp", { let mut v = vec![0u8; 6]; v[4..6].copy_from_slice(&2u16.to_be_bytes()); v }),
             (b"hhea", { let mut v = vec![0u8; 36]; v[34..36].copy_from_slice(&1u16.to_be_bytes()); v }),
             (b"hmtx", vec![0u8; 6]),
             (b"cmap", { let mut v = vec![0u8; 28]; v[2..4].copy_from_slice(&1u16.to_be_bytes()); v[4..6].copy_from_slice(&3u16.to_be_bytes()); v[6..8].copy_from_slice(&1u16.to_be_bytes()); v[8..12].copy_from_slice(&12u32.to_be_bytes()); v[12..14].copy_from_slice(&4u16.to_be_bytes()); v[14..16].copy_from_slice(&16u16.to_be_bytes()); v }),
+            (b"loca", vec![0u8; 6]),
+            (b"glyf", vec![0u8; 1]),
         ];
         let directory_end = 12 + tables.len() * 16;
         let total: usize = tables.iter().map(|(_, data)| data.len()).sum();
@@ -300,29 +356,53 @@ mod tests {
         assert_eq!(metadata.glyph_count, 2);
         assert_eq!(metadata.horizontal_metric_count, 1);
         assert_eq!(metadata.cmap_encoding_count, 1);
+        assert_eq!(metadata.loca_format, Some(0));
     }
 
     #[test]
     fn rejects_truncated_and_unknown_cmap_subtables() {
         let mut bytes = font_with_core_tables();
         // cmap is the fifth table; its subtable claims to exceed the table.
-        let cmap_offset = 12 + 5 * 16 + 54 + 6 + 36 + 6;
+        let cmap_offset = 12 + 7 * 16 + 54 + 6 + 36 + 6;
         bytes[cmap_offset + 14..cmap_offset + 16].copy_from_slice(&u16::MAX.to_be_bytes());
         let font = FontData::from_bytes(bytes).unwrap();
         assert_eq!(font.validate_core_tables().unwrap_err(), FontError::InvalidCoreTable(*b"cmap"));
 
         let mut bytes = font_with_core_tables();
-        let cmap_offset = 12 + 5 * 16 + 54 + 6 + 36 + 6;
+        let cmap_offset = 12 + 7 * 16 + 54 + 6 + 36 + 6;
         bytes[cmap_offset + 12..cmap_offset + 14].copy_from_slice(&99u16.to_be_bytes());
         let font = FontData::from_bytes(bytes).unwrap();
         assert_eq!(font.validate_core_tables().unwrap_err(), FontError::UnsupportedCmapFormat(99));
     }
 
     #[test]
+    fn rejects_overlapping_table_ranges() {
+        let mut bytes = minimal_font();
+        // Add a second table record that points into the first table's data.
+        bytes.resize(12 + 32 + 4, 0);
+        bytes[4..6].copy_from_slice(&2u16.to_be_bytes());
+        bytes[28..32].copy_from_slice(b"test");
+        bytes[32..36].copy_from_slice(&0u32.to_be_bytes());
+        bytes[36..40].copy_from_slice(&28u32.to_be_bytes());
+        bytes[40..44].copy_from_slice(&4u32.to_be_bytes());
+        assert!(matches!(FontData::from_bytes(bytes), Err(FontError::OverlappingTables { .. })));
+    }
+
+    #[test]
+    fn rejects_invalid_loca_offsets() {
+        let mut bytes = font_with_core_tables();
+        // Locate the loca table payload and make its final offset exceed glyf.
+        let loca_offset = 12 + 7 * 16 + 54 + 6 + 36 + 6 + 28;
+        bytes[loca_offset + 4..loca_offset + 6].copy_from_slice(&10u16.to_be_bytes());
+        let font = FontData::from_bytes(bytes).unwrap();
+        assert_eq!(font.validate_core_tables().unwrap_err(), FontError::InvalidCoreTable(*b"loca"));
+    }
+
+    #[test]
     fn rejects_invalid_units_per_em_and_short_hmtx() {
         let mut bytes = font_with_core_tables();
         // head begins immediately after the 5-record directory.
-        let head_offset = 12 + 5 * 16;
+        let head_offset = 12 + 7 * 16;
         bytes[head_offset + 18..head_offset + 20].copy_from_slice(&1u16.to_be_bytes());
         let font = FontData::from_bytes(bytes).unwrap();
         assert_eq!(font.validate_core_tables().unwrap_err(), FontError::InvalidCoreTable(*b"head"));
