@@ -801,6 +801,20 @@ pub mod paint {
         }
     }
 
+    /// One already-shaped glyph coverage bitmap supplied by a font backend.
+    #[derive(Debug, Clone, Copy)]
+    pub struct GlyphBitmap<'a> {
+        pub width: u16, pub height: u16, pub bearing_x: i16, pub bearing_y: i16,
+        pub advance_x: f32, pub alpha: &'a [u8],
+    }
+    pub trait GlyphProvider {
+        fn glyph(&self, character: char) -> Option<GlyphBitmap<'_>>;
+    }
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct TextRasterStats { pub rendered_glyphs: usize, pub missing_glyphs: usize }
+    const MAX_GLYPH_DIMENSION: u16 = 256;
+    const MAX_TEXT_GLYPHS: usize = 1_000_000;
+
     /// Bounded CPU raster output for shape commands. Text runs are counted but
     /// deliberately not painted until Luo has a real font shaping/raster backend.
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -817,24 +831,32 @@ pub mod paint {
         InvalidDimensions,
         SurfaceTooLarge { max_pixels: usize },
         InvalidCommandGeometry,
+        InvalidGlyph,
+        TooManyGlyphs { max: usize },
     }
 
     const MAX_RASTER_PIXELS: usize = 16_777_216;
 
     /// Rasterizes solid fills and rectangular borders with clipping and source-over alpha.
     /// Text commands are reported in skipped_text_runs; they are never silently approximated.
-    pub fn rasterize_shapes(
-        commands: &[PaintCommand],
-        width: u32,
-        height: u32,
-        clear: Color,
-    ) -> Result<RasterFrame, RasterError> {
-        let pixel_count = (width as usize)
-            .checked_mul(height as usize)
+    pub fn rasterize_shapes(commands: &[PaintCommand], width: u32, height: u32, clear: Color)
+        -> Result<RasterFrame, RasterError> {
+        rasterize_internal(commands, width, height, clear, None).map(|(frame, _)| frame)
+    }
+
+    /// Rasterizes shapes and glyph masks in original display-list order.
+    pub fn rasterize_with_glyphs(commands: &[PaintCommand], width: u32, height: u32,
+        clear: Color, font: &dyn GlyphProvider)
+        -> Result<(RasterFrame, TextRasterStats), RasterError> {
+        rasterize_internal(commands, width, height, clear, Some(font))
+    }
+
+    fn rasterize_internal(commands: &[PaintCommand], width: u32, height: u32, clear: Color,
+        font: Option<&dyn GlyphProvider>)
+        -> Result<(RasterFrame, TextRasterStats), RasterError> {
+        let pixel_count = (width as usize).checked_mul(height as usize)
             .ok_or(RasterError::InvalidDimensions)?;
-        if width == 0 || height == 0 {
-            return Err(RasterError::InvalidDimensions);
-        }
+        if width == 0 || height == 0 { return Err(RasterError::InvalidDimensions); }
         if pixel_count > MAX_RASTER_PIXELS {
             return Err(RasterError::SurfaceTooLarge { max_pixels: MAX_RASTER_PIXELS });
         }
@@ -843,8 +865,9 @@ pub mod paint {
         for pixel in rgba.as_chunks_mut::<4>().0 {
             pixel.copy_from_slice(&[clear.red, clear.green, clear.blue, clear.alpha]);
         }
-
         let mut skipped_text_runs = 0usize;
+        let mut stats = TextRasterStats { rendered_glyphs: 0, missing_glyphs: 0 };
+        let mut glyph_count = 0usize;
         for command in commands {
             match command {
                 PaintCommand::FillRect { rect, color } => {
@@ -853,10 +876,8 @@ pub mod paint {
                 }
                 PaintCommand::StrokeRect { rect, color, edges } => {
                     validate_raster_rect(*rect)?;
-                    for thickness in [edges.top, edges.right, edges.bottom, edges.left] {
-                        if !thickness.is_finite() || thickness < 0.0 {
-                            return Err(RasterError::InvalidCommandGeometry);
-                        }
+                    for edge in [edges.top, edges.right, edges.bottom, edges.left] {
+                        if !edge.is_finite() || edge < 0.0 { return Err(RasterError::InvalidCommandGeometry); }
                     }
                     fill_rect(&mut rgba, width, height,
                         Rect { x: rect.x, y: rect.y, width: rect.width, height: edges.top.min(rect.height) }, *color);
@@ -869,12 +890,51 @@ pub mod paint {
                     fill_rect(&mut rgba, width, height,
                         Rect { x: rect.x, y: rect.y, width: edges.left.min(rect.width), height: rect.height }, *color);
                 }
-                PaintCommand::DrawText { .. } => {
-                    skipped_text_runs = skipped_text_runs.saturating_add(1);
+                PaintCommand::DrawText { text, x, y, width: tw, height: th, color } => {
+                    if !x.is_finite() || !y.is_finite() || !tw.is_finite() || !th.is_finite()
+                        || *tw < 0.0 || *th < 0.0 { return Err(RasterError::InvalidCommandGeometry); }
+                    let Some(font) = font else { skipped_text_runs += 1; continue; };
+                    let mut pen_x = *x as f32;
+                    for ch in text.chars() {
+                        glyph_count = glyph_count.saturating_add(1);
+                        if glyph_count > MAX_TEXT_GLYPHS {
+                            return Err(RasterError::TooManyGlyphs { max: MAX_TEXT_GLYPHS });
+                        }
+                        let Some(glyph) = font.glyph(ch) else { stats.missing_glyphs += 1; continue; };
+                        let expected = (glyph.width as usize).checked_mul(glyph.height as usize)
+                            .ok_or(RasterError::InvalidGlyph)?;
+                        if glyph.width > MAX_GLYPH_DIMENSION || glyph.height > MAX_GLYPH_DIMENSION
+                            || expected != glyph.alpha.len() || !glyph.advance_x.is_finite()
+                            || glyph.advance_x < 0.0 { return Err(RasterError::InvalidGlyph); }
+                        draw_glyph(&mut rgba, width, height,
+                            pen_x + glyph.bearing_x as f32, *y as f32 + glyph.bearing_y as f32,
+                            glyph, *color);
+                        pen_x += glyph.advance_x;
+                        stats.rendered_glyphs += 1;
+                    }
                 }
             }
         }
-        Ok(RasterFrame { width, height, rgba, skipped_text_runs })
+        Ok((RasterFrame { width, height, rgba, skipped_text_runs }, stats))
+    }
+
+    fn draw_glyph(buffer: &mut [u8], sw: u32, sh: u32, ox: f32, oy: f32,
+        glyph: GlyphBitmap<'_>, color: Color) {
+        if color.alpha == 0 { return; }
+        for gy in 0..glyph.height as usize {
+            for gx in 0..glyph.width as usize {
+                let coverage = glyph.alpha[gy * glyph.width as usize + gx] as u32;
+                let px = ox + gx as f32;
+                let py = oy + gy as f32;
+                if coverage == 0 || !px.is_finite() || !py.is_finite()
+                    || px < 0.0 || py < 0.0 || px >= sw as f32 || py >= sh as f32 { continue; }
+                let offset = ((py as usize * sw as usize) + px as usize) * 4;
+                let alpha = (color.alpha as u32 * coverage + 127) / 255;
+                blend_pixel(&mut buffer[offset..offset + 4], Color {
+                    red: color.red, green: color.green, blue: color.blue, alpha: alpha as u8,
+                });
+            }
+        }
     }
 
     fn validate_raster_rect(rect: Rect) -> Result<(), RasterError> {
@@ -985,6 +1045,45 @@ pub mod paint {
         }
 
         #[test]
+        struct TestFont;
+        impl GlyphProvider for TestFont {
+            fn glyph(&self, ch: char) -> Option<GlyphBitmap<'_>> {
+                static A: [u8; 4] = [255, 0, 0, 255];
+                if ch != 'A' { return None; }
+                Some(GlyphBitmap { width: 2, height: 2, bearing_x: 0, bearing_y: 0,
+                    advance_x: 3.0, alpha: &A })
+            }
+        }
+
+        #[test]
+        fn rasterizes_glyph_masks_in_display_list_order() {
+            let commands = vec![
+                PaintCommand::FillRect { rect: Rect { x: 0.0, y: 0.0, width: 2.0, height: 2.0 },
+                    color: Color { red: 0, green: 0, blue: 255, alpha: 255 } },
+                PaintCommand::DrawText { text: "A?".into(), x: 0.0, y: 0.0, width: 6.0, height: 3.0,
+                    color: Color { red: 255, green: 0, blue: 0, alpha: 255 } },
+            ];
+            let (frame, stats) = rasterize_with_glyphs(&commands, 4, 2, Color::TRANSPARENT, &TestFont).unwrap();
+            assert_eq!(stats, TextRasterStats { rendered_glyphs: 1, missing_glyphs: 1 });
+            assert_eq!(&frame.rgba[0..4], &[255, 0, 0, 255]);
+            assert_eq!(&frame.rgba[4..8], &[0, 0, 255, 255]);
+        }
+
+        #[test]
+        fn rejects_malformed_glyph_masks() {
+            struct BrokenFont;
+            impl GlyphProvider for BrokenFont {
+                fn glyph(&self, _: char) -> Option<GlyphBitmap<'_>> {
+                    Some(GlyphBitmap { width: 2, height: 2, bearing_x: 0, bearing_y: 0,
+                        advance_x: f32::NAN, alpha: &[255] })
+                }
+            }
+            let commands = vec![PaintCommand::DrawText { text: "x".into(), x: 0.0, y: 0.0,
+                width: 2.0, height: 2.0, color: Color::BLACK }];
+            assert_eq!(rasterize_with_glyphs(&commands, 2, 2, Color::TRANSPARENT, &BrokenFont),
+                Err(RasterError::InvalidGlyph));
+        }
+
         fn rejects_zero_and_oversized_raster_surfaces() {
             assert_eq!(
                 rasterize_shapes(&[], 0, 10, Color::BLACK),
