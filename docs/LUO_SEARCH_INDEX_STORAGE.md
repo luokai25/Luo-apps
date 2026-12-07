@@ -23,12 +23,24 @@ Saving writes to a uniquely named temporary file in the destination directory, s
 that file, then renames it over the destination. A failed write leaves the old destination
 untouched and attempts to remove the temporary file.
 
-`PersistentSearchIndex` owns a mutex-protected in-memory snapshot. Its `upsert`, `remove`,
-and `apply_batch` operations clone the current index, apply and validate changes on the
-candidate, persist the candidate, and only then publish it to readers. A failed validation
-or disk write therefore leaves the current in-memory snapshot unchanged. `apply_batch`
-supports multiple replacements and removals in one snapshot commit, avoiding a full disk
-rewrite for every page in a crawl batch.
+`PersistentSearchIndex` owns a mutex-protected in-memory index plus a write-ahead log
+(`<snapshot>.wal`). Mutations are validated against a candidate index, encoded as one
+transaction, appended to the WAL, and synced before the candidate is published to readers.
+Normal upserts and removals therefore append only the changed records instead of rewriting
+the complete index. `apply_batch` writes multiple replacements and removals as one WAL
+transaction.
+
+Each WAL record contains an 8-byte magic (`LUOWAL01`), a bounded payload length, an
+FNV-1a checksum, and a transaction payload. On open, the snapshot is loaded first and
+complete WAL transactions are replayed in order. An incomplete final header or payload is
+treated as a torn append and truncated to the last valid record; a complete record with an
+invalid magic, malformed payload, or checksum mismatch fails closed.
+
+`PersistentSearchIndex::compact` writes the current state to a new snapshot and then
+truncates and syncs the WAL. If the process stops after the snapshot rename but before WAL
+truncation, replaying the older ordered transactions is safe: upserts replace by stable ID
+and removals are idempotent. Compaction is currently explicit; an operational policy for
+triggering it based on WAL size and write volume remains future work.
 
 ## Security and operational boundaries
 
@@ -45,7 +57,8 @@ rewrite for every page in a crawl batch.
 
 ## Next integration work
 
-1. Add crash-recovery tests around interrupted writes and stale temporary files.
+1. Add an operational compaction policy and crash/fault-injection tests around snapshot
+   replacement, WAL truncation, and filesystem sync failures.
 2. Add a Luo-owned ingestion service that validates crawler output and calls `apply_batch`.
 3. Add authenticated/authorized administration for index updates and deletion.
 4. Connect the mobile UI only after a Luo-controlled HTTPS API is deployed and audited.
