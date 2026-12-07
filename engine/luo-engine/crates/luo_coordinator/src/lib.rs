@@ -726,25 +726,36 @@ impl<'a> CrawlCoordinator<'a> {
     ) -> Result<Option<CrawlDecision>, CoordinatorError> {
         let Some(lease) = self.queue.claim_next(now_ms)? else { return Ok(None) };
         let url = lease.url.clone();
-        let origin = validate_crawl_url(&url).map_err(|_| CoordinatorError::InvalidUrl)?;
+        let origin = match validate_crawl_url(&url) {
+            Ok(origin) => origin,
+            Err(_) => {
+                self.queue.acknowledge(&url)?;
+                return Err(CoordinatorError::InvalidUrl);
+            }
+        };
         let cache_key = format!("https://{}:{}", origin.host(), origin.port());
         let robots = if let Some(policy) = self.robots_cache.get(&cache_key, now_ms).cloned() {
             policy
         } else {
-            let reservation = match self.scheduler.reserve(origin.host(), now_ms)? {
-                ReservationDecision::Started(reservation) => reservation,
-                ReservationDecision::Deferred(StartDecision::WaitUntil(retry_at_ms)) => {
+            let reservation = match self.scheduler.reserve(origin.host(), now_ms) {
+                Ok(ReservationDecision::Started(reservation)) => reservation,
+                Ok(ReservationDecision::Deferred(StartDecision::WaitUntil(retry_at_ms))) => {
                     self.queue.defer(&url, retry_at_ms)?;
                     return Ok(Some(CrawlDecision::Deferred { retry_at_ms }));
                 }
-                ReservationDecision::Deferred(StartDecision::AtGlobalCapacity)
-                | ReservationDecision::Deferred(StartDecision::AtHostCapacity) => {
+                Ok(ReservationDecision::Deferred(StartDecision::AtGlobalCapacity))
+                | Ok(ReservationDecision::Deferred(StartDecision::AtHostCapacity)) => {
                     let retry_at_ms = now_ms.saturating_add(250);
                     self.queue.defer(&url, retry_at_ms)?;
                     return Ok(Some(CrawlDecision::Deferred { retry_at_ms }));
                 }
-                ReservationDecision::Deferred(StartDecision::Started) => {
+                Ok(ReservationDecision::Deferred(StartDecision::Started)) => {
+                    self.queue.retry(&url, now_ms.saturating_add(retry_delay_ms(lease.attempts)))?;
                     return Err(CoordinatorError::Scheduler(SchedulerError::InvalidConfiguration));
+                }
+                Err(error) => {
+                    self.queue.retry(&url, now_ms.saturating_add(retry_delay_ms(lease.attempts)))?;
+                    return Err(CoordinatorError::Scheduler(error));
                 }
             };
             let retrieved = retrieve_robots_policy(&url, &self.fetch_config, crawler_product_token).await;
@@ -765,10 +776,13 @@ impl<'a> CrawlCoordinator<'a> {
                 self.queue.defer(&url, retry_at_ms)?;
                 return Ok(Some(CrawlDecision::Deferred { retry_at_ms }));
             }
-            self.scheduler.set_host_delay(
+            if let Err(error) = self.scheduler.set_host_delay(
                 origin.host(),
                 policy.crawl_delay_ms().unwrap_or(DEFAULT_POLITE_DELAY_MS),
-            )?;
+            ) {
+                self.queue.retry(&url, now_ms.saturating_add(retry_delay_ms(lease.attempts)))?;
+                return Err(CoordinatorError::Scheduler(error));
+            }
             if !self.robots_cache.insert(policy.clone(), now_ms, ROBOTS_CACHE_TTL_MS) {
                 self.queue.retry(&url, now_ms.saturating_add(retry_delay_ms(lease.attempts)))?;
                 return Err(CoordinatorError::RobotsCacheCapacityReached);
