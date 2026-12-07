@@ -8,7 +8,7 @@
 
 use std::env;
 use std::fs::OpenOptions;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -43,14 +43,22 @@ fn pin_seed_origin(data_dir: &std::path::Path, seed: &str) -> Result<(), String>
             Ok(())
         }
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-            let stored = std::fs::read_to_string(&lock_path)
+            let metadata = std::fs::symlink_metadata(&lock_path)
+                .map_err(|error| format!("cannot inspect seed origin lock: {error}"))?;
+            if !metadata.file_type().is_file() || metadata.len() > 512 {
+                return Err("seed origin lock is not a valid regular file".to_owned());
+            }
+            let mut stored = Vec::new();
+            std::fs::File::open(&lock_path)
+                .and_then(|file| file.take(513).read_to_end(&mut stored))
                 .map_err(|error| format!("cannot read seed origin lock: {error}"))?;
-            if stored == origin {
+            if stored.len() > 512 {
+                return Err("seed origin lock exceeds its size limit".to_owned());
+            }
+            if stored == origin.as_bytes() {
                 Ok(())
             } else {
-                Err(format!(
-                    "data directory is pinned to {stored}; refusing seed origin {origin}"
-                ))
+                Err("data directory is pinned to a different origin; refusing to retarget it".to_owned())
             }
         }
         Err(error) => Err(format!("cannot create seed origin lock: {error}")),
