@@ -481,6 +481,7 @@ pub struct ComplexSelector {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct CompoundSelector {
     pub type_name: Option<String>,
+    pub universal: bool,
     pub simples: Vec<SimpleSelector>,
 }
 
@@ -620,7 +621,10 @@ fn parse_compound_selector(tokens: &[Token], cursor: &mut usize) -> Result<Compo
             compound.type_name = Some(name.to_ascii_lowercase());
             *cursor += 1;
         }
-        TokenKind::Delim('*') => *cursor += 1,
+        TokenKind::Delim('*') => {
+            compound.universal = true;
+            *cursor += 1;
+        },
         _ => {}
     }
 
@@ -678,7 +682,7 @@ fn parse_compound_selector(tokens: &[Token], cursor: &mut usize) -> Result<Compo
         }
     }
 
-    if compound.type_name.is_none() && compound.simples.is_empty() {
+    if compound.type_name.is_none() && !compound.universal && compound.simples.is_empty() {
         return Err(selector_error_at(tokens, *cursor));
     }
     Ok(compound)
@@ -696,14 +700,39 @@ fn selector_error_at(tokens: &[Token], index: usize) -> SelectorError {
 
 /// Matches an element. Ancestors are ordered outermost-to-parent; previous
 /// siblings are ordered first-to-immediately-previous.
+/// Context for matching one element. Ancestors are ordered outermost-to-parent.
+/// Each ancestor's previous-sibling slice is aligned by index in ancestor_previous_siblings.
+pub struct SelectorMatchContext<'a> {
+    pub ancestors: &'a [&'a luo_dom::Node],
+    pub previous_siblings: &'a [&'a luo_dom::Node],
+    pub ancestor_previous_siblings: &'a [&'a [&'a luo_dom::Node]],
+}
+
+/// Convenience matcher. For sibling combinators on ancestors, use the
+/// contextual API and supply the ancestor sibling paths.
 pub fn matches_selector(
     selector: &ComplexSelector,
     element: &luo_dom::Node,
     ancestors: &[&luo_dom::Node],
     previous_siblings: &[&luo_dom::Node],
 ) -> bool {
+    matches_selector_with_context(selector, element, &SelectorMatchContext {
+        ancestors,
+        previous_siblings,
+        ancestor_previous_siblings: &[],
+    })
+}
+
+pub fn matches_selector_with_context(
+    selector: &ComplexSelector,
+    element: &luo_dom::Node,
+    context: &SelectorMatchContext<'_>,
+) -> bool {
     if selector.compounds.is_empty() { return false; }
-    matches_selector_at(selector, selector.compounds.len() - 1, element, ancestors, previous_siblings)
+    matches_selector_at(
+        selector, selector.compounds.len() - 1, element,
+        context.ancestors, context.ancestor_previous_siblings, context.previous_siblings,
+    )
 }
 
 fn matches_selector_at(
@@ -711,23 +740,40 @@ fn matches_selector_at(
     index: usize,
     element: &luo_dom::Node,
     ancestors: &[&luo_dom::Node],
+    ancestor_previous_siblings: &[&[&luo_dom::Node]],
     previous_siblings: &[&luo_dom::Node],
 ) -> bool {
     if !matches_compound_selector(&selector.compounds[index], element) { return false; }
     if index == 0 { return true; }
 
     match selector.combinators[index - 1] {
-        Combinator::Child => ancestors.last().is_some_and(|parent| {
-            matches_selector_at(selector, index - 1, parent, &ancestors[..ancestors.len().saturating_sub(1)], &[])
-        }),
+        Combinator::Child => {
+            let Some(parent_index) = ancestors.len().checked_sub(1) else { return false; };
+            matches_selector_at(
+                selector, index - 1, ancestors[parent_index], &ancestors[..parent_index],
+                &ancestor_previous_siblings[..ancestor_previous_siblings.len().min(parent_index)],
+                ancestor_previous_siblings.get(parent_index).copied().unwrap_or(&[]),
+            )
+        }
         Combinator::Descendant => ancestors.iter().enumerate().rev().any(|(i, ancestor)| {
-            matches_selector_at(selector, index - 1, ancestor, &ancestors[..i], &[])
+            matches_selector_at(
+                selector, index - 1, ancestor, &ancestors[..i],
+                &ancestor_previous_siblings[..ancestor_previous_siblings.len().min(i)],
+                ancestor_previous_siblings.get(i).copied().unwrap_or(&[]),
+            )
         }),
-        Combinator::AdjacentSibling => previous_siblings.last().is_some_and(|sibling| {
-            matches_compound_selector(&selector.compounds[index - 1], sibling)
-        }),
-        Combinator::GeneralSibling => previous_siblings.iter().rev().any(|sibling| {
-            matches_compound_selector(&selector.compounds[index - 1], sibling)
+        Combinator::AdjacentSibling => {
+            let Some(previous_index) = previous_siblings.len().checked_sub(1) else { return false; };
+            matches_selector_at(
+                selector, index - 1, previous_siblings[previous_index], ancestors,
+                ancestor_previous_siblings, &previous_siblings[..previous_index],
+            )
+        }
+        Combinator::GeneralSibling => previous_siblings.iter().enumerate().rev().any(|(i, sibling)| {
+            matches_selector_at(
+                selector, index - 1, sibling, ancestors,
+                ancestor_previous_siblings, &previous_siblings[..i],
+            )
         }),
     }
 }
@@ -776,6 +822,33 @@ mod tests {
         assert_eq!(parsed.selectors[0].compounds[0].type_name.as_deref(), Some("main"));
         assert_eq!(parsed.selectors[0].compounds[0].simples.len(), 2);
         assert_eq!(parsed.selectors[1].compounds[0].simples.len(), 2);
+    }
+
+    #[test]
+    fn supports_universal_selectors() {
+        let node = element("article", &[("class", "card")]);
+        let universal = parse_selector_list("*").unwrap();
+        let universal_class = parse_selector_list("*.card").unwrap();
+        assert!(matches_selector(&universal.selectors[0], &node, &[], &[]));
+        assert!(matches_selector(&universal_class.selectors[0], &node, &[], &[]));
+    }
+
+    #[test]
+    fn matches_sibling_combinator_chains_with_ancestor_context() {
+        let earlier = element("header", &[]);
+        let heading = element("h2", &[]);
+        let paragraph = element("p", &[]);
+        let wrapper = element("main", &[]);
+        let ancestors = [&wrapper];
+        let ancestor_siblings: [&[&luo_dom::Node]; 1] = [&[]];
+        let siblings = [&earlier, &heading];
+        let selector = parse_selector_list("header + h2 + p").unwrap();
+        let context = SelectorMatchContext {
+            ancestors: &ancestors,
+            previous_siblings: &siblings,
+            ancestor_previous_siblings: &ancestor_siblings,
+        };
+        assert!(matches_selector_with_context(&selector.selectors[0], &paragraph, &context));
     }
 
     #[test]
