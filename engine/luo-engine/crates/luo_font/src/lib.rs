@@ -377,13 +377,14 @@ mod tests {
 
     #[test]
     fn rejects_overlapping_table_ranges() {
-        let mut bytes = minimal_font();
-        // Add a second table record that points into the first table's data.
-        bytes.resize(12 + 32 + 4, 0);
+        let mut bytes = vec![0u8; 52];
+        bytes[0..4].copy_from_slice(&[0, 1, 0, 0]);
         bytes[4..6].copy_from_slice(&2u16.to_be_bytes());
-        bytes[28..32].copy_from_slice(b"test");
-        bytes[32..36].copy_from_slice(&0u32.to_be_bytes());
-        bytes[36..40].copy_from_slice(&28u32.to_be_bytes());
+        bytes[12..16].copy_from_slice(b"one ");
+        bytes[20..24].copy_from_slice(&44u32.to_be_bytes());
+        bytes[24..28].copy_from_slice(&4u32.to_be_bytes());
+        bytes[28..32].copy_from_slice(b"two ");
+        bytes[36..40].copy_from_slice(&46u32.to_be_bytes());
         bytes[40..44].copy_from_slice(&4u32.to_be_bytes());
         assert!(matches!(FontData::from_bytes(bytes), Err(FontError::OverlappingTables { .. })));
     }
