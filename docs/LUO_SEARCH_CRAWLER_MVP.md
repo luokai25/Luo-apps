@@ -55,6 +55,19 @@ external search provider.
 - Queue and search index are durable. Crawl budgets and robots cache are
   process-local in this MVP and reset on restart.
 
+## Automated verification
+
+The Rust CI suite now includes a local HTTPS crawl-path integration test. It
+generates a private test CA and server certificate in memory, then verifies
+robots retrieval and policy parsing, HTTPS HTML fetching, link extraction,
+durable indexing, closing/reopening the index, and retrieving the saved page
+through Luo Search. Separate coordinator tests cover durable frontier recovery,
+retry behavior, and same-origin link filtering.
+
+This validates the connected components without relying on a public website or
+weakening production DNS/TLS protections. It does not replace a live run of the
+`luo-crawl` executable against a site you own or are authorized to crawl.
+
 ## What is not claimed yet
 
 This CLI is an executable first crawler, not a production-scale crawl service.
