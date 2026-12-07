@@ -801,6 +801,129 @@ pub mod paint {
         }
     }
 
+    /// Bounded CPU raster output for shape commands. Text runs are counted but
+    /// deliberately not painted until Luo has a real font shaping/raster backend.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct RasterFrame {
+        pub width: u32,
+        pub height: u32,
+        /// Row-major, non-premultiplied RGBA8 pixels.
+        pub rgba: Vec<u8>,
+        pub skipped_text_runs: usize,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub enum RasterError {
+        InvalidDimensions,
+        SurfaceTooLarge { max_pixels: usize },
+        InvalidCommandGeometry,
+    }
+
+    const MAX_RASTER_PIXELS: usize = 16_777_216;
+
+    /// Rasterizes solid fills and rectangular borders with clipping and source-over alpha.
+    /// Text commands are reported in skipped_text_runs; they are never silently approximated.
+    pub fn rasterize_shapes(
+        commands: &[PaintCommand],
+        width: u32,
+        height: u32,
+        clear: Color,
+    ) -> Result<RasterFrame, RasterError> {
+        let pixel_count = (width as usize)
+            .checked_mul(height as usize)
+            .ok_or(RasterError::InvalidDimensions)?;
+        if width == 0 || height == 0 {
+            return Err(RasterError::InvalidDimensions);
+        }
+        if pixel_count > MAX_RASTER_PIXELS {
+            return Err(RasterError::SurfaceTooLarge { max_pixels: MAX_RASTER_PIXELS });
+        }
+        let byte_count = pixel_count.checked_mul(4).ok_or(RasterError::InvalidDimensions)?;
+        let mut rgba = vec![0; byte_count];
+        for pixel in rgba.chunks_exact_mut(4) {
+            pixel.copy_from_slice(&[clear.red, clear.green, clear.blue, clear.alpha]);
+        }
+
+        let mut skipped_text_runs = 0usize;
+        for command in commands {
+            match command {
+                PaintCommand::FillRect { rect, color } => {
+                    validate_raster_rect(*rect)?;
+                    fill_rect(&mut rgba, width, height, *rect, *color);
+                }
+                PaintCommand::StrokeRect { rect, color, edges } => {
+                    validate_raster_rect(*rect)?;
+                    for thickness in [edges.top, edges.right, edges.bottom, edges.left] {
+                        if !thickness.is_finite() || thickness < 0.0 {
+                            return Err(RasterError::InvalidCommandGeometry);
+                        }
+                    }
+                    fill_rect(&mut rgba, width, height,
+                        Rect { x: rect.x, y: rect.y, width: rect.width, height: edges.top.min(rect.height) }, *color);
+                    fill_rect(&mut rgba, width, height,
+                        Rect { x: rect.x + (rect.width - edges.right).max(0.0), y: rect.y,
+                            width: edges.right.min(rect.width), height: rect.height }, *color);
+                    fill_rect(&mut rgba, width, height,
+                        Rect { x: rect.x, y: rect.y + (rect.height - edges.bottom).max(0.0),
+                            width: rect.width, height: edges.bottom.min(rect.height) }, *color);
+                    fill_rect(&mut rgba, width, height,
+                        Rect { x: rect.x, y: rect.y, width: edges.left.min(rect.width), height: rect.height }, *color);
+                }
+                PaintCommand::DrawText { .. } => {
+                    skipped_text_runs = skipped_text_runs.saturating_add(1);
+                }
+            }
+        }
+        Ok(RasterFrame { width, height, rgba, skipped_text_runs })
+    }
+
+    fn validate_raster_rect(rect: Rect) -> Result<(), RasterError> {
+        if !rect.x.is_finite() || !rect.y.is_finite()
+            || !rect.width.is_finite() || !rect.height.is_finite()
+            || rect.width < 0.0 || rect.height < 0.0
+        {
+            return Err(RasterError::InvalidCommandGeometry);
+        }
+        Ok(())
+    }
+
+    fn fill_rect(buffer: &mut [u8], surface_width: u32, surface_height: u32, rect: Rect, color: Color) {
+        if color.alpha == 0 || rect.width == 0.0 || rect.height == 0.0 { return; }
+        let left = rect.x.floor().max(0.0).min(surface_width as f64) as u32;
+        let top = rect.y.floor().max(0.0).min(surface_height as f64) as u32;
+        let right = (rect.x + rect.width).ceil().max(0.0).min(surface_width as f64) as u32;
+        let bottom = (rect.y + rect.height).ceil().max(0.0).min(surface_height as f64) as u32;
+        if right <= left || bottom <= top { return; }
+        for y in top..bottom {
+            for x in left..right {
+                let offset = ((y as usize * surface_width as usize) + x as usize) * 4;
+                blend_pixel(&mut buffer[offset..offset + 4], color);
+            }
+        }
+    }
+
+    fn blend_pixel(destination: &mut [u8], source: Color) {
+        let source_alpha = source.alpha as u32;
+        if source_alpha == 255 {
+            destination.copy_from_slice(&[source.red, source.green, source.blue, 255]);
+            return;
+        }
+        if source_alpha == 0 { return; }
+        let destination_alpha = destination[3] as u32;
+        let inverse = 255 - source_alpha;
+        let out_alpha = source_alpha + (destination_alpha * inverse + 127) / 255;
+        if out_alpha == 0 {
+            destination.copy_from_slice(&[0, 0, 0, 0]);
+            return;
+        }
+        for (index, channel) in [source.red, source.green, source.blue].into_iter().enumerate() {
+            let premultiplied = channel as u32 * source_alpha
+                + (destination[index] as u32 * destination_alpha * inverse + 127) / 255;
+            destination[index] = ((premultiplied + out_alpha / 2) / out_alpha).min(255) as u8;
+        }
+        destination[3] = out_alpha.min(255) as u8;
+    }
+
     #[cfg(test)]
     mod tests {
         use super::*;
@@ -834,6 +957,55 @@ pub mod paint {
                 PaintCommand::DrawText { text, color: Color { red: 255, green: 255, blue: 255, alpha: 255 }, .. }
                     if text == "Hello world"
             )));
+        }
+
+        #[test]
+        fn rasterizes_clipped_rectangles_and_alpha_blends() {
+            let commands = vec![
+                PaintCommand::FillRect {
+                    rect: Rect { x: -1.0, y: 0.0, width: 3.0, height: 2.0 },
+                    color: Color { red: 255, green: 0, blue: 0, alpha: 255 },
+                },
+                PaintCommand::FillRect {
+                    rect: Rect { x: 0.0, y: 0.0, width: 1.0, height: 1.0 },
+                    color: Color { red: 0, green: 0, blue: 255, alpha: 128 },
+                },
+                PaintCommand::DrawText {
+                    text: "pending font backend".into(),
+                    x: 0.0, y: 0.0, width: 10.0, height: 10.0,
+                    color: Color::BLACK,
+                },
+            ];
+            let frame = rasterize_shapes(&commands, 2, 2, Color::TRANSPARENT).unwrap();
+            assert_eq!(frame.skipped_text_runs, 1);
+            assert_eq!(&frame.rgba[0..4], &[127, 0, 128, 255]);
+            assert_eq!(&frame.rgba[4..8], &[255, 0, 0, 255]);
+            assert_eq!(&frame.rgba[8..12], &[255, 0, 0, 255]);
+            assert_eq!(&frame.rgba[12..16], &[0, 0, 0, 0]);
+        }
+
+        #[test]
+        fn rejects_zero_and_oversized_raster_surfaces() {
+            assert_eq!(
+                rasterize_shapes(&[], 0, 10, Color::BLACK),
+                Err(RasterError::InvalidDimensions)
+            );
+            assert_eq!(
+                rasterize_shapes(&[], 5000, 5000, Color::BLACK),
+                Err(RasterError::SurfaceTooLarge { max_pixels: MAX_RASTER_PIXELS })
+            );
+        }
+
+        #[test]
+        fn rejects_non_finite_paint_geometry() {
+            let commands = vec![PaintCommand::FillRect {
+                rect: Rect { x: f64::NAN, y: 0.0, width: 1.0, height: 1.0 },
+                color: Color::BLACK,
+            }];
+            assert_eq!(
+                rasterize_shapes(&commands, 2, 2, Color::TRANSPARENT),
+                Err(RasterError::InvalidCommandGeometry)
+            );
         }
 
         #[test]
