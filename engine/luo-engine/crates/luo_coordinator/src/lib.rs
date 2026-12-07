@@ -661,6 +661,72 @@ mod tests {
     use super::*;
 
     #[test]
+    fn durable_queue_recovers_unacked_leases_and_persists_acknowledgements() {
+        let path = std::env::temp_dir().join(format!("luo-coordinator-{}-frontier.bin", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        {
+            let mut queue = CrawlQueue::open(&path).unwrap();
+            assert!(queue.try_enqueue("https://example.org/a".into(), 2).unwrap());
+            let lease = queue.claim_next(0).unwrap().unwrap();
+            assert_eq!(lease.depth, 2);
+            assert_eq!(lease.attempts, 0);
+        }
+        {
+            let mut recovered = CrawlQueue::open(&path).unwrap();
+            assert_eq!(recovered.len(), 1);
+            let lease = recovered.claim_next(0).unwrap().unwrap();
+            assert_eq!(lease.url, "https://example.org/a");
+            assert!(recovered.acknowledge(&lease.url).unwrap());
+        }
+        let mut reopened = CrawlQueue::open(&path).unwrap();
+        assert!(reopened.is_empty());
+        assert_eq!(reopened.known_len(), 1);
+        assert!(!reopened.try_enqueue("https://example.org/a".into(), 2).unwrap());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn durable_queue_retries_only_after_backoff_and_tracks_attempts() {
+        let path = std::env::temp_dir().join(format!("luo-coordinator-{}-retry.bin", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let mut queue = CrawlQueue::open(&path).unwrap();
+        queue.try_enqueue("https://retry.example.org/page".into(), 0).unwrap();
+        let lease = queue.claim_next(10).unwrap().unwrap();
+        assert!(queue.retry(&lease.url, 500).unwrap());
+        assert!(queue.claim_next(499).unwrap().is_none());
+        let next = queue.claim_next(500).unwrap().unwrap();
+        assert_eq!(next.attempts, 1);
+        assert!(queue.acknowledge(&next.url).unwrap());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn durable_queue_rejects_corrupt_snapshot() {
+        let path = std::env::temp_dir().join(format!("luo-coordinator-{}-corrupt.bin", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let mut queue = CrawlQueue::open(&path).unwrap();
+        queue.try_enqueue("https://integrity.example.org/".into(), 0).unwrap();
+        drop(queue);
+        let mut bytes = std::fs::read(&path).unwrap();
+        let last = bytes.len() - 1;
+        bytes[last] ^= 0x01;
+        std::fs::write(&path, bytes).unwrap();
+        assert_eq!(CrawlQueue::open(&path).err(), Some(QueueError::ChecksumMismatch));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn durable_queue_rejects_non_https_and_excessive_depth() {
+        let path = std::env::temp_dir().join(format!("luo-coordinator-{}-invalid.bin", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let mut queue = CrawlQueue::open(&path).unwrap();
+        assert_eq!(queue.try_enqueue("http://example.org/".into(), 0), Err(QueueError::InvalidUrl));
+        assert_eq!(queue.try_enqueue("https://example.org/".into(), MAX_QUEUE_DEPTH + 1), Err(QueueError::InvalidDepth));
+        assert!(queue.is_empty());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
     fn queue_deduplicates_and_enforces_capacity() {
         let mut queue = CrawlQueue::new();
         assert!(queue.enqueue("https://example.org/a".into()));
