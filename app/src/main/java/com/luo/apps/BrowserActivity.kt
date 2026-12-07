@@ -139,6 +139,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
     var libraryRevision by remember { mutableIntStateOf(0) }
     var notice by remember { mutableStateOf("Luo Browser is ready. Enter a website or search term.") }
     val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.first()
+    val activeBookmarked = remember(activeTab.address, libraryRevision) { activity.browserLibrary.isBookmarked(activeTab.address) }
     val focusManager = LocalFocusManager.current
 
     fun updateTab(tab: BrowserTab, raw: String) {
