@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const MAX_QUERY_CHARS: usize = 512;
 const MAX_QUERY_TERMS: usize = 64;
@@ -18,6 +19,7 @@ const SNAPSHOT_MAGIC: &[u8; 8] = b"LUOIDX01";
 const SNAPSHOT_VERSION: u32 = 1;
 const MAX_SNAPSHOT_BYTES: usize = 256 * 1024 * 1024;
 const MAX_SNAPSHOT_DOCUMENTS: usize = 100_000;
+static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SearchDocument {
@@ -205,6 +207,7 @@ impl SearchIndex {
             return Err(PersistenceError::SnapshotTooLarge);
         }
         let mut index = Self::new();
+        let mut seen_ids = HashSet::with_capacity(count);
         for _ in 0..count {
             let document = SearchDocument {
                 id: take_string(payload, &mut cursor, MAX_ID_CHARS)?,
@@ -213,6 +216,9 @@ impl SearchIndex {
                 snippet: take_string(payload, &mut cursor, MAX_SNIPPET_CHARS)?,
                 body: take_string(payload, &mut cursor, MAX_BODY_CHARS)?,
             };
+            if !seen_ids.insert(document.id.clone()) {
+                return Err(PersistenceError::InvalidFormat);
+            }
             index.upsert(document).map_err(PersistenceError::Index)?;
         }
         if cursor != payload.len() {
@@ -267,7 +273,7 @@ fn io_error(error: std::io::Error) -> PersistenceError {
 
 fn temporary_path(path: &Path) -> PathBuf {
     let mut name = path.as_os_str().to_os_string();
-    name.push(format!(".tmp-{}", std::process::id()));
+    let sequence = TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);\n    name.push(format!(".tmp-{}-{sequence}", std::process::id()));
     PathBuf::from(name)
 }
 
