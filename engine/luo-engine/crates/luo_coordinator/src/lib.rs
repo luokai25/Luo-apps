@@ -126,7 +126,7 @@ pub async fn retrieve_robots_policy(
     let mut robots_config = config.clone();
     robots_config.max_body_bytes = robots_config.max_body_bytes.min(512 * 1024);
     if robots_config.max_body_bytes == 0 {
-        return Ok(OriginRobotsPolicy::deny_all(&robots_url)?);
+        return OriginRobotsPolicy::deny_all(&robots_url);
     }
 
     loop {
@@ -135,12 +135,12 @@ pub async fn retrieve_robots_policy(
             || tracker.current().port() != origin.port()
             || !tracker.current().is_https()
         {
-            return Ok(OriginRobotsPolicy::deny_all(&robots_url)?);
+            return OriginRobotsPolicy::deny_all(&robots_url);
         }
         match fetch_robots_once(&current, &robots_config).await {
             Ok(FetchOutcome::Page { body, .. }) => {
                 let Ok(text) = str::from_utf8(&body) else {
-                    return Ok(OriginRobotsPolicy::deny_all(&robots_url)?);
+                    return OriginRobotsPolicy::deny_all(&robots_url);
                 };
                 return OriginRobotsPolicy::from_robots_text(
                     &robots_url,
@@ -150,16 +150,16 @@ pub async fn retrieve_robots_policy(
             }
             Ok(FetchOutcome::Redirect { location, .. }) => {
                 let Ok(next) = tracker.follow(&location) else {
-                    return Ok(OriginRobotsPolicy::deny_all(&robots_url)?);
+                    return OriginRobotsPolicy::deny_all(&robots_url);
                 };
                 if next.host() != origin.host()
                     || next.port() != origin.port()
                     || !next.is_https()
                 {
-                    return Ok(OriginRobotsPolicy::deny_all(&robots_url)?);
+                    return OriginRobotsPolicy::deny_all(&robots_url);
                 }
             }
-            Err(_) => return Ok(OriginRobotsPolicy::deny_all(&robots_url)?),
+            Err(_) => return OriginRobotsPolicy::deny_all(&robots_url),
         }
     }
 }
