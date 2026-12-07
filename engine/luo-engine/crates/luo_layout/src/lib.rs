@@ -599,6 +599,252 @@ fn make_line(text: String, glyph_width: f64, line_height: f64, index: usize) -> 
     TextLine { text, x: 0.0, y: index as f64 * line_height, width, height: line_height }
 }
 
+/// Minimal display-list and paint-command generation.
+///
+/// This is an intermediate vector display list, not a rasterizer or compositor.
+/// It intentionally supports a small, explicit subset of CSS paint properties.
+pub mod paint {
+    use super::{LayoutBox, LayoutNode, LayoutNodeKind, Rect};
+    use luo_css::{ComputedStyle, Token, TokenKind};
+
+    const MAX_PAINT_COMMANDS: usize = 200_000;
+    const MAX_PAINT_DEPTH: usize = 512;
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct Color {
+        pub red: u8,
+        pub green: u8,
+        pub blue: u8,
+        pub alpha: u8,
+    }
+
+    impl Color {
+        pub const TRANSPARENT: Self = Self { red: 0, green: 0, blue: 0, alpha: 0 };
+        pub const BLACK: Self = Self { red: 0, green: 0, blue: 0, alpha: 255 };
+    }
+
+    #[derive(Debug, Clone, PartialEq)]
+    pub enum PaintCommand {
+        FillRect { rect: Rect, color: Color },
+        StrokeRect { rect: Rect, color: Color, edges: super::Edges },
+        DrawText { text: String, x: f64, y: f64, width: f64, height: f64, color: Color },
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub enum PaintError {
+        TreeShapeMismatch,
+        TooManyCommands { max: usize },
+        DepthExceeded { max: usize },
+        InvalidGeometry,
+    }
+
+    /// Converts a DOM-derived layout tree and its geometry into ordered paint commands.
+    pub fn build_display_list(
+        node: &LayoutNode,
+        layout: &LayoutBox,
+    ) -> Result<Vec<PaintCommand>, PaintError> {
+        let mut commands = Vec::new();
+        paint_node(node, layout, 0, &mut commands)?;
+        Ok(commands)
+    }
+
+    fn paint_node(
+        node: &LayoutNode,
+        layout: &LayoutBox,
+        depth: usize,
+        commands: &mut Vec<PaintCommand>,
+    ) -> Result<(), PaintError> {
+        if depth > MAX_PAINT_DEPTH {
+            return Err(PaintError::DepthExceeded { max: MAX_PAINT_DEPTH });
+        }
+        if node.kind != layout.kind || node.children.len() != layout.children.len() {
+            return Err(PaintError::TreeShapeMismatch);
+        }
+        validate_rect(layout.rect)?;
+        let background = color_property(&node.style, "background-color");
+        if background.alpha > 0 && !matches!(node.kind, LayoutNodeKind::Document) {
+            push(commands, PaintCommand::FillRect { rect: layout.rect, color: background })?;
+        }
+
+        let border_color = color_property(&node.style, "border-color");
+        if border_color.alpha > 0
+            && (layout.border.top > 0.0 || layout.border.right > 0.0
+                || layout.border.bottom > 0.0 || layout.border.left > 0.0)
+        {
+            push(commands, PaintCommand::StrokeRect {
+                rect: layout.rect,
+                color: border_color,
+                edges: layout.border,
+            })?;
+        }
+
+        let text_color = color_property(&node.style, "color");
+        for line in &layout.text_lines {
+            let x = layout.rect.x + line.x;
+            let y = layout.rect.y + line.y;
+            if !x.is_finite() || !y.is_finite()
+                || !line.width.is_finite() || !line.height.is_finite()
+                || line.width < 0.0 || line.height < 0.0
+            {
+                return Err(PaintError::InvalidGeometry);
+            }
+            push(commands, PaintCommand::DrawText {
+                text: line.text.clone(),
+                x, y, width: line.width, height: line.height,
+                color: text_color,
+            })?;
+        }
+
+        for (child, child_layout) in node.children.iter().zip(&layout.children) {
+            paint_node(child, child_layout, depth + 1, commands)?;
+        }
+        Ok(())
+    }
+
+    fn push(commands: &mut Vec<PaintCommand>, command: PaintCommand) -> Result<(), PaintError> {
+        if commands.len() >= MAX_PAINT_COMMANDS {
+            return Err(PaintError::TooManyCommands { max: MAX_PAINT_COMMANDS });
+        }
+        commands.push(command);
+        Ok(())
+    }
+
+    fn validate_rect(rect: Rect) -> Result<(), PaintError> {
+        if !rect.x.is_finite() || !rect.y.is_finite()
+            || !rect.width.is_finite() || !rect.height.is_finite()
+            || rect.width < 0.0 || rect.height < 0.0
+        {
+            return Err(PaintError::InvalidGeometry);
+        }
+        Ok(())
+    }
+
+    fn color_property(style: &ComputedStyle, property: &str) -> Color {
+        let Some(tokens) = style.get(property) else {
+            return if property == "color" { Color::BLACK } else { Color::TRANSPARENT };
+        };
+        parse_color(tokens).unwrap_or(if property == "color" { Color::BLACK } else { Color::TRANSPARENT })
+    }
+
+    fn parse_color(tokens: &[Token]) -> Option<Color> {
+        let meaningful: Vec<&TokenKind> = tokens.iter()
+            .filter(|token| !matches!(token.kind, TokenKind::Whitespace))
+            .map(|token| &token.kind)
+            .collect();
+        match meaningful.as_slice() {
+            [TokenKind::Ident(name)] => match name.to_ascii_lowercase().as_str() {
+                "transparent" => Some(Color::TRANSPARENT),
+                "black" => Some(Color::BLACK),
+                "white" => Some(Color { red: 255, green: 255, blue: 255, alpha: 255 }),
+                "red" => Some(Color { red: 255, green: 0, blue: 0, alpha: 255 }),
+                "green" => Some(Color { red: 0, green: 128, blue: 0, alpha: 255 }),
+                "blue" => Some(Color { red: 0, green: 0, blue: 255, alpha: 255 }),
+                "gray" | "grey" => Some(Color { red: 128, green: 128, blue: 128, alpha: 255 }),
+                _ => None,
+            },
+            [TokenKind::Hash(value)] => parse_hex(value),
+            _ => None,
+        }
+    }
+
+    fn parse_hex(value: &str) -> Option<Color> {
+        let bytes = value.as_bytes();
+        let (red, green, blue, alpha) = match bytes.len() {
+            3 => (
+                hex_pair(bytes[0], bytes[0])?,
+                hex_pair(bytes[1], bytes[1])?,
+                hex_pair(bytes[2], bytes[2])?,
+                255,
+            ),
+            4 => (
+                hex_pair(bytes[0], bytes[0])?,
+                hex_pair(bytes[1], bytes[1])?,
+                hex_pair(bytes[2], bytes[2])?,
+                hex_pair(bytes[3], bytes[3])?,
+            ),
+            6 => (
+                hex_pair(bytes[0], bytes[1])?,
+                hex_pair(bytes[2], bytes[3])?,
+                hex_pair(bytes[4], bytes[5])?,
+                255,
+            ),
+            8 => (
+                hex_pair(bytes[0], bytes[1])?,
+                hex_pair(bytes[2], bytes[3])?,
+                hex_pair(bytes[4], bytes[5])?,
+                hex_pair(bytes[6], bytes[7])?,
+            ),
+            _ => return None,
+        };
+        Some(Color { red, green, blue, alpha })
+    }
+
+    fn hex_pair(high: u8, low: u8) -> Option<u8> {
+        Some(hex_digit(high)? * 16 + hex_digit(low)?)
+    }
+
+    fn hex_digit(value: u8) -> Option<u8> {
+        match value {
+            b'0'..=b'9' => Some(value - b'0'),
+            b'a'..=b'f' => Some(value - b'a' + 10),
+            b'A'..=b'F' => Some(value - b'A' + 10),
+            _ => None,
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use crate::{layout, LayoutViewport};
+
+        #[test]
+        fn emits_background_border_and_text_commands_from_html_and_css() {
+            let document = luo_dom::parse_fragment(
+                "<div class=card>Hello <span>world</span></div>"
+            ).unwrap();
+            let rules = luo_css::parse_stylesheet(
+                ".card { background-color: #123456; color: white; border-width: 2px; border-color: red }"
+            ).unwrap();
+            let styled = luo_css::compute_document_styles(&document, &rules);
+            let tree = luo_layout::build_styled_layout_tree(&styled).unwrap();
+            let geometry = layout(&tree, LayoutViewport {
+                width: 320.0, height: 200.0, root_font_size: 16.0,
+            }).unwrap();
+            let commands = build_display_list(&tree, &geometry).unwrap();
+
+            assert!(commands.iter().any(|command| matches!(
+                command,
+                PaintCommand::FillRect { color: Color { red: 0x12, green: 0x34, blue: 0x56, alpha: 255 }, .. }
+            )));
+            assert!(commands.iter().any(|command| matches!(
+                command,
+                PaintCommand::StrokeRect { color: Color { red: 255, green: 0, blue: 0, alpha: 255 }, .. }
+            )));
+            assert!(commands.iter().any(|command| matches!(
+                command,
+                PaintCommand::DrawText { text, color: Color { red: 255, green: 255, blue: 255, alpha: 255 }, .. }
+                    if text == "Hello world"
+            )));
+        }
+
+        #[test]
+        fn rejects_mismatched_layout_and_dom_trees() {
+            let document = luo_dom::parse_fragment("<div>text</div>").unwrap();
+            let rules = Vec::new();
+            let styled = luo_css::compute_document_styles(&document, &rules);
+            let tree = luo_layout::build_styled_layout_tree(&styled).unwrap();
+            let geometry = layout(&tree, LayoutViewport {
+                width: 100.0, height: 100.0, root_font_size: 16.0,
+            }).unwrap();
+            let wrong = LayoutBox {
+                kind: LayoutNodeKind::Element("wrong".into()),
+                ..geometry.clone()
+            };
+            assert_eq!(build_display_list(&tree, &wrong), Err(PaintError::TreeShapeMismatch));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
