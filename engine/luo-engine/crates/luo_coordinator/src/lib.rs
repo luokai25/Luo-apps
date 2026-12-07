@@ -159,6 +159,19 @@ pub async fn retrieve_robots_policy(
                     return OriginRobotsPolicy::deny_all(&robots_url);
                 }
             }
+            Ok(FetchOutcome::RobotsStatus { status: 404 | 410 }) => {
+                return OriginRobotsPolicy::from_robots_text(
+                    &robots_url,
+                    "",
+                    crawler_product_token,
+                );
+            }
+            Ok(FetchOutcome::RobotsStatus { status: 500..=599 }) => {
+                return OriginRobotsPolicy::deny_all(&robots_url);
+            }
+            Ok(FetchOutcome::RobotsStatus { .. }) => {
+                return OriginRobotsPolicy::deny_all(&robots_url);
+            }
             Err(_) => return OriginRobotsPolicy::deny_all(&robots_url),
         }
     }
@@ -288,9 +301,6 @@ impl<'a> CrawlCoordinator<'a> {
         if !robots.can_fetch(tracker.current().canonical_url()) {
             return Err(CoordinatorError::RobotsDenied);
         }
-        if !robots.can_fetch(tracker.current().canonical_url()) {
-            return Err(CoordinatorError::RobotsDenied);
-        }
         self.budget.check_page_capacity(&origin_host)?;
 
         if let Some(delay) = robots.crawl_delay_ms() {
@@ -359,6 +369,11 @@ impl<'a> CrawlCoordinator<'a> {
                         redirects_followed: tracker.redirects_followed(),
                         body_bytes: body.len(),
                     });
+                }
+                FetchOutcome::RobotsStatus { .. } => {
+                    return Err(CoordinatorError::Fetch(FetchError::InvalidResponse(
+                        luo_crawler::FetchResponseError::InvalidStatus,
+                    )));
                 }
             }
         }
