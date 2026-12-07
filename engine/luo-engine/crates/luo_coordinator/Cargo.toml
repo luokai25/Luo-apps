@@ -7,7 +7,6 @@ license.workspace = true
 [dependencies]
 luo_crawler = { path = "../luo_crawler" }
 luo_fetch = { path = "../luo_fetch" }
-luo_crawler = { path = "../luo_crawler" }
 luo_pipeline = { path = "../luo_pipeline" }
 luo_search = { path = "../luo_search" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "time"] }
