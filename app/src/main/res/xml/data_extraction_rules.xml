@@ -8,6 +8,8 @@
         <exclude domain="sharedpref" path="luo_vault_index.xml" />
         <exclude domain="sharedpref" path="luo_vault_password_index.xml" />
         <exclude domain="sharedpref" path="luo_app_lock.xml" />
+        <!-- Browser history and bookmarks are local browsing data, not backup content. -->
+        <exclude domain="sharedpref" path="luo_browser_library.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="updates/" />
@@ -17,5 +19,7 @@
         <exclude domain="sharedpref" path="luo_vault_index.xml" />
         <exclude domain="sharedpref" path="luo_vault_password_index.xml" />
         <exclude domain="sharedpref" path="luo_app_lock.xml" />
+        <!-- Browser history and bookmarks are local browsing data, not device-transfer content. -->
+        <exclude domain="sharedpref" path="luo_browser_library.xml" />
     </device-transfer>
 </data-extraction-rules>

@@ -7,4 +7,6 @@
     <exclude domain="sharedpref" path="luo_vault_index.xml" />
     <exclude domain="sharedpref" path="luo_vault_password_index.xml" />
     <exclude domain="sharedpref" path="luo_app_lock.xml" />
+    <!-- Browser history and bookmarks are local browsing data, not backup content. -->
+    <exclude domain="sharedpref" path="luo_browser_library.xml" />
 </full-backup-content>
