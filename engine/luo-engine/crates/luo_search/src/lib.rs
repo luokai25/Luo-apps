@@ -973,11 +973,9 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let store = PersistentSearchIndex::open(&path).unwrap();
         // Replace the initialized WAL file with a directory after open. This
-        // makes the next append fail while keeping the mandatory writer lock.
-        drop(store);
+        // makes the next append fail while the store retains its writer lock.
         std::fs::remove_file(wal_path(&path)).unwrap();
         std::fs::create_dir(wal_path(&path)).unwrap();
-        let store = PersistentSearchIndex::open(&path).unwrap();
 
         assert!(matches!(
             store.upsert(doc("one", "Luo Search", "must remain uncommitted")),
