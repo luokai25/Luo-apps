@@ -145,6 +145,89 @@ fn run_two_client_probe() -> Option<i32> {
     Some(1)
 }
 
+/// Copy a bounded Java byte array through the JNI function table.
+///
+/// Only the two JNI table entries used here are accessed. The caller supplies
+/// arrays from the instrumentation test; no Java object is retained.
+#[allow(unsafe_code)]
+unsafe fn copy_java_bytes(
+    env: *mut *const std::ffi::c_void,
+    array: *mut std::ffi::c_void,
+    max_len: usize,
+) -> Option<Vec<u8>> {
+    if env.is_null() || array.is_null() {
+        return None;
+    }
+    // JNI table indices are defined by the JNI specification:
+    // GetArrayLength = 171, GetByteArrayRegion = 200.
+    let table = unsafe { *env };
+    if table.is_null() {
+        return None;
+    }
+    let get_array_length: unsafe extern "system" fn(
+        *mut *const std::ffi::c_void,
+        *mut std::ffi::c_void,
+    ) -> i32 = unsafe { std::mem::transmute(*table.add(171)) };
+    let get_byte_array_region: unsafe extern "system" fn(
+        *mut *const std::ffi::c_void,
+        *mut std::ffi::c_void,
+        i32,
+        i32,
+        *mut i8,
+    ) = unsafe { std::mem::transmute(*table.add(200)) };
+
+    let len = unsafe { get_array_length(env, array) };
+    if len <= 0 || len as usize > max_len {
+        return None;
+    }
+    let mut bytes = vec![0u8; len as usize];
+    unsafe {
+        get_byte_array_region(env, array, 0, len, bytes.as_mut_ptr().cast::<i8>());
+    }
+    Some(bytes)
+}
+
+/// Verify an Android Keystore ECDSA signature with the exact pinned
+/// OpenMLS RustCrypto provider. The public key must be SEC1 uncompressed P-256.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeVerifyKeystoreSignature(
+    env: *mut std::ffi::c_void,
+    _class: *mut std::ffi::c_void,
+    message_array: *mut std::ffi::c_void,
+    signature_array: *mut std::ffi::c_void,
+    public_key_array: *mut std::ffi::c_void,
+) -> i32 {
+    std::panic::catch_unwind(|| {
+        let env = env.cast::<*const std::ffi::c_void>();
+        let message = unsafe { copy_java_bytes(env, message_array, 4096) };
+        let signature = unsafe { copy_java_bytes(env, signature_array, 72) };
+        let public_key = unsafe { copy_java_bytes(env, public_key_array, 65) };
+        let (Some(message), Some(signature), Some(public_key)) =
+            (message, signature, public_key)
+        else {
+            return 0;
+        };
+        if public_key.len() != 65 || public_key[0] != 0x04 {
+            return 0;
+        }
+
+        let provider = OpenMlsRustCrypto::default();
+        use openmls::prelude::OpenMlsProvider;
+        use openmls_traits::crypto::OpenMlsCrypto;
+        provider
+            .crypto()
+            .verify_signature(
+                SignatureScheme::ECDSA_SECP256R1_SHA256,
+                &message,
+                &public_key,
+                &signature,
+            )
+            .is_ok() as i32
+    })
+    .unwrap_or(0)
+}
+
 /// JNI entry point used only by the isolated Android instrumentation probe.
 ///
 /// Returns 1 after a successful two-client MLS exchange and negative checks,
