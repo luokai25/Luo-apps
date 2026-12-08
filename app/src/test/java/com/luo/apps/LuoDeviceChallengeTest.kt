@@ -87,6 +87,14 @@ class LuoDeviceChallengeTest {
         assertFalse(LuoDeviceChallenge.verify(
             challenge, response.copy(signatureBase64 = response.signatureBase64.dropLast(2) + "AA"), record, 30_000L
         ))
+        val alternatePadding = if (response.signatureBase64.endsWith("=")) {
+            response.signatureBase64.dropLast(1)
+        } else {
+            response.signatureBase64 + "="
+        }
+        assertFalse(LuoDeviceChallenge.verify(
+            challenge, response.copy(signatureBase64 = alternatePadding), record, 30_000L
+        ))
     }
 
     @Test
