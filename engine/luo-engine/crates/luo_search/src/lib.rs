@@ -811,11 +811,23 @@ fn query_snippet(body: &str, query_terms: &[String], fallback: &str) -> String {
         }
     }
 
-    let total_chars = char_position;
+    let characters: Vec<char> = body.chars().collect();
+    let total_chars = characters.len();
     let match_position = matches[best_left].0;
-    let start = match_position.saturating_sub(WINDOW_CHARS / 3);
-    let end = (start + WINDOW_CHARS).min(total_chars);
-    let excerpt: String = body.chars().skip(start).take(end - start).collect();
+    let mut start = match_position.saturating_sub(WINDOW_CHARS / 3);
+    let mut end = (start + WINDOW_CHARS).min(total_chars);
+
+    // Do not expose an Arabic combining mark without its base character.
+    // Move the left edge back to the base, and extend the right edge to
+    // include any marks attached to the final visible base character.
+    while start > 0 && is_arabic_diacritic(characters[start]) {
+        start -= 1;
+    }
+    while end < total_chars && is_arabic_diacritic(characters[end]) {
+        end += 1;
+    }
+
+    let excerpt: String = characters[start..end].iter().collect();
     let excerpt = excerpt.trim();
     if excerpt.is_empty() {
         return fallback.chars().take(WINDOW_CHARS).collect();
@@ -877,6 +889,23 @@ mod tests {
         let snippet = query_snippet(&body, &terms, "fallback");
         assert!(snippet.contains("beta gamma"));
         assert!(!snippet.contains("alpha"));
+    }
+
+    #[test]
+    fn arabic_snippet_start_does_not_split_combining_mark_from_base() {
+        let body = format!("ب بَ{}target", "x ".repeat(36));
+        let snippet = query_snippet(&body, &tokenize("target"), "fallback");
+        assert!(snippet.contains("target"));
+        assert!(!snippet.chars().next().is_some_and(is_arabic_diacritic));
+        assert!(snippet.contains("بَ"));
+    }
+
+    #[test]
+    fn arabic_snippet_end_keeps_combining_marks_with_visible_base() {
+        let body = format!("{}target{}بَ", "x".repeat(73), " ".repeat(140));
+        let snippet = query_snippet(&body, &tokenize("target"), "fallback");
+        assert!(snippet.contains("target"));
+        assert!(snippet.ends_with("بَ…") || snippet.ends_with("بَ"));
     }
 
     #[test]
