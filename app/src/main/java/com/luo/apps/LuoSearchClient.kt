@@ -31,7 +31,7 @@ internal object LuoSearchClient {
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
             setRequestProperty("Cache-Control", "no-store")
         }
-        try {
+        return try {
             val payload = JSONObject()
                 .put("query", query)
                 .put("limit", limit)
