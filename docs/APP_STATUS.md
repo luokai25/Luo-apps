@@ -132,27 +132,6 @@ All development work stays on the `main` branch. Luo Apps currently contains ele
 - A successful CI build proves compilation and packaging only. Physical-device validation remains required for camera hardware, media permission states, playback, storage access, biometric flows, network diagnostics and Android package installation.
 - Never describe a feature as device-tested unless it has actually been exercised on a physical device.
 
-
-## Active quality audit — 2026-12-06
-
-This is an ongoing engineering audit, not a claim that every device-specific behavior has been verified.
-
-- **Fixed in source:** Luo Network diagnostic sampling moved off the UI thread; lifecycle-aware polling remains active only while the screen is started.
-- **Fixed in source:** Luo Files long-running file operations now restore the busy state in a `finally` path and rethrow coroutine cancellation instead of swallowing it.
-- **Fixed in source:** Luo Planner calculates the next day using calendar arithmetic, avoiding fixed-24-hour boundary errors around daylight-saving changes.
-- **Fixed in source:** Luo Network displays unavailable traffic counters as unavailable rather than incorrectly presenting a zero-speed reading.
-- **Build gate:** the signed release workflow must complete successfully for the changes above before they are considered part of a distributable APK.
-- **Device gate:** validate Network open/refresh/background/return and file import/rename/delete/archive flows on Android 12 hardware; no physical-device test is implied by a CI build.
-- **Next audit targets:** media permission edge cases, Media3 background playback/audio focus, large-folder responsiveness, updater interruption/recovery, app-lock lifecycle, and compact-screen accessibility.
-
-
-### Additional edge-case fixes
-
-- **Luo Network:** unavailable battery status and memory readings now render as unavailable rather than implying a valid zero/on-battery reading.
-- **Luo Music:** the activity releases only its MediaController connection; playback resources remain owned by LuoMusicService so closing the screen does not tear down active playback.
-- **Luo Files:** audio preview uses asynchronous preparation, releases the prior preview when switching files, and releases the player when the preview screen is disposed.
-
-
 ## Cross-device compatibility policy
 
 Luo Apps is designed for the full declared Android support range, not one handset. The current Gradle configuration declares Android 8.0 (API 26) as the minimum and targets API 35. Every new feature and fix must preserve that range unless a documented product decision intentionally changes it.
@@ -182,13 +161,6 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - **Network:** unavailable system readings remain unavailable; sampling is lifecycle-aware and runs off the UI thread.
 - **Verification:** CI compilation is not a substitute for emulator/physical-device testing. Maintain a device/API test matrix and record the exact model, Android API, permission state and reproduction steps for every hardware-specific defect.
 
-
-- **Updater storage:** verified APKs are now staged in app-private no-backup storage rather than the reclaimable cache directory. This protects a pending update while the user visits Android's unknown-app installation permission screen or returns to the installer later.
-
-
-- **IME / compact-screen behavior:** Notes, Files, Planner, Settings, Gallery, Music and Recorder content now applies keyboard insets at the screen container so text-entry controls and focused content have room above the on-screen keyboard on devices with different navigation modes and display sizes.
-
-
 ## Luo Vault — initial encrypted-storage implementation
 
 - Added an icon-only launcher entry and a dedicated Vault screen.
@@ -206,7 +178,6 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - The current Vault still does not provide portable recovery-key export, independent biometric-per-session controls, or encrypted note editing in place.
 - Large-file stress testing, key invalidation recovery UX, security review and Android-version/device matrix validation remain required.
 
-
 ### Luo Vault ecosystem integration — source pushed
 
 - Shared `VaultIntents` handoff API routes app-originated file URIs or private note text into Vault.
@@ -222,7 +193,6 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - All these actions create encrypted copies. They do not remove or alter the original media, documents or notes.
 - Required verification: test photo/video and multi-file imports, file-provider URI access, large files, interrupted imports, PIN and biometric flows, corrupted ciphertext, and key loss across supported Android API levels. A successful CI build is not physical-device validation.
 
-
 ### Luo Vault — password manager extension
 
 - Added an integrated Password Vault screen reachable from the main Vault; it is not a separate launcher app.
@@ -234,7 +204,6 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - Clipboard clearing is best-effort because Android and keyboard/clipboard providers can vary. Never treat it as a guaranteed remote wipe.
 - Device-bound key loss still makes credentials unrecoverable; portable recovery remains a required next security milestone.
 
-
 ### Luo Vault — password manager and secure sharing
 
 - Password Vault is integrated inside Luo Vault (not another launcher icon). Service title metadata is indexed locally; usernames, passwords, website URLs and private notes are stored in authenticated AES-256-GCM encrypted records.
@@ -244,8 +213,6 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - Secure file sharing decrypts to an app-private temporary cache file only after GCM authentication succeeds, shares it with a read-granted FileProvider URI, and schedules local cleanup after 15 minutes. Recipients can still copy or retain the shared content; this is not end-to-end encrypted messaging or a remote wipe.
 - Temporary shared plaintext is cleaned on next Vault start when older than one hour if the scheduled cleanup did not run.
 - Failed private-camera capture retries are tied only to the exact failed capture path; Vault no longer guesses by selecting an unrelated stale cache file.
-- Portable recovery is still not implemented. The Android Keystore key is device-bound; key loss can make the encrypted file and password stores unrecoverable.
-
 
 ### Luo Vault — portable recovery milestone (source implementation)
 
@@ -261,7 +228,6 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - **Verification gate:** CI compilation, archive round-trip tests, wrong-passphrase tests, corrupted/truncated archive tests, large-backup stress tests, cross-device restore tests and physical-device validation are still required.
 - Recovery now rejects malformed Vault indexes instead of silently treating them as empty, and requires the staged archive payload set to match the manifest exactly. Source implementation is not yet a verified recovery workflow.
 
-
 ### Luo Vault — private browser
 
 - Added an isolated WebView browser reachable from Vault tools; it is not a separate launcher icon.
@@ -272,15 +238,12 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - FLAG_SECURE blocks screenshots and recent-task previews; background return requires re-authentication when a Luo password is configured.
 - This is a privacy-hardened session browser, not an anonymity network. Websites and network operators can still observe connections and IP metadata; HTTP pages are not encrypted.
 
-
 ### Vault reliability hardening
 
 - Vault, Password Vault and Recovery now share one synchronized Android Keystore key provider.
 - The provider tests whether an existing AES-GCM key can still initialize encryption; if Android has invalidated it, the unusable alias is removed and a fresh local key is generated so a recovery restore can proceed.
 - Existing ciphertext encrypted under a lost/invalidated key still requires a previously created recovery backup. Creating a new device key does not decrypt old data.
 - Password Vault now includes a 24-character cryptographically random password generator that guarantees at least one uppercase, lowercase, digit and symbol character.
-- Private Browser explicitly denies geolocation in addition to disabling file access and third-party cookies.
-
 
 ### Vault durability and interruption handling
 
@@ -289,13 +252,11 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - Encrypted-file deletion uses a same-directory tombstone rename, commits the index change, then removes the tombstone. On startup, interrupted tombstones are restored or deleted according to the committed index state.
 - Recovery restore keeps its two metadata indexes rollback-aware and deletes newly encrypted payloads if either index commit fails.
 
-
 ### Luo AI ↔ Vault access boundary
 
 - Luo AI now offers an explicit “Open private Vault” action.
 - The user must tap the action; Vault authentication is enforced when a Luo password is configured, even if the global all-app lock switch is off.
 - Luo AI does not silently enumerate, decrypt or read Vault files/passwords. Any future AI-assisted access must be separately selected and confirmed per item.
-
 
 ### December 6 — Vault reliability, network diagnostics and Music queue
 
@@ -307,7 +268,6 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - Added a persistent Up Next dialog: users can inspect, reorder and remove queued tracks. The queue order is saved.
 - Build/release verification for these latest commits is pending; the previously published v1.0.311 does not include these changes.
 
-
 ### Luo Music — queue and playlist controls
 
 - The Up Next queue is editable: tracks can move up/down, be removed, or the queue can be cleared. Queue customization persists, including an intentionally empty queue.
@@ -317,7 +277,6 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - Playlist management supports rename, delete (playlist only; source audio remains untouched), and removing a track from the selected playlist.
 - Verification still required: full release build of the newest commit, playback tests across API 26–35, missing media permission/removed URI tests, audio-focus interruptions, process death, Bluetooth/headset routing, and background playback lifecycle. The current player is still activity-owned; a proper media playback service with notification and lock-screen controls remains a separate milestone.
 
-
 ### Vault metadata-corruption safety
 
 - Main Vault and Password Vault metadata indexes now validate entry IDs and display names instead of treating malformed metadata as a genuinely empty vault.
@@ -325,19 +284,23 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - New imports are stopped and staged encrypted files are removed if the existing Vault index is unreadable. The app does not overwrite the damaged index with a misleading empty list.
 - Recovery remains the manual recovery route. A corrupt index without a recovery backup may require a dedicated index-repair/reconciliation tool; automatic file discovery is intentionally not used to silently rebuild trusted metadata.
 
-
 ### Activity recreation and in-flight Vault operations
 
 - Vault no longer deletes every verified-export temporary file on each Activity creation. It only cleans stale abandoned exports, so a configuration change cannot interrupt a currently running export.
 - Password Vault serializes save, delete and startup-recovery file transactions under one process lock. Recreating the Activity while an encrypted credential is being staged can no longer mistake that in-flight transaction for a crash and delete its temporary/previous file.
 
-
-## Luo Mail — initial native implementation
+## Luo Mail — initial native implementation and next architecture
 
 - Added a dedicated native MailActivity and launcher entry using the shared dark/silver design language.
 - Added Inbox, Sent, Drafts, Archive, Spam and Trash mailbox surfaces.
 - Added compose form and persistent local draft save/edit/delete.
-- The app explicitly reports that network delivery is not live; the Send control remains disabled. No UI state pretends a message has been sent.
-- Product and service contract: `apps/luo-mail/PRODUCT_SPEC.md`.
-- Remaining gates: backend identity/accounts, owned address domain, database, transactional delivery/outbox, attachments, push, abuse controls, security review, multi-account integration tests and production operations.
-- A successful Android build verifies compilation only. Two separate accounts on separate devices must exchange a real message through the deployed service before Luo Mail can be called a working mail network.
+- The Send control remains disabled; no account, network transport or cross-user delivery is implemented.
+- Existing local drafts are stored as JSON in SharedPreferences. This is a prototype-only store and must be replaced with encrypted persistence before handling sensitive mail.
+- **Selected architecture:** device-centric Luo-to-Luo E2EE; direct authenticated P2P delivery is preferred; signed decentralized/federated discovery and short-lived presence hints help peers find each other; encrypted pending messages stay in the sender's outbox.
+- If a recipient is unavailable, **Send when active** queues the encrypted message and retries opportunistically through Android WorkManager; **Don't send** preserves the composition as a draft.
+- Android background work is not real-time, and NAT/CGNAT/carrier firewalls may block direct connections. Internet connectivity alone cannot guarantee immediate delivery. A privacy-preserving wake-up hint may help where supported; encrypted store-and-forward relay is a later option if sender-offline delivery is required.
+- Cryptography target: reviewed hybrid classical/post-quantum key establishment (standardized components such as X25519 + ML-KEM), post-quantum signature migration (such as ML-DSA), and vetted AEAD encryption with forward secrecy, ratcheting and downgrade protection. No custom primitives or "unbreakable" claims.
+- **Not implemented yet:** encrypted local database/outbox, Luo identity and device enrollment, reviewed E2EE protocol, key recovery/revocation, discovery, P2P transport, WorkManager retry, wake-up hints, relay and attachments.
+- **Release gates:** independent protocol/implementation security review, multi-device integration tests, API 26–35 compatibility, Doze/OEM background tests, NAT traversal tests, replay/downgrade/device-revocation tests and privacy audit.
+- Product contract: [apps/luo-mail/PRODUCT_SPEC.md](../apps/luo-mail/PRODUCT_SPEC.md).
+- Architecture decision: [LUO_MAIL_ARCHITECTURE.md](LUO_MAIL_ARCHITECTURE.md).
