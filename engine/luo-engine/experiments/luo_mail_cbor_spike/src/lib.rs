@@ -66,9 +66,140 @@ fn validate_profile_shape(value: &Value, depth: usize) -> Result<(), String> {
     Ok(())
 }
 
+
+/// Parsed shape of the proposed MLS BasicCredential identity envelope.
+///
+/// The enrollment certificate remains opaque here; this parser does not
+/// authenticate it or establish account/device trust.
+#[derive(Debug, PartialEq, Eq)]
+pub struct CredentialIdentityEnvelope {
+    pub account_id: [u8; 32],
+    pub device_id: [u8; 32],
+    pub enrollment_certificate: Vec<u8>,
+}
+
+pub fn decode_identity_envelope(input: &[u8]) -> Result<CredentialIdentityEnvelope, String> {
+    let value = decode_profile_value(input)?;
+    let entries = value
+        .into_map()
+        .map_err(|_| "identity envelope must be a CBOR map".to_string())?;
+    if entries.len() != 4 {
+        return Err("identity envelope must contain exactly four fields".into());
+    }
+
+    let mut fields = std::collections::BTreeMap::<u64, Value>::new();
+    for (key, value) in entries {
+        let key = u64::try_from(key).map_err(|_| "identity envelope keys must be unsigned integers".to_string())?;
+        if !(1..=4).contains(&key) {
+            return Err("unknown identity envelope field".into());
+        }
+        if fields.insert(key, value).is_some() {
+            return Err("duplicate identity envelope field".into());
+        }
+    }
+
+    let version = fields
+        .remove(&1)
+        .ok_or_else(|| "missing identity envelope version".to_string())?;
+    if u64::try_from(version).map_err(|_| "invalid identity envelope version".to_string())? != 1 {
+        return Err("unsupported identity envelope version".into());
+    }
+
+    let account_id = fields
+        .remove(&2)
+        .ok_or_else(|| "missing account ID".to_string())?
+        .into_bytes()
+        .map_err(|_| "account ID must be a CBOR byte string".to_string())?
+        .try_into()
+        .map_err(|_| "account ID must contain exactly 32 bytes".to_string())?;
+
+    let device_id = fields
+        .remove(&3)
+        .ok_or_else(|| "missing device ID".to_string())?
+        .into_bytes()
+        .map_err(|_| "device ID must be a CBOR byte string".to_string())?
+        .try_into()
+        .map_err(|_| "device ID must contain exactly 32 bytes".to_string())?;
+
+    let enrollment_certificate = fields
+        .remove(&4)
+        .ok_or_else(|| "missing enrollment certificate".to_string())?
+        .into_bytes()
+        .map_err(|_| "enrollment certificate must be a CBOR byte string".to_string())?;
+    if enrollment_certificate.is_empty() || enrollment_certificate.len() > 8 * 1024 {
+        return Err("enrollment certificate length is outside the profile bounds".into());
+    }
+
+    if !fields.is_empty() {
+        return Err("unconsumed identity envelope fields".into());
+    }
+
+    Ok(CredentialIdentityEnvelope {
+        account_id,
+        device_id,
+        enrollment_certificate,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+
+    fn valid_identity_envelope(certificate: Vec<u8>) -> Value {
+        Value::Map(vec![
+            (Value::from(1u64), Value::from(1u64)),
+            (Value::from(2u64), Value::Bytes(vec![0x11; 32])),
+            (Value::from(3u64), Value::Bytes(vec![0x22; 32])),
+            (Value::from(4u64), Value::Bytes(certificate)),
+        ])
+    }
+
+    #[test]
+    fn parses_exact_identity_envelope_fields() {
+        let bytes = cbor2::to_canonical_vec(&valid_identity_envelope(vec![0xa0])).unwrap();
+        let parsed = decode_identity_envelope(&bytes).expect("valid envelope");
+        assert_eq!(parsed.account_id, [0x11; 32]);
+        assert_eq!(parsed.device_id, [0x22; 32]);
+        assert_eq!(parsed.enrollment_certificate, vec![0xa0]);
+    }
+
+    #[test]
+    fn rejects_missing_identity_envelope_field() {
+        let value = Value::Map(vec![
+            (Value::from(1u64), Value::from(1u64)),
+            (Value::from(2u64), Value::Bytes(vec![0x11; 32])),
+            (Value::from(4u64), Value::Bytes(vec![0xa0])),
+        ]);
+        let bytes = cbor2::to_canonical_vec(&value).unwrap();
+        assert!(decode_identity_envelope(&bytes).is_err());
+    }
+
+    #[test]
+    fn rejects_unknown_identity_envelope_field() {
+        let mut value = valid_identity_envelope(vec![0xa0]);
+        value.as_map_mut().unwrap().push((Value::from(5u64), Value::Null));
+        let bytes = cbor2::to_canonical_vec(&value).unwrap();
+        assert!(decode_identity_envelope(&bytes).is_err());
+    }
+
+    #[test]
+    fn rejects_wrong_identity_identifier_lengths() {
+        let value = Value::Map(vec![
+            (Value::from(1u64), Value::from(1u64)),
+            (Value::from(2u64), Value::Bytes(vec![0x11; 31])),
+            (Value::from(3u64), Value::Bytes(vec![0x22; 32])),
+            (Value::from(4u64), Value::Bytes(vec![0xa0])),
+        ]);
+        let bytes = cbor2::to_canonical_vec(&value).unwrap();
+        assert!(decode_identity_envelope(&bytes).is_err());
+    }
+
+    #[test]
+    fn rejects_oversized_enrollment_certificate() {
+        let bytes = cbor2::to_canonical_vec(&valid_identity_envelope(vec![0xaa; 8 * 1024 + 1])).unwrap();
+        assert!(decode_identity_envelope(&bytes).is_err());
+    }
 
     #[test]
     fn accepts_core_deterministic_integer_map() {
