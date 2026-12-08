@@ -1,9 +1,11 @@
 use cbor2::{de::Deserializer, Value};
+#[cfg(test)]
 use cbor_core::{DecodeOptions, Strictness};
 
 const MAX_INPUT_BYTES: usize = 16 * 1024;
 const MAX_NESTING_DEPTH: usize = 16;
 
+#[cfg(test)]
 fn accepted_by_cbor_core(input: &[u8]) -> bool {
     DecodeOptions::new()
         .recursion_limit(MAX_NESTING_DEPTH as u16)
