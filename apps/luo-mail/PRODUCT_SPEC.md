@@ -192,6 +192,6 @@ Required controls include device revocation, key transparency/auditable identity
 
 ## Device identity implementation milestone
 
-The first implementation uses a per-installation P-256 ECDSA signing key generated inside Android Keystore. The app derives a stable device ID from the SHA-256 digest of the encoded public key and displays the ID plus public-key fingerprint for future out-of-band verification. The private signing key is not exported. A bounded challenge-signing helper and public-key verification helper are present.
+The first implementation uses a per-installation P-256 ECDSA signing key generated inside Android Keystore. The app derives a stable device ID from the SHA-256 digest of the encoded public key and displays the ID plus public-key fingerprint for future out-of-band verification. The private signing key is not exported. The app queries and displays the Android Keystore hardware-backing status rather than assuming the key is hardware protected. A bounded challenge-signing helper and public-key verification helper are present.
 
 This is not yet the full Luo identity system: there is no account-root key, signed discovery record, peer challenge/session protocol, key transparency, multi-device enrollment, recovery, revocation propagation, or message encryption key agreement. The device key must not be described as post-quantum or as an end-to-end encryption implementation. Hardware-backed protection is not assumed until the platform reports and tests confirm it.
