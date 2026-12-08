@@ -61,6 +61,16 @@ class LuoDeviceChallengeTest {
     }
 
     @Test
+    fun rejectsNonCanonicalPaddedBase64Encodings() {
+        assertFalse(LuoDeviceChallenge.isValidChallenge(
+            sample().copy(challengeId = "A".repeat(22) + "=="), 30_000L
+        ))
+        assertFalse(LuoDeviceChallenge.isValidChallenge(
+            sample().copy(nonceBase64 = "B".repeat(43) + "="), 30_000L
+        ))
+    }
+
+    @Test
     fun rejectsInvalidTimeOrderingAndNonPositiveClock() {
         assertFalse(LuoDeviceChallenge.isValidChallenge(sample(issuedAt = 5_000L, expiresAt = 4_000L), 5_500L))
         assertFalse(LuoDeviceChallenge.isValidChallenge(sample(), 0L))
