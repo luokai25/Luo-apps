@@ -22,10 +22,11 @@ class LuoSignedDeviceIdentityRecordTest {
 
     private fun signedRecord(
         issuedAt: Long = 1_000L,
-        expiresAt: Long = 2_000L
+        expiresAt: Long = 2_000L,
+        curveName: String = "secp256r1"
     ): LuoSignedDeviceIdentityRecord.Record {
         val generator = KeyPairGenerator.getInstance("EC")
-        generator.initialize(ECGenParameterSpec("secp256r1"))
+        generator.initialize(ECGenParameterSpec(curveName))
         val pair = generator.generateKeyPair()
         val publicBytes = pair.public.encoded
         val identityId = "luo1:" + MessageDigest.getInstance("SHA-256")
@@ -51,6 +52,12 @@ class LuoSignedDeviceIdentityRecordTest {
         val record = signedRecord()
         assertTrue(LuoSignedDeviceIdentityRecord.verify(record, 1_500L))
         assertFalse(LuoSignedDeviceIdentityRecord.verify(record, 2_000L))
+    }
+
+    @Test
+    fun rejectsValidlySignedRecordsUsingAnUnapprovedEcCurve() {
+        val nonP256Record = signedRecord(curveName = "secp384r1")
+        assertFalse(LuoSignedDeviceIdentityRecord.verify(nonP256Record, 1_500L))
     }
 
     @Test
