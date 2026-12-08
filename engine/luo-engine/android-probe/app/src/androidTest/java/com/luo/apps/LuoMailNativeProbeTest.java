@@ -150,6 +150,12 @@ public final class LuoMailNativeProbeTest {
             assertTrue("The MLS KeyPackage signature must match the Keystore public key",
                     mlsVerifier.verify(mlsSignature));
 
+            LuoMailKeystoreSigner missingAliasSigner =
+                    new LuoMailKeystoreSigner("missing-" + UUID.randomUUID());
+            assertEquals("Missing Keystore aliases must fail closed without a fallback key",
+                    0, LuoMailNativeProbe.nativeBuildKeystoreBackedKeyPackage(
+                            missingAliasSigner, sec1PublicKey));
+
             Log.i("LuoMailNativeProbe",
                     "OpenMLS KeyPackage signed by Android Keystore; insideSecureHardware="
                             + keyInfo.isInsideSecureHardware());
