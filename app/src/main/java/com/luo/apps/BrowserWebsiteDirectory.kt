@@ -63,11 +63,10 @@ private val browserWebsites = listOf(
     BrowserWebsite("Stack Overflow", "Knowledge", "https://stackoverflow.com", "S"),
     BrowserWebsite("Quora", "Knowledge", "https://www.quora.com", "Q"),
     BrowserWebsite("MDN", "Knowledge", "https://developer.mozilla.org", "M"),
-    BrowserWebsite("Google Search", "Search", "https://www.google.com", "G"),
-    BrowserWebsite("Bing", "Search", "https://www.bing.com", "B"),
-    BrowserWebsite("DuckDuckGo", "Search", "https://duckduckgo.com", "D"),
-    BrowserWebsite("Brave Search", "Search", "https://search.brave.com", "B"),
-    BrowserWebsite("Yahoo", "Search", "https://search.yahoo.com", "Y"),
+    BrowserWebsite("Bing", "External Search", "https://www.bing.com", "B"),
+    BrowserWebsite("DuckDuckGo", "External Search", "https://duckduckgo.com", "D"),
+    BrowserWebsite("Brave Search", "External Search", "https://search.brave.com", "B"),
+    BrowserWebsite("Yahoo", "External Search", "https://search.yahoo.com", "Y"),
     BrowserWebsite("GitHub", "Work", "https://github.com", "GH"),
     BrowserWebsite("GitLab", "Work", "https://gitlab.com", "GL"),
     BrowserWebsite("Notion", "Work", "https://www.notion.so", "N"),
@@ -255,6 +254,30 @@ private val browserWebsites = listOf(
     BrowserWebsite("NASA", "Knowledge", "https://www.nasa.gov", "N"),
 )
 
+
+private val browserWebsiteAliases = mapOf(
+    "YouTube" to listOf("يوتيوب", "يوتيب"),
+    "Spotify" to listOf("سبوتيفاي", "سبوتيفى"),
+    "ChatGPT" to listOf("شات جي بي تي", "تشات جي بي تي"),
+    "Claude" to listOf("كلود", "كلود اي اي"),
+    "Instagram" to listOf("انستجرام", "انستغرام"),
+    "Facebook" to listOf("فيسبوك", "فيس بوك"),
+    "TikTok" to listOf("تيك توك", "تيكتوك"),
+    "Wikipedia" to listOf("ويكيبيديا"),
+    "GitHub" to listOf("جيت هاب", "جيتهاب"),
+    "Netflix" to listOf("نتفلكس", "نيتفلكس"),
+    "Reddit" to listOf("ريديت"),
+    "Discord" to listOf("ديسكورد"),
+    "Telegram Web" to listOf("تيليجرام", "تلجرام"),
+    "WhatsApp Web" to listOf("واتساب", "واتس اب"),
+    "Amazon" to listOf("امازون", "أمازون"),
+    "Noon" to listOf("نون"),
+    "Al Jazeera" to listOf("الجزيرة"),
+    "BBC Arabic" to listOf("بي بي سي عربي", "بي بي سي"),
+    "Youm7" to listOf("اليوم السابع"),
+    "Al Masry Al Youm" to listOf("المصري اليوم")
+)
+
 @Composable
 internal fun BrowserWebsiteDirectory(onOpenSite: (String) -> Unit) {
     var query by remember { mutableStateOf("") }
@@ -268,7 +291,7 @@ internal fun BrowserWebsiteDirectory(onOpenSite: (String) -> Unit) {
                 "All" -> true
                 else -> site.category == selectedCategory
             }
-            categoryMatch && (query.isBlank() || site.name.contains(query, true) || site.category.contains(query, true) || site.url.contains(query, true))
+            categoryMatch && (query.isBlank() || site.name.contains(query, true) || site.category.contains(query, true) || site.url.contains(query, true) || browserWebsiteAliases[site.name].orEmpty().any { it.contains(query, true) })
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -294,6 +317,7 @@ internal fun BrowserWebsiteDirectory(onOpenSite: (String) -> Unit) {
             }
         }
         Text("${visible.size} websites", color = Color(0xFF71849A), fontSize = 10.sp)
+        Text("Luo Search is independent. Other search engines are optional websites, not Luo\u2019s search provider.", color = Color(0xFF71849A), fontSize = 10.sp, lineHeight = 14.sp)
         LazyColumn(
             modifier = Modifier.fillMaxWidth().heightIn(max = 390.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp)
