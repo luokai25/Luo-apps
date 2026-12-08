@@ -339,8 +339,8 @@ private fun ServiceStatusCard(onClick: () -> Unit) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(9.dp).background(Color(0xFFFFC56D), RoundedCornerShape(50)))
             Column(Modifier.weight(1f)) {
-                Text("Mail service setup", fontWeight = FontWeight.SemiBold, color = MailSilver)
-                Text("Local drafts work · Network delivery is not live yet", color = MailMuted, style = MaterialTheme.typography.bodySmall)
+                Text("Luo Mail security setup", fontWeight = FontWeight.SemiBold, color = MailSilver)
+                Text("Encrypted drafts and device identity · Messaging is not live yet", color = MailMuted, style = MaterialTheme.typography.bodySmall)
             }
             Text("Details", color = Color(0xFFB8CBE2), style = MaterialTheme.typography.labelMedium)
         }
@@ -366,7 +366,7 @@ private fun ComposeMailSurface(
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             label = { Text("To") },
-            placeholder = { Text("username@your-luo-domain") },
+            placeholder = { Text("Luo ID or handle") },
             colors = mailFieldColors()
         )
         OutlinedTextField(
