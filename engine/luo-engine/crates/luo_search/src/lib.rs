@@ -986,6 +986,60 @@ mod tests {
     }
 
     #[test]
+    fn mixed_arabic_english_query_prefers_documents_covering_both_scripts() {
+        let mut index = SearchIndex::new();
+        index.upsert(doc(
+            "mixed",
+            "Luo Browser محرك البحث",
+            "Browser engine architecture with فهرسة وبحث عربي",
+        )).unwrap();
+        index.upsert(doc(
+            "english-only",
+            "Browser engine architecture",
+            "Rendering and navigation internals",
+        )).unwrap();
+        index.upsert(doc(
+            "arabic-only",
+            "محرك البحث",
+            "فهرسة المحتوى واسترجاع المعلومات",
+        )).unwrap();
+
+        let hits = index.search("browser محرك", 5).unwrap();
+        assert_eq!(hits.first().map(|hit| hit.id.as_str()), Some("mixed"));
+    }
+
+    #[test]
+    fn punctuation_and_compound_separators_do_not_break_query_matching() {
+        let mut index = SearchIndex::new();
+        index.upsert(doc(
+            "complete",
+            "Browser Engine Security",
+            "Secure browser engine design",
+        )).unwrap();
+        index.upsert(doc(
+            "partial",
+            "Browser Security",
+            "Safe browsing practices",
+        )).unwrap();
+
+        let hits = index.search("browser-engine: security?", 5).unwrap();
+        assert_eq!(hits.first().map(|hit| hit.id.as_str()), Some("complete"));
+    }
+
+    #[test]
+    fn arabic_alef_variants_match_in_titles_and_body_text() {
+        let mut index = SearchIndex::new();
+        index.upsert(doc(
+            "arabic-title",
+            "آثار ٱلْعِلْم",
+            "مقال عن المعرفة والبحث",
+        )).unwrap();
+
+        let hits = index.search("اثار العلم", 5).unwrap();
+        assert_eq!(hits.first().map(|hit| hit.id.as_str()), Some("arabic-title"));
+    }
+
+    #[test]
     fn tokenizer_normalizes_arabic_diacritics_and_letter_variants() {
         assert_eq!(tokenize("إِنْتِرْنِت"), vec!["انترنت"]);
         assert_eq!(tokenize("آثار ٱلْعِلْم"), vec!["اثار", "العلم"]);
