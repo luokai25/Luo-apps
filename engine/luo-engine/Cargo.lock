@@ -1567,6 +1567,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "luo_mail_mls_android_probe"
+version = "0.1.0"
+dependencies = [
+ "openmls",
+ "openmls_basic_credential",
+ "openmls_rust_crypto",
+ "openmls_traits",
+]
+
+[[package]]
 name = "luo_mail_mls_spike"
 version = "0.1.0"
 dependencies = [
