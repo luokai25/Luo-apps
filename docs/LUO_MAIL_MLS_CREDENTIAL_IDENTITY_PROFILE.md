@@ -123,11 +123,30 @@ Any parse, signature, chain, checkpoint, key-match, expiry, revocation, or polic
 - Fuzz the parser and certificate validator; include malformed inputs and allocation/CPU bounds.
 - Cross-implementation vectors must be generated and checked independently before wire-format freeze.
 
-## 9. Implementation boundary
+
+## 9. CBOR implementation-library gate
+
+A repository check found no CBOR codec currently pinned in the Luo Engine workspace. Do not add a dependency until the exact crate release is tested against the strict profile above.
+
+Initial candidates reviewed on 2026-12-09:
+
+- **cbor2 1.2.1 (MIT, MSRV 1.89):** promising first candidate for a focused spike because its current documentation advertises RFC 8949 deterministic encoding, integer-keyed structures, bounded recursion/allocation behavior, and validation helpers. Before adoption, prove duplicate-key rejection (not merely duplicate-key handling), strict deterministic decoding, allocation bounds for this schema, and compatibility with the workspace's Rust toolchain. Its release history and relatively small ecosystem mean it still needs a dependency and maintenance review.
+- **cbor_next 0.7.0 (MIT):** its API explicitly offers deterministic encoding/decoding, duplicate-key rejection by default, nesting-depth and item-count limits. However, the crate currently has very low adoption and a single maintainer; do not make it the default protocol dependency without a deeper maintenance, source, fuzzing and release-continuity review.
+- **minicbor 2.3.1:** established and actively updated, with a small type-directed API, but its documented core API does not itself provide the deterministic map sorting and strict canonical-input checks required by this profile. It would require additional carefully tested protocol code.
+- **serde_cbor:** do not select; current crate research identifies it as unmaintained.
+
+The initial implementation spike should compare at least cbor2 and cbor_next against the same adversarial corpus and RFC 8949 vectors. Required checks include duplicate keys with semantically equivalent encodings, non-shortest integers, unsorted maps, indefinite-length values, deeply nested containers, huge declared lengths, trailing bytes, and allocation/CPU ceilings. Select the smallest maintained implementation that demonstrably enforces the exact profile; do not select based on feature count or benchmark speed alone.
+
+References:
+- cbor2: https://crates.io/crates/cbor2 and https://docs.rs/cbor2
+- cbor_next: https://crates.io/crates/cbor_next and https://docs.rs/cbor_next
+- minicbor: https://crates.io/crates/minicbor and https://docs.rs/minicbor
+
+## 10. Implementation boundary
 
 Nothing in this proposal is currently implemented. Existing code has a local account-ID helper, per-installation device signing identity (whose `luo1:` ID is SHA-256 over the Android public key's DER SPKI encoding), and an isolated OpenMLS signer probe. It does not yet create account roots, issue enrollment certificates, construct this BasicCredential identity envelope, validate account-state checkpoints, or connect MLS credentials to Luo Mail runtime. Do not label any account or device as verified based on this proposal alone.
 
-## 10. Standards references
+## 11. Standards references
 
 - RFC 9420 — The Messaging Layer Security (MLS) Protocol: https://www.rfc-editor.org/rfc/rfc9420
 - RFC 8949 — Concise Binary Object Representation (CBOR): https://www.rfc-editor.org/rfc/rfc8949
