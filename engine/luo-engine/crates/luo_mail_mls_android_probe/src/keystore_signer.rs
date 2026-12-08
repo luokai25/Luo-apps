@@ -4,7 +4,9 @@
 //! supplied by the Android integration layer and must fail closed if its key
 //! alias is missing, invalidated, or unavailable.
 
+use openmls_rust_crypto::OpenMlsRustCrypto;
 use openmls_traits::{
+    crypto::OpenMlsCrypto,
     signatures::{Signer, SignerError},
     types::SignatureScheme,
 };
@@ -60,6 +62,52 @@ impl<B: KeystoreSigningBackend> Signer for BoundedKeystoreSigner<B> {
 
     fn signature_scheme(&self) -> SignatureScheme {
         SignatureScheme::ECDSA_SECP256R1_SHA256
+    }
+}
+
+/// OpenMLS signer that additionally proves each returned signature matches
+/// the exact public key embedded in the MLS credential.
+///
+/// This prevents a caller from pairing a valid Keystore callback with a
+/// different credential public key and accidentally producing an unusable
+/// KeyPackage.
+pub struct CredentialBoundKeystoreSigner<B> {
+    signer: BoundedKeystoreSigner<B>,
+    verifier: OpenMlsRustCrypto,
+    credential_public_key: Vec<u8>,
+}
+
+impl<B> CredentialBoundKeystoreSigner<B> {
+    pub fn new(
+        backend: B,
+        verifier: OpenMlsRustCrypto,
+        credential_public_key: Vec<u8>,
+    ) -> Self {
+        Self {
+            signer: BoundedKeystoreSigner::new(backend),
+            verifier,
+            credential_public_key,
+        }
+    }
+}
+
+impl<B: KeystoreSigningBackend> Signer for CredentialBoundKeystoreSigner<B> {
+    fn sign(&self, payload: &[u8]) -> Result<Vec<u8>, SignerError> {
+        let signature = self.signer.sign(payload)?;
+        self.verifier
+            .crypto()
+            .verify_signature(
+                self.signer.signature_scheme(),
+                payload,
+                &self.credential_public_key,
+                &signature,
+            )
+            .map_err(|_| SignerError::InvalidSignature)?;
+        Ok(signature)
+    }
+
+    fn signature_scheme(&self) -> SignatureScheme {
+        self.signer.signature_scheme()
     }
 }
 
@@ -134,6 +182,39 @@ mod tests {
         let signer = BoundedKeystoreSigner::new(InvalidBackend);
         assert_eq!(
             signer.sign(b"bounded test"),
+            Err(SignerError::InvalidSignature)
+        );
+    }
+
+    #[test]
+    fn credential_bound_signer_accepts_matching_public_key() {
+        let key_pair = SignatureKeyPair::new(SignatureScheme::ECDSA_SECP256R1_SHA256).unwrap();
+        let public_key = key_pair.to_public_vec();
+        let signer = CredentialBoundKeystoreSigner::new(
+            TestBackend(key_pair),
+            OpenMlsRustCrypto::default(),
+            public_key,
+        );
+        assert!(signer.sign(b"credential binding check").is_ok());
+        assert_eq!(
+            signer.signature_scheme(),
+            SignatureScheme::ECDSA_SECP256R1_SHA256
+        );
+    }
+
+    #[test]
+    fn credential_bound_signer_rejects_mismatched_public_key() {
+        let signing_key =
+            SignatureKeyPair::new(SignatureScheme::ECDSA_SECP256R1_SHA256).unwrap();
+        let wrong_key =
+            SignatureKeyPair::new(SignatureScheme::ECDSA_SECP256R1_SHA256).unwrap();
+        let signer = CredentialBoundKeystoreSigner::new(
+            TestBackend(signing_key),
+            OpenMlsRustCrypto::default(),
+            wrong_key.to_public_vec(),
+        );
+        assert_eq!(
+            signer.sign(b"credential binding check"),
             Err(SignerError::InvalidSignature)
         );
     }
