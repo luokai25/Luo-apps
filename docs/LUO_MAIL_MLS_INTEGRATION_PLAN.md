@@ -1,7 +1,7 @@
 # Luo Mail — MLS Integration Plan
 
 **Status:** design and integration spike plan only; no MLS runtime code is connected to Luo Mail
-**Date:** 2026-12-08
+**Date:** 2026-12-09
 **Prerequisite:** read LUO_MAIL_CRYPTO_LIBRARY_EVALUATION.md and LUO_MAIL_ACCOUNT_TRUST_PROTOCOL.md
 
 ## 1. Initial integration target
@@ -58,7 +58,7 @@ The pinned RustCrypto provider's P-256 verifier parses the public key as an SEC1
 
 **Android-to-provider interoperability probe (implemented in the isolated test app; CI verification pending):**
 
-The probe now exercises the actual OpenMLS KeyPackage builder with a Keystore-backed signer callback. Rust constructs a `BoundedKeystoreSigner` whose backend synchronously calls the supplied Java callback, `LuoMailKeystoreSigner.signForMls(byte[])`. The Java callback retrieves one pre-registered Android Keystore alias and performs only `SHA256withECDSA`; no algorithm or alias is selected by Rust, and private-key bytes never cross JNI. The public key supplied to the MLS `CredentialWithKey` is the matching 65-byte SEC1 uncompressed P-256 point from that Keystore key. The instrumentation test asserts that the OpenMLS KeyPackage build succeeds, that the callback was actually invoked, and that the captured MLS transcript signature verifies against the same Keystore public key. It also supplies a deliberately missing alias and asserts that KeyPackage construction fails closed without a software-key fallback.
+The probe now exercises the actual OpenMLS KeyPackage builder with a Keystore-backed signer callback. Rust constructs a `BoundedKeystoreSigner` whose backend synchronously calls the supplied Java callback, `LuoMailKeystoreSigner.signForMls(byte[])`. The Java callback retrieves one pre-registered Android Keystore alias and performs only `SHA256withECDSA`; no algorithm or alias is selected by Rust, and private-key bytes never cross JNI. The public key supplied to the MLS `CredentialWithKey` is the matching 65-byte SEC1 uncompressed P-256 point from that Keystore key. The instrumentation test asserts that the OpenMLS KeyPackage build succeeds, that the callback was actually invoked, and that the captured MLS transcript signature verifies against the same Keystore public key. The Rust signer now independently verifies every callback signature against the exact public key embedded in `CredentialWithKey`, before returning it to OpenMLS. A negative test deliberately supplies a different credential public key and expects KeyPackage construction to fail. A second negative test supplies a missing Keystore alias and expects failure without a software-key fallback.
 
 This is an isolated integration probe, not production Luo Mail code. The JNI bridge currently uses narrowly scoped raw JNI function-table calls rather than a maintained JNI wrapper. It bounds inputs and outputs, deletes local references, clears Java exceptions and maps callback failures to a signing error without fallback. This low-level bridge must be replaced or independently reviewed before production use; it must never be copied into the application as-is. The test still needs successful CI, API 26 coverage, physical-device testing, hardware/software-backed coverage and explicit invalid-alias failure assertions before Path A is accepted.
 
@@ -68,11 +68,11 @@ Pinned API references:
 - `openmls_traits 0.6.0` Signer contract: https://docs.rs/openmls_traits/0.6.0/openmls_traits/signatures/trait.Signer.html
 - `openmls_rust_crypto 0.6.0` provider implementation: https://docs.rs/openmls_rust_crypto/0.6.0/src/openmls_rust_crypto/provider.rs.html
 
-### 2.2 Bounded signer adapter scaffold (host-side only)
+### 2.2 Credential-bound signer and Android callback probe
 
-The isolated probe crate now contains a small adapter implementing the pinned OpenMLS `Signer` trait. It fixes the scheme to `ECDSA_SECP256R1_SHA256`, rejects empty or oversized signing inputs, bounds returned DER signature bytes, maps backend failures to `SignerError`, and has no software-key fallback path. Host tests exercise valid provider-verifiable output, invalid output shape, input bounds, and backend failure.
+The isolated probe crate contains a bounded adapter implementing the pinned OpenMLS `Signer` trait and a second credential-binding wrapper. The adapter fixes `ECDSA_SECP256R1_SHA256`, rejects empty or oversized inputs, bounds DER output, maps backend failures to `SignerError`, and has no software-key fallback. The credential-binding wrapper verifies every returned signature against the exact credential public key using the pinned OpenMLS RustCrypto verifier. Host tests cover matching and mismatched keypairs, malformed output, input bounds and backend failure.
 
-This is an adapter contract, **not an Android Keystore implementation**. Its test backend delegates to an ephemeral Rust test key. The production Android backend still needs a reviewed JNI abstraction, a registered non-exportable Keystore alias, key/public-key binding checks, and Android lifecycle/error handling. Do not package this isolated probe crate into the app or describe this scaffold as device-backed signing.
+The isolated Android test app now supplies a synchronous JNI callback backed by one registered, non-exportable Android Keystore alias. The real OpenMLS KeyPackage builder calls that callback. Android instrumentation verifies the signature against the Keystore public key and tests missing-alias and mismatched-credential-key failures. This is a successful API 35 emulator integration probe, **not production Luo Mail integration**. The callback still uses narrowly scoped raw JNI function-table calls; replace them with a maintained JNI wrapper or obtain an independent, documented review before production. API 26 and physical-device testing remain outstanding. Do not package this isolated probe crate into the app.
 
 ## 3. MLS identity and Authentication Service
 
