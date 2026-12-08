@@ -1193,6 +1193,7 @@ mod tests {
             );
             let mut wall_now_ms = 100_000_u64;
             let mut monotonic_now_ms = 0_u64;
+            assert_eq!(coordinator.pending_urls(), 1);
             for _ in 0..20 {
                 match coordinator
                     .crawl_next(wall_now_ms, monotonic_now_ms, "LuoBot")
@@ -1211,6 +1212,7 @@ mod tests {
                     break;
                 }
             }
+            assert_eq!(coordinator.pending_urls(), 0);
         }
 
         assert_eq!(indexed, vec![seed_url, next_url]);
