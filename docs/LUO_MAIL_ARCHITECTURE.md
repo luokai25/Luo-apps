@@ -160,7 +160,7 @@ See [Luo Mail Account Trust Protocol](LUO_MAIL_ACCOUNT_TRUST_PROTOCOL.md). Crypt
 
 ## Account identifier primitive
 
-Added `LuoAccountIdentity` for deterministic, versioned account-ID derivation from caller-supplied canonical account-root public-key bytes, plus strict format validation and a human-comparison fingerprint. This helper does not generate or store a root key and does not authenticate or establish trust in an account. Root key lifecycle remains blocked on the reviewed protocol profile.
+Added `LuoAccountIdentity` for deterministic, versioned derivation of the immutable account ID from caller-supplied canonical **genesis account-root** public-key bytes, plus strict format validation and a human-comparison fingerprint. This ID is anchored to the first root and must remain unchanged across later root rotations; the helper must not be called with a rotated active-root key to create a replacement ID. It does not generate or store a root key and does not authenticate or establish trust in an account. Root key lifecycle remains blocked on the reviewed protocol profile.
 
 ## Device identity and challenge verification hardening
 
