@@ -172,8 +172,11 @@ Implemented locally today:
 - Fresh device-possession challenge helper.
 - Encrypted local one-time challenge replay ledger.
 
+Implemented as a local deterministic helper only:
+- Versioned account-ID derivation and validation from caller-supplied canonical root public-key bytes (`LuoAccountIdentity`). This does not generate, store, authenticate or trust an account root.
+
 Not implemented:
-- Account-root keypair or stable account ID.
+- Account-root keypair generation/storage or authenticated root bootstrap.
 - Root-signed device enrollment certificates.
 - Multi-device approval.
 - Recovery secret or portable root backup.
