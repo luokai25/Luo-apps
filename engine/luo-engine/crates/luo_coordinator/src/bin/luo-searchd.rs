@@ -576,8 +576,6 @@ mod tests {
         assert!(!same_https_origin("https://example.org/start", "https://127.0.0.1/sitemap.xml"));
     }
 
-
-    use super::*;
     use luo_search::SearchDocument;
     use std::time::SystemTime;
 
