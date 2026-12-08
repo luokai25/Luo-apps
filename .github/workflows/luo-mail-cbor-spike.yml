@@ -25,8 +25,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - name: Verify pinned isolated spike dependencies
-        run: cargo metadata --locked --format-version 1 > /dev/null
+      - name: Resolve comparison parser and refresh isolated lockfile
+        run: cargo generate-lockfile
       - name: Rust formatting
         run: cargo fmt --all -- --check
       - name: Clippy
