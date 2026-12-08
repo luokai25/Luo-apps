@@ -34,7 +34,7 @@ The Android browser now includes a first-party API client and a Luo-owned result
 
 ## Current implementation checkpoint
 
-The current first-party Rust index includes an inverted index with BM25-style lexical scoring, title-term weighting, query-term coverage weighting, and a bounded exact-title-phrase boost. Phrase matching is deliberately limited to the short title field so a common query cannot trigger full-body rescans across a large result set.
+The current first-party Rust index includes an inverted index with BM25-style lexical scoring, title-term weighting, query-term coverage weighting, and a bounded exact-title-phrase boost. Phrase matching is deliberately limited to the short title field so a common query cannot trigger full-body rescans across a large result set. Final results now receive query-aware body excerpts centered on the first matching term; extraction runs only after ranking and truncating the result set, preserving bounded work for common queries. If no body term matches, the crawler-provided snippet remains the fallback. Excerpts are cut on Unicode character boundaries.
 
 The controlled crawler now reads same-origin Sitemap declarations from robots.txt (or tries /sitemap.xml when none are usable), fetches XML through the pinned HTTPS transport, parses URL sets and one sitemap-index level, and queues only same-origin URLs allowed by the selected robots policy. Resource limits and the current MVP exclusions are documented in `LUO_SEARCH_CRAWLER_MVP.md`.
 
