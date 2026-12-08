@@ -186,3 +186,9 @@ Not implemented:
 - End-to-end message encryption, network transport or message delivery.
 
 The existing device challenge helper is not a substitute for authenticated enrollment. Its requester identity must be authenticated independently, and its exchange must be bound to an authenticated session before any network use.
+
+## Current helper coverage update
+
+The repository now includes a deterministic account-ID derivation helper (`LuoAccountIdentity`) and JVM tests that verify its versioned format, stable derivation, changed-key separation and input bounds. It consumes caller-supplied canonical root-public-key bytes only; it does not create, store, protect, recover or authenticate a root key.
+
+The device identity-record verifier also enforces canonical standard Base64 and has JVM-generated P-256 signature tests. Challenge-response tests now verify that a valid device signature is bound to the complete challenge transcript and reject tampered challenge/device fields. These are local verification primitives, not a production enrollment flow or authenticated network protocol.
