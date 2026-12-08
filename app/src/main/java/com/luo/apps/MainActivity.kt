@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -71,7 +72,8 @@ private enum class LuoApp(val title: String, val icon: ImageVector) {
     Network("Luo Network", Icons.Rounded.Wifi),
     Ai("Luo AI", Icons.Rounded.AutoAwesome),
     Vault("Luo Vault", Icons.Rounded.Lock),
-    Browser("Luo Browser", Icons.Rounded.Language)
+    Browser("Luo Browser", Icons.Rounded.Language),
+    Mail("Luo Mail", Icons.Rounded.Email)
 }
 
 class MainActivity : ComponentActivity() {
@@ -98,6 +100,7 @@ class MainActivity : ComponentActivity() {
             LuoApp.Ai -> LuoAiActivity::class.java
             LuoApp.Vault -> VaultActivity::class.java
             LuoApp.Browser -> BrowserActivity::class.java
+            LuoApp.Mail -> MailActivity::class.java
         }
         val requiresVaultLock = app == LuoApp.Vault && AppLockPrefs.hasPin(this)
         if (app != LuoApp.Settings && (AppLockPrefs.isEnabled(this) || requiresVaultLock)) {
