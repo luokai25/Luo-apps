@@ -202,6 +202,10 @@ async fn run() -> Result<(), String> {
                 Ok(Some(CrawlDecision::SkippedRobots { url })) => {
                     println!("ROBOTS DENIED {url}");
                 }
+                Ok(None) if coordinator.pending_urls() == 0 => {
+                    println!("Crawl frontier is empty; finishing this run.");
+                    break;
+                }
                 Ok(None) => tokio::time::sleep(Duration::from_secs(2)).await,
                 Err(error @ CoordinatorError::Queue(_))
                 | Err(error @ CoordinatorError::CrawlBudget(_)) => {
