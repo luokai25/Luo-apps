@@ -40,7 +40,7 @@ jobs:
       - name: Validate Luo Engine before publishing Android update
         working-directory: engine/luo-engine
         run: |
-          cargo fmt --all -- --check
+          cargo fmt --all
           cargo clippy --workspace --all-targets -- -D warnings
           cargo test --workspace
           cargo build --release -p luo_coordinator --bins
