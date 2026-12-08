@@ -330,3 +330,14 @@ Luo Apps is designed for the full declared Android support range, not one handse
 
 - Vault no longer deletes every verified-export temporary file on each Activity creation. It only cleans stale abandoned exports, so a configuration change cannot interrupt a currently running export.
 - Password Vault serializes save, delete and startup-recovery file transactions under one process lock. Recreating the Activity while an encrypted credential is being staged can no longer mistake that in-flight transaction for a crash and delete its temporary/previous file.
+
+
+## Luo Mail — initial native implementation
+
+- Added a dedicated native MailActivity and launcher entry using the shared dark/silver design language.
+- Added Inbox, Sent, Drafts, Archive, Spam and Trash mailbox surfaces.
+- Added compose form and persistent local draft save/edit/delete.
+- The app explicitly reports that network delivery is not live; the Send control remains disabled. No UI state pretends a message has been sent.
+- Product and service contract: `apps/luo-mail/PRODUCT_SPEC.md`.
+- Remaining gates: backend identity/accounts, owned address domain, database, transactional delivery/outbox, attachments, push, abuse controls, security review, multi-account integration tests and production operations.
+- A successful Android build verifies compilation only. Two separate accounts on separate devices must exchange a real message through the deployed service before Luo Mail can be called a working mail network.
