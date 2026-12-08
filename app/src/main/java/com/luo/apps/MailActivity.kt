@@ -313,6 +313,16 @@ private fun LuoMailScreen(onBack: () -> Unit) {
                                 Text(deviceIdentity!!.identityId, color = MailSilver, style = MaterialTheme.typography.bodySmall)
                                 Text("PUBLIC-KEY FINGERPRINT", color = MailSilver, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelSmall)
                                 Text(deviceIdentity!!.fingerprint, color = MailMuted, style = MaterialTheme.typography.bodySmall)
+                                Text("PRIVATE-KEY STORAGE", color = MailSilver, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    when (deviceIdentity!!.hardwareBacked) {
+                                        true -> "Hardware-backed Android Keystore"
+                                        false -> "Software-backed Android Keystore"
+                                        null -> "Security level unavailable on this device"
+                                    },
+                                    color = MailMuted,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
                             }
                         }
                     }
