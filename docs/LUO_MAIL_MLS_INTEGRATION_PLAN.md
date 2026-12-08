@@ -165,7 +165,7 @@ Before invoking MLS parsing on network input:
 
 ### Android integration tests
 - CI now compile-checks the OpenMLS host test harness for aarch64-linux-android, armv7-linux-androideabi and x86_64-linux-android. All three compile-only checks passed in Luo Engine CI #373. This does not perform NDK linking, load a .so, or run on an Android device.
-- CI now also builds and links the isolated OpenMLS native probe as Android .so files with pinned NDK 27.2.12479018 and API 26 linker wrappers for aarch64, armv7 and x86_64. The native probe creates two ephemeral clients, forms a two-member group, exchanges encrypted messages in both directions, and checks duplicate-message replay and modified-ciphertext rejection. CI #406 passed all three ABI links, the API 35 instrumentation APK build, and the x86_64 emulator JNI runtime test. These libraries are test artifacts only and are not packaged into Luo Apps.
+- CI now also builds and links the isolated OpenMLS native probe as Android .so files with pinned NDK 27.2.12479018 and API 26 linker wrappers for aarch64, armv7 and x86_64. The native probe creates two ephemeral clients, forms a two-member group, exchanges encrypted messages in both directions, and checks duplicate-message replay and modified-ciphertext rejection. CI #407 (commit `f9ce3bb09001b48967128f271c33ffb0bf5bc6ea`) passed all three ABI links, the API 35 instrumentation APK build, and the x86_64 emulator JNI runtime test. The probe libraries are test artifacts only and are not packaged into Luo Apps. CI #408 (commit `de4ec0bd0db4e7e3d4c1067affcb27b0512e878a`) additionally compiles and links the same Android ABIs and passes the Rust and Windows jobs; its API 35 emulator step, including the new Keystore assertions, was still running at the last status check and must not be counted as passed until the run concludes.
 - Next gate after the current API 35 x86_64 emulator test: run the native probe on API 26 and a current Android physical device/emulator, then validate Android Keystore-backed signer integration and persistence separately.
 - API 26 and a current Android release at minimum.
 - Keystore hardware-backed and software-backed keys.
@@ -186,7 +186,7 @@ Before invoking MLS parsing on network input:
 1. [x] Create a host-only Rust spike with OpenMLS and two in-memory clients; no network or real user keys.
 2. [x] Pin all crate versions and commit Cargo.lock. Use cargo --locked in CI.
 3. [x] Confirm the selected ciphersuite and provider are available in the exact pinned release.
-4. [x] Build native .so files for arm64, armv7 and x86_64, then load and call the JNI probe on an API 35 x86_64 emulator.
+4. [x] Build native .so files for arm64, armv7 and x86_64, then load and call the JNI probe on an API 35 x86_64 emulator (CI #407).
 5. Implement and test an Android Keystore-backed P-256 signer adapter; verify DER signature interoperability with the RustCrypto provider and measure hardware-backed availability.
 6. Design the account credential/Authentication Service binding against the approved immutable-root trust protocol.
 7. Build a crash-safe transactional MLS storage provider and prove its rollback, atomicity and process-death semantics.
