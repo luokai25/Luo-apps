@@ -66,7 +66,7 @@ unsafe fn invoke_sign_callback(
     {
         return None;
     }
-    let table = unsafe { *env };
+    let table = unsafe { *env }.cast::<*const c_void>();
     if table.is_null() {
         return None;
     }
