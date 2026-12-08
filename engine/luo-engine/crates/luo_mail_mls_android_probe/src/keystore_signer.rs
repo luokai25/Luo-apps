@@ -78,11 +78,7 @@ pub struct CredentialBoundKeystoreSigner<B> {
 }
 
 impl<B> CredentialBoundKeystoreSigner<B> {
-    pub fn new(
-        backend: B,
-        verifier: OpenMlsRustCrypto,
-        credential_public_key: Vec<u8>,
-    ) -> Self {
+    pub fn new(backend: B, verifier: OpenMlsRustCrypto, credential_public_key: Vec<u8>) -> Self {
         Self {
             signer: BoundedKeystoreSigner::new(backend),
             verifier,
@@ -204,10 +200,8 @@ mod tests {
 
     #[test]
     fn credential_bound_signer_rejects_mismatched_public_key() {
-        let signing_key =
-            SignatureKeyPair::new(SignatureScheme::ECDSA_SECP256R1_SHA256).unwrap();
-        let wrong_key =
-            SignatureKeyPair::new(SignatureScheme::ECDSA_SECP256R1_SHA256).unwrap();
+        let signing_key = SignatureKeyPair::new(SignatureScheme::ECDSA_SECP256R1_SHA256).unwrap();
+        let wrong_key = SignatureKeyPair::new(SignatureScheme::ECDSA_SECP256R1_SHA256).unwrap();
         let signer = CredentialBoundKeystoreSigner::new(
             TestBackend(signing_key),
             OpenMlsRustCrypto::default(),
