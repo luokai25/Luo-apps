@@ -533,7 +533,8 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                     BrowserStartPage(
                         notice = notice,
                         onSearch = { query -> updateTab(activeTab, query) },
-                        onOpenExample = { updateTab(activeTab, "https://www.wikipedia.org") }
+                        onOpenExample = { updateTab(activeTab, "https://www.wikipedia.org") },
+                        onOpenSite = { url -> updateTab(activeTab, url) }
                     )
                 } else {
                     key(activeTab.id, activeTab.webViewGeneration) {
@@ -844,7 +845,8 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
 private fun BrowserStartPage(
     notice: String,
     onSearch: (String) -> Unit,
-    onOpenExample: () -> Unit
+    onOpenExample: () -> Unit,
+    onOpenSite: (String) -> Unit
 ) {
     Column(
         Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 28.dp),
@@ -878,6 +880,7 @@ private fun BrowserStartPage(
         ) {
             Text(notice, color = BrowserMuted, fontSize = 12.sp, modifier = Modifier.padding(14.dp))
         }
+        BrowserWebsiteDirectory(onOpenSite = onOpenSite)
         Text("HTTPS only in this first release • Android System WebView renderer",
             color = BrowserMuted, fontSize = 10.sp)
     }
