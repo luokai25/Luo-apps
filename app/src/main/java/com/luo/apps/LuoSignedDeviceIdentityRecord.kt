@@ -51,6 +51,7 @@ internal object LuoSignedDeviceIdentityRecord {
     fun verify(record: Record, nowEpochMs: Long = System.currentTimeMillis()): Boolean {
         if (record.version != VERSION || nowEpochMs <= 0L) return false
         if (!hasValidIdentityIdShape(record.identityId)) return false
+        if (!hasBoundedEncodedFields(record.publicKeyBase64, record.signatureBase64)) return false
         if (!isTimeValid(record.issuedAtEpochMs, record.expiresAtEpochMs, nowEpochMs)) return false
 
         return try {
@@ -76,6 +77,9 @@ internal object LuoSignedDeviceIdentityRecord {
         // Subtract only after ordering is established; avoids now + skew overflow.
         return issuedAt <= now || issuedAt - now <= FUTURE_SKEW_MS
     }
+
+    internal fun hasBoundedEncodedFields(publicKeyBase64: String, signatureBase64: String): Boolean =
+        publicKeyBase64.length in 1..2048 && signatureBase64.length in 1..512
 
     private fun hasValidIdentityIdShape(identityId: String): Boolean =
         identityId.length == 69 &&
