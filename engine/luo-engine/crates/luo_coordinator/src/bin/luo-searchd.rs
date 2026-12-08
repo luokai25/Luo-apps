@@ -15,7 +15,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -33,6 +33,28 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone)]
 struct AppState {
     index: Arc<PersistentSearchIndex>,
+    crawler: Option<Arc<CrawlerStatus>>,
+}
+
+/// Lock-free runtime snapshot shared by the crawler worker and health API.
+struct CrawlerStatus {
+    state: AtomicU8, // 1 running, 2 completed, 3 failed
+    indexed_pages: AtomicUsize,
+}
+
+impl CrawlerStatus {
+    fn new() -> Self {
+        Self { state: AtomicU8::new(1), indexed_pages: AtomicUsize::new(0) }
+    }
+
+    fn label(&self) -> &'static str {
+        match self.state.load(Ordering::Acquire) {
+            1 => "running",
+            2 => "completed",
+            3 => "failed",
+            _ => "disabled",
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -72,6 +94,8 @@ impl From<SearchHit> for SearchResult {
 struct HealthResponse {
     status: &'static str,
     indexed_documents: usize,
+    crawler: &'static str,
+    crawler_indexed_pages: usize,
 }
 
 #[derive(Debug, Serialize)]
@@ -109,7 +133,13 @@ fn validate_search_request(request: SearchRequest) -> Result<(String, usize), Ap
 async fn health(State(state): State<AppState>) -> Result<Json<HealthResponse>, ApiError> {
     let indexed_documents = state.index.len()
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "index unavailable"))?;
-    Ok(Json(HealthResponse { status: "ok", indexed_documents }))
+    let crawler = state.crawler.as_deref();
+    Ok(Json(HealthResponse {
+        status: "ok",
+        indexed_documents,
+        crawler: crawler.map_or("disabled", CrawlerStatus::label),
+        crawler_indexed_pages: crawler.map_or(0, |status| status.indexed_pages.load(Ordering::Acquire)),
+    }))
 }
 
 async fn search(
@@ -252,6 +282,7 @@ async fn crawl_worker(
     product_token: String,
     max_pages: usize,
     stop: Arc<AtomicBool>,
+    status: Arc<CrawlerStatus>,
 ) -> Result<(), String> {
     let mut queue = CrawlQueue::open(data_dir.join("frontier.queue"))
         .map_err(|error| format!("cannot open crawl frontier: {error:?}"))?;
@@ -303,6 +334,7 @@ async fn crawl_worker(
             Ok(Some(CrawlDecision::Indexed { final_url, discovered_links, body_bytes, .. })) => {
                 eprintln!("Luo crawler: indexed {final_url} ({body_bytes} bytes; {discovered_links} links queued)");
                 indexed_pages += 1;
+                status.indexed_pages.store(indexed_pages, Ordering::Release);
             }
             Ok(Some(CrawlDecision::Deferred { retry_at_ms })) => {
                 eprintln!("Luo crawler: deferred until {retry_at_ms}");
@@ -328,6 +360,7 @@ async fn crawl_worker(
     }
     eprintln!("Luo crawler: stopped after {indexed_pages} indexed pages; budget used {} pages / {} bytes.",
         budget.pages(), budget.total_bytes());
+    status.state.store(2, Ordering::Release);
     Ok(())
 }
 
@@ -383,13 +416,16 @@ async fn run() -> Result<(), String> {
 
     let stop = Arc::new(AtomicBool::new(false));
     let crawler_enabled = !crawl_seeds.is_empty();
+    let crawler_status = crawler_enabled.then(|| Arc::new(CrawlerStatus::new()));
     if let Some(token) = crawler_token {
         let seeds = crawl_seeds;
         let worker_index = Arc::clone(&index);
         let worker_stop = Arc::clone(&stop);
         let worker_dir = data_dir.clone();
+        let worker_status = Arc::clone(crawler_status.as_ref().expect("crawler status exists when enabled"));
         tokio::spawn(async move {
-            if let Err(error) = crawl_worker(worker_index, worker_dir, seeds, token, max_pages, worker_stop).await {
+            if let Err(error) = crawl_worker(worker_index, worker_dir, seeds, token, max_pages, worker_stop, Arc::clone(&worker_status)).await {
+                worker_status.state.store(3, Ordering::Release);
                 eprintln!("Luo crawler worker stopped: {error}");
             }
         });
@@ -401,7 +437,7 @@ async fn run() -> Result<(), String> {
     println!("Loopback-only. Use a hardened TLS reverse proxy for remote mobile access.");
     if !crawler_enabled { println!("Search-only mode; no crawler worker configured."); }
 
-    axum::serve(listener, app(AppState { index }))
+    axum::serve(listener, app(AppState { index, crawler: crawler_status }))
         .with_graceful_shutdown(shutdown_signal(stop))
         .await
         .map_err(|error| format!("search API server failed: {error}"))?;
@@ -438,7 +474,7 @@ mod tests {
             body: "luofirstpartyneedle crawler index".to_owned(),
         }).unwrap();
         let response = search(
-            State(AppState { index: Arc::new(index) }),
+            State(AppState { index: Arc::new(index), crawler: None }),
             Json(SearchRequest { query: "luofirstpartyneedle".to_owned(), limit: Some(10) }),
         ).await.unwrap().0;
         assert_eq!(response.query, "luofirstpartyneedle");
