@@ -58,6 +58,17 @@ OpenMLS documents two upstream providers:
 - **Libcrux provider:** backed by the higher-assurance libcrux project and supports a narrower ciphersuite set. However, libcrux currently describes itself as pre-release (crates below 0.1) and asks production users to contact maintainers before adoption. It also has platform/architecture constraints. Do not select it for production until maintainers confirm production suitability and Android ABI coverage.
 
 The SRLabs assessment explicitly excluded both OpenMLS crypto providers. The selected provider therefore needs its own dependency audit, platform tests, side-channel and memory-handling review, and independent assessment. Do not implement a custom OpenMlsCrypto provider in Luo.
+### Stable crate family for the initial spike
+
+Use exact, mutually compatible stable crate versions rather than mixing release candidates:
+- openmls = 0.9.2
+- openmls_basic_credential = 0.6.0
+- openmls_rust_crypto = 0.6.0
+- openmls_traits = 0.6.0
+- openmls_memory_storage = 0.6.0 for host-only tests; it is not a production persistence choice
+- openmls_sqlite_storage = 0.3.0 is a candidate to evaluate, not yet approved for Luo's transactional outbox/state requirements
+
+Commit the generated Cargo.lock and use --locked in CI. Recheck compatibility and advisories before updating any member of this crate family.
 ## Cipher suite policy
 
 1. Begin interoperability and Android performance tests with one RFC 9420 registered ciphersuite supported by the selected OpenMLS release.
@@ -106,7 +117,7 @@ Do not ship an implementation until all gates pass:
 
 - MLS 1.0, RFC 9420: https://www.rfc-editor.org/rfc/rfc9420
 - OpenMLS repository and platform/feature documentation: https://github.com/openmls/openmls
-- OpenMLS 0.10.0 changelog: https://github.com/openmls/openmls/blob/main/CHANGELOG.md
+- OpenMLS changelog (0.10.0 is currently a release-candidate line): https://github.com/openmls/openmls/blob/main/CHANGELOG.md
 - OpenMLS independent SRLabs assessment: https://blog.openmls.tech/SRL-OpenMLS_security_assurance_assessment.pdf
 - OpenMLS audit summary: https://blog.openmls.tech/posts/2026-05-27-independent-audit/
 - OpenMLS security advisories: https://github.com/openmls/openmls/security/advisories
