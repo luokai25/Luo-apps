@@ -146,8 +146,9 @@ Before invoking MLS parsing on network input:
 - Ensure retries resend exact bytes and never reuse consumed message keys.
 
 ### Android integration tests
+- CI now compile-checks the OpenMLS host test harness for aarch64-linux-android, armv7-linux-androideabi and x86_64-linux-android. All three compile-only checks passed in Luo Engine CI #373. This does not perform NDK linking, load a .so, or run on an Android device.
+- Next gate: build/link a JNI native library with a pinned Android NDK and API 26 minimum, then load it on arm64-v8a, armeabi-v7a and x86_64 emulator targets as applicable.
 - API 26 and a current Android release at minimum.
-- arm64-v8a and every other ABI Luo officially supports.
 - Keystore hardware-backed and software-backed keys.
 - JNI signer behavior and signature encoding.
 - Process death, Doze, battery saver, network handoff, no network and app force-stop.
