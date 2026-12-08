@@ -141,9 +141,6 @@ mod tests {
     #[test]
     fn propagates_backend_failure_without_fallback() {
         let signer = BoundedKeystoreSigner::new(FailingBackend);
-        assert_eq!(
-            signer.sign(b"bounded test"),
-            Err(SignerError::SigningError)
-        );
+        assert_eq!(signer.sign(b"bounded test"), Err(SignerError::SigningError));
     }
 }
