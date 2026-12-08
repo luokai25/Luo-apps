@@ -38,6 +38,25 @@ jobs:
       - name: Build Luo crawler and search binaries (release)
         run: cargo build --release --locked -p luo_coordinator --bins
 
+  android-abi-check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: engine/luo-engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine/luo-engine
+      - name: Compile OpenMLS test harness for Android Rust targets
+        run: |
+          cargo check --locked --target aarch64-linux-android -p luo_mail_mls_spike --tests
+          cargo check --locked --target armv7-linux-androideabi -p luo_mail_mls_spike --tests
+          cargo check --locked --target x86_64-linux-android -p luo_mail_mls_spike --tests
+
   windows-release:
     runs-on: windows-latest
     defaults:
