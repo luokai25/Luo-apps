@@ -7,11 +7,11 @@ import java.nio.charset.StandardCharsets
 import java.security.KeyFactory
 import java.security.MessageDigest
 import java.security.PublicKey
-import java.security.AlgorithmParameters
 import java.security.interfaces.ECPublicKey
-import java.security.spec.ECGenParameterSpec
 import java.security.spec.ECFieldFp
+import java.security.spec.ECPoint
 import java.security.spec.X509EncodedKeySpec
+import java.math.BigInteger
 
 /**
  * Versioned, self-signed device identity statement.
@@ -82,21 +82,21 @@ internal object LuoSignedDeviceIdentityRecord {
      */
     private fun isP256PublicKey(publicKey: PublicKey): Boolean {
         val actual = (publicKey as? ECPublicKey)?.params ?: return false
-        return try {
-            val parameters = AlgorithmParameters.getInstance("EC").apply {
-                init(ECGenParameterSpec("secp256r1"))
-            }.getParameterSpec(java.security.spec.ECParameterSpec::class.java)
-            val actualField = actual.curve.field as? ECFieldFp ?: return false
-            val expectedField = parameters.curve.field as? ECFieldFp ?: return false
-            actualField.p == expectedField.p &&
-                actual.curve.a == parameters.curve.a &&
-                actual.curve.b == parameters.curve.b &&
-                actual.generator == parameters.generator &&
-                actual.order == parameters.order &&
-                actual.cofactor == parameters.cofactor
-        } catch (_: Exception) {
-            false
-        }
+        // Compare against the published NIST P-256 domain parameters directly.
+        // This avoids depending on provider-specific AlgorithmParameters support on API 26+.
+        val p = BigInteger("FFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF", 16)
+        val a = p.subtract(BigInteger.valueOf(3L))
+        val b = BigInteger("5AC635D8AA3A93E7B3EBBD55769886BC651D06B0CC53B0F63BCE3C3E27D2604B", 16)
+        val gx = BigInteger("6B17D1F2E12C4247F8BCE6E563A440F277037D812DEB33A0F4A13945D898C296", 16)
+        val gy = BigInteger("4FE342E2FE1A7F9B8EE7EB4A7C0F9E162BCE33576B315ECECBB6406837BF51F5", 16)
+        val n = BigInteger("FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551", 16)
+        val field = actual.curve.field as? ECFieldFp ?: return false
+        actual.cofactor == 1 &&
+            field.p == p &&
+            actual.curve.a == a &&
+            actual.curve.b == b &&
+            actual.generator == ECPoint(gx, gy) &&
+            actual.order == n
     }
 
     private fun decodeCanonicalBase64(value: String): ByteArray? {
