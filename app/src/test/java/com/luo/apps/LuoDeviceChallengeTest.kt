@@ -10,7 +10,7 @@ class LuoDeviceChallengeTest {
         expiresAt: Long = 61_000L
     ) = LuoDeviceChallenge.Challenge(
         challengeId = "A".repeat(22),
-        nonceBase64 = "B".repeat(43),
+        nonceBase64 = "A".repeat(43),
         requesterIdentityId = "luo1:" + "a".repeat(64),
         expectedResponderIdentityId = "luo1:" + "b".repeat(64),
         issuedAtEpochMs = issuedAt,
@@ -66,7 +66,7 @@ class LuoDeviceChallengeTest {
             sample().copy(challengeId = "A".repeat(22) + "=="), 30_000L
         ))
         assertFalse(LuoDeviceChallenge.isValidChallenge(
-            sample().copy(nonceBase64 = "B".repeat(43) + "="), 30_000L
+            sample().copy(nonceBase64 = "A".repeat(43) + "="), 30_000L
         ))
     }
 
