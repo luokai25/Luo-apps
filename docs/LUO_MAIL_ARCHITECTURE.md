@@ -151,7 +151,7 @@ The `verifyAndConsume` entry point verifies the signed identity record and respo
 
 ## 13. Account root, enrollment, recovery and revocation design
 
-A separate protocol specification now defines the account-root trust model, root-signed device enrollment, trusted-device approval, recovery authority, device revocation, root rotation, transparency/checkpoint requirements and trust UI states.
+A separate protocol specification now defines the account-root trust model, mutually authenticated device enrollment with transcript/session binding and out-of-band short-authentication-string confirmation, root-signed device enrollment, trusted-device approval, recovery authority, device revocation, root rotation, transparency/checkpoint requirements and trust UI states.
 
 Design boundary: this is a specification only. No account-root keypair, portable recovery key, enrollment certificate, revocation state or transparency service has been implemented. The device-local P-256 identity and challenge helpers remain primitives and must not be treated as account authentication.
 
