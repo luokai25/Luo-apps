@@ -322,7 +322,6 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeBuildKe
             return 0;
         }
 
-        use openmls::prelude::OpenMlsProvider;
         let provider = OpenMlsRustCrypto::default();
         let credential = BasicCredential::new(b"luo-android-keystore-probe".to_vec());
         let credential_with_key = CredentialWithKey {
