@@ -68,15 +68,16 @@ Root-key algorithm, private-key wrapping, user-authentication policy and recover
 
 Preferred path: approval by an already enrolled device.
 
-1. New installation creates its own device keypair locally and displays a short-lived enrollment request containing account ID, device public key, device ID, nonce and expiry.
-2. An existing trusted device scans or receives the request through an authenticated channel.
-3. Both sides compare a short authentication string derived from the complete enrollment transcript. The user explicitly approves the new device and sees its requested label/key fingerprint.
-4. The trusted device verifies freshness and proof of possession of the new device private key.
-5. The account root signs a new enrollment certificate with a monotonically increasing account-state sequence.
-6. The new device receives the root public key, signed certificate and latest signed account-state checkpoint; it verifies the chain before showing the account as trusted.
-7. Existing devices learn the new signed state and may verify it independently.
+1. The new installation creates its device signing keypair locally. It creates a short-lived request containing the immutable account ID, the currently trusted root fingerprint, device public key and derived device ID, a cryptographically random 256-bit nonce, protocol/profile version, and expiry. It contains no private key, recovery secret or bearer token.
+2. The request is transferred by QR or another authenticated channel. A QR code is only a transport for the request; copying or photographing it must not grant enrollment authority.
+3. The existing trusted device checks that the account ID and current-root fingerprint match its own verified account state, then initiates a fresh challenge to the new device. The new device proves possession of its private signing key by signing a transcript that binds both device IDs, both public-key fingerprints, the nonce, protocol version, expiry and the authenticated session context.
+4. Both devices derive a short authentication string from the complete, canonical enrollment transcript. The user explicitly approves the new device after seeing its requested label, device type and full/short key fingerprint. The label and device type are untrusted display metadata; they never affect authorization.
+5. The trusted device checks nonce freshness, expiry, expected device identity and proof of possession. A request ID/nonce may be accepted only once; duplicate, expired, cancelled or superseded requests are rejected. The user can cancel without creating a certificate.
+6. The account root signs a new enrollment certificate with a monotonically increasing account-state sequence. The certificate binds the same immutable account ID, the active root fingerprint, new device key and ID, key purposes, issuance/expiry and sequence.
+7. The new device receives the genesis account anchor, verifiable root-transition chain (if any), signed certificate and latest signed account-state checkpoint. It validates the complete chain before showing the account as trusted.
+8. Existing devices learn the new signed state and may verify it independently. Devices that cannot confirm the latest state must show stale/limited trust rather than silently accepting an older enrollment list.
 
-No discovery server, push provider, QR payload or untrusted relay can authorize a device. The enrollment request is not itself an authorization.
+No discovery server, push provider, QR payload or untrusted relay can authorize a device. The enrollment request is not itself an authorization. A normal account password or successful handle lookup is not a substitute for approval by an enrolled root authority.
 
 ## 6. Recovery and root-key portability
 
