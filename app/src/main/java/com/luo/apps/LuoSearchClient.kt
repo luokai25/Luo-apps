@@ -112,8 +112,9 @@ internal object LuoSearchClient {
         return uri.toASCIIString() + "/v1/search"
     }
 
-    internal fun isSafeResultUrl(value: String): Boolean = try {
-        if (value.length > 8_192) return false
+    internal fun isSafeResultUrl(value: String): Boolean = if (value.length > 8_192) {
+        false
+    } else try {
         val uri = URI(value)
         uri.scheme.equals("https", true) &&
             isPublicDnsHostname(uri.host) &&
