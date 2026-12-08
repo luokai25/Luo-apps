@@ -93,7 +93,7 @@ class LuoDeviceChallengeTest {
             LuoDeviceChallenge.canonicalBytes(original.copy(issuedAtEpochMs = 999L))
         ))
         assertFalse(canonical.contentEquals(
-            LuoDeviceChallenge.canonicalBytes(original.copy(challengeId = "E".repeat(22)))
+            LuoDeviceChallenge.canonicalBytes(original.copy(challengeId = "Q".repeat(22)))
         ))
         assertFalse(canonical.contentEquals(
             LuoDeviceChallenge.canonicalBytes(original.copy(nonceBase64 = "Q".repeat(43)))
