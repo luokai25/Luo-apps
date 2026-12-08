@@ -1064,6 +1064,7 @@ pub fn parse_sitemap_xml(bytes: &[u8]) -> Result<ParsedSitemap, SitemapError> {
     };
 
     let mut locations = Vec::new();
+    let mut seen_locations = HashSet::new();
     let mut cursor = 0usize;
     while let Some(relative_start) = xml[cursor..].find('<') {
         let start = cursor + relative_start;
@@ -1089,7 +1090,7 @@ pub fn parse_sitemap_xml(bytes: &[u8]) -> Result<ParsedSitemap, SitemapError> {
                 let target = validate_crawl_url(&decoded).map_err(|_| SitemapError::InvalidLocation)?;
                 if !target.is_https() { return Err(SitemapError::InvalidLocation); }
                 let canonical = target.canonical_url().to_owned();
-                if !locations.contains(&canonical) {
+                if seen_locations.insert(canonical.clone()) {
                     if locations.len() >= MAX_SITEMAP_LOCATIONS {
                         return Err(SitemapError::TooManyLocations);
                     }
@@ -1109,7 +1110,7 @@ pub fn parse_sitemap_xml(bytes: &[u8]) -> Result<ParsedSitemap, SitemapError> {
             let target = validate_crawl_url(&decoded).map_err(|_| SitemapError::InvalidLocation)?;
             if !target.is_https() { return Err(SitemapError::InvalidLocation); }
             let canonical = target.canonical_url().to_owned();
-            if !locations.contains(&canonical) {
+            if seen_locations.insert(canonical.clone()) {
                 if locations.len() >= MAX_SITEMAP_LOCATIONS {
                     return Err(SitemapError::TooManyLocations);
                 }
@@ -1490,6 +1491,21 @@ mod tests {
     fn sitemap_parser_enforces_document_size_limit() {
         let xml = vec![b'a'; MAX_SITEMAP_BYTES + 1];
         assert_eq!(parse_sitemap_xml(&xml), Err(SitemapError::TooLarge));
+    }
+
+    #[test]
+    fn sitemap_parser_caps_unique_locations_without_quadratic_deduplication() {
+        let mut xml = String::from("<urlset>");
+        for index in 0..=MAX_SITEMAP_LOCATIONS {
+            xml.push_str(&format!(
+                "<url><loc>https://example.org/page-{index}</loc></url>"
+            ));
+        }
+        xml.push_str("</urlset>");
+        assert_eq!(
+            parse_sitemap_xml(xml.as_bytes()),
+            Err(SitemapError::TooManyLocations),
+        );
     }
 
     #[test]
