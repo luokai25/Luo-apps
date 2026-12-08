@@ -78,17 +78,27 @@ unsafe fn invoke_sign_callback(
     let get_object_class: unsafe extern "system" fn(*mut *const c_void, *mut c_void) -> *mut c_void =
         unsafe { core::mem::transmute(*table.add(31)) };
     let get_method_id: unsafe extern "system" fn(
-        *mut *const c_void, *mut c_void, *const i8, *const i8,
+        *mut *const c_void,
+        *mut c_void,
+        *const i8,
+        *const i8,
     ) -> *mut c_void = unsafe { core::mem::transmute(*table.add(33)) };
     let delete_local_ref: unsafe extern "system" fn(*mut *const c_void, *mut c_void) =
         unsafe { core::mem::transmute(*table.add(23)) };
     let new_byte_array: unsafe extern "system" fn(*mut *const c_void, i32) -> *mut c_void =
         unsafe { core::mem::transmute(*table.add(176)) };
     let set_byte_array_region: unsafe extern "system" fn(
-        *mut *const c_void, *mut c_void, i32, i32, *const i8,
+        *mut *const c_void,
+        *mut c_void,
+        i32,
+        i32,
+        *const i8,
     ) = unsafe { core::mem::transmute(*table.add(208)) };
     let call_object_method_a: unsafe extern "system" fn(
-        *mut *const c_void, *mut c_void, *mut c_void, *const JniValue,
+        *mut *const c_void,
+        *mut c_void,
+        *mut c_void,
+        *const JniValue,
     ) -> *mut c_void = unsafe { core::mem::transmute(*table.add(36)) };
     let exception_check: unsafe extern "system" fn(*mut *const c_void) -> u8 =
         unsafe { core::mem::transmute(*table.add(228)) };
@@ -97,7 +107,11 @@ unsafe fn invoke_sign_callback(
     let get_array_length: unsafe extern "system" fn(*mut *const c_void, *mut c_void) -> i32 =
         unsafe { core::mem::transmute(*table.add(171)) };
     let get_byte_array_region: unsafe extern "system" fn(
-        *mut *const c_void, *mut c_void, i32, i32, *mut i8,
+        *mut *const c_void,
+        *mut c_void,
+        i32,
+        i32,
+        *mut i8,
     ) = unsafe { core::mem::transmute(*table.add(200)) };
 
     let class = unsafe { get_object_class(env, callback) };
@@ -128,7 +142,13 @@ unsafe fn invoke_sign_callback(
         return None;
     }
     unsafe {
-        set_byte_array_region(env, input, 0, payload.len() as i32, payload.as_ptr().cast::<i8>());
+        set_byte_array_region(
+            env,
+            input,
+            0,
+            payload.len() as i32,
+            payload.as_ptr().cast::<i8>(),
+        );
     }
     if unsafe { exception_check(env) } != 0 {
         unsafe { exception_clear(env) };
@@ -156,7 +176,8 @@ unsafe fn invoke_sign_callback(
     }
 
     let output_len = unsafe { get_array_length(env, output) };
-    if output_len <= 0 || output_len as usize > MAX_OUTPUT_BYTES
+    if output_len <= 0
+        || output_len as usize > MAX_OUTPUT_BYTES
         || unsafe { exception_check(env) } != 0
     {
         if unsafe { exception_check(env) } != 0 {
@@ -168,7 +189,13 @@ unsafe fn invoke_sign_callback(
 
     let mut signature = vec![0u8; output_len as usize];
     unsafe {
-        get_byte_array_region(env, output, 0, output_len, signature.as_mut_ptr().cast::<i8>());
+        get_byte_array_region(
+            env,
+            output,
+            0,
+            output_len,
+            signature.as_mut_ptr().cast::<i8>(),
+        );
         delete_local_ref(env, output);
     }
     if unsafe { exception_check(env) } != 0 {
