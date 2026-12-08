@@ -1001,6 +1001,160 @@ impl HostScheduler {
     }
 }
 
+
+/// Maximum uncompressed sitemap document size accepted by the bounded parser.
+pub const MAX_SITEMAP_BYTES: usize = 2 * 1024 * 1024;
+/// Maximum number of locations accepted from one sitemap document.
+pub const MAX_SITEMAP_LOCATIONS: usize = 5_000;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SitemapError {
+    TooLarge,
+    InvalidUtf8,
+    UnsafeXml,
+    InvalidStructure,
+    TooManyLocations,
+    InvalidLocation,
+}
+
+/// Sitemap XML classification. Sitemap indexes contain links to child sitemap
+/// documents; URL sets contain crawlable page URLs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SitemapKind {
+    Index,
+    UrlSet,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParsedSitemap {
+    pub kind: SitemapKind,
+    pub locations: Vec<String>,
+}
+
+/// Parse a deliberately small, safe subset of the Sitemap XML protocol.
+///
+/// DTDs and entity declarations are rejected (no external entity resolution).
+/// Input size, location count, URL length, URL scheme and host safety are bounded.
+/// The caller must still enforce the configured origin allowlist and robots rules.
+pub fn parse_sitemap_xml(bytes: &[u8]) -> Result<ParsedSitemap, SitemapError> {
+    if bytes.len() > MAX_SITEMAP_BYTES {
+        return Err(SitemapError::TooLarge);
+    }
+    let xml = std::str::from_utf8(bytes).map_err(|_| SitemapError::InvalidUtf8)?;
+    let upper = xml.to_ascii_uppercase();
+    if upper.contains("<!DOCTYPE") || upper.contains("<!ENTITY") || upper.contains("<!ELEMENT") {
+        return Err(SitemapError::UnsafeXml);
+    }
+    if xml.chars().any(|ch| ch == '\\0' || (ch.is_control() && !matches!(ch, '\\n' | '\\r' | '\\t'))) {
+        return Err(SitemapError::UnsafeXml);
+    }
+
+    let root_start = xml.find('<').ok_or(SitemapError::InvalidStructure)?;
+    let root_end = xml[root_start..].find('>').map(|n| root_start + n)
+        .ok_or(SitemapError::InvalidStructure)?;
+    let root_tag = xml[root_start + 1..root_end].trim_start_matches('?').trim();
+    let kind = if root_tag.starts_with("sitemapindex") || root_tag.ends_with(":sitemapindex") {
+        SitemapKind::Index
+    } else if root_tag.starts_with("urlset") || root_tag.ends_with(":urlset") {
+        SitemapKind::UrlSet
+    } else {
+        return Err(SitemapError::InvalidStructure);
+    };
+
+    let mut locations = Vec::new();
+    let mut cursor = 0usize;
+    while let Some(relative_start) = xml[cursor..].find('<') {
+        let start = cursor + relative_start;
+        let Some(relative_end) = xml[start..].find('>') else {
+            return Err(SitemapError::InvalidStructure);
+        };
+        let end = start + relative_end;
+        let tag = xml[start + 1..end].trim();
+        let is_loc = tag == "loc" || tag.ends_with(":loc");
+        if is_loc {
+            let close = if tag == "loc" { "</loc>" } else {
+                let prefix = tag.trim_end_matches("loc");
+                // Match the same namespace prefix as the opening element.
+                let closing = format!("</{prefix}loc>");
+                let Some(relative_close) = xml[end + 1..].find(&closing) else {
+                    return Err(SitemapError::InvalidStructure);
+                };
+                let value = xml[end + 1..end + 1 + relative_close].trim();
+                if value.contains('<') || value.contains('>') {
+                    return Err(SitemapError::InvalidStructure);
+                }
+                let decoded = decode_sitemap_xml_text(value)?;
+                let target = validate_crawl_url(&decoded).map_err(|_| SitemapError::InvalidLocation)?;
+                if !target.is_https() { return Err(SitemapError::InvalidLocation); }
+                let canonical = target.canonical_url().to_owned();
+                if !locations.contains(&canonical) {
+                    if locations.len() >= MAX_SITEMAP_LOCATIONS {
+                        return Err(SitemapError::TooManyLocations);
+                    }
+                    locations.push(canonical);
+                }
+                cursor = end + 1 + relative_close + closing.len();
+                continue;
+            };
+            let Some(relative_close) = xml[end + 1..].find(close) else {
+                return Err(SitemapError::InvalidStructure);
+            };
+            let value = xml[end + 1..end + 1 + relative_close].trim();
+            if value.contains('<') || value.contains('>') {
+                return Err(SitemapError::InvalidStructure);
+            }
+            let decoded = decode_sitemap_xml_text(value)?;
+            let target = validate_crawl_url(&decoded).map_err(|_| SitemapError::InvalidLocation)?;
+            if !target.is_https() { return Err(SitemapError::InvalidLocation); }
+            let canonical = target.canonical_url().to_owned();
+            if !locations.contains(&canonical) {
+                if locations.len() >= MAX_SITEMAP_LOCATIONS {
+                    return Err(SitemapError::TooManyLocations);
+                }
+                locations.push(canonical);
+            }
+            cursor = end + 1 + relative_close + close.len();
+        } else {
+            cursor = end + 1;
+        }
+    }
+    Ok(ParsedSitemap { kind, locations })
+}
+
+fn decode_sitemap_xml_text(value: &str) -> Result<String, SitemapError> {
+    let mut decoded = String::with_capacity(value.len());
+    let mut rest = value;
+    while let Some(index) = rest.find('&') {
+        decoded.push_str(&rest[..index]);
+        let entity_start = index + 1;
+        let Some(end) = rest[entity_start..].find(';') else {
+            return Err(SitemapError::InvalidStructure);
+        };
+        let entity = &rest[entity_start..entity_start + end];
+        let character = match entity {
+            "amp" => '&',
+            "lt" => '<',
+            "gt" => '>',
+            "quot" => '"',
+            "apos" => '\'',
+            value if value.starts_with("#x") || value.starts_with("#X") => {
+                char::from_u32(u32::from_str_radix(&value[2..], 16).map_err(|_| SitemapError::InvalidStructure)?)
+                    .ok_or(SitemapError::InvalidStructure)?
+            }
+            value if value.starts_with('#') => {
+                char::from_u32(value[1..].parse::<u32>().map_err(|_| SitemapError::InvalidStructure)?)
+                    .ok_or(SitemapError::InvalidStructure)?
+            }
+            _ => return Err(SitemapError::UnsafeXml),
+        };
+        if character.is_control() { return Err(SitemapError::UnsafeXml); }
+        decoded.push(character);
+        rest = &rest[entity_start + end + 1..];
+    }
+    decoded.push_str(rest);
+    Ok(decoded)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1288,6 +1442,52 @@ mod tests {
         let robots = "User-agent: Luo\nDisallow: /shared\n\nUser-agent: LuoBot\nAllow: /shared\n";
         let policy = RobotsPolicy::parse(robots, "LuoBot");
         assert!(policy.can_fetch("https://example.com/shared"));
+    }
+
+
+    #[test]
+    fn sitemap_parser_reads_url_sets_and_canonicalizes_safe_urls() {
+        let xml = br#"<?xml version="1.0" encoding="UTF-8"?>
+            <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+              <url><loc>https://example.org/a&amp;b</loc></url>
+              <url><loc>https://example.org/a&amp;b</loc></url>
+              <url><loc>https://example.org/second#fragment</loc></url>
+            </urlset>"#;
+        let parsed = parse_sitemap_xml(xml).unwrap();
+        assert_eq!(parsed.kind, SitemapKind::UrlSet);
+        assert_eq!(parsed.locations, vec![
+            "https://example.org/a&b".to_owned(),
+            "https://example.org/second".to_owned(),
+        ]);
+    }
+
+    #[test]
+    fn sitemap_parser_recognizes_sitemap_indexes() {
+        let xml = br#"<sitemapindex><sitemap><loc>https://example.org/child.xml</loc></sitemap></sitemapindex>"#;
+        let parsed = parse_sitemap_xml(xml).unwrap();
+        assert_eq!(parsed.kind, SitemapKind::Index);
+        assert_eq!(parsed.locations, vec!["https://example.org/child.xml"]);
+    }
+
+    #[test]
+    fn sitemap_parser_rejects_dtd_entities_unsafe_urls_and_malformed_xml() {
+        for xml in [
+            "<!DOCTYPE urlset [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><urlset/>",
+            "<urlset><url><loc>http://example.org/page</loc></url></urlset>",
+            "<urlset><url><loc>https://127.0.0.1/private</loc></url></urlset>",
+            "<urlset><url><loc>https://user:pass@example.org/</loc></url></urlset>",
+            "<urlset><url><loc>https://example.org/a&unknown;b</loc></url></urlset>",
+            "<html><body>not a sitemap</body></html>",
+            "<urlset><url><loc>https://example.org/<b>bad</b></loc></url></urlset>",
+        ] {
+            assert!(parse_sitemap_xml(xml.as_bytes()).is_err(), "accepted unsafe sitemap: {xml}");
+        }
+    }
+
+    #[test]
+    fn sitemap_parser_enforces_document_size_limit() {
+        let xml = vec![b'a'; MAX_SITEMAP_BYTES + 1];
+        assert_eq!(parse_sitemap_xml(&xml), Err(SitemapError::TooLarge));
     }
 
     #[test]
