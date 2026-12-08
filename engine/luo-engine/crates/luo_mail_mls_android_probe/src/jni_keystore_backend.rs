@@ -44,8 +44,7 @@ impl KeystoreSigningBackend for JniKeystoreSigningBackend {
         // SAFETY: constructor contract guarantees a live environment and
         // callback for this synchronous invocation. All JNI operations and
         // local references remain on the calling thread.
-        unsafe { invoke_sign_callback(self.env, self.callback, payload) }
-            .ok_or(BackendSigningError)
+        unsafe { invoke_sign_callback(self.env, self.callback, payload) }.ok_or(BackendSigningError)
     }
 }
 
@@ -63,7 +62,8 @@ unsafe fn invoke_sign_callback(
     callback: *mut c_void,
     payload: &[u8],
 ) -> Option<Vec<u8>> {
-    if env.is_null() || callback.is_null() || payload.is_empty() || payload.len() > MAX_INPUT_BYTES {
+    if env.is_null() || callback.is_null() || payload.is_empty() || payload.len() > MAX_INPUT_BYTES
+    {
         return None;
     }
     let table = unsafe { *env };
@@ -75,8 +75,10 @@ unsafe fn invoke_sign_callback(
     // NewByteArray=176, SetByteArrayRegion=208, CallObjectMethodA=36,
     // ExceptionCheck=228, ExceptionClear=17, GetArrayLength=171,
     // GetByteArrayRegion=200.
-    let get_object_class: unsafe extern "system" fn(*mut *const c_void, *mut c_void) -> *mut c_void =
-        unsafe { core::mem::transmute(*table.add(31)) };
+    let get_object_class: unsafe extern "system" fn(
+        *mut *const c_void,
+        *mut c_void,
+    ) -> *mut c_void = unsafe { core::mem::transmute(*table.add(31)) };
     let get_method_id: unsafe extern "system" fn(
         *mut *const c_void,
         *mut c_void,
