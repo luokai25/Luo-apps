@@ -56,6 +56,12 @@ This means the first integration should **not** replace or fork the full RustCry
 
 The pinned RustCrypto provider's P-256 verifier parses the public key as an SEC1 encoded point and parses the signature as ASN.1 DER ECDSA before verification. Its P-256 signing path also emits DER. This matches the representation observed from Android `SHA256withECDSA` in the current instrumentation test, but source-level format agreement is **not yet an end-to-end interoperability pass**.
 
+**Android-to-provider interoperability probe (implemented; CI verification pending):**
+
+The isolated Android instrumentation probe now generates a fresh P-256 signing key in Android Keystore, signs fixed message bytes using `SHA256withECDSA`, converts the corresponding public point to 65-byte SEC1 uncompressed form, and passes both artifacts into the exact pinned `OpenMlsRustCrypto::crypto().verify_signature(ECDSA_SECP256R1_SHA256, ...)` implementation through a bounded JNI entry point. It asserts acceptance of the authentic signature and rejection of both a modified signature and a modified message. This is intentionally a verification-only bridge: it does not yet implement the OpenMLS `Signer` trait, retain an Android key alias, or make a KeyPackage/group operation use Keystore-backed signing.
+
+The JNI probe currently accesses the JNI function table directly for bounded byte-array reads. Keep this confined to the isolated test crate, retain strict input-size limits and panic containment, and replace it with a reviewed JNI wrapper before promoting any related code into production. The test must also be run on API 26 and physical devices; emulator success alone does not establish hardware-backed Keystore availability.
+
 **Required proof before Path A is accepted:** the Android instrumentation test must pass the actual Keystore-produced signature and corresponding SEC1 public key into the exact pinned RustCrypto verifier for the same message bytes, then assert that a modified signature and a different message are rejected. A Java JCA self-verification alone is insufficient. Also verify that the public key is exactly the one embedded in the MLS credential and that a missing/invalidated alias fails closed.
 
 Pinned API references:
