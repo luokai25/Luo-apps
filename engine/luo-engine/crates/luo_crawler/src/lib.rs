@@ -1045,7 +1045,7 @@ pub fn parse_sitemap_xml(bytes: &[u8]) -> Result<ParsedSitemap, SitemapError> {
     if upper.contains("<!DOCTYPE") || upper.contains("<!ENTITY") || upper.contains("<!ELEMENT") {
         return Err(SitemapError::UnsafeXml);
     }
-    if xml.chars().any(|ch| ch == '\\0' || (ch.is_control() && !matches!(ch, '\\n' | '\\r' | '\\t'))) {
+    if xml.chars().any(|ch| ch == '\0' || (ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'))) {
         return Err(SitemapError::UnsafeXml);
     }
 
