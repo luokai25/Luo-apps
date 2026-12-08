@@ -1,6 +1,6 @@
 # Luo Mail — MLS Integration Plan
 
-**Status:** design and integration spike plan only; no MLS runtime code is connected to Luo Mail
+**Status:** isolated OpenMLS Android integration probe passes on API 35 emulator; no MLS runtime code is connected to Luo Mail
 **Date:** 2026-12-09
 **Prerequisite:** read LUO_MAIL_CRYPTO_LIBRARY_EVALUATION.md and LUO_MAIL_ACCOUNT_TRUST_PROTOCOL.md
 
