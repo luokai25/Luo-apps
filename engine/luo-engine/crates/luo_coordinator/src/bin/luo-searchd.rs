@@ -172,6 +172,15 @@ fn pin_seed_origin(data_dir: &std::path::Path, seed: &str) -> Result<(), String>
     }
 }
 
+fn parse_max_pages(value: &str) -> Result<usize, String> {
+    let pages = value.parse::<usize>()
+        .map_err(|_| "max-pages must be an integer from 1 to 100".to_owned())?;
+    if !(1..=100).contains(&pages) {
+        return Err("max-pages must be an integer from 1 to 100".to_owned());
+    }
+    Ok(pages)
+}
+
 fn validate_crawler_token(token: &str) -> Result<(), String> {
     if token.trim().is_empty() || token.len() > 64
         || !token.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
@@ -286,8 +295,7 @@ async fn run() -> Result<(), String> {
         } else if let Some(value) = arg.strip_prefix("--crawler-token=") {
             if crawler_token.replace(value.to_owned()).is_some() { return Err("duplicate --crawler-token".to_owned()); }
         } else if let Some(value) = arg.strip_prefix("--max-pages=") {
-            max_pages = value.parse::<usize>().map_err(|_| "max-pages must be 1..100".to_owned())?;
-            if !(1..=100).contains(&max_pages) { return Err("max-pages must be 1..100".to_owned()); }
+            max_pages = parse_max_pages(value)?;
         } else if !arg.starts_with("--") && !bind_seen {
             bind = arg.parse().map_err(|_| "invalid bind address".to_owned())?;
             bind_seen = true;
@@ -413,6 +421,10 @@ mod tests {
         assert!(validate_crawler_token("LuoBot").is_ok());
         assert!(validate_crawler_token("bad token").is_err());
         assert!(validate_crawler_token(&"x".repeat(65)).is_err());
-        assert!((1..=100).contains(&100));
+        assert_eq!(parse_max_pages("1").unwrap(), 1);
+        assert_eq!(parse_max_pages("100").unwrap(), 100);
+        assert!(parse_max_pages("0").is_err());
+        assert!(parse_max_pages("101").is_err());
+        assert!(parse_max_pages("abc").is_err());
     }
 }
