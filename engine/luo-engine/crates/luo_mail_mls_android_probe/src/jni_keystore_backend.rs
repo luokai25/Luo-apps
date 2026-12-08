@@ -125,7 +125,14 @@ unsafe fn invoke_sign_callback(
         return None;
     }
 
-    let method = unsafe { get_method_id(env, class, c"signForMls".as_ptr().cast(), c"([B)[B".as_ptr().cast()) };
+    let method = unsafe {
+        get_method_id(
+            env,
+            class,
+            c"signForMls".as_ptr().cast(),
+            c"([B)[B".as_ptr().cast(),
+        )
+    };
     if method.is_null() || unsafe { exception_check(env) } != 0 {
         if unsafe { exception_check(env) } != 0 {
             unsafe { exception_clear(env) };
