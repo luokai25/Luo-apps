@@ -35,6 +35,14 @@ class LuoSignedDeviceIdentityRecordTest {
     }
 
     @Test
+    fun encodedFieldsAreBoundedBeforeDecoding() {
+        assertTrue(LuoSignedDeviceIdentityRecord.hasBoundedEncodedFields("A".repeat(2048), "B".repeat(512)))
+        assertFalse(LuoSignedDeviceIdentityRecord.hasBoundedEncodedFields("A".repeat(2049), "B"))
+        assertFalse(LuoSignedDeviceIdentityRecord.hasBoundedEncodedFields("A", "B".repeat(513)))
+        assertFalse(LuoSignedDeviceIdentityRecord.hasBoundedEncodedFields("", "B"))
+    }
+
+    @Test
     fun timeValidationAcceptsCurrentAndSmallClockSkew() {
         assertTrue(LuoSignedDeviceIdentityRecord.isTimeValid(1_000L, 2_000L, 1_500L))
         assertTrue(LuoSignedDeviceIdentityRecord.isTimeValid(1_300L, 2_000L, 1_000L))
