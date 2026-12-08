@@ -73,7 +73,7 @@ mod tests {
 
     #[test]
     fn accepts_core_deterministic_integer_map() {
-        let input = [0xa2, 0x01, 0x18, 0x20, 0x02, 0x42, 0xaa, 0xbb];
+        let input = [0xa2, 0x01, 0x14, 0x02, 0x42, 0xaa, 0xbb];
         let value = decode_profile_value(&input).expect("valid deterministic map");
         assert!(matches!(value, Value::Map(_)));
     }
