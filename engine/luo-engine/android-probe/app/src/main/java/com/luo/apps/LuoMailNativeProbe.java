@@ -8,4 +8,7 @@ public final class LuoMailNativeProbe {
     private LuoMailNativeProbe() {}
 
     public static native int nativeProbe();
+
+    public static native int nativeVerifyKeystoreSignature(
+            byte[] message, byte[] derSignature, byte[] sec1PublicKey);
 }
