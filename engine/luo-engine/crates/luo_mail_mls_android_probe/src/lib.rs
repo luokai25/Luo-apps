@@ -3,20 +3,144 @@
 //! Experimental native-link probe for OpenMLS on Android.
 //!
 //! This crate is deliberately not linked into the Luo Android application.
-//! It exports one bounded C ABI probe so CI can build an Android .so and verify
-//! that the pinned OpenMLS provider can create a one-member MLS group.
-//! No user identity, persistent key, network transport or message plaintext is used.
+//! Its bounded JNI entry point creates two ephemeral MLS clients, joins them
+//! to one group, exchanges authenticated application messages, and checks
+//! replay/tamper rejection. No user identity, persistent key, or network
+//! transport is used.
 
-use openmls::credentials::BasicCredential;
-use openmls::prelude::{Ciphersuite, CredentialWithKey, MlsGroup, MlsGroupCreateConfig};
+use openmls::prelude::{tls_codec::*, *};
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
-use openmls_traits::{types::SignatureScheme, OpenMlsProvider};
+use openmls_traits::types::SignatureScheme;
+
+fn create_credential(
+    identity: &[u8],
+    provider: &OpenMlsRustCrypto,
+) -> Option<(CredentialWithKey, SignatureKeyPair)> {
+    let credential = BasicCredential::new(identity.to_vec());
+    let signer = SignatureKeyPair::new(SignatureScheme::ECDSA_SECP256R1_SHA256).ok()?;
+    signer.store(provider.storage()).ok()?;
+
+    Some((
+        CredentialWithKey {
+            credential: credential.into(),
+            signature_key: signer.to_public_vec().into(),
+        },
+        signer,
+    ))
+}
+
+fn run_two_client_probe() -> Option<i32> {
+    let alice_provider = OpenMlsRustCrypto::default();
+    let bob_provider = OpenMlsRustCrypto::default();
+    let ciphersuite = Ciphersuite::MLS_128_DHKEMP256_AES128GCM_SHA256_P256;
+
+    let (alice_credential, alice_signer) =
+        create_credential(b"luo-android-probe-alice", &alice_provider)?;
+    let (bob_credential, bob_signer) =
+        create_credential(b"luo-android-probe-bob", &bob_provider)?;
+
+    let bob_key_package = KeyPackage::builder()
+        .build(
+            ciphersuite,
+            &bob_provider,
+            &bob_signer,
+            bob_credential,
+        )
+        .ok()?;
+
+    let create_config = MlsGroupCreateConfig::builder()
+        .ciphersuite(ciphersuite)
+        .use_ratchet_tree_extension(true)
+        .build();
+    let mut alice_group =
+        MlsGroup::new(&alice_provider, &alice_signer, &create_config, alice_credential).ok()?;
+
+    let (_commit, welcome, _group_info) = alice_group
+        .add_members(
+            &alice_provider,
+            &alice_signer,
+            core::slice::from_ref(bob_key_package.key_package()),
+        )
+        .ok()?;
+    alice_group.merge_pending_commit(&alice_provider).ok()?;
+
+    let join_config = MlsGroupJoinConfig::builder().build();
+    let welcome: MlsMessageIn = welcome.into();
+    let welcome = welcome.into_welcome().ok()?;
+    let staged_join =
+        StagedWelcome::new_from_welcome(&bob_provider, &join_config, welcome, None).ok()?;
+    let mut bob_group = staged_join.into_group(&bob_provider).ok()?;
+
+    if alice_group.members().count() != 2 || bob_group.members().count() != 2 {
+        return Some(0);
+    }
+
+    let alice_plaintext = b"android MLS probe: Alice to Bob";
+    let alice_message = alice_group
+        .create_message(&alice_provider, &alice_signer, alice_plaintext)
+        .ok()?;
+    let alice_bytes = alice_message.to_bytes().ok()?;
+    let alice_in = MlsMessageIn::tls_deserialize_exact(alice_bytes.clone()).ok()?;
+    let alice_protocol: ProtocolMessage = alice_in.try_into_protocol_message().ok()?;
+    let received_by_bob = bob_group
+        .process_message(&bob_provider, alice_protocol)
+        .ok()?;
+    match received_by_bob.into_content() {
+        ProcessedMessageContent::ApplicationMessage(message)
+            if message.into_bytes() == alice_plaintext => {}
+        _ => return Some(0),
+    }
+
+    // A consumed MLS message must not be accepted or delivered a second time.
+    let duplicate_in = MlsMessageIn::tls_deserialize_exact(alice_bytes).ok()?;
+    let duplicate_protocol: ProtocolMessage = duplicate_in.try_into_protocol_message().ok()?;
+    if bob_group
+        .process_message(&bob_provider, duplicate_protocol)
+        .is_ok()
+    {
+        return Some(0);
+    }
+
+    let bob_plaintext = b"android MLS probe: Bob to Alice";
+    let bob_message = bob_group
+        .create_message(&bob_provider, &bob_signer, bob_plaintext)
+        .ok()?;
+    let bob_bytes = bob_message.to_bytes().ok()?;
+    let bob_in = MlsMessageIn::tls_deserialize_exact(bob_bytes).ok()?;
+    let bob_protocol: ProtocolMessage = bob_in.try_into_protocol_message().ok()?;
+    let received_by_alice = alice_group
+        .process_message(&alice_provider, bob_protocol)
+        .ok()?;
+    match received_by_alice.into_content() {
+        ProcessedMessageContent::ApplicationMessage(message)
+            if message.into_bytes() == bob_plaintext => {}
+        _ => return Some(0),
+    }
+
+    // A modified ciphertext must fail authentication.
+    let tamper_message = alice_group
+        .create_message(&alice_provider, &alice_signer, b"tamper check")
+        .ok()?;
+    let mut tampered_bytes = tamper_message.to_bytes().ok()?;
+    let last = tampered_bytes.last_mut()?;
+    *last ^= 0x01;
+    let tampered_in = MlsMessageIn::tls_deserialize_exact(tampered_bytes).ok()?;
+    let tampered_protocol: ProtocolMessage = tampered_in.try_into_protocol_message().ok()?;
+    if bob_group
+        .process_message(&bob_provider, tampered_protocol)
+        .is_ok()
+    {
+        return Some(0);
+    }
+
+    Some(1)
+}
 
 /// JNI entry point used only by the isolated Android instrumentation probe.
 ///
-/// Returns 1 when the pinned OpenMLS P-256 provider can create a local test group,
-/// or 0 on error. The JNI arguments are intentionally not dereferenced.
+/// Returns 1 after a successful two-client MLS exchange and negative checks,
+/// or 0 on failure. The JNI arguments are intentionally not dereferenced.
 // SAFETY: this is the unique JNI symbol for the test app's nativeProbe method.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
@@ -24,32 +148,10 @@ pub extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeProbe(
     _env: *mut std::ffi::c_void,
     _class: *mut std::ffi::c_void,
 ) -> i32 {
-    std::panic::catch_unwind(|| {
-        let provider = OpenMlsRustCrypto::default();
-        let ciphersuite = Ciphersuite::MLS_128_DHKEMP256_AES128GCM_SHA256_P256;
-        let credential = BasicCredential::new(b"luo-android-native-probe".to_vec());
-        let signer = SignatureKeyPair::new(SignatureScheme::ECDSA_SECP256R1_SHA256).ok()?;
-        signer.store(provider.storage()).ok()?;
-
-        let credential_with_key = CredentialWithKey {
-            credential: credential.into(),
-            signature_key: signer.to_public_vec().into(),
-        };
-        let config = MlsGroupCreateConfig::builder()
-            .ciphersuite(ciphersuite)
-            .use_ratchet_tree_extension(true)
-            .build();
-        let group = MlsGroup::new(&provider, &signer, &config, credential_with_key).ok()?;
-
-        if group.members().count() == 1 {
-            Some(1)
-        } else {
-            Some(0)
-        }
-    })
-    .ok()
-    .flatten()
-    .unwrap_or(0)
+    std::panic::catch_unwind(run_two_client_probe)
+        .ok()
+        .flatten()
+        .unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -57,7 +159,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn creates_ephemeral_one_member_group() {
+    fn creates_two_client_group_and_checks_message_security() {
+        assert_eq!(run_two_client_probe(), Some(1));
+    }
+
+    #[test]
+    fn jni_entry_point_returns_success_for_native_probe() {
         assert_eq!(
             Java_com_luo_apps_LuoMailNativeProbe_nativeProbe(
                 std::ptr::null_mut(),
