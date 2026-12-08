@@ -91,7 +91,7 @@ internal object LuoSignedDeviceIdentityRecord {
         val gy = BigInteger("4FE342E2FE1A7F9B8EE7EB4A7C0F9E162BCE33576B315ECECBB6406837BF51F5", 16)
         val n = BigInteger("FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551", 16)
         val field = actual.curve.field as? ECFieldFp ?: return false
-        actual.cofactor == 1 &&
+        return actual.cofactor == 1 &&
             field.p == p &&
             actual.curve.a == a &&
             actual.curve.b == b &&
