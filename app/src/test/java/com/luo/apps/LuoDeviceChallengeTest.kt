@@ -38,12 +38,25 @@ class LuoDeviceChallengeTest {
     }
 
     @Test
-    fun rejectsMalformedIdentityAndNonceShape() {
+    fun rejectsMalformedIdentityAndNonce() {
         assertFalse(LuoDeviceChallenge.isValidChallenge(
             sample().copy(expectedResponderIdentityId = "not-a-luo-id"), 30_000L
         ))
         assertFalse(LuoDeviceChallenge.isValidChallenge(
             sample().copy(nonceBase64 = "short"), 30_000L
+        ))
+        assertFalse(LuoDeviceChallenge.isValidChallenge(
+            sample().copy(nonceBase64 = "!".repeat(43)), 30_000L
+        ))
+    }
+
+    @Test
+    fun rejectsMalformedChallengeIdentifierEncoding() {
+        assertFalse(LuoDeviceChallenge.isValidChallenge(
+            sample().copy(challengeId = "!".repeat(22)), 30_000L
+        ))
+        assertFalse(LuoDeviceChallenge.isValidChallenge(
+            sample().copy(challengeId = "A".repeat(21)), 30_000L
         ))
     }
 
@@ -51,5 +64,20 @@ class LuoDeviceChallengeTest {
     fun rejectsInvalidTimeOrderingAndNonPositiveClock() {
         assertFalse(LuoDeviceChallenge.isValidChallenge(sample(issuedAt = 5_000L, expiresAt = 4_000L), 5_500L))
         assertFalse(LuoDeviceChallenge.isValidChallenge(sample(), 0L))
+    }
+
+    @Test
+    fun canonicalBytesBindEveryChallengeField() {
+        val original = sample()
+        val canonical = LuoDeviceChallenge.canonicalBytes(original)
+        assertFalse(canonical.contentEquals(
+            LuoDeviceChallenge.canonicalBytes(original.copy(requesterIdentityId = "luo1:" + "c".repeat(64)))
+        ))
+        assertFalse(canonical.contentEquals(
+            LuoDeviceChallenge.canonicalBytes(original.copy(expectedResponderIdentityId = "luo1:" + "c".repeat(64)))
+        ))
+        assertFalse(canonical.contentEquals(
+            LuoDeviceChallenge.canonicalBytes(original.copy(expiresAtEpochMs = 60_999L))
+        ))
     }
 }
