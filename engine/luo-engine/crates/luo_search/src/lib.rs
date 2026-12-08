@@ -732,33 +732,66 @@ fn contains_token_phrase(haystack: &[String], needle: &[String]) -> bool {
 /// final, truncated result set. The stored snippet remains the fallback.
 fn query_snippet(body: &str, query_terms: &[String], fallback: &str) -> String {
     const WINDOW_CHARS: usize = 220;
-    let mut match_char = None;
-    let mut word = String::new();
-    let mut word_start = None;
 
-    for (byte_index, character) in body.char_indices() {
+    // Collect only query-term positions. A sliding window then chooses the
+    // excerpt containing the greatest number of distinct query terms.
+    // Ties prefer the earliest occurrence for deterministic snippets.
+    let term_ids: HashMap<&str, usize> = query_terms.iter().enumerate()
+        .map(|(index, term)| (term.as_str(), index)).collect();
+    let mut matches: Vec<(usize, usize)> = Vec::new();
+    let mut word = String::new();
+    let mut word_start = 0usize;
+    let mut char_position = 0usize;
+
+    for character in body.chars() {
         if character.is_alphanumeric() {
-            if word.is_empty() { word_start = Some(byte_index); }
+            if word.is_empty() { word_start = char_position; }
             for lower in character.to_lowercase() { word.push(lower); }
         } else if !word.is_empty() {
-            if query_terms.iter().any(|term| term == &word) {
-                match_char = Some(body[..word_start.expect("non-empty word has a start")].chars().count());
-                break;
+            if let Some(term_id) = term_ids.get(word.as_str()) {
+                matches.push((word_start, *term_id));
             }
             word.clear();
-            word_start = None;
+        }
+        char_position += 1;
+    }
+    if !word.is_empty() {
+        if let Some(term_id) = term_ids.get(word.as_str()) {
+            matches.push((word_start, *term_id));
         }
     }
-    if match_char.is_none() && !word.is_empty()
-        && query_terms.iter().any(|term| term == &word) {
-        match_char = Some(body[..word_start.expect("non-empty word has a start")].chars().count());
-    }
-    let Some(position) = match_char else {
+    if matches.is_empty() {
         return fallback.chars().take(WINDOW_CHARS).collect();
-    };
+    }
 
-    let total_chars = body.chars().count();
-    let start = position.saturating_sub(WINDOW_CHARS / 3);
+    let mut counts = vec![0usize; query_terms.len()];
+    let mut distinct = 0usize;
+    let mut left = 0usize;
+    let mut best_left = 0usize;
+    let mut best_right = 0usize;
+    let mut best_distinct = 0usize;
+
+    for right in 0..matches.len() {
+        let (right_position, right_term) = matches[right];
+        counts[right_term] += 1;
+        if counts[right_term] == 1 { distinct += 1; }
+
+        while right_position.saturating_sub(matches[left].0) >= WINDOW_CHARS {
+            let left_term = matches[left].1;
+            counts[left_term] -= 1;
+            if counts[left_term] == 0 { distinct -= 1; }
+            left += 1;
+        }
+        if distinct > best_distinct {
+            best_distinct = distinct;
+            best_left = left;
+            best_right = right;
+        }
+    }
+
+    let total_chars = char_position;
+    let match_position = matches[best_left].0;
+    let start = match_position.saturating_sub(WINDOW_CHARS / 3);
     let end = (start + WINDOW_CHARS).min(total_chars);
     let excerpt: String = body.chars().skip(start).take(end - start).collect();
     let excerpt = excerpt.trim();
@@ -767,6 +800,7 @@ fn query_snippet(body: &str, query_terms: &[String], fallback: &str) -> String {
     }
     let prefix = if start > 0 { "…" } else { "" };
     let suffix = if end < total_chars { "…" } else { "" };
+    let _ = best_right; // retained as the selected window's right boundary
     format!("{prefix}{excerpt}{suffix}")
 }
 
