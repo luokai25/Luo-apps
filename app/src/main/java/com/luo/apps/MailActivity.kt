@@ -230,7 +230,6 @@ private fun LuoMailScreen(onBack: () -> Unit) {
                                             composing = true
                                         },
                                         onDelete = {
-                                            drafts = drafts.filterNot { it.id == draft.id }
                                             if (draftsReady && !draftStorageError) {
                                                 val nextDrafts = drafts.filterNot { it.id == draft.id }
                                                 scope.launch {
