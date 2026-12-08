@@ -1,9 +1,9 @@
 # Luo Search crawler MVP
 
-This is the first runnable Luo-owned crawler entry point. It is intentionally
-conservative and is not yet a public search service.
+This is the first runnable Luo-owned crawler and local search stack. It is
+intentionally conservative and is not yet a public search service.
 
-## Run locally
+## Run the crawler
 
 From the repository root:
 
@@ -13,7 +13,7 @@ cargo run --release -p luo_coordinator --bin luo-crawl -- \
   https://example.org/ ./luo-search-data LuoBot
 ```
 
-On Windows PowerShell, use:
+Windows PowerShell:
 
 ```powershell
 cd engine\luo-engine
@@ -25,50 +25,48 @@ Arguments:
 1. An HTTPS seed URL.
 2. A writable data directory.
 3. A robots product token (1-64 ASCII letters, digits, hyphen, or underscore).
-   The same token is used when parsing the site's robots.txt rules.
 
 The process runs until Ctrl+C. It stores the durable frontier in
 `frontier.queue`, the persistent search index in `search.idx`, and the pinned
-seed origin in `origin.lock`. It also starts a loopback-only HTTP API at
-`http://127.0.0.1:8765`; the API is intentionally not exposed to the LAN or
-public internet. The data directory cannot be reused with a different
-origin. Restarting
-with the same data directory resumes pending work and recovers in-flight leases.
-A seed URL already known to the frontier is not duplicated. The origin lock
-is intentionally permanent for that data directory: to start a crawl of a
-different site, use a new empty data directory rather than deleting only
-`origin.lock` and mixing two frontiers.
+seed origin in `origin.lock`. Restarting with the same data directory resumes
+pending work and recovers in-flight leases. A seed URL already known to the
+frontier is not duplicated. The origin lock is intentionally permanent for
+that data directory: to crawl a different site, use a new empty data directory.
 
-After pages have been indexed, stop the crawler with Ctrl+C (the current index
-store uses a single-writer lock), then query the local Luo index:
+## Search the index
+
+Stop the crawler with Ctrl+C before opening the same index in a query process.
+The persistent index uses an exclusive writer lock, so the crawler and search
+process must not open the same index simultaneously.
+
+One-off query:
 
 ```sh
 cargo run --release -p luo_coordinator --bin luo-search -- \
   ./luo-search-data "your search terms"
 ```
 
-Windows PowerShell:
-
-```powershell
-cargo run --release -p luo_coordinator --bin luo-search -- ".\luo-search-data" "your search terms"
-```
-
-The query command reads only Luo's local persistent index; it does not call an
-external search provider.
-
-While `luo-crawl` is running, the local API can query the same live index without
-opening a second writer or using an external provider:
+Start the local HTTP search daemon:
 
 ```sh
-curl "http://127.0.0.1:8765/healthz"
-curl --get --data-urlencode "q=your search terms" "http://127.0.0.1:8765/v1/search"
+cargo run --release -p luo_coordinator --bin luo-searchd -- ./luo-search-data
 ```
 
-The search endpoint accepts `q` (1-512 characters) and optional `limit`
-(clamped to 1-20), returning JSON with titles, URLs, snippets, and relevance
-scores. It binds only to IPv4 loopback; do not change this to a public interface
-without adding authentication, rate limiting, and a deliberate network threat
-model.
+The daemon binds to `127.0.0.1:8765` by default and refuses non-loopback bind
+addresses. It exposes `GET /health` and `POST /v1/search`:
+
+```sh
+curl http://127.0.0.1:8765/health
+curl -X POST http://127.0.0.1:8765/v1/search \
+  -H "Content-Type: application/json" \
+  -d '{"query":"your search terms","limit":10}'
+```
+
+The endpoint validates query length and characters, restricts result count to
+1-20, and caps request bodies at 8 KiB. It reads only Luo's persistent index;
+it does not call Google or another external search provider. Keep it
+loopback-only; do not expose it to a LAN or public interface without
+authentication, rate limiting, and a deliberate network threat model.
 
 ## MVP safety limits
 
@@ -102,11 +100,11 @@ still required before calling the deployed runtime operationally proven.
 
 ## What is not claimed yet
 
-This CLI is an executable first crawler, not a production-scale crawl service.
-It has no public API, query endpoint, distributed workers, background service,
-or operational dashboard. A live crawl has not been verified merely by building
+This is not a production-scale crawl service. It does not yet provide
+distributed workers, a background service, Android integration, or an
+operational dashboard. A live crawl has not been verified merely by building
 the binary. Before calling the MVP operationally proven, run it against a
-controlled HTTPS test origin with a valid local test certificate and verify:
+controlled HTTPS origin that you own or are authorized to crawl, then verify
 robots handling, page fetch, same-origin link discovery, durable indexing,
 restart recovery, and retrieval of indexed results.
 
