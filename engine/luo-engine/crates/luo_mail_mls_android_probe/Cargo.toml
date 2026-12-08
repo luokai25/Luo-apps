@@ -11,6 +11,7 @@ crate-type = ["cdylib", "rlib"]
 openmls = "=0.9.2"
 openmls_basic_credential = "=0.6.0"
 openmls_rust_crypto = "=0.6.0"
+openmls_traits = "=0.6.0"
 
 [lints]
 workspace = true
