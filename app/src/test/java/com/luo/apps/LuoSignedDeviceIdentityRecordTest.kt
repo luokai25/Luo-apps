@@ -1,9 +1,15 @@
 package com.luo.apps
 
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.security.KeyPairGenerator
+import java.security.MessageDigest
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
+import java.util.Base64
 
 class LuoSignedDeviceIdentityRecordTest {
     private fun sample() = LuoSignedDeviceIdentityRecord.Record(
