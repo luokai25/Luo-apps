@@ -55,8 +55,8 @@ internal object LuoSignedDeviceIdentityRecord {
         if (!isTimeValid(record.issuedAtEpochMs, record.expiresAtEpochMs, nowEpochMs)) return false
 
         return try {
-            val publicBytes = Base64.getDecoder().decode(record.publicKeyBase64)
-            val signatureBytes = Base64.getDecoder().decode(record.signatureBase64)
+            val publicBytes = decodeCanonicalBase64(record.publicKeyBase64) ?: return false
+            val signatureBytes = decodeCanonicalBase64(record.signatureBase64) ?: return false
             if (publicBytes.isEmpty() || publicBytes.size > MAX_PUBLIC_KEY_BYTES) return false
             if (signatureBytes.isEmpty() || signatureBytes.size > MAX_SIGNATURE_BYTES) return false
             val expectedId = "luo1:" + MessageDigest.getInstance("SHA-256")
@@ -68,6 +68,16 @@ internal object LuoSignedDeviceIdentityRecord {
             LuoDeviceIdentityStore.verifyChallenge(canonicalBytes(record), signatureBytes, publicKey)
         } catch (_: Exception) {
             false
+        }
+    }
+
+    private fun decodeCanonicalBase64(value: String): ByteArray? {
+        if (value.isEmpty() || value.length > 4096) return null
+        return try {
+            val decoded = Base64.getDecoder().decode(value)
+            if (Base64.getEncoder().encodeToString(decoded) == value) decoded else null
+        } catch (_: IllegalArgumentException) {
+            null
         }
     }
 
