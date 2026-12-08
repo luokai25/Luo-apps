@@ -916,6 +916,16 @@ mod tests {
     }
 
     #[test]
+    fn arabic_search_matches_vocalized_indexed_content() {
+        let mut index = SearchIndex::new();
+        index.upsert(doc("arabic", "دليل الإنترنت", "مقدمة عن إِنْتِرْنِت وخدمات الشبكة")).unwrap();
+        let hits = index.search("انترنت", 5).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].id, "arabic");
+        assert!(hits[0].snippet.contains("إِنْتِرْنِت"));
+    }
+
+    #[test]
     fn tokenizer_normalizes_arabic_diacritics_and_letter_variants() {
         assert_eq!(tokenize("إِنْتِرْنِت"), vec!["انترنت"]);
         assert_eq!(tokenize("آثار ٱلْعِلْم"), vec!["اثار", "العلم"]);
