@@ -1,7 +1,7 @@
 package com.luo.apps
 
 import android.content.Context
-import android.util.Base64
+import java.util.Base64
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.nio.charset.StandardCharsets
@@ -49,8 +49,8 @@ internal object LuoDeviceChallenge {
         val nonce = ByteArray(NONCE_BYTES).also(random::nextBytes)
         val id = ByteArray(CHALLENGE_ID_BYTES).also(random::nextBytes)
         return Challenge(
-            challengeId = Base64.encodeToString(id, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING),
-            nonceBase64 = Base64.encodeToString(nonce, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING),
+            challengeId = Base64.getUrlEncoder().withoutPadding().encodeToString(id),
+            nonceBase64 = Base64.getUrlEncoder().withoutPadding().encodeToString(nonce),
             requesterIdentityId = requesterIdentityId,
             expectedResponderIdentityId = expectedResponderIdentityId,
             issuedAtEpochMs = nowEpochMs,
@@ -68,7 +68,7 @@ internal object LuoDeviceChallenge {
         return Response(
             challengeId = challenge.challengeId,
             responderIdentityId = identity.identityId,
-            signatureBase64 = Base64.encodeToString(signature, Base64.NO_WRAP)
+            signatureBase64 = Base64.getEncoder().encodeToString(signature)
         )
     }
 
@@ -85,9 +85,9 @@ internal object LuoDeviceChallenge {
         if (!LuoSignedDeviceIdentityRecord.verify(identityRecord, nowEpochMs)) return false
         if (response.signatureBase64.isEmpty() || response.signatureBase64.length > 512) return false
         return try {
-            val signature = Base64.decode(response.signatureBase64, Base64.DEFAULT)
+            val signature = Base64.getDecoder().decode(response.signatureBase64)
             if (signature.isEmpty() || signature.size > 256) return false
-            val publicBytes = Base64.decode(identityRecord.publicKeyBase64, Base64.DEFAULT)
+            val publicBytes = Base64.getDecoder().decode(identityRecord.publicKeyBase64)
             val publicKey = java.security.KeyFactory.getInstance("EC")
                 .generatePublic(java.security.spec.X509EncodedKeySpec(publicBytes))
             LuoDeviceIdentityStore.verifyChallenge(canonicalBytes(challenge), signature, publicKey)
@@ -161,15 +161,9 @@ internal object LuoDeviceChallenge {
     private fun decodeCanonicalUrlBase64(value: String, expectedBytes: Int): ByteArray? {
         if (value.isEmpty() || value.length > 128) return null
         return try {
-            val decoded = Base64.decode(
-                value,
-                Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
-            )
+            val decoded = Base64.getUrlDecoder().decode(value)
             if (decoded.size != expectedBytes) return null
-            val canonical = Base64.encodeToString(
-                decoded,
-                Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
-            )
+            val canonical = Base64.getUrlEncoder().withoutPadding().encodeToString(decoded)
             if (canonical == value) decoded else null
         } catch (_: IllegalArgumentException) {
             null
