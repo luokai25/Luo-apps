@@ -89,7 +89,8 @@ pub fn decode_identity_envelope(input: &[u8]) -> Result<CredentialIdentityEnvelo
 
     let mut fields = std::collections::BTreeMap::<u64, Value>::new();
     for (key, value) in entries {
-        let key = u64::try_from(key).map_err(|_| "identity envelope keys must be unsigned integers".to_string())?;
+        let key = u64::try_from(key)
+            .map_err(|_| "identity envelope keys must be unsigned integers".to_string())?;
         if !(1..=4).contains(&key) {
             return Err("unknown identity envelope field".into());
         }
