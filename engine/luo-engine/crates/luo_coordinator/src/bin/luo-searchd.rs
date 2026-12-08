@@ -187,10 +187,11 @@ fn pin_seed_origins(data_dir: &std::path::Path, seeds: &[String]) -> Result<(), 
         origins.insert(format!("https://{}:{}", target.host(), target.port()));
     }
     let expected = origins.into_iter().collect::<Vec<_>>().join("\n");
+    let single_origin = expected.lines().count() == 1;
     let lock_path = data_dir.join("origins.lock");
     match OpenOptions::new().write(true).create_new(true).open(&lock_path) {
         Ok(mut file) => {
-            if seeds.len() == 1 {
+            if single_origin {
                 // Preserve compatibility with a data directory created by luo-crawl.
                 if let Err(error) = pin_seed_origin(data_dir, &seeds[0]) {
                     let _ = std::fs::remove_file(&lock_path);
