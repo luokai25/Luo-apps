@@ -317,8 +317,8 @@ async fn discover_sitemap_pages(
     }
 
     let mut sitemap_pages = Vec::new();
-    let mut fetched_sitemaps = 0usize;
-    while fetched_sitemaps < MAX_SITEMAP_FILES_PER_RUN {
+    let mut attempted_sitemaps = 0usize;
+    while attempted_sitemaps < MAX_SITEMAP_FILES_PER_RUN {
         let Some((sitemap_url, seed, depth)) = sitemap_frontier.pop_front() else { break };
         let Some((_, policy)) = policies.iter().find(|(origin_seed, _)| same_https_origin(origin_seed, &seed)) else {
             continue;
@@ -328,15 +328,15 @@ async fn discover_sitemap_pages(
             continue;
         }
 
-        if fetched_sitemaps > 0 {
+        if attempted_sitemaps > 0 {
             let delay = policy.crawl_delay_ms().unwrap_or(1_000).max(1_000);
             tokio::time::sleep(Duration::from_millis(delay)).await;
         }
+        attempted_sitemaps += 1;
         let mut bounded_config = fetch_config.clone();
         bounded_config.max_body_bytes = bounded_config.max_body_bytes.min(MAX_SITEMAP_BYTES as u64);
         match fetch_sitemap_once(&sitemap_url, &bounded_config).await {
             Ok(FetchOutcome::Page { body, .. }) => {
-                fetched_sitemaps += 1;
                 match parse_sitemap_xml(&body) {
                     Ok(parsed) if parsed.kind == SitemapKind::UrlSet => {
                         for location in parsed.locations {
@@ -348,7 +348,7 @@ async fn discover_sitemap_pages(
                     }
                     Ok(parsed) if parsed.kind == SitemapKind::Index && depth == 0 => {
                         for child in parsed.locations {
-                            if sitemap_frontier.len() + fetched_sitemaps >= MAX_SITEMAP_FILES_PER_RUN {
+                            if sitemap_frontier.len() + attempted_sitemaps >= MAX_SITEMAP_FILES_PER_RUN {
                                 break;
                             }
                             if same_https_origin(&seed, &child) && policy.can_fetch(&child)
@@ -565,6 +565,18 @@ async fn main() {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn sitemap_discovery_is_restricted_to_exact_https_origin() {
+        assert!(same_https_origin("https://example.org/start", "https://example.org/sitemap.xml"));
+        assert!(!same_https_origin("https://example.org/start", "https://www.example.org/sitemap.xml"));
+        assert!(!same_https_origin("https://example.org:443/start", "https://example.org:8443/sitemap.xml"));
+        assert!(!same_https_origin("https://example.org/start", "http://example.org/sitemap.xml"));
+        assert!(!same_https_origin("https://example.org/start", "https://127.0.0.1/sitemap.xml"));
+    }
+
+
     use super::*;
     use luo_search::SearchDocument;
     use std::time::SystemTime;
