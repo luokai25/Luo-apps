@@ -150,6 +150,14 @@ public final class LuoMailNativeProbeTest {
             assertTrue("The MLS KeyPackage signature must match the Keystore public key",
                     mlsVerifier.verify(mlsSignature));
 
+            KeyPairGenerator wrongKeyGenerator = KeyPairGenerator.getInstance("EC");
+            wrongKeyGenerator.initialize(new ECGenParameterSpec("secp256r1"));
+            ECPublicKey wrongCredentialPublicKey =
+                    (ECPublicKey) wrongKeyGenerator.generateKeyPair().getPublic();
+            assertEquals("Signer must reject a callback key that differs from credential key",
+                    0, LuoMailNativeProbe.nativeBuildKeystoreBackedKeyPackage(
+                            mlsSigner, sec1Uncompressed(wrongCredentialPublicKey)));
+
             LuoMailKeystoreSigner missingAliasSigner =
                     new LuoMailKeystoreSigner("missing-" + UUID.randomUUID());
             assertEquals("Missing Keystore aliases must fail closed without a fallback key",
