@@ -43,7 +43,8 @@ internal object LuoMailDraftStore {
     private const val FILE_NAME = "drafts.enc"
     private const val MAGIC = 0x4C4D4431 // LMD1
     private const val FORMAT_VERSION = 1
-    private const val MAX_FILE_BYTES = 8 * 1024 * 1024
+    private const val MAX_PLAINTEXT_BYTES = 8 * 1024 * 1024
+    private const val MAX_FILE_BYTES = MAX_PLAINTEXT_BYTES + 64
     private val aad = "luo-mail-drafts:v1".toByteArray(Charsets.UTF_8)
 
     @Synchronized
@@ -81,7 +82,7 @@ internal object LuoMailDraftStore {
             )
         }
         val plaintext = json.toString().toByteArray(Charsets.UTF_8)
-        if (plaintext.size > MAX_FILE_BYTES) throw IOException("Draft collection exceeds the local storage limit")
+        if (plaintext.size > MAX_PLAINTEXT_BYTES) throw IOException("Draft collection exceeds the local storage limit")
         val encrypted = encrypt(plaintext)
         val target = draftFile(context)
         val parent = target.parentFile ?: throw IOException("Draft storage directory is unavailable")
