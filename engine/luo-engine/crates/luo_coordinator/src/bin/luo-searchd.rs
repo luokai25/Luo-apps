@@ -183,6 +183,39 @@ async fn run() -> Result<(), String> {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn search_handler_returns_only_documents_from_the_luo_index() {
+        use luo_search::SearchDocument;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let path = std::env::temp_dir().join(format!(
+            "luo-searchd-handler-{}-{}.idx",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let index = PersistentSearchIndex::open(&path).unwrap();
+        index.upsert(SearchDocument {
+            id: "searchd-handler-doc".to_owned(),
+            url: "https://example.org/luo".to_owned(),
+            title: "Luo first-party search".to_owned(),
+            snippet: "Local indexed result".to_owned(),
+            body: "luofirstpartyneedle crawler index".to_owned(),
+        }).unwrap();
+
+        let response = search(
+            State(AppState { index: Arc::new(index) }),
+            Json(SearchRequest { query: "luofirstpartyneedle".to_owned(), limit: Some(10) }),
+        ).await.unwrap().0;
+        assert_eq!(response.query, "luofirstpartyneedle");
+        assert_eq!(response.results.len(), 1);
+        assert_eq!(response.results[0].url, "https://example.org/luo");
+        assert_eq!(response.results[0].title, "Luo first-party search");
+
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(format!("{}.wal", path.display()));
+        let _ = std::fs::remove_file(format!("{}.lock", path.display()));
+    }
+
     #[test]
     fn validates_search_query_and_result_limit() {
         assert_eq!(
