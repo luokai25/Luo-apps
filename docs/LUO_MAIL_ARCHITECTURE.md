@@ -44,7 +44,7 @@ Protocol candidate and current direction:
 - Use the protocol's specified AEAD, KDF, signature and ratchet constructions; do not independently combine algorithms or invent a hybrid.
 - Require forward secrecy, post-compromise security, replay protection, authenticated device credentials, key rotation and downgrade resistance.
 
-OpenMLS is only a candidate, not an approved production dependency. Its application still needs a reviewed cryptographic provider, crash-safe state storage, Authentication Service, Delivery Service, and Android integration. See [Luo Mail Cryptographic Protocol and Library Evaluation](LUO_MAIL_CRYPTO_LIBRARY_EVALUATION.md).
+OpenMLS is only a candidate, not an approved production dependency. Its application still needs a reviewed cryptographic provider, crash-safe state storage, Authentication Service, Delivery Service, and Android integration. See [Luo Mail Cryptographic Protocol and Library Evaluation](LUO_MAIL_CRYPTO_LIBRARY_EVALUATION.md) and [Luo Mail MLS Integration Plan](LUO_MAIL_MLS_INTEGRATION_PLAN.md).
 
 No "unbreakable", "quantum-proof" or "strongest on Earth" claim is permitted. Endpoint compromise, metadata leakage, weak recovery and implementation flaws remain risks.
 
