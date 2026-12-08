@@ -3,6 +3,12 @@
 version = 4
 
 [[package]]
+name = "cbor-core"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e9f70473b5194d5f6e3c271dc6d0f63f6b17cc5d004af959e9ed0be8c1dadcdb"
+
+[[package]]
 name = "cbor2"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -15,6 +21,7 @@ dependencies = [
 name = "luo_mail_cbor_spike"
 version = "0.1.0"
 dependencies = [
+ "cbor-core",
  "cbor2",
  "serde",
 ]
