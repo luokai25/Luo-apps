@@ -130,12 +130,12 @@ A repository check found no CBOR codec currently pinned in the Luo Engine worksp
 
 Initial candidates reviewed on 2026-12-09:
 
-- **cbor2 1.2.1 (MIT, MSRV 1.89):** promising first candidate for a focused spike because its current documentation advertises RFC 8949 deterministic encoding, integer-keyed structures, bounded recursion/allocation behavior, and validation helpers. Before adoption, prove duplicate-key rejection (not merely duplicate-key handling), strict deterministic decoding, allocation bounds for this schema, and compatibility with the workspace's Rust toolchain. Its release history and relatively small ecosystem mean it still needs a dependency and maintenance review.
+- **cbor2 1.2.1 (MIT):** first candidate now has a passing isolated Rust spike in `engine/luo-engine/experiments/luo_mail_cbor_spike`. CI run [#3](https://github.com/luokai25/Luo-apps/actions/runs/48185086601) passed formatting, Clippy, and the adversarial tests for deterministic integer-key maps, non-shortest integers, unsorted/duplicate keys, indefinite arrays, trailing items, invalid UTF-8, tags/floats, non-integer keys, excessive nesting, forged huge string lengths, and the 16 KiB input cap. The spike pins `cbor2 = 1.2.1` and commits its isolated lockfile. This is evidence for continuing the evaluation, **not approval for production use**: the test corpus is still small, and fuzzing, dependency/source review, schema-specific bounds, and comparison against a second parser remain open.
 - **cbor_next 0.7.0 (MIT):** its API explicitly offers deterministic encoding/decoding, duplicate-key rejection by default, nesting-depth and item-count limits. However, the crate currently has very low adoption and a single maintainer; do not make it the default protocol dependency without a deeper maintenance, source, fuzzing and release-continuity review.
 - **minicbor 2.3.1:** established and actively updated, with a small type-directed API, but its documented core API does not itself provide the deterministic map sorting and strict canonical-input checks required by this profile. It would require additional carefully tested protocol code.
 - **serde_cbor:** do not select; current crate research identifies it as unmaintained.
 
-The initial implementation spike should compare at least cbor2 and cbor_next against the same adversarial corpus and RFC 8949 vectors. Required checks include duplicate keys with semantically equivalent encodings, non-shortest integers, unsorted maps, indefinite-length values, deeply nested containers, huge declared lengths, trailing bytes, and allocation/CPU ceilings. Select the smallest maintained implementation that demonstrably enforces the exact profile; do not select based on feature count or benchmark speed alone.
+The next evaluation gate is to run the same adversarial corpus and RFC 8949 vectors against cbor_next, then add fuzzing and cross-implementation vectors before selecting a production codec. Required checks include duplicate keys with semantically equivalent encodings, non-shortest integers, unsorted maps, indefinite-length values, deeply nested containers, huge declared lengths, trailing bytes, and allocation/CPU ceilings. Select the smallest maintained implementation that demonstrably enforces the exact profile; do not select based on feature count or benchmark speed alone.
 
 References:
 - cbor2: https://crates.io/crates/cbor2 and https://docs.rs/cbor2
@@ -144,7 +144,7 @@ References:
 
 ## 10. Implementation boundary
 
-Nothing in this proposal is currently implemented. Existing code has a local account-ID helper, per-installation device signing identity (whose `luo1:` ID is SHA-256 over the Android public key's DER SPKI encoding), and an isolated OpenMLS signer probe. It does not yet create account roots, issue enrollment certificates, construct this BasicCredential identity envelope, validate account-state checkpoints, or connect MLS credentials to Luo Mail runtime. Do not label any account or device as verified based on this proposal alone.
+Nothing in this proposal is currently implemented. The CBOR spike is isolated evaluation code and is not linked into Luo Engine or Luo Mail. Existing production-side code has a local account-ID helper, per-installation device signing identity (whose `luo1:` ID is SHA-256 over the Android public key's DER SPKI encoding), and an isolated OpenMLS signer probe. It does not yet create account roots, issue enrollment certificates, construct this BasicCredential identity envelope, validate account-state checkpoints, or connect MLS credentials to Luo Mail runtime. Do not label any account or device as verified based on this proposal alone.
 
 ## 11. Standards references
 
