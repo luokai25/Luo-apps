@@ -67,8 +67,9 @@ curl -X POST http://127.0.0.1:8765/v1/search \
   -d '{"query":"your search terms","limit":10}'
 ```
 
-The endpoint validates query length and characters, restricts result count to
-1-20, and caps request bodies at 8 KiB. It reads only Luo's persistent index;
+The endpoint validates query length and characters, rejects queries that
+contain no searchable terms or exceed 64 normalized terms with HTTP 400,
+restricts result count to 1-20, and caps request bodies at 8 KiB. It reads only Luo's persistent index;
 it does not call Google or another external search provider. Keep it
 loopback-only; do not expose it to a LAN or public interface without
 authentication, rate limiting, and a deliberate network threat model.
