@@ -108,7 +108,7 @@ A DHT or peer directory does not wake a suspended process. Android WorkManager i
 The app now has a device-local identity primitive:
 - P-256 ECDSA signing key generated and retained by Android Keystore.
 - Device ID is `luo1:` plus the SHA-256 digest of the encoded public key.
-- The app displays the derived device ID and formatted public-key fingerprint in the Luo Mail details panel.
+- The app displays the derived device ID and formatted public-key fingerprint in the Luo Mail details panel, plus the reported Android Keystore hardware-backing status.
 - A bounded SHA256withECDSA challenge signer and verification helper are available for the later authenticated identity protocol.
 
 Security boundaries:
