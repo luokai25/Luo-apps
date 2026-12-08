@@ -281,13 +281,13 @@ private val browserWebsiteAliases = mapOf(
 
 private fun normalizeWebsiteSearch(value: String): String = buildString {
     value.lowercase().forEach { character ->
-        when (character) {
-            character.code in 0x064B..0x065F, 0x0670, 0x0640 -> Unit
-            'أ', 'إ', 'آ', 'ٱ' -> append('ا')
-            'ى', 'ئ' -> append('ي')
-            'ؤ' -> append('و')
-            'ک' -> append('ك')
-            'ی' -> append('ي')
+        when {
+            character.code in 0x064B..0x065F || character.code == 0x0670 || character.code == 0x0640 -> Unit
+            character == 'أ' || character == 'إ' || character == 'آ' || character == 'ٱ' -> append('ا')
+            character == 'ى' || character == 'ئ' -> append('ي')
+            character == 'ؤ' -> append('و')
+            character == 'ک' -> append('ك')
+            character == 'ی' -> append('ي')
             else -> append(character)
         }
     }
