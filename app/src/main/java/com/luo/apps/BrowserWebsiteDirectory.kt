@@ -123,13 +123,11 @@ private val browserWebsites = listOf(
     BrowserWebsite("Skyscanner", "Travel", "https://www.skyscanner.net", "S"),
     BrowserWebsite("Uber", "Travel", "https://www.uber.com", "U"),
     BrowserWebsite("Waze", "Travel", "https://www.waze.com", "W"),
-    BrowserWebsite("Coursera", "Learning", "https://www.coursera.org", "C"),
     BrowserWebsite("Khan Academy", "Learning", "https://www.khanacademy.org", "K"),
     BrowserWebsite("edX", "Learning", "https://www.edx.org", "e"),
     BrowserWebsite("Duolingo", "Learning", "https://www.duolingo.com", "D"),
     BrowserWebsite("MIT OpenCourseWare", "Learning", "https://ocw.mit.edu", "M"),
     BrowserWebsite("Google Scholar", "Learning", "https://scholar.google.com", "G"),
-    BrowserWebsite("Google", "Search", "https://www.google.com", "G"),
     BrowserWebsite("Yahoo Mail", "Email", "https://mail.yahoo.com", "Y"),
     BrowserWebsite("Gmail", "Email", "https://mail.google.com", "G"),
     BrowserWebsite("Outlook", "Email", "https://outlook.live.com", "O"),
@@ -250,7 +248,11 @@ private val browserWebsites = listOf(
     BrowserWebsite("Archive.today", "Knowledge", "https://archive.today", "A"),
     BrowserWebsite("W3Schools", "Learning", "https://www.w3schools.com", "W"),
     BrowserWebsite("freeCodeCamp", "Learning", "https://www.freecodecamp.org", "f"),
-    BrowserWebsite("GeeksforGeeks", "Learning", "https://www.geeksforgeeks.org", "G")
+    BrowserWebsite("GeeksforGeeks", "Learning", "https://www.geeksforgeeks.org", "G"),
+    BrowserWebsite("OpenAI", "AI", "https://openai.com", "O"),
+    BrowserWebsite("Anthropic", "AI", "https://www.anthropic.com", "A"),
+    BrowserWebsite("The Guardian Arabic", "News", "https://www.theguardian.com/international", "G"),
+    BrowserWebsite("Internet Movie Database", "Entertainment", "https://www.imdb.com", "IMDb"),
 )
 
 @Composable
