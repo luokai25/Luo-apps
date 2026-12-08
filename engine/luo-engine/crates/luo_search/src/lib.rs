@@ -926,6 +926,37 @@ mod tests {
     }
 
     #[test]
+    fn multilingual_smoke_queries_rank_relevant_pages_first() {
+        let mut index = SearchIndex::new();
+        index.upsert(doc(
+            "arabic-ai",
+            "دليل الذكاء الاصطناعي",
+            "شرح مبسط لتطبيقات الذكاء الاصطناعي والتعلم الآلي",
+        )).unwrap();
+        index.upsert(doc(
+            "arabic-noise",
+            "دليل السفر",
+            "معلومات عن المدن والفنادق والرحلات",
+        )).unwrap();
+        index.upsert(doc(
+            "english-browser",
+            "Luo Browser Engine",
+            "Independent browser rendering and navigation architecture",
+        )).unwrap();
+        index.upsert(doc(
+            "english-noise",
+            "Cooking guide",
+            "Recipes for bread and vegetables",
+        )).unwrap();
+
+        let arabic_hits = index.search("الذَّكاء الاصطناعي", 5).unwrap();
+        assert_eq!(arabic_hits.first().map(|hit| hit.id.as_str()), Some("arabic-ai"));
+
+        let english_hits = index.search("browser rendering engine", 5).unwrap();
+        assert_eq!(english_hits.first().map(|hit| hit.id.as_str()), Some("english-browser"));
+    }
+
+    #[test]
     fn tokenizer_normalizes_arabic_diacritics_and_letter_variants() {
         assert_eq!(tokenize("إِنْتِرْنِت"), vec!["انترنت"]);
         assert_eq!(tokenize("آثار ٱلْعِلْم"), vec!["اثار", "العلم"]);
