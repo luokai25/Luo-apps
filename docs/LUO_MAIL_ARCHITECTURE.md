@@ -156,3 +156,8 @@ A separate protocol specification now defines the account-root trust model, root
 Design boundary: this is a specification only. No account-root keypair, portable recovery key, enrollment certificate, revocation state or transparency service has been implemented. The device-local P-256 identity and challenge helpers remain primitives and must not be treated as account authentication.
 
 See [Luo Mail Account Trust Protocol](LUO_MAIL_ACCOUNT_TRUST_PROTOCOL.md). Cryptographic library/profile selection and independent review remain blockers before implementation.
+
+
+## Account identifier primitive
+
+Added `LuoAccountIdentity` for deterministic, versioned account-ID derivation from caller-supplied canonical account-root public-key bytes, plus strict format validation and a human-comparison fingerprint. This helper does not generate or store a root key and does not authenticate or establish trust in an account. Root key lifecycle remains blocked on the reviewed protocol profile.
