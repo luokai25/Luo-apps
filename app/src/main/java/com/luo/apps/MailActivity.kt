@@ -64,6 +64,7 @@ private fun LuoMailScreen(onBack: () -> Unit) {
     var drafts by remember { mutableStateOf(emptyList<LuoMailDraft>()) }
     var draftsReady by remember { mutableStateOf(false) }
     var draftStorageError by remember { mutableStateOf(false) }
+    var draftOperationBusy by remember { mutableStateOf(false) }
     var showServiceInfo by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -86,7 +87,8 @@ private fun LuoMailScreen(onBack: () -> Unit) {
     }
 
     fun saveDraft() {
-        if (!draftsReady || draftStorageError) return
+        if (!draftsReady || draftStorageError || draftOperationBusy) return
+        draftOperationBusy = true
         val current = drafts.toMutableList()
         val id = selectedDraftId ?: java.util.UUID.randomUUID().toString()
         val updated = LuoMailDraft(id, recipient.trim(), subject.trim(), body, System.currentTimeMillis())
@@ -101,6 +103,8 @@ private fun LuoMailScreen(onBack: () -> Unit) {
                 clearComposer()
             } catch (_: Exception) {
                 draftStorageError = true
+            } finally {
+                draftOperationBusy = false
             }
         }
     }
@@ -180,7 +184,7 @@ private fun LuoMailScreen(onBack: () -> Unit) {
                         body = body,
                         onBodyChange = { body = it },
                         onSaveDraft = ::saveDraft,
-                        draftSavingEnabled = draftsReady && !draftStorageError
+                        draftSavingEnabled = draftsReady && !draftStorageError && !draftOperationBusy
                     )
                 } else {
                     LazyColumn(
@@ -230,7 +234,8 @@ private fun LuoMailScreen(onBack: () -> Unit) {
                                             composing = true
                                         },
                                         onDelete = {
-                                            if (draftsReady && !draftStorageError) {
+                                            if (draftsReady && !draftStorageError && !draftOperationBusy) {
+                                                draftOperationBusy = true
                                                 val nextDrafts = drafts.filterNot { it.id == draft.id }
                                                 scope.launch {
                                                     try {
@@ -238,6 +243,8 @@ private fun LuoMailScreen(onBack: () -> Unit) {
                                                         drafts = nextDrafts
                                                     } catch (_: Exception) {
                                                         draftStorageError = true
+                                                    } finally {
+                                                        draftOperationBusy = false
                                                     }
                                                 }
                                             }
