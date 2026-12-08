@@ -768,7 +768,6 @@ fn query_snippet(body: &str, query_terms: &[String], fallback: &str) -> String {
     let mut distinct = 0usize;
     let mut left = 0usize;
     let mut best_left = 0usize;
-    let mut best_right = 0usize;
     let mut best_distinct = 0usize;
 
     for right in 0..matches.len() {
@@ -785,7 +784,6 @@ fn query_snippet(body: &str, query_terms: &[String], fallback: &str) -> String {
         if distinct > best_distinct {
             best_distinct = distinct;
             best_left = left;
-            best_right = right;
         }
     }
 
@@ -800,7 +798,6 @@ fn query_snippet(body: &str, query_terms: &[String], fallback: &str) -> String {
     }
     let prefix = if start > 0 { "…" } else { "" };
     let suffix = if end < total_chars { "…" } else { "" };
-    let _ = best_right; // retained as the selected window's right boundary
     format!("{prefix}{excerpt}{suffix}")
 }
 
@@ -832,6 +829,24 @@ mod tests {
         }
     }
 
+
+    #[test]
+    fn query_snippet_prefers_window_covering_more_distinct_query_terms() {
+        let body = format!("alpha {} beta gamma", "filler ".repeat(40));
+        let terms = vec!["alpha".to_owned(), "beta".to_owned(), "gamma".to_owned()];
+        let snippet = query_snippet(&body, &terms, "fallback");
+        assert!(snippet.contains("beta gamma"));
+        assert!(!snippet.contains("alpha"));
+    }
+
+    #[test]
+    fn query_snippet_keeps_first_window_when_term_coverage_ties() {
+        let body = format!("alpha {} beta", "filler ".repeat(40));
+        let terms = vec!["alpha".to_owned(), "beta".to_owned()];
+        let snippet = query_snippet(&body, &terms, "fallback");
+        assert!(snippet.contains("alpha"));
+        assert!(!snippet.contains("beta"));
+    }
 
     #[test]
     fn wal_threshold_compaction_is_observable_and_idempotent() {
