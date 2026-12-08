@@ -172,3 +172,15 @@ restart recovery, and retrieval of indexed results.
 Do not use this first MVP for broad internet crawling. Keep test runs limited to
 sites you own or are authorized to crawl, and ensure their robots policy permits
 the requested paths.
+
+## Sitemap discovery
+
+The controlled crawler now performs bounded Sitemap discovery during startup for each configured HTTPS origin:
+
+- Reads up to 20 Sitemap declarations from the origin's selected `robots.txt` policy; when no usable same-origin declaration exists, it tries the conventional `/sitemap.xml` path.
+- Fetches only same-origin HTTPS sitemap documents through the pinned Luo transport. Sitemap redirects are not followed.
+- Accepts uncompressed `application/xml` and `text/xml` only. Each document is capped at 2 MiB, and the whole startup discovery pass is capped at 20 sitemap fetch attempts and 5,000 page URLs.
+- Parses URL sets and one level of sitemap indexes. DTD/entity declarations, malformed locations, unsafe URL targets, non-HTTPS links, cross-origin entries, and URLs disallowed by the origin's robots policy are rejected.
+- Reuses the already retrieved robots policies in the coordinator, avoiding a second robots request for each origin. The configured crawl-delay is applied between sitemap fetches, with a minimum one-second delay.
+
+This is still controlled seed-based crawling, not unrestricted web crawling. Gzip sitemap files, deeper sitemap-index nesting, cross-origin sitemap hosting, and full-web discovery are intentionally not supported in this MVP.
