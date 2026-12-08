@@ -17,6 +17,15 @@ class LuoAccountIdentityTest {
     }
 
     @Test
+    fun accountIdMatchesVersionOneDeterministicTestVector() {
+        val key = ByteArray(65) { it.toByte() }
+        assertEquals(
+            "luo-account:v1:b3804ec59b3546e3fe46ac048b3fe5d956421771ba1ec1bab712e4124d0fcb86",
+            LuoAccountIdentity.deriveAccountId(key)
+        )
+    }
+
+    @Test
     fun differentRootPublicKeysProduceDifferentAccountIds() {
         val first = ByteArray(65) { it.toByte() }
         val second = first.copyOf().also { it[it.lastIndex] = (it.last() + 1).toByte() }
