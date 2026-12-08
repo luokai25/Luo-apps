@@ -516,6 +516,26 @@ impl CrawlQueue {
         self.records.iter().filter(|record| record.status == QueueStatus::Pending).count()
     }
     pub fn is_empty(&self) -> bool { self.len() == 0 }
+
+    /// Reject a durable frontier containing any URL outside the configured
+    /// HTTPS origin allowlist before a worker can fetch restored queue entries.
+    pub fn validate_allowed_origins(&self, allowed: &[String]) -> Result<(), QueueError> {
+        let mut allowed_origins = HashSet::new();
+        for seed in allowed {
+            let target = validate_crawl_url(seed).map_err(|_| QueueError::InvalidUrl)?;
+            if !target.is_https() { return Err(QueueError::InvalidUrl); }
+            allowed_origins.insert(format!("https://{}:{}", target.host(), target.port()));
+        }
+        if allowed_origins.is_empty() { return Err(QueueError::InvalidUrl); }
+        for record in &self.records {
+            let target = validate_crawl_url(&record.url).map_err(|_| QueueError::InvalidUrl)?;
+            let origin = format!("https://{}:{}", target.host(), target.port());
+            if !target.is_https() || !allowed_origins.contains(&origin) {
+                return Err(QueueError::InvalidUrl);
+            }
+        }
+        Ok(())
+    }
     pub fn known_len(&self) -> usize { self.known.len() }
 
     fn persist(&self) -> Result<(), QueueError> {
