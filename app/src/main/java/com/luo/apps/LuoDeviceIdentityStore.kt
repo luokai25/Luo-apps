@@ -1,9 +1,11 @@
 package com.luo.apps
 
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import java.security.KeyPair
 import java.security.KeyPairGenerator
+import java.security.KeyFactory
 import java.security.KeyStore
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
@@ -26,7 +28,8 @@ internal object LuoDeviceIdentityStore {
     data class DeviceIdentity(
         val identityId: String,
         val fingerprint: String,
-        val publicKeyBase64: String
+        val publicKeyBase64: String,
+        val hardwareBacked: Boolean?
     )
 
     @Synchronized
@@ -44,7 +47,14 @@ internal object LuoDeviceIdentityStore {
         return DeviceIdentity(
             identityId = ID_PREFIX + fingerprint,
             fingerprint = fingerprint.chunked(4).joinToString(" "),
-            publicKeyBase64 = android.util.Base64.encodeToString(encodedPublicKey, android.util.Base64.NO_WRAP)
+            publicKeyBase64 = android.util.Base64.encodeToString(encodedPublicKey, android.util.Base64.NO_WRAP),
+            hardwareBacked = try {
+                KeyFactory.getInstance("EC", KEYSTORE_PROVIDER)
+                    .getKeySpec(entry.privateKey, KeyInfo::class.java)
+                    .isInsideSecureHardware
+            } catch (_: Exception) {
+                null
+            }
         )
     }
 
