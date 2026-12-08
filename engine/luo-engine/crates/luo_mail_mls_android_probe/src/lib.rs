@@ -13,13 +13,17 @@ use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
 use openmls_traits::{types::SignatureScheme, OpenMlsProvider};
 
-/// Returns 1 when the pinned OpenMLS P-256 provider can create a local test group.
+/// JNI entry point used only by the isolated Android instrumentation probe.
 ///
-/// Returns 0 on any error. Panics are contained at the FFI boundary.
-// SAFETY: this is the single uniquely named C symbol in this isolated cdylib.
+/// Returns 1 when the pinned OpenMLS P-256 provider can create a local test group,
+/// or 0 on error. The JNI arguments are intentionally not dereferenced.
+// SAFETY: this is the unique JNI symbol for the test app's nativeProbe method.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
-pub extern "C" fn luo_mail_mls_android_probe() -> u32 {
+pub extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeProbe(
+    _env: *mut std::ffi::c_void,
+    _class: *mut std::ffi::c_void,
+) -> i32 {
     std::panic::catch_unwind(|| {
         let provider = OpenMlsRustCrypto::default();
         let ciphersuite = Ciphersuite::MLS_128_DHKEMP256_AES128GCM_SHA256_P256;
@@ -54,6 +58,12 @@ mod tests {
 
     #[test]
     fn creates_ephemeral_one_member_group() {
-        assert_eq!(luo_mail_mls_android_probe(), 1);
+        assert_eq!(
+            Java_com_luo_apps_LuoMailNativeProbe_nativeProbe(
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            ),
+            1
+        );
     }
 }
