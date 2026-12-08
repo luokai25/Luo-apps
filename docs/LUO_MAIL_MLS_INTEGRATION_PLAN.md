@@ -1,0 +1,181 @@
+# Luo Mail — MLS Integration Plan
+
+**Status:** design and integration spike plan only; no MLS runtime code is connected to Luo Mail
+**Date:** 2026-12-08
+**Prerequisite:** read LUO_MAIL_CRYPTO_LIBRARY_EVALUATION.md and LUO_MAIL_ACCOUNT_TRUST_PROTOCOL.md
+
+## 1. Initial integration target
+
+Run a controlled two-client integration spike with OpenMLS and one registered RFC 9420 ciphersuite:
+
+MLS_128_DHKEMP256_AES128GCM_SHA256_P256
+
+Why this suite is the first candidate:
+- It is a registered RFC 9420 ciphersuite, not a draft PQ suite.
+- OpenMLS documents support in its RustCrypto provider.
+- It uses P-256 signatures, matching the curve family of Luo's existing Android Keystore device signing identity.
+- It provides a 128-bit security-level baseline; it is not post-quantum secure.
+
+The suite is only a spike target. Final selection still depends on Android performance, provider/dependency review, native ABI support and independent implementation review.
+
+## 2. Signing-key integration — explicit design fork
+
+OpenMLS expects a Signer implementation for MLS signatures. The existing Luo device identity uses a non-exportable Android Keystore P-256 key. Do not export its private key into Rust or Kotlin storage.
+
+Evaluate two implementation paths:
+
+### Path A — Android Keystore-backed MLS signer
+
+Implement a narrowly scoped Rust Signer adapter that calls a registered JNI callback to sign the exact MLS transcript using Android Keystore's SHA256withECDSA operation.
+
+Requirements:
+- The callback can only sign under the fixed MLS P-256 signature profile and must not accept caller-selected algorithms.
+- Return the DER-encoded ECDSA signature in the encoding expected by OpenMLS.
+- The public key advertised in the MLS credential must be the matching P-256 SEC1 uncompressed point derived from the Keystore public key.
+- Verify key correspondence with deterministic test vectors and real Android KeyStore integration tests on API 26, current Android, and hardware/software-backed implementations.
+- Handle JNI exceptions, thread attachment, cancellation and key invalidation without panic or fallback to a different key.
+- Never call back into UI code from cryptographic signing operations.
+
+### Path B — separate MLS signing key protected at rest
+
+If Path A is not reliable across Android API 26–35, generate a dedicated MLS P-256 signing key in the selected reviewed provider, then persist its private material only inside an authenticated encrypted storage envelope wrapped by a non-exportable Android Keystore key.
+
+The existing Keystore device identity remains the device root identity. The account-root enrollment certificate must bind the MLS credential public key to the device ID and account ID. This path is simpler to integrate but does not keep the MLS signing key inside secure hardware; document that distinction clearly.
+
+Do not silently mix the two paths or rotate keys without a signed account-state transition.
+
+## 3. MLS identity and Authentication Service
+
+The MLS BasicCredential is not, by itself, proof that a device belongs to a Luo account.
+
+The application Authentication Service and each receiving client must:
+1. Parse a versioned canonical credential identity containing immutable account ID and device ID.
+2. Verify the account genesis anchor and current root-transition chain.
+3. Verify the root-signed enrollment certificate binds that exact MLS signature public key to the device ID and account ID.
+4. Check the latest signed account-state checkpoint and reject revoked, stale or conflicting device state.
+5. Reject duplicate or ambiguous identity encodings.
+6. Bind authorization decisions to the MLS group context and conversation identity.
+
+A directory or Delivery Service may relay KeyPackages, Welcome messages and MLS messages, but it cannot invent or authorize a credential. A successful MLS signature proves control of the MLS signing key; the Luo enrollment chain establishes account/device authorization.
+
+## 4. Conversation and multi-device model
+
+- A direct conversation is represented as an MLS group with authenticated client leaves.
+- A leaf represents one enrolled device, not an abstract account.
+- A two-account conversation with multiple devices therefore has multiple leaves per account.
+- Each user's additional device is enrolled through Luo's root-authorized device enrollment flow and added through an authorized MLS group operation.
+- Device revocation must create an MLS membership change that removes all affected device leaves. Offline peers learn this only after receiving the new authenticated state.
+- Group membership changes, commits and Welcome messages are persisted and delivered as protocol messages; the application must not update local UI membership optimistically before the relevant commit is accepted and merged.
+- Message synchronization across a user's own devices is an explicit protocol requirement. Do not assume that one device's local inbox automatically appears on another device.
+
+## 5. Delivery Service and offline behavior
+
+The Delivery Service is an untrusted transport and store-and-forward component.
+
+It may store:
+- Opaque serialized MLS messages and Welcome/commit material.
+- Randomized routing identifiers.
+- Bounded expiry, size and delivery-state metadata.
+
+It must not receive:
+- Message plaintext, subject, attachment plaintext or content keys.
+- MLS epoch secrets, private keys, recovery secrets or decrypted account credentials.
+
+Delivery contract:
+- If recipient is online/reachable, attempt immediate delivery.
+- If recipient is offline, retain the encrypted envelope within a bounded TTL/size/quota policy and send a minimal wake-up hint where possible.
+- Recipient fetches and processes the ciphertext after reconnecting.
+- A network connection or push receipt is not proof of message delivery; only an authenticated recipient acknowledgement advances the sender's UI to Delivered.
+- If sender is offline before creating/sending the message, the sender device cannot initiate it. The sender's local outbox resumes when the sender can run.
+
+## 6. Transactional storage — a release blocker
+
+MLS ratchets are stateful. The application must never treat a failed or unacknowledged send as permission to encrypt the same logical message again with a consumed message key.
+
+The storage design must support atomic transactions across:
+- MLS group state and secret-tree ratchet updates.
+- The serialized outbound ciphertext and stable message ID.
+- Pending commit / Welcome / proposal records.
+- Inbound ciphertext deduplication and processed-message records.
+- Delivery acknowledgements and retry state.
+
+Required send transaction:
+1. Create the MLS ciphertext using the current group state.
+2. Persist the advanced MLS state and exact ciphertext bytes plus message ID in one durable transaction.
+3. Only after transaction commit, attempt network delivery.
+4. On timeout/retry, resend the exact same stored ciphertext bytes and message ID; do not call MLS encryption again for the same logical message.
+5. Delete or mark delivered only after authenticated acknowledgement and retention policy.
+
+Required receive transaction:
+1. Deduplicate the envelope/message ID.
+2. Process and authenticate the MLS message.
+3. Persist the new MLS ratchet/group state and the resulting encrypted-at-rest message record atomically.
+4. Commit the transaction before acknowledging delivery.
+5. If storage fails, do not acknowledge and do not report the message as delivered to the inbox.
+
+The upstream audit acknowledged a possible group-state/storage desynchronization issue in the reviewed version. Luo must not assume that a stock storage adapter automatically provides the transactional guarantees above. Implement and test a dedicated storage transaction boundary or prove the chosen provider's semantics with crash-injection tests.
+
+## 7. Input and abuse controls
+
+Before invoking MLS parsing on network input:
+- Enforce a strict serialized message byte limit.
+- Enforce per-account and per-device rate limits.
+- Bound concurrent decode/processing work and queue depth.
+- Reject unsupported protocol versions, ciphersuites, extension types and oversized vectors.
+- Apply attachment-specific size, MIME, decompression and storage quotas outside MLS.
+- Never enable draft extensions, external commits, or custom proposal types by default.
+- Keep secrets and plaintext out of logs, crash reports, traces and analytics.
+
+## 8. Test plan
+
+### Host integration tests
+- Two independent providers and storage contexts.
+- Create credentials and key packages.
+- Create a two-member group, add the second client, exchange the Commit and Welcome.
+- Encrypt/decrypt in both directions.
+- Reject invalid signature, wrong group, wrong epoch, modified ciphertext and wrong credential/account binding.
+- Process duplicate and out-of-order delivery according to the configured ratchet policy.
+- Verify state consistency after every commit and message.
+
+### Crash and persistence tests
+- Crash after ciphertext creation but before outbox persistence.
+- Crash after transaction commit but before network send.
+- Crash after server acceptance but before acknowledgement persistence.
+- Crash after decrypt but before local message persistence.
+- Disk full, corrupted storage, invalidated wrapping key, app restart and backup/restore.
+- Ensure retries resend exact bytes and never reuse consumed message keys.
+
+### Android integration tests
+- API 26 and a current Android release at minimum.
+- arm64-v8a and every other ABI Luo officially supports.
+- Keystore hardware-backed and software-backed keys.
+- JNI signer behavior and signature encoding.
+- Process death, Doze, battery saver, network handoff, no network and app force-stop.
+- OEM background restrictions and low-storage behavior.
+
+### Multi-device / lifecycle tests
+- Add a second device to an existing account and conversation.
+- Sync membership and messages across the user's devices.
+- Revoke a lost device while some peers are offline.
+- Verify stale checkpoints block silent trust.
+- Root rotation and recovery transitions.
+- Conflicting signed checkpoints and downgrade attempts.
+
+## 9. Implementation sequence
+
+1. Create a host-only Rust spike with OpenMLS and two in-memory clients; no network or real user keys.
+2. Pin all crate versions and commit Cargo.lock. Use cargo --locked in CI.
+3. Confirm the selected ciphersuite and provider are available in the exact pinned release.
+4. Prototype both signer paths and benchmark on Android.
+5. Design the account credential/Authentication Service binding against the approved root trust protocol.
+6. Build a crash-safe transactional storage provider and prove its semantics.
+7. Implement two-client encrypted message exchange behind a disabled feature flag.
+8. Add opaque store-and-forward relay and authenticated acknowledgements.
+9. Add device membership, revocation and offline retry.
+10. Complete independent review and device/API matrix before enabling the Send control.
+
+## 10. Current implementation boundary
+
+The repository currently contains local draft encryption, per-installation P-256 signing identity, self-signed device identity records, a local challenge/response primitive, an encrypted local replay ledger and a deterministic genesis account-ID helper.
+
+It does not yet contain OpenMLS dependencies, an MLS group, an Authentication Service, a Delivery Service, a production MLS storage provider, account-root keys, device enrollment certificates, E2EE message sending or background delivery. No UI should claim that messages are end-to-end encrypted or delivered until these components are implemented and tested.
