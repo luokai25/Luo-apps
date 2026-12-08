@@ -50,6 +50,9 @@ internal object LuoMailDraftStore {
     fun load(context: Context): List<LuoMailDraft> {
         val file = draftFile(context)
         if (file.exists()) {
+            if (file.length() !in 30..MAX_FILE_BYTES.toLong()) {
+                throw IOException("Invalid encrypted draft file size")
+            }
             val drafts = decryptAndParse(file.readBytes())
             removeLegacyPlaintext(context)
             return drafts
