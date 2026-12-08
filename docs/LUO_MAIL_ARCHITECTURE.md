@@ -1,0 +1,104 @@
+# Luo Mail — Decentralized Delivery and Cryptography Architecture
+
+**Decision record:** 2026-12-08  
+**Status:** approved product direction; implementation pending  
+**Scope:** Luo-to-Luo private messaging in Luo Apps
+
+## 1. Decision summary
+
+Luo Mail will be designed as an end-to-end encrypted, device-centric messaging system. The sender's device owns the pending outbox. Delivery prefers authenticated direct device-to-device transport. Decentralized/federated discovery and short-lived signed presence help peers find each other. Optional wake-up hints may improve reachability, but neither push nor discovery services receive plaintext.
+
+The user-facing offline choice is:
+- **Send when active:** retain an encrypted pending envelope locally and retry automatically when the OS permits and a verified recipient route is reachable.
+- **Don't send:** cancel sending and preserve the composition as a draft.
+
+The product must not equate "recipient has internet" with "recipient is reachable." Android background limits, NAT/CGNAT, carrier firewalls and OEM battery management can delay or prevent direct delivery.
+
+## 2. Why this is the selected model
+
+- Keeps message plaintext and primary mailbox state on user devices.
+- Avoids requiring a central plaintext mail server or public email domain.
+- Gives the sender control over pending messages and cancellation.
+- Supports direct delivery when both peers are reachable.
+- Leaves room for encrypted store-and-forward relays if availability requirements later demand them.
+
+## 3. Trust boundaries
+
+| Component | May see | Must never see |
+|---|---|---|
+| Sender device | Sender plaintext, sender keys, recipient public keys | Other users' private keys |
+| Recipient device | Decrypted messages addressed to enrolled device | Sender private keys |
+| Discovery/bootstrap node | Signed identity records, expiring endpoint/presence hints, limited metadata | Message plaintext, private keys |
+| Push provider | Opaque wake-up token/hint and platform token | Message body, subject, attachment key or private key |
+| Optional relay | End-to-end encrypted envelope, expiry and routing token | Plaintext, decryption keys |
+| Network operator | Network traffic and endpoint metadata | E2EE plaintext |
+
+## 4. Cryptographic protocol direction
+
+Use a reviewed protocol and maintained cryptographic libraries; do not invent primitives or a custom hybrid combiner.
+
+Target properties:
+- Hybrid classical/post-quantum key establishment using standardized primitives such as X25519 and ML-KEM (FIPS 203), only through a reviewed protocol construction.
+- Post-quantum-capable signatures using standardized ML-DSA (FIPS 204) when supported by the selected protocol/library and platform.
+- AEAD encryption such as AES-256-GCM or ChaCha20-Poly1305.
+- Forward secrecy, ratcheting, replay protection, device authentication, key rotation and explicit downgrade resistance.
+- Versioned algorithm suites and a documented migration path.
+
+The exact protocol/library selection is a security review gate. Algorithm names alone do not make the implementation secure. No "unbreakable", "quantum-proof" or "strongest on Earth" claim is permitted. Endpoint compromise, metadata leakage, weak recovery and implementation flaws remain risks.
+
+Android Keystore protects local wrapping keys. API 26 devices do not natively expose every post-quantum key type, so any stored PQ private material requires a reviewed encrypted-at-rest strategy and compatibility testing.
+
+## 5. Delivery lifecycle
+
+`Draft → Encrypt → OutboxPending → Discovering → Connecting → Sending → Delivered`
+
+Alternate terminal/paused states: `Canceled`, `Expired`, `Failed`, `WaitingForNetwork`, `WaitingForRecipient`.
+
+- The encrypted envelope and retry state are durably stored in the sender's app-private encrypted outbox.
+- WorkManager schedules bounded retries; foreground use can attempt immediately.
+- Recipient presence is a short-lived signed hint, not proof of identity.
+- Direct transport authenticates the peer and verifies the envelope.
+- Recipient returns an authenticated acknowledgement; only then may sender show Delivered.
+- Retry uses exponential backoff with jitter and idempotent message/device IDs.
+- User cancellation and expiry are enforced before another attempt.
+
+## 6. Availability truth table
+
+| Sender can run | Recipient reachable | Relay available | Expected result |
+|---|---|---|---|
+| Yes | Yes | Not needed | Direct delivery can proceed |
+| Yes | No | No | Remain queued; retry later |
+| No | Yes | No | No delivery; sender cannot initiate |
+| Yes/No | No direct route | Yes, if relay is deployed | Relay may hold ciphertext until recipient fetches |
+| Recipient app suspended | Unknown | Wake hint may help | Best effort only; no instant guarantee |
+
+A DHT or peer directory does not wake a suspended process. Android WorkManager is deferred background work, not a real-time push guarantee. If the product requires reliable delivery while the sender is offline, an encrypted store-and-forward relay or another always-online participant is necessary.
+
+## 7. Privacy and abuse requirements
+
+- Encrypt subject, body, attachment contents and sensitive metadata client-side.
+- Minimize routing metadata and retention.
+- Push payloads contain only opaque wake-up hints; no message content.
+- Relay ciphertext has strict TTL, quotas and deletion receipts.
+- Contact blocking, rate limits, invite controls, attachment limits and abuse reporting.
+- Device enrollment and revocation are authenticated and auditable.
+- Logs and crash reports never contain message content, private keys, tokens or recovery secrets.
+
+## 8. Implementation order
+
+1. Replace SharedPreferences JSON drafts with encrypted local persistence.
+2. Define Luo identity, enrolled devices, fingerprints, key-change and recovery UX.
+3. Select and review the E2EE protocol/library and post-quantum suite.
+4. Implement versioned envelope, secure outbox and delivery-state machine.
+5. Implement signed discovery/presence and authenticated direct transport.
+6. Add WorkManager retry and best-effort wake-up integration.
+7. Evaluate encrypted relay only after real-world connectivity testing.
+8. Complete independent cryptographic review and penetration testing.
+
+## 9. Explicit non-goals
+
+- Public SMTP/IMAP or arbitrary external email delivery.
+- A central plaintext mailbox server.
+- Custom cryptographic algorithms.
+- Guaranteed instant delivery solely because a device is connected to the internet.
+- Claims of unbreakable or universally strongest encryption.
