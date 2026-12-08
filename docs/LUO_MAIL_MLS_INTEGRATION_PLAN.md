@@ -176,6 +176,6 @@ Before invoking MLS parsing on network input:
 
 ## 10. Current implementation boundary
 
-The repository currently contains local draft encryption, per-installation P-256 signing identity, self-signed device identity records, a local challenge/response primitive, an encrypted local replay ledger and a deterministic genesis account-ID helper.
+The repository currently contains local draft encryption, per-installation P-256 signing identity, self-signed device identity records, a local challenge/response primitive, an encrypted local replay ledger and a deterministic genesis account-ID helper. It also contains an isolated host-only OpenMLS 0.9.2 test crate using development dependencies only. Its CI-tested proof of concept creates a two-client group, exchanges encrypted application messages in both directions, and rejects modified ciphertext.
 
-It does not yet contain OpenMLS dependencies, an MLS group, an Authentication Service, a Delivery Service, a production MLS storage provider, account-root keys, device enrollment certificates, E2EE message sending or background delivery. No UI should claim that messages are end-to-end encrypted or delivered until these components are implemented and tested.
+The OpenMLS spike is not linked into the Android app or production Luo Engine runtime. The repository still does not contain a production MLS group manager, an Authentication Service, a Delivery Service, a production MLS storage provider, account-root keys, device enrollment certificates, E2EE message sending or background delivery. No UI should claim that messages are end-to-end encrypted or delivered until these components are implemented and tested.
