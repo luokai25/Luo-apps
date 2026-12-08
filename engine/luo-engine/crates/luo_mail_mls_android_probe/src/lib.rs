@@ -160,7 +160,7 @@ unsafe fn copy_java_bytes(
     }
     // JNI table indices are defined by the JNI specification:
     // GetArrayLength = 171, GetByteArrayRegion = 200.
-    let table = unsafe { *env };
+    let table = unsafe { *env }.cast::<*const std::ffi::c_void>();
     if table.is_null() {
         return None;
     }
