@@ -31,19 +31,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val MailInk = Color(0xFF080A0E)
 private val MailPanel = Color(0xFF151A22)
 private val MailSilver = Color(0xFFE7ECF4)
 private val MailMuted = Color(0xFF9AA6B7)
-
-private data class LuoMailDraft(
-    val id: String,
-    val recipient: String,
-    val subject: String,
-    val body: String,
-    val updatedAt: Long
-)
 
 private enum class MailSection(val label: String) {
     Inbox("Inbox"), Sent("Sent"), Drafts("Drafts"), Archive("Archive"), Spam("Spam"), Trash("Trash")
@@ -66,8 +61,21 @@ private fun LuoMailScreen(onBack: () -> Unit) {
     var recipient by remember { mutableStateOf("") }
     var subject by remember { mutableStateOf("") }
     var body by remember { mutableStateOf("") }
-    var drafts by remember { mutableStateOf(loadMailDrafts(context)) }
+    var drafts by remember { mutableStateOf(emptyList<LuoMailDraft>()) }
+    var draftsReady by remember { mutableStateOf(false) }
+    var draftStorageError by remember { mutableStateOf(false) }
     var showServiceInfo by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(context) {
+        try {
+            drafts = withContext(Dispatchers.IO) { LuoMailDraftStore.load(context) }
+            draftsReady = true
+        } catch (_: Exception) {
+            // Never replace unreadable encrypted data with an empty mailbox.
+            draftStorageError = true
+        }
+    }
 
     fun clearComposer() {
         selectedDraftId = null
@@ -78,15 +86,23 @@ private fun LuoMailScreen(onBack: () -> Unit) {
     }
 
     fun saveDraft() {
+        if (!draftsReady || draftStorageError) return
         val current = drafts.toMutableList()
-        val id = selectedDraftId ?: System.currentTimeMillis().toString()
+        val id = selectedDraftId ?: java.util.UUID.randomUUID().toString()
         val updated = LuoMailDraft(id, recipient.trim(), subject.trim(), body, System.currentTimeMillis())
         val index = current.indexOfFirst { it.id == id }
         if (index >= 0) current[index] = updated else current.add(0, updated)
-        drafts = current.sortedByDescending { it.updatedAt }
-        persistMailDrafts(context, drafts)
-        section = MailSection.Drafts
-        clearComposer()
+        val nextDrafts = current.sortedByDescending { it.updatedAt }
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { LuoMailDraftStore.save(context, nextDrafts) }
+                drafts = nextDrafts
+                section = MailSection.Drafts
+                clearComposer()
+            } catch (_: Exception) {
+                draftStorageError = true
+            }
+        }
     }
 
     MaterialTheme(
@@ -143,6 +159,16 @@ private fun LuoMailScreen(onBack: () -> Unit) {
                 Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)
             ) {
                 ServiceStatusCard(onClick = { showServiceInfo = true })
+                if (draftStorageError) {
+                    Text(
+                        "Local draft storage needs attention. Existing data was preserved; saving is paused to prevent data loss.",
+                        color = Color(0xFFFFC56D),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                } else if (!draftsReady) {
+                    Text("Securing local drafts…", color = MailMuted, style = MaterialTheme.typography.labelSmall)
+                }
                 Spacer(Modifier.height(14.dp))
 
                 if (composing) {
@@ -153,7 +179,8 @@ private fun LuoMailScreen(onBack: () -> Unit) {
                         onSubjectChange = { subject = it },
                         body = body,
                         onBodyChange = { body = it },
-                        onSaveDraft = ::saveDraft
+                        onSaveDraft = ::saveDraft,
+                        draftSavingEnabled = draftsReady && !draftStorageError
                     )
                 } else {
                     LazyColumn(
@@ -204,7 +231,17 @@ private fun LuoMailScreen(onBack: () -> Unit) {
                                         },
                                         onDelete = {
                                             drafts = drafts.filterNot { it.id == draft.id }
-                                            persistMailDrafts(context, drafts)
+                                            if (draftsReady && !draftStorageError) {
+                                                val nextDrafts = drafts.filterNot { it.id == draft.id }
+                                                scope.launch {
+                                                    try {
+                                                        withContext(Dispatchers.IO) { LuoMailDraftStore.save(context, nextDrafts) }
+                                                        drafts = nextDrafts
+                                                    } catch (_: Exception) {
+                                                        draftStorageError = true
+                                                    }
+                                                }
+                                            }
                                         }
                                     )
                                 }
@@ -283,7 +320,8 @@ private fun ComposeMailSurface(
     onSubjectChange: (String) -> Unit,
     body: String,
     onBodyChange: (String) -> Unit,
-    onSaveDraft: () -> Unit
+    onSaveDraft: () -> Unit,
+    draftSavingEnabled: Boolean
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("New message", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
@@ -313,7 +351,7 @@ private fun ComposeMailSurface(
             colors = mailFieldColors()
         )
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = onSaveDraft, modifier = Modifier.weight(1f)) {
+            OutlinedButton(onClick = onSaveDraft, enabled = draftSavingEnabled, modifier = Modifier.weight(1f)) {
                 Icon(Icons.Rounded.Drafts, contentDescription = null)
                 Spacer(Modifier.width(7.dp))
                 Text("Save draft")
@@ -387,37 +425,3 @@ private fun sectionIcon(section: MailSection) = when (section) {
     MailSection.Trash -> Icons.Rounded.DeleteOutline
 }
 
-private fun loadMailDrafts(context: Context): List<LuoMailDraft> {
-    val raw = context.getSharedPreferences("luo_mail_local", Context.MODE_PRIVATE).getString("drafts", "[]") ?: "[]"
-    return runCatching {
-        val array = JSONArray(raw)
-        (0 until array.length()).mapNotNull { index ->
-            val item = array.optJSONObject(index) ?: return@mapNotNull null
-            LuoMailDraft(
-                id = item.optString("id"),
-                recipient = item.optString("recipient"),
-                subject = item.optString("subject"),
-                body = item.optString("body"),
-                updatedAt = item.optLong("updatedAt")
-            )
-        }.filter { it.id.isNotBlank() }
-    }.getOrDefault(emptyList())
-}
-
-private fun persistMailDrafts(context: Context, drafts: List<LuoMailDraft>) {
-    val array = JSONArray()
-    drafts.forEach { draft ->
-        array.put(
-            JSONObject()
-                .put("id", draft.id)
-                .put("recipient", draft.recipient)
-                .put("subject", draft.subject)
-                .put("body", draft.body)
-                .put("updatedAt", draft.updatedAt)
-        )
-    }
-    context.getSharedPreferences("luo_mail_local", Context.MODE_PRIVATE)
-        .edit()
-        .putString("drafts", array.toString())
-        .apply()
-}
