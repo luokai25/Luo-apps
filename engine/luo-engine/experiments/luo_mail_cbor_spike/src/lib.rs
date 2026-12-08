@@ -315,3 +315,145 @@ mod tests {
         assert!(decode_profile_value(&input).is_err());
     }
 }
+
+/// Structural representation of the proposed unsigned enrollment-certificate
+/// payload. This deliberately does not verify issuer signatures, root chains,
+/// account state, or revocation.
+#[derive(Debug, PartialEq, Eq)]
+pub struct EnrollmentCertificatePayload {
+    pub account_id: [u8; 32],
+    pub device_id: [u8; 32],
+    pub device_auth_spki: Vec<u8>,
+    pub mls_signature_profile: u64,
+    pub mls_signature_key_sec1: [u8; 65],
+    pub account_state_sequence: u64,
+    pub issued_at_unix_seconds: u64,
+    pub expires_at_unix_seconds: u64,
+    pub key_purposes: Vec<u64>,
+    pub issuer_root_fingerprint: [u8; 32],
+}
+
+const MAX_DEVICE_AUTH_SPKI_BYTES: usize = 512;
+const MAX_KEY_PURPOSES: usize = 8;
+
+/// Parses the exact version-1, eleven-field unsigned certificate payload.
+/// Profile ID 1 is a provisional registry value for this isolated spike only.
+pub fn decode_enrollment_certificate_payload(
+    input: &[u8],
+) -> Result<EnrollmentCertificatePayload, String> {
+    let value = decode_profile_value(input)?;
+    let entries = value
+        .into_map()
+        .map_err(|_| "enrollment certificate payload must be a CBOR map".to_string())?;
+    if entries.len() != 11 {
+        return Err("enrollment certificate payload must contain exactly eleven fields".into());
+    }
+
+    let mut fields = std::collections::BTreeMap::<u64, Value>::new();
+    for (key, value) in entries {
+        let key = u64::try_from(key)
+            .map_err(|_| "certificate payload keys must be unsigned integers".to_string())?;
+        if !(1..=11).contains(&key) {
+            return Err("unknown enrollment certificate payload field".into());
+        }
+        if fields.insert(key, value).is_some() {
+            return Err("duplicate enrollment certificate payload field".into());
+        }
+    }
+
+    let version = take_unsigned(&mut fields, 1, "certificate version")?;
+    if version != 1 {
+        return Err("unsupported enrollment certificate version".into());
+    }
+
+    let account_id = take_fixed_bytes(&mut fields, 2, "account ID")?;
+    let device_id = take_fixed_bytes(&mut fields, 3, "device ID")?;
+    let device_auth_spki = take_bytes(&mut fields, 4, "device authentication SPKI")?;
+    if device_auth_spki.is_empty() || device_auth_spki.len() > MAX_DEVICE_AUTH_SPKI_BYTES {
+        return Err("device authentication SPKI length is outside profile bounds".into());
+    }
+
+    let mls_signature_profile = take_unsigned(&mut fields, 5, "MLS signature profile")?;
+    if mls_signature_profile != 1 {
+        return Err("unsupported MLS signature profile identifier".into());
+    }
+
+    let mls_signature_key_sec1 = take_fixed_bytes::<65>(&mut fields, 6, "MLS signature key")?;
+    let account_state_sequence = take_unsigned(&mut fields, 7, "account state sequence")?;
+    let issued_at_unix_seconds = take_unsigned(&mut fields, 8, "issued-at timestamp")?;
+    let expires_at_unix_seconds = take_unsigned(&mut fields, 9, "expires-at timestamp")?;
+    if expires_at_unix_seconds <= issued_at_unix_seconds {
+        return Err("certificate expiry must be later than issue time".into());
+    }
+
+    let purposes = fields
+        .remove(&10)
+        .ok_or_else(|| "missing key purposes".to_string())?
+        .into_array()
+        .map_err(|_| "key purposes must be a CBOR array".to_string())?;
+    if purposes.is_empty() || purposes.len() > MAX_KEY_PURPOSES {
+        return Err("key purpose count is outside profile bounds".into());
+    }
+    let mut key_purposes = Vec::with_capacity(purposes.len());
+    for purpose in purposes {
+        let purpose = u64::try_from(purpose)
+            .map_err(|_| "key purpose identifiers must be unsigned integers".to_string())?;
+        if key_purposes.last().is_some_and(|previous| *previous >= purpose) {
+            return Err("key purposes must be sorted and unique".into());
+        }
+        key_purposes.push(purpose);
+    }
+
+    let issuer_root_fingerprint =
+        take_fixed_bytes::<32>(&mut fields, 11, "issuer root fingerprint")?;
+    if !fields.is_empty() {
+        return Err("unconsumed enrollment certificate fields".into());
+    }
+
+    Ok(EnrollmentCertificatePayload {
+        account_id,
+        device_id,
+        device_auth_spki,
+        mls_signature_profile,
+        mls_signature_key_sec1,
+        account_state_sequence,
+        issued_at_unix_seconds,
+        expires_at_unix_seconds,
+        key_purposes,
+        issuer_root_fingerprint,
+    })
+}
+
+fn take_unsigned(
+    fields: &mut std::collections::BTreeMap<u64, Value>,
+    key: u64,
+    name: &str,
+) -> Result<u64, String> {
+    let value = fields
+        .remove(&key)
+        .ok_or_else(|| format!("missing {name}"))?;
+    u64::try_from(value).map_err(|_| format!("{name} must be an unsigned integer"))
+}
+
+fn take_bytes(
+    fields: &mut std::collections::BTreeMap<u64, Value>,
+    key: u64,
+    name: &str,
+) -> Result<Vec<u8>, String> {
+    fields
+        .remove(&key)
+        .ok_or_else(|| format!("missing {name}"))?
+        .into_bytes()
+        .map_err(|_| format!("{name} must be a CBOR byte string"))
+}
+
+fn take_fixed_bytes<const N: usize>(
+    fields: &mut std::collections::BTreeMap<u64, Value>,
+    key: u64,
+    name: &str,
+) -> Result<[u8; N], String> {
+    take_bytes(fields, key, name)?
+        .try_into()
+        .map_err(|_| format!("{name} must contain exactly {N} bytes"))
+}
+
