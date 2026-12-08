@@ -147,6 +147,23 @@ fn run_two_client_probe() -> Option<i32> {
     Some(1)
 }
 
+struct SuppliedKeystoreSignatureBackend {
+    expected_payload: Vec<u8>,
+    signature: Vec<u8>,
+}
+
+impl keystore_signer::KeystoreSigningBackend for SuppliedKeystoreSignatureBackend {
+    fn sign_p256_sha256(
+        &self,
+        payload: &[u8],
+    ) -> Result<Vec<u8>, keystore_signer::BackendSigningError> {
+        if payload != self.expected_payload {
+            return Err(keystore_signer::BackendSigningError);
+        }
+        Ok(self.signature.clone())
+    }
+}
+
 /// Copy a bounded Java byte array through the JNI function table.
 ///
 /// Only the two JNI table entries used here are accessed. The caller supplies
@@ -223,11 +240,23 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeVerifyK
 
         let provider = OpenMlsRustCrypto::default();
         use openmls::prelude::OpenMlsProvider;
-        use openmls_traits::crypto::OpenMlsCrypto;
+        use openmls_traits::{
+            crypto::OpenMlsCrypto,
+            signatures::Signer,
+        };
+        let signer = keystore_signer::BoundedKeystoreSigner::new(
+            SuppliedKeystoreSignatureBackend {
+                expected_payload: message.clone(),
+                signature,
+            },
+        );
+        let Ok(signature) = signer.sign(&message) else {
+            return 0;
+        };
         provider
             .crypto()
             .verify_signature(
-                SignatureScheme::ECDSA_SECP256R1_SHA256,
+                signer.signature_scheme(),
                 &message,
                 &public_key,
                 &signature,
