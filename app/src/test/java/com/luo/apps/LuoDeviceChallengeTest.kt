@@ -3,6 +3,11 @@ package com.luo.apps
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.security.KeyPairGenerator
+import java.security.MessageDigest
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
+import java.util.Base64
 
 class LuoDeviceChallengeTest {
     private fun sample(
@@ -17,9 +22,71 @@ class LuoDeviceChallengeTest {
         expiresAtEpochMs = expiresAt
     )
 
+
+    private fun signedIdentityAndResponse(
+        challenge: LuoDeviceChallenge.Challenge
+    ): Pair<LuoSignedDeviceIdentityRecord.Record, LuoDeviceChallenge.Response> {
+        val generator = KeyPairGenerator.getInstance("EC")
+        generator.initialize(ECGenParameterSpec("secp256r1"))
+        val pair = generator.generateKeyPair()
+        val publicBytes = pair.public.encoded
+        val identityId = "luo1:" + MessageDigest.getInstance("SHA-256")
+            .digest(publicBytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val unsignedRecord = LuoSignedDeviceIdentityRecord.Record(
+            version = 1,
+            identityId = identityId,
+            publicKeyBase64 = Base64.getEncoder().encodeToString(publicBytes),
+            issuedAtEpochMs = 1_000L,
+            expiresAtEpochMs = 100_000L,
+            signatureBase64 = ""
+        )
+        val recordSignature = Signature.getInstance("SHA256withECDSA").run {
+            initSign(pair.private)
+            update(LuoSignedDeviceIdentityRecord.canonicalBytes(unsignedRecord))
+            sign()
+        }
+        val record = unsignedRecord.copy(
+            signatureBase64 = Base64.getEncoder().encodeToString(recordSignature)
+        )
+        val responseSignature = Signature.getInstance("SHA256withECDSA").run {
+            initSign(pair.private)
+            update(LuoDeviceChallenge.canonicalBytes(challenge))
+            sign()
+        }
+        val response = LuoDeviceChallenge.Response(
+            challengeId = challenge.challengeId,
+            responderIdentityId = identityId,
+            signatureBase64 = Base64.getEncoder().encodeToString(responseSignature)
+        )
+        return record to response
+    }
+
     @Test
     fun acceptsFreshChallengeWithinLifetime() {
         assertTrue(LuoDeviceChallenge.isValidChallenge(sample(), 30_000L))
+    }
+
+
+    @Test
+    fun verifiesSignedChallengeResponseAgainstMatchingDeviceRecord() {
+        val challenge = sample()
+        val (record, response) = signedIdentityAndResponse(challenge)
+        assertTrue(LuoDeviceChallenge.verify(challenge, response, record, 30_000L))
+    }
+
+    @Test
+    fun rejectsResponseWhenChallengeOrDeviceIdentityWasChanged() {
+        val challenge = sample()
+        val (record, response) = signedIdentityAndResponse(challenge)
+        assertFalse(LuoDeviceChallenge.verify(
+            challenge.copy(nonceBase64 = "Q".repeat(43)), response, record, 30_000L
+        ))
+        assertFalse(LuoDeviceChallenge.verify(
+            challenge, response.copy(responderIdentityId = "luo1:" + "c".repeat(64)), record, 30_000L
+        ))
+        assertFalse(LuoDeviceChallenge.verify(
+            challenge, response.copy(signatureBase64 = response.signatureBase64.dropLast(2) + "AA"), record, 30_000L
+        ))
     }
 
     @Test
