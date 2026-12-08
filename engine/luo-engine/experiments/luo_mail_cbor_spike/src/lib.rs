@@ -178,7 +178,10 @@ mod tests {
     #[test]
     fn rejects_unknown_identity_envelope_field() {
         let mut value = valid_identity_envelope(vec![0xa0]);
-        value.as_map_mut().unwrap().push((Value::from(5u64), Value::Null));
+        value
+            .as_map_mut()
+            .unwrap()
+            .push((Value::from(5u64), Value::Null));
         let bytes = cbor2::to_canonical_vec(&value).unwrap();
         assert!(decode_identity_envelope(&bytes).is_err());
     }
