@@ -275,6 +275,7 @@ async fn run() -> Result<(), String> {
         .map_err(|error| format!("cannot bind local search API: {error}"))?;
 
     let stop = Arc::new(AtomicBool::new(false));
+    let crawler_enabled = crawl_seed.is_some();
     if let (Some(seed), Some(token)) = (crawl_seed, crawler_token) {
         let worker_index = Arc::clone(&index);
         let worker_stop = Arc::clone(&stop);
@@ -290,7 +291,7 @@ async fn run() -> Result<(), String> {
     println!("GET /health");
     println!("POST /v1/search with JSON {{\"query\":\"...\",\"limit\":10}}");
     println!("Loopback-only. Use a hardened TLS reverse proxy for remote mobile access.");
-    if crawl_seed.is_none() { println!("Search-only mode; no crawler worker configured."); }
+    if !crawler_enabled { println!("Search-only mode; no crawler worker configured."); }
 
     axum::serve(listener, app(AppState { index }))
         .with_graceful_shutdown(shutdown_signal(stop))
