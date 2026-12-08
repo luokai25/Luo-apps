@@ -2,8 +2,8 @@
 //!
 //! Usage: cargo run --release -p luo_coordinator --bin luo-search -- -- <data-dir> <query...>
 
-use std::env;
 use luo_search::PersistentSearchIndex;
+use std::env;
 
 fn main() {
     if let Err(error) = run() {
@@ -20,10 +20,8 @@ fn run() -> Result<(), String> {
         return Err("missing search query".to_owned());
     }
 
-    let index = PersistentSearchIndex::open(
-        std::path::PathBuf::from(data_dir).join("search.idx"),
-    )
-    .map_err(|error| format!("{error:?}"))?;
+    let index = PersistentSearchIndex::open(std::path::PathBuf::from(data_dir).join("search.idx"))
+        .map_err(|error| format!("{error:?}"))?;
     let results = index
         .search(&query, 10)
         .map_err(|error| format!("{error:?}"))?;

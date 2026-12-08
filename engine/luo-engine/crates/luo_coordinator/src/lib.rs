@@ -5,9 +5,9 @@
 //! queue processing is serialized; multi-origin support must fetch and cache
 //! each destination's robots policy before following it.
 
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, File, OpenOptions};
-use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::str;
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use luo_crawler::{
     validate_crawl_url, CrawlBudget, CrawlBudgetError, HostScheduler, RedirectTracker,
-    RobotsPolicy, ReservationDecision, SchedulerError, StartDecision,
+    ReservationDecision, RobotsPolicy, SchedulerError, StartDecision,
 };
 use luo_fetch::{fetch_once, fetch_robots_once, FetchConfig, FetchError, FetchOutcome};
 use luo_pipeline::{ingest_html_page, IngestionError, PreparedPage};
@@ -52,19 +52,29 @@ pub enum CoordinatorError {
 }
 
 impl From<SchedulerError> for CoordinatorError {
-    fn from(value: SchedulerError) -> Self { Self::Scheduler(value) }
+    fn from(value: SchedulerError) -> Self {
+        Self::Scheduler(value)
+    }
 }
 impl From<CrawlBudgetError> for CoordinatorError {
-    fn from(value: CrawlBudgetError) -> Self { Self::CrawlBudget(value) }
+    fn from(value: CrawlBudgetError) -> Self {
+        Self::CrawlBudget(value)
+    }
 }
 impl From<FetchError> for CoordinatorError {
-    fn from(value: FetchError) -> Self { Self::Fetch(value) }
+    fn from(value: FetchError) -> Self {
+        Self::Fetch(value)
+    }
 }
 impl From<IngestionError> for CoordinatorError {
-    fn from(value: IngestionError) -> Self { Self::Ingestion(value) }
+    fn from(value: IngestionError) -> Self {
+        Self::Ingestion(value)
+    }
 }
 impl From<QueueError> for CoordinatorError {
-    fn from(value: QueueError) -> Self { Self::Queue(value) }
+    fn from(value: QueueError) -> Self {
+        Self::Queue(value)
+    }
 }
 
 /// A robots policy explicitly bound to the host whose robots.txt produced it.
@@ -102,13 +112,26 @@ impl OriginRobotsPolicy {
             .unwrap_or(false)
     }
 
-    pub fn crawl_delay_ms(&self) -> Option<u64> { self.policy.crawl_delay_ms() }
-    pub fn sitemaps(&self) -> &[String] { self.policy.sitemaps() }
-    pub fn is_fail_closed(&self) -> bool { self.fail_closed }
-    pub fn host(&self) -> &str { &self.host }
+    pub fn crawl_delay_ms(&self) -> Option<u64> {
+        self.policy.crawl_delay_ms()
+    }
+    pub fn sitemaps(&self) -> &[String] {
+        self.policy.sitemaps()
+    }
+    pub fn is_fail_closed(&self) -> bool {
+        self.fail_closed
+    }
+    pub fn host(&self) -> &str {
+        &self.host
+    }
 
     fn origin_key(&self) -> String {
-        format!("{}://{}:{}", if self.is_https { "https" } else { "http" }, self.host, self.port)
+        format!(
+            "{}://{}:{}",
+            if self.is_https { "https" } else { "http" },
+            self.host,
+            self.port
+        )
     }
 
     /// Build a host-bound policy from robots.txt bytes after the caller has
@@ -141,8 +164,7 @@ pub async fn retrieve_robots_policy(
     config: &FetchConfig,
     crawler_product_token: &str,
 ) -> Result<OriginRobotsPolicy, CoordinatorError> {
-    let origin = validate_crawl_url(origin_url)
-        .map_err(|_| CoordinatorError::InvalidUrl)?;
+    let origin = validate_crawl_url(origin_url).map_err(|_| CoordinatorError::InvalidUrl)?;
     if !origin.is_https() {
         return Err(CoordinatorError::InvalidUrl);
     }
@@ -152,8 +174,8 @@ pub async fn retrieve_robots_policy(
         format!("{}:{}", origin.host(), origin.port())
     };
     let robots_url = format!("https://{authority}/robots.txt");
-    let mut tracker = RedirectTracker::new(&robots_url, 3)
-        .map_err(|_| CoordinatorError::InvalidUrl)?;
+    let mut tracker =
+        RedirectTracker::new(&robots_url, 3).map_err(|_| CoordinatorError::InvalidUrl)?;
     let mut robots_config = config.clone();
     robots_config.max_body_bytes = robots_config.max_body_bytes.min(512 * 1024);
     if robots_config.max_body_bytes == 0 {
@@ -183,9 +205,7 @@ pub async fn retrieve_robots_policy(
                 let Ok(next) = tracker.follow(&location) else {
                     return OriginRobotsPolicy::deny_all(&robots_url);
                 };
-                if next.host() != origin.host()
-                    || next.port() != origin.port()
-                    || !next.is_https()
+                if next.host() != origin.host() || next.port() != origin.port() || !next.is_https()
                 {
                     return OriginRobotsPolicy::deny_all(&robots_url);
                 }
@@ -218,16 +238,17 @@ pub struct RobotsPolicyCache {
 }
 
 impl RobotsPolicyCache {
-    pub fn new() -> Self { Self::default() }
+    pub fn new() -> Self {
+        Self::default()
+    }
 
-    pub fn insert(
-        &mut self,
-        policy: OriginRobotsPolicy,
-        now_ms: u64,
-        ttl_ms: u64,
-    ) -> bool {
-        let Some(expires_at) = now_ms.checked_add(ttl_ms) else { return false };
-        if ttl_ms == 0 { return false; }
+    pub fn insert(&mut self, policy: OriginRobotsPolicy, now_ms: u64, ttl_ms: u64) -> bool {
+        let Some(expires_at) = now_ms.checked_add(ttl_ms) else {
+            return false;
+        };
+        if ttl_ms == 0 {
+            return false;
+        }
         self.entries.retain(|_, (_, expiry)| *expiry > now_ms);
         let key = policy.origin_key();
         if !self.entries.contains_key(&key) && self.entries.len() >= MAX_ROBOTS_CACHE_ENTRIES {
@@ -240,14 +261,22 @@ impl RobotsPolicyCache {
     /// Look up by canonical origin key, for example "https://example.org:443".
     pub fn get(&mut self, origin_key: &str, now_ms: u64) -> Option<&OriginRobotsPolicy> {
         let key = origin_key.trim_end_matches('/').to_ascii_lowercase();
-        if self.entries.get(&key).is_some_and(|(_, expiry)| *expiry <= now_ms) {
+        if self
+            .entries
+            .get(&key)
+            .is_some_and(|(_, expiry)| *expiry <= now_ms)
+        {
             self.entries.remove(&key);
         }
         self.entries.get(&key).map(|(policy, _)| policy)
     }
 
-    pub fn len(&self) -> usize { self.entries.len() }
-    pub fn is_empty(&self) -> bool { self.entries.is_empty() }
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
 }
 
 #[derive(Clone)]
@@ -287,7 +316,11 @@ pub enum QueueError {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum QueueStatus { Pending, InFlight, Complete }
+enum QueueStatus {
+    Pending,
+    InFlight,
+    Complete,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct QueueRecord {
@@ -317,12 +350,19 @@ pub struct CrawlQueue {
 }
 
 impl Default for CrawlQueue {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl CrawlQueue {
     pub fn new() -> Self {
-        Self { path: None, records: VecDeque::new(), known: HashSet::new(), active_count: 0 }
+        Self {
+            path: None,
+            records: VecDeque::new(),
+            known: HashSet::new(),
+            active_count: 0,
+        }
     }
 
     /// Open a durable frontier. In-flight leases are returned to pending on
@@ -330,10 +370,15 @@ impl CrawlQueue {
     pub fn open(path: impl Into<PathBuf>) -> Result<Self, QueueError> {
         let path = path.into();
         if !path.exists() {
-            return Ok(Self { path: Some(path), ..Self::new() });
+            return Ok(Self {
+                path: Some(path),
+                ..Self::new()
+            });
         }
         let file = File::open(&path).map_err(|error| QueueError::Io(error.to_string()))?;
-        let metadata = file.metadata().map_err(|error| QueueError::Io(error.to_string()))?;
+        let metadata = file
+            .metadata()
+            .map_err(|error| QueueError::Io(error.to_string()))?;
         if metadata.len() > MAX_QUEUE_FILE_BYTES as u64 {
             return Err(QueueError::TooLarge);
         }
@@ -356,7 +401,9 @@ impl CrawlQueue {
                 recovered = true;
             }
         }
-        if recovered { queue.persist()?; }
+        if recovered {
+            queue.persist()?;
+        }
         Ok(queue)
     }
 
@@ -374,21 +421,31 @@ impl CrawlQueue {
         let mut additions = Vec::new();
         let mut batch_seen = HashSet::new();
         for (url, depth) in urls {
-            if depth > MAX_QUEUE_DEPTH { return Err(QueueError::InvalidDepth); }
+            if depth > MAX_QUEUE_DEPTH {
+                return Err(QueueError::InvalidDepth);
+            }
             let target = validate_crawl_url(&url).map_err(|_| QueueError::InvalidUrl)?;
-            if !target.is_https() { return Err(QueueError::InvalidUrl); }
+            if !target.is_https() {
+                return Err(QueueError::InvalidUrl);
+            }
             let canonical = target.canonical_url().to_owned();
             if !self.known.contains(&canonical) && batch_seen.insert(canonical.clone()) {
                 additions.push(QueueRecord {
-                    url: canonical, depth, attempts: 0, retry_at_ms: 0,
+                    url: canonical,
+                    depth,
+                    attempts: 0,
+                    retry_at_ms: 0,
                     status: QueueStatus::Pending,
                 });
             }
         }
-        if additions.is_empty() { return Ok(0); }
+        if additions.is_empty() {
+            return Ok(0);
+        }
         let active_count = self.active_count;
         if active_count.saturating_add(additions.len()) > MAX_QUEUE_ITEMS
-            || self.known.len().saturating_add(additions.len()) > MAX_KNOWN_URLS {
+            || self.known.len().saturating_add(additions.len()) > MAX_KNOWN_URLS
+        {
             return Err(QueueError::CapacityReached);
         }
         let added_count = additions.len();
@@ -421,20 +478,31 @@ impl CrawlQueue {
     /// Lease the next eligible item. The lease is durably recorded before it
     /// is returned to the caller.
     pub fn claim_next(&mut self, now_ms: u64) -> Result<Option<QueueLease>, QueueError> {
-        let Some(index) = self.records.iter().position(|record|
+        let Some(index) = self.records.iter().position(|record| {
             record.status == QueueStatus::Pending && record.retry_at_ms <= now_ms
-        ) else { return Ok(None) };
+        }) else {
+            return Ok(None);
+        };
         let record = self.records.get(index).ok_or(QueueError::InvalidFormat)?;
         let lease = QueueLease {
-            url: record.url.clone(), depth: record.depth, attempts: record.attempts,
+            url: record.url.clone(),
+            depth: record.depth,
+            attempts: record.attempts,
         };
         if self.path.is_some() {
             let mut candidate = self.clone();
-            candidate.records.get_mut(index).ok_or(QueueError::InvalidFormat)?.status = QueueStatus::InFlight;
+            candidate
+                .records
+                .get_mut(index)
+                .ok_or(QueueError::InvalidFormat)?
+                .status = QueueStatus::InFlight;
             candidate.persist()?;
             *self = candidate;
         } else {
-            self.records.get_mut(index).ok_or(QueueError::InvalidFormat)?.status = QueueStatus::InFlight;
+            self.records
+                .get_mut(index)
+                .ok_or(QueueError::InvalidFormat)?
+                .status = QueueStatus::InFlight;
         }
         Ok(Some(lease))
     }
@@ -442,17 +510,28 @@ impl CrawlQueue {
     /// Acknowledge successful processing. Completed URLs remain in the bounded
     /// deduplication ledger to prevent crawl loops.
     pub fn acknowledge(&mut self, url: &str) -> Result<bool, QueueError> {
-        let Some(index) = self.records.iter().position(|record|
-            record.url == url && record.status == QueueStatus::InFlight
-        ) else { return Ok(false) };
+        let Some(index) = self
+            .records
+            .iter()
+            .position(|record| record.url == url && record.status == QueueStatus::InFlight)
+        else {
+            return Ok(false);
+        };
         if self.path.is_some() {
             let mut candidate = self.clone();
-            candidate.records.get_mut(index).ok_or(QueueError::InvalidFormat)?.status = QueueStatus::Complete;
+            candidate
+                .records
+                .get_mut(index)
+                .ok_or(QueueError::InvalidFormat)?
+                .status = QueueStatus::Complete;
             candidate.active_count = candidate.active_count.saturating_sub(1);
             candidate.persist()?;
             *self = candidate;
         } else {
-            self.records.get_mut(index).ok_or(QueueError::InvalidFormat)?.status = QueueStatus::Complete;
+            self.records
+                .get_mut(index)
+                .ok_or(QueueError::InvalidFormat)?
+                .status = QueueStatus::Complete;
             self.active_count = self.active_count.saturating_sub(1);
         }
         Ok(true)
@@ -461,18 +540,28 @@ impl CrawlQueue {
     /// Defer a leased item without consuming a retry attempt (for politeness
     /// delays and scheduler capacity). The lease remains recoverable on restart.
     pub fn defer(&mut self, url: &str, retry_at_ms: u64) -> Result<bool, QueueError> {
-        let Some(index) = self.records.iter().position(|record|
-            record.url == url && record.status == QueueStatus::InFlight
-        ) else { return Ok(false) };
+        let Some(index) = self
+            .records
+            .iter()
+            .position(|record| record.url == url && record.status == QueueStatus::InFlight)
+        else {
+            return Ok(false);
+        };
         if self.path.is_some() {
             let mut candidate = self.clone();
-            let record = candidate.records.get_mut(index).ok_or(QueueError::InvalidFormat)?;
+            let record = candidate
+                .records
+                .get_mut(index)
+                .ok_or(QueueError::InvalidFormat)?;
             record.retry_at_ms = retry_at_ms;
             record.status = QueueStatus::Pending;
             candidate.persist()?;
             *self = candidate;
         } else {
-            let record = self.records.get_mut(index).ok_or(QueueError::InvalidFormat)?;
+            let record = self
+                .records
+                .get_mut(index)
+                .ok_or(QueueError::InvalidFormat)?;
             record.retry_at_ms = retry_at_ms;
             record.status = QueueStatus::Pending;
         }
@@ -482,26 +571,48 @@ impl CrawlQueue {
     /// Return a failed lease to pending with an explicit retry time. After the
     /// bounded attempt count, the URL is marked complete to stop infinite loops.
     pub fn retry(&mut self, url: &str, retry_at_ms: u64) -> Result<bool, QueueError> {
-        let Some(index) = self.records.iter().position(|record|
-            record.url == url && record.status == QueueStatus::InFlight
-        ) else { return Ok(false) };
+        let Some(index) = self
+            .records
+            .iter()
+            .position(|record| record.url == url && record.status == QueueStatus::InFlight)
+        else {
+            return Ok(false);
+        };
         if self.path.is_some() {
             let mut candidate = self.clone();
-            let record = candidate.records.get_mut(index).ok_or(QueueError::InvalidFormat)?;
+            let record = candidate
+                .records
+                .get_mut(index)
+                .ok_or(QueueError::InvalidFormat)?;
             record.attempts = record.attempts.saturating_add(1);
             record.retry_at_ms = retry_at_ms;
             let completed = record.attempts >= MAX_QUEUE_RETRY_ATTEMPTS;
-            record.status = if completed { QueueStatus::Complete } else { QueueStatus::Pending };
-            if completed { candidate.active_count = candidate.active_count.saturating_sub(1); }
+            record.status = if completed {
+                QueueStatus::Complete
+            } else {
+                QueueStatus::Pending
+            };
+            if completed {
+                candidate.active_count = candidate.active_count.saturating_sub(1);
+            }
             candidate.persist()?;
             *self = candidate;
         } else {
-            let record = self.records.get_mut(index).ok_or(QueueError::InvalidFormat)?;
+            let record = self
+                .records
+                .get_mut(index)
+                .ok_or(QueueError::InvalidFormat)?;
             record.attempts = record.attempts.saturating_add(1);
             record.retry_at_ms = retry_at_ms;
             let completed = record.attempts >= MAX_QUEUE_RETRY_ATTEMPTS;
-            record.status = if completed { QueueStatus::Complete } else { QueueStatus::Pending };
-            if completed { self.active_count = self.active_count.saturating_sub(1); }
+            record.status = if completed {
+                QueueStatus::Complete
+            } else {
+                QueueStatus::Pending
+            };
+            if completed {
+                self.active_count = self.active_count.saturating_sub(1);
+            }
         }
         Ok(true)
     }
@@ -514,9 +625,14 @@ impl CrawlQueue {
     }
 
     pub fn len(&self) -> usize {
-        self.records.iter().filter(|record| record.status == QueueStatus::Pending).count()
+        self.records
+            .iter()
+            .filter(|record| record.status == QueueStatus::Pending)
+            .count()
     }
-    pub fn is_empty(&self) -> bool { self.len() == 0 }
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
 
     /// Reject a durable frontier containing any URL outside the configured
     /// HTTPS origin allowlist before a worker can fetch restored queue entries.
@@ -524,10 +640,14 @@ impl CrawlQueue {
         let mut allowed_origins = HashSet::new();
         for seed in allowed {
             let target = validate_crawl_url(seed).map_err(|_| QueueError::InvalidUrl)?;
-            if !target.is_https() { return Err(QueueError::InvalidUrl); }
+            if !target.is_https() {
+                return Err(QueueError::InvalidUrl);
+            }
             allowed_origins.insert(format!("https://{}:{}", target.host(), target.port()));
         }
-        if allowed_origins.is_empty() { return Err(QueueError::InvalidUrl); }
+        if allowed_origins.is_empty() {
+            return Err(QueueError::InvalidUrl);
+        }
         for record in &self.records {
             let target = validate_crawl_url(&record.url).map_err(|_| QueueError::InvalidUrl)?;
             let origin = format!("https://{}:{}", target.host(), target.port());
@@ -537,12 +657,18 @@ impl CrawlQueue {
         }
         Ok(())
     }
-    pub fn known_len(&self) -> usize { self.known.len() }
+    pub fn known_len(&self) -> usize {
+        self.known.len()
+    }
 
     fn persist(&self) -> Result<(), QueueError> {
-        let Some(path) = &self.path else { return Ok(()) };
+        let Some(path) = &self.path else {
+            return Ok(());
+        };
         let bytes = self.encode()?;
-        let parent = path.parent().filter(|parent| !parent.as_os_str().is_empty())
+        let parent = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
         fs::create_dir_all(parent).map_err(|error| QueueError::Io(error.to_string()))?;
         // create_new prevents following a pre-existing symlink at a
@@ -553,22 +679,30 @@ impl CrawlQueue {
             let mut temp_name = path.as_os_str().to_os_string();
             temp_name.push(format!(".tmp-{}-{sequence}", std::process::id()));
             let candidate = PathBuf::from(temp_name);
-            match OpenOptions::new().write(true).create_new(true).open(&candidate) {
+            match OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&candidate)
+            {
                 Ok(file) => break (candidate, file),
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
                 Err(error) => return Err(QueueError::Io(error.to_string())),
             }
         };
         let result = (|| {
-            file.write_all(&bytes).map_err(|error| QueueError::Io(error.to_string()))?;
-            file.sync_all().map_err(|error| QueueError::Io(error.to_string()))?;
+            file.write_all(&bytes)
+                .map_err(|error| QueueError::Io(error.to_string()))?;
+            file.sync_all()
+                .map_err(|error| QueueError::Io(error.to_string()))?;
             fs::rename(&temp_path, path).map_err(|error| QueueError::Io(error.to_string()))?;
             File::open(parent)
                 .and_then(|directory| directory.sync_all())
                 .map_err(|error| QueueError::Io(error.to_string()))?;
             Ok(())
         })();
-        if result.is_err() { let _ = fs::remove_file(&temp_path); }
+        if result.is_err() {
+            let _ = fs::remove_file(&temp_path);
+        }
         result
     }
 
@@ -590,7 +724,9 @@ impl CrawlQueue {
             let length = u32::try_from(url.len()).map_err(|_| QueueError::TooLarge)?;
             bytes.extend_from_slice(&length.to_le_bytes());
             bytes.extend_from_slice(url);
-            if bytes.len() > MAX_QUEUE_FILE_BYTES - 8 { return Err(QueueError::TooLarge); }
+            if bytes.len() > MAX_QUEUE_FILE_BYTES - 8 {
+                return Err(QueueError::TooLarge);
+            }
         }
         let checksum = queue_checksum(&bytes);
         bytes.extend_from_slice(&checksum.to_le_bytes());
@@ -598,15 +734,32 @@ impl CrawlQueue {
     }
 
     fn decode(path: PathBuf, bytes: &[u8]) -> Result<Self, QueueError> {
-        if bytes.len() < 20 || bytes.len() > MAX_QUEUE_FILE_BYTES { return Err(QueueError::InvalidFormat); }
-        if bytes.get(..8) != Some(QUEUE_MAGIC.as_slice()) { return Err(QueueError::InvalidFormat); }
+        if bytes.len() < 20 || bytes.len() > MAX_QUEUE_FILE_BYTES {
+            return Err(QueueError::InvalidFormat);
+        }
+        if bytes.get(..8) != Some(QUEUE_MAGIC.as_slice()) {
+            return Err(QueueError::InvalidFormat);
+        }
         let checksum_offset = bytes.len() - 8;
-        let expected = u64::from_le_bytes(bytes[checksum_offset..].try_into().map_err(|_| QueueError::InvalidFormat)?);
-        if queue_checksum(&bytes[..checksum_offset]) != expected { return Err(QueueError::ChecksumMismatch); }
+        let expected = u64::from_le_bytes(
+            bytes[checksum_offset..]
+                .try_into()
+                .map_err(|_| QueueError::InvalidFormat)?,
+        );
+        if queue_checksum(&bytes[..checksum_offset]) != expected {
+            return Err(QueueError::ChecksumMismatch);
+        }
         let mut cursor = 8usize;
         let count = queue_read_u32(bytes, &mut cursor, checksum_offset)? as usize;
-        if count > MAX_KNOWN_URLS { return Err(QueueError::TooLarge); }
-        let mut queue = Self { path: Some(path), records: VecDeque::new(), known: HashSet::new(), active_count: 0 };
+        if count > MAX_KNOWN_URLS {
+            return Err(QueueError::TooLarge);
+        }
+        let mut queue = Self {
+            path: Some(path),
+            records: VecDeque::new(),
+            known: HashSet::new(),
+            active_count: 0,
+        };
         for _ in 0..count {
             let status = match *bytes.get(cursor).ok_or(QueueError::InvalidFormat)? {
                 0 => QueueStatus::Pending,
@@ -622,24 +775,43 @@ impl CrawlQueue {
             // A record at the retry ceiling must already be terminal. Accepting
             // it as pending/in-flight would let a hand-crafted but checksummed
             // snapshot bypass the bounded retry policy after every restart.
-            if depth > MAX_QUEUE_DEPTH || attempts > MAX_QUEUE_RETRY_ATTEMPTS
+            if depth > MAX_QUEUE_DEPTH
+                || attempts > MAX_QUEUE_RETRY_ATTEMPTS
                 || (attempts >= MAX_QUEUE_RETRY_ATTEMPTS && status != QueueStatus::Complete)
-                || length == 0 || length > 8_192
-                || cursor > checksum_offset || length > checksum_offset - cursor {
+                || length == 0
+                || length > 8_192
+                || cursor > checksum_offset
+                || length > checksum_offset - cursor
+            {
                 return Err(QueueError::InvalidFormat);
             }
             let url = std::str::from_utf8(&bytes[cursor..cursor + length])
-                .map_err(|_| QueueError::InvalidFormat)?.to_owned();
+                .map_err(|_| QueueError::InvalidFormat)?
+                .to_owned();
             cursor += length;
             let target = validate_crawl_url(&url).map_err(|_| QueueError::InvalidFormat)?;
-            if !target.is_https() || target.canonical_url() != url || !queue.known.insert(url.clone()) {
+            if !target.is_https()
+                || target.canonical_url() != url
+                || !queue.known.insert(url.clone())
+            {
                 return Err(QueueError::InvalidFormat);
             }
-            queue.records.push_back(QueueRecord { url, depth, attempts, retry_at_ms, status });
+            queue.records.push_back(QueueRecord {
+                url,
+                depth,
+                attempts,
+                retry_at_ms,
+                status,
+            });
         }
-        if cursor != checksum_offset { return Err(QueueError::InvalidFormat); }
-        queue.active_count = queue.records.iter()
-            .filter(|record| record.status != QueueStatus::Complete).count();
+        if cursor != checksum_offset {
+            return Err(QueueError::InvalidFormat);
+        }
+        queue.active_count = queue
+            .records
+            .iter()
+            .filter(|record| record.status != QueueStatus::Complete)
+            .count();
         if queue.active_count > MAX_QUEUE_ITEMS {
             return Err(QueueError::TooLarge);
         }
@@ -656,7 +828,8 @@ fn bounded_page_fetch_config(
         return Err(CrawlBudgetError::TotalBytesExceeded);
     }
     let mut bounded = base.clone();
-    bounded.max_body_bytes = bounded.max_body_bytes
+    bounded.max_body_bytes = bounded
+        .max_body_bytes
         .min(budget.max_page_bytes() as u64)
         .min(remaining_total);
     if bounded.max_body_bytes == 0 {
@@ -678,32 +851,52 @@ fn stable_document_id(url: &str) -> String {
 }
 
 fn retry_delay_ms(attempts: u16) -> u64 {
-    1_000u64.saturating_mul(2u64.saturating_pow(u32::from(attempts.min(12))))
+    1_000u64
+        .saturating_mul(2u64.saturating_pow(u32::from(attempts.min(12))))
         .min(3_600_000)
 }
 
 fn queue_checksum(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf29ce484222325u64, |hash, byte|
-        (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3))
+    bytes.iter().fold(0xcbf29ce484222325u64, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
+    })
 }
 
 fn queue_read_u16(bytes: &[u8], cursor: &mut usize, end: usize) -> Result<u16, QueueError> {
-    if *cursor > end || end - *cursor < 2 { return Err(QueueError::InvalidFormat); }
-    let value = u16::from_le_bytes(bytes[*cursor..*cursor + 2].try_into().map_err(|_| QueueError::InvalidFormat)?);
+    if *cursor > end || end - *cursor < 2 {
+        return Err(QueueError::InvalidFormat);
+    }
+    let value = u16::from_le_bytes(
+        bytes[*cursor..*cursor + 2]
+            .try_into()
+            .map_err(|_| QueueError::InvalidFormat)?,
+    );
     *cursor += 2;
     Ok(value)
 }
 
 fn queue_read_u32(bytes: &[u8], cursor: &mut usize, end: usize) -> Result<u32, QueueError> {
-    if *cursor > end || end - *cursor < 4 { return Err(QueueError::InvalidFormat); }
-    let value = u32::from_le_bytes(bytes[*cursor..*cursor + 4].try_into().map_err(|_| QueueError::InvalidFormat)?);
+    if *cursor > end || end - *cursor < 4 {
+        return Err(QueueError::InvalidFormat);
+    }
+    let value = u32::from_le_bytes(
+        bytes[*cursor..*cursor + 4]
+            .try_into()
+            .map_err(|_| QueueError::InvalidFormat)?,
+    );
     *cursor += 4;
     Ok(value)
 }
 
 fn queue_read_u64(bytes: &[u8], cursor: &mut usize, end: usize) -> Result<u64, QueueError> {
-    if *cursor > end || end - *cursor < 8 { return Err(QueueError::InvalidFormat); }
-    let value = u64::from_le_bytes(bytes[*cursor..*cursor + 8].try_into().map_err(|_| QueueError::InvalidFormat)?);
+    if *cursor > end || end - *cursor < 8 {
+        return Err(QueueError::InvalidFormat);
+    }
+    let value = u64::from_le_bytes(
+        bytes[*cursor..*cursor + 8]
+            .try_into()
+            .map_err(|_| QueueError::InvalidFormat)?,
+    );
     *cursor += 8;
     Ok(value)
 }
@@ -737,11 +930,16 @@ impl<'a> CrawlCoordinator<'a> {
         queue: &'a mut CrawlQueue,
         mut fetch_config: FetchConfig,
     ) -> Self {
-        fetch_config.max_body_bytes = fetch_config.max_body_bytes
+        fetch_config.max_body_bytes = fetch_config
+            .max_body_bytes
             .min(budget.max_page_bytes() as u64)
             .min(budget.remaining_total_bytes());
         Self {
-            index, scheduler, budget, queue, fetch_config,
+            index,
+            scheduler,
+            budget,
+            queue,
+            fetch_config,
             robots_cache: RobotsPolicyCache::new(),
             index_maintenance: IndexMaintenanceStats::default(),
         }
@@ -755,16 +953,23 @@ impl<'a> CrawlCoordinator<'a> {
         now_ms: u64,
     ) -> Result<(), CoordinatorError> {
         if policy.is_fail_closed() {
-            if !self.robots_cache.insert(policy, now_ms, ROBOTS_FAILURE_RETRY_MS) {
+            if !self
+                .robots_cache
+                .insert(policy, now_ms, ROBOTS_FAILURE_RETRY_MS)
+            {
                 return Err(CoordinatorError::RobotsCacheCapacityReached);
             }
             return Ok(());
         }
-        let delay = policy.crawl_delay_ms()
+        let delay = policy
+            .crawl_delay_ms()
             .unwrap_or(DEFAULT_POLITE_DELAY_MS)
             .max(DEFAULT_POLITE_DELAY_MS);
         self.scheduler.set_host_delay(policy.host(), delay)?;
-        if !self.robots_cache.insert(policy, now_ms, ROBOTS_CACHE_TTL_MS) {
+        if !self
+            .robots_cache
+            .insert(policy, now_ms, ROBOTS_CACHE_TTL_MS)
+        {
             return Err(CoordinatorError::RobotsCacheCapacityReached);
         }
         Ok(())
@@ -792,7 +997,8 @@ impl<'a> CrawlCoordinator<'a> {
         now_ms: u64,
         document_id: impl Into<String>,
     ) -> Result<CrawlDecision, CoordinatorError> {
-        self.crawl_one_at_depth(url, robots, now_ms, document_id.into(), 0).await
+        self.crawl_one_at_depth(url, robots, now_ms, document_id.into(), 0)
+            .await
     }
 
     async fn crawl_one_at_depth(
@@ -803,8 +1009,8 @@ impl<'a> CrawlCoordinator<'a> {
         document_id: String,
         discovery_depth: u16,
     ) -> Result<CrawlDecision, CoordinatorError> {
-        let tracker = RedirectTracker::new(url, MAX_REDIRECTS)
-            .map_err(|_| CoordinatorError::InvalidUrl)?;
+        let tracker =
+            RedirectTracker::new(url, MAX_REDIRECTS).map_err(|_| CoordinatorError::InvalidUrl)?;
         let origin = CrawlOrigin {
             host: tracker.current().host().to_owned(),
             port: tracker.current().port(),
@@ -825,16 +1031,20 @@ impl<'a> CrawlCoordinator<'a> {
             }
             ReservationDecision::Deferred(StartDecision::AtGlobalCapacity)
             | ReservationDecision::Deferred(StartDecision::AtHostCapacity) => {
-                return Ok(CrawlDecision::Deferred { retry_at_ms: now_ms.saturating_add(250) });
+                return Ok(CrawlDecision::Deferred {
+                    retry_at_ms: now_ms.saturating_add(250),
+                });
             }
             ReservationDecision::Deferred(StartDecision::Started) => {
-                return Err(CoordinatorError::Scheduler(SchedulerError::InvalidConfiguration));
+                return Err(CoordinatorError::Scheduler(
+                    SchedulerError::InvalidConfiguration,
+                ));
             }
         };
 
-        let result = self.fetch_and_index(
-            tracker, robots, origin, document_id, discovery_depth,
-        ).await;
+        let result = self
+            .fetch_and_index(tracker, robots, origin, document_id, discovery_depth)
+            .await;
         drop(reservation);
         result
     }
@@ -851,7 +1061,9 @@ impl<'a> CrawlCoordinator<'a> {
         monotonic_now_ms: u64,
         crawler_product_token: &str,
     ) -> Result<Option<CrawlDecision>, CoordinatorError> {
-        let Some(lease) = self.queue.claim_next(wall_now_ms)? else { return Ok(None) };
+        let Some(lease) = self.queue.claim_next(wall_now_ms)? else {
+            return Ok(None);
+        };
         let url = lease.url.clone();
         let origin = match validate_crawl_url(&url) {
             Ok(origin) => origin,
@@ -867,11 +1079,12 @@ impl<'a> CrawlCoordinator<'a> {
             let reservation = match self.scheduler.reserve(origin.host(), monotonic_now_ms) {
                 Ok(ReservationDecision::Started(reservation)) => reservation,
                 Ok(ReservationDecision::Deferred(StartDecision::WaitUntil(retry_mono_ms))) => {
-                    let retry_wall_ms = wall_now_ms.saturating_add(
-                        retry_mono_ms.saturating_sub(monotonic_now_ms),
-                    );
+                    let retry_wall_ms =
+                        wall_now_ms.saturating_add(retry_mono_ms.saturating_sub(monotonic_now_ms));
                     self.queue.defer(&url, retry_wall_ms)?;
-                    return Ok(Some(CrawlDecision::Deferred { retry_at_ms: retry_wall_ms }));
+                    return Ok(Some(CrawlDecision::Deferred {
+                        retry_at_ms: retry_wall_ms,
+                    }));
                 }
                 Ok(ReservationDecision::Deferred(StartDecision::AtGlobalCapacity))
                 | Ok(ReservationDecision::Deferred(StartDecision::AtHostCapacity)) => {
@@ -880,26 +1093,44 @@ impl<'a> CrawlCoordinator<'a> {
                     return Ok(Some(CrawlDecision::Deferred { retry_at_ms }));
                 }
                 Ok(ReservationDecision::Deferred(StartDecision::Started)) => {
-                    self.queue.retry(&url, wall_now_ms.saturating_add(retry_delay_ms(lease.attempts)))?;
-                    return Err(CoordinatorError::Scheduler(SchedulerError::InvalidConfiguration));
+                    self.queue.retry(
+                        &url,
+                        wall_now_ms.saturating_add(retry_delay_ms(lease.attempts)),
+                    )?;
+                    return Err(CoordinatorError::Scheduler(
+                        SchedulerError::InvalidConfiguration,
+                    ));
                 }
                 Err(error) => {
-                    self.queue.retry(&url, wall_now_ms.saturating_add(retry_delay_ms(lease.attempts)))?;
+                    self.queue.retry(
+                        &url,
+                        wall_now_ms.saturating_add(retry_delay_ms(lease.attempts)),
+                    )?;
                     return Err(CoordinatorError::Scheduler(error));
                 }
             };
-            let retrieved = retrieve_robots_policy(&url, &self.fetch_config, crawler_product_token).await;
+            let retrieved =
+                retrieve_robots_policy(&url, &self.fetch_config, crawler_product_token).await;
             drop(reservation);
             let policy = match retrieved {
                 Ok(policy) => policy,
                 Err(error) => {
-                    self.queue.retry(&url, wall_now_ms.saturating_add(retry_delay_ms(lease.attempts)))?;
+                    self.queue.retry(
+                        &url,
+                        wall_now_ms.saturating_add(retry_delay_ms(lease.attempts)),
+                    )?;
                     return Err(error);
                 }
             };
             if policy.is_fail_closed() {
-                if !self.robots_cache.insert(policy, wall_now_ms, ROBOTS_FAILURE_RETRY_MS) {
-                    self.queue.retry(&url, wall_now_ms.saturating_add(retry_delay_ms(lease.attempts)))?;
+                if !self
+                    .robots_cache
+                    .insert(policy, wall_now_ms, ROBOTS_FAILURE_RETRY_MS)
+                {
+                    self.queue.retry(
+                        &url,
+                        wall_now_ms.saturating_add(retry_delay_ms(lease.attempts)),
+                    )?;
                     return Err(CoordinatorError::RobotsCacheCapacityReached);
                 }
                 let retry_at_ms = wall_now_ms.saturating_add(ROBOTS_FAILURE_RETRY_MS);
@@ -910,18 +1141,29 @@ impl<'a> CrawlCoordinator<'a> {
                 origin.host(),
                 policy.crawl_delay_ms().unwrap_or(DEFAULT_POLITE_DELAY_MS),
             ) {
-                self.queue.retry(&url, wall_now_ms.saturating_add(retry_delay_ms(lease.attempts)))?;
+                self.queue.retry(
+                    &url,
+                    wall_now_ms.saturating_add(retry_delay_ms(lease.attempts)),
+                )?;
                 return Err(CoordinatorError::Scheduler(error));
             }
-            if !self.robots_cache.insert(policy.clone(), wall_now_ms, ROBOTS_CACHE_TTL_MS) {
-                self.queue.retry(&url, wall_now_ms.saturating_add(retry_delay_ms(lease.attempts)))?;
+            if !self
+                .robots_cache
+                .insert(policy.clone(), wall_now_ms, ROBOTS_CACHE_TTL_MS)
+            {
+                self.queue.retry(
+                    &url,
+                    wall_now_ms.saturating_add(retry_delay_ms(lease.attempts)),
+                )?;
                 return Err(CoordinatorError::RobotsCacheCapacityReached);
             }
             if !policy.can_fetch(&url) {
                 self.queue.acknowledge(&url)?;
                 return Ok(Some(CrawlDecision::SkippedRobots { url }));
             }
-            let delay = policy.crawl_delay_ms().unwrap_or(DEFAULT_POLITE_DELAY_MS)
+            let delay = policy
+                .crawl_delay_ms()
+                .unwrap_or(DEFAULT_POLITE_DELAY_MS)
                 .max(DEFAULT_POLITE_DELAY_MS);
             let retry_at_ms = wall_now_ms.saturating_add(delay);
             self.queue.defer(&url, retry_at_ms)?;
@@ -933,19 +1175,23 @@ impl<'a> CrawlCoordinator<'a> {
             return Ok(Some(CrawlDecision::Deferred { retry_at_ms }));
         }
         let document_id = stable_document_id(&url);
-        match self.crawl_one_at_depth(
-            &url, &robots, monotonic_now_ms, document_id, lease.depth,
-        ).await {
+        match self
+            .crawl_one_at_depth(&url, &robots, monotonic_now_ms, document_id, lease.depth)
+            .await
+        {
             Ok(decision @ CrawlDecision::Indexed { .. }) => {
                 self.queue.acknowledge(&url)?;
                 Ok(Some(decision))
             }
-            Ok(CrawlDecision::Deferred { retry_at_ms: retry_mono_ms }) => {
-                let retry_wall_ms = wall_now_ms.saturating_add(
-                    retry_mono_ms.saturating_sub(monotonic_now_ms),
-                );
+            Ok(CrawlDecision::Deferred {
+                retry_at_ms: retry_mono_ms,
+            }) => {
+                let retry_wall_ms =
+                    wall_now_ms.saturating_add(retry_mono_ms.saturating_sub(monotonic_now_ms));
                 self.queue.defer(&url, retry_wall_ms)?;
-                Ok(Some(CrawlDecision::Deferred { retry_at_ms: retry_wall_ms }))
+                Ok(Some(CrawlDecision::Deferred {
+                    retry_at_ms: retry_wall_ms,
+                }))
             }
             Ok(decision @ CrawlDecision::SkippedRobots { .. }) => {
                 self.queue.acknowledge(&url)?;
@@ -957,7 +1203,8 @@ impl<'a> CrawlCoordinator<'a> {
             }
             Err(error) => {
                 let delay_ms = retry_delay_ms(lease.attempts);
-                self.queue.retry(&url, wall_now_ms.saturating_add(delay_ms))?;
+                self.queue
+                    .retry(&url, wall_now_ms.saturating_add(delay_ms))?;
                 Err(error)
             }
         }
@@ -977,15 +1224,19 @@ impl<'a> CrawlCoordinator<'a> {
         }
         let monotonic_origin = Instant::now();
         loop {
-            if stop.load(Ordering::Acquire) { break; }
-            let wall_now_ms = SystemTime::now().duration_since(UNIX_EPOCH)
+            if stop.load(Ordering::Acquire) {
+                break;
+            }
+            let wall_now_ms = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
                 .map_err(|_| CoordinatorError::ClockUnavailable)?
-                .as_millis().min(u64::MAX as u128) as u64;
-            let monotonic_now_ms = monotonic_origin.elapsed()
-                .as_millis().min(u64::MAX as u128) as u64;
-            let outcome = self.crawl_next(
-                wall_now_ms, monotonic_now_ms, crawler_product_token,
-            ).await;
+                .as_millis()
+                .min(u64::MAX as u128) as u64;
+            let monotonic_now_ms =
+                monotonic_origin.elapsed().as_millis().min(u64::MAX as u128) as u64;
+            let outcome = self
+                .crawl_next(wall_now_ms, monotonic_now_ms, crawler_product_token)
+                .await;
             match outcome {
                 Ok(None) => tokio::time::sleep(idle_poll).await,
                 Ok(Some(CrawlDecision::Deferred { retry_at_ms })) => {
@@ -1032,7 +1283,8 @@ impl<'a> CrawlCoordinator<'a> {
                 .map_err(CoordinatorError::CrawlBudget)?;
             match fetch_once(&current_url, &page_config).await? {
                 FetchOutcome::Redirect { location, .. } => {
-                    let next = tracker.follow(&location)
+                    let next = tracker
+                        .follow(&location)
                         .map_err(|_| CoordinatorError::InvalidUrl)?;
                     if next.host() != origin.host
                         || next.port() != origin.port
@@ -1047,32 +1299,32 @@ impl<'a> CrawlCoordinator<'a> {
                 FetchOutcome::Page { url, body, .. } => {
                     let html = str::from_utf8(&body).map_err(|_| CoordinatorError::InvalidUtf8)?;
                     self.budget.record_page(&origin.host, body.len())?;
-                    let prepared = ingest_html_page(
-                        self.index,
-                        document_id.clone(),
-                        &url,
-                        html,
-                    )?;
+                    let prepared = ingest_html_page(self.index, document_id.clone(), &url, html)?;
                     // The page is already durably committed at this point. WAL
                     // compaction is maintenance only: report failures through
                     // diagnostics, but never retry/reject an indexed page because
                     // a snapshot rewrite failed. The WAL remains authoritative.
-                    match self.index.compact_if_wal_exceeds(
-                        DEFAULT_INDEX_WAL_COMPACTION_THRESHOLD_BYTES,
-                    ) {
+                    match self
+                        .index
+                        .compact_if_wal_exceeds(DEFAULT_INDEX_WAL_COMPACTION_THRESHOLD_BYTES)
+                    {
                         Ok(true) => {
                             self.index_maintenance.compactions_completed = self
-                                .index_maintenance.compactions_completed.saturating_add(1);
+                                .index_maintenance
+                                .compactions_completed
+                                .saturating_add(1);
                             self.index_maintenance.last_compaction_error = None;
                         }
                         Ok(false) => {}
                         Err(error) => {
-                            self.index_maintenance.compaction_failures = self
-                                .index_maintenance.compaction_failures.saturating_add(1);
-                            self.index_maintenance.last_compaction_error = Some(format!("{error:?}"));
+                            self.index_maintenance.compaction_failures =
+                                self.index_maintenance.compaction_failures.saturating_add(1);
+                            self.index_maintenance.last_compaction_error =
+                                Some(format!("{error:?}"));
                         }
                     }
-                    let discovered_links = self.enqueue_links(&prepared, discovery_depth, &origin)?;
+                    let discovered_links =
+                        self.enqueue_links(&prepared, discovery_depth, &origin)?;
                     return Ok(CrawlDecision::Indexed {
                         document_id,
                         final_url: url,
@@ -1096,9 +1348,13 @@ impl<'a> CrawlCoordinator<'a> {
         parent_depth: u16,
         origin: &CrawlOrigin,
     ) -> Result<usize, QueueError> {
-        if parent_depth >= MAX_QUEUE_DEPTH { return Ok(0); }
+        if parent_depth >= MAX_QUEUE_DEPTH {
+            return Ok(0);
+        }
         let child_depth = parent_depth + 1;
-        let urls = prepared.outbound_links.iter()
+        let urls = prepared
+            .outbound_links
+            .iter()
             .filter(|url| is_same_origin_url(url, origin))
             .cloned()
             .map(|url| (url, child_depth));
@@ -1172,25 +1428,26 @@ mod tests {
                 }
 
                 let request_line = String::from_utf8_lossy(&request);
-                let (content_type, body): (&str, &[u8]) =
-                    if request_line.starts_with("GET /robots.txt ") {
-                        (
-                            "text/plain; charset=utf-8",
-                            b"User-agent: LuoBot\nAllow: /\nDisallow: /private\n",
-                        )
-                    } else if request_line.starts_with("GET / ") {
-                        (
+                let (content_type, body): (&str, &[u8]) = if request_line
+                    .starts_with("GET /robots.txt ")
+                {
+                    (
+                        "text/plain; charset=utf-8",
+                        b"User-agent: LuoBot\nAllow: /\nDisallow: /private\n",
+                    )
+                } else if request_line.starts_with("GET / ") {
+                    (
                             "text/html; charset=utf-8",
                             b"<html><head><title>Seed Page</title></head><body>seedterm alpha<a href=\"/next\">next</a></body></html>",
                         )
-                    } else if request_line.starts_with("GET /next ") {
-                        (
+                } else if request_line.starts_with("GET /next ") {
+                    (
                             "text/html; charset=utf-8",
                             b"<html><head><title>Next Page</title></head><body>nextterm beta</body></html>",
                         )
-                    } else {
-                        panic!("unexpected coordinator test request: {request_line}");
-                    };
+                } else {
+                    panic!("unexpected coordinator test request: {request_line}");
+                };
                 let headers = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                     body.len()
@@ -1204,7 +1461,10 @@ mod tests {
         let data_dir = std::env::temp_dir().join(format!(
             "luo-coordinator-e2e-{}-{}",
             std::process::id(),
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         std::fs::create_dir_all(&data_dir).unwrap();
         let index_path = data_dir.join("search.idx");
@@ -1216,14 +1476,16 @@ mod tests {
             max_global_in_flight: 1,
             max_per_host_in_flight: 1,
             default_delay_ms: 1_000,
-        }).unwrap();
+        })
+        .unwrap();
         let mut budget = CrawlBudget::new(luo_crawler::CrawlBudgetConfig {
             max_pages: 5,
             max_pages_per_host: 5,
             max_page_bytes: 1024 * 1024,
             max_total_bytes: 5 * 1024 * 1024,
             max_redirects: 5,
-        }).unwrap();
+        })
+        .unwrap();
         let fetch_config = FetchConfig {
             user_agent: "LuoBot/0.1 (+https://luo.local/bot)".to_owned(),
             test_connect_addr: Some(address),
@@ -1271,8 +1533,14 @@ mod tests {
         drop(queue);
 
         let reopened_index = PersistentSearchIndex::open(&index_path).unwrap();
-        assert_eq!(reopened_index.search("seedterm", 5).unwrap()[0].title, "Seed Page");
-        assert_eq!(reopened_index.search("nextterm", 5).unwrap()[0].title, "Next Page");
+        assert_eq!(
+            reopened_index.search("seedterm", 5).unwrap()[0].title,
+            "Seed Page"
+        );
+        assert_eq!(
+            reopened_index.search("nextterm", 5).unwrap()[0].title,
+            "Next Page"
+        );
         drop(reopened_index);
         let reopened_queue = CrawlQueue::open(&queue_path).unwrap();
         assert_eq!(reopened_queue.known_len(), 2);
@@ -1292,7 +1560,10 @@ mod tests {
         assert!(!is_same_origin_url("https://www.example.org/next", &origin));
         assert!(!is_same_origin_url("https://example.net/next", &origin));
         assert!(!is_same_origin_url("http://example.org/next", &origin));
-        assert!(!is_same_origin_url("https://example.org:8443/next", &origin));
+        assert!(!is_same_origin_url(
+            "https://example.org:8443/next",
+            &origin
+        ));
         assert!(!is_same_origin_url("file:///etc/passwd", &origin));
     }
 
@@ -1304,7 +1575,8 @@ mod tests {
             max_page_bytes: 1_200_000,
             max_total_bytes: 1_500_000,
             max_redirects: 5,
-        }).unwrap();
+        })
+        .unwrap();
         let base = FetchConfig::default();
         let first = bounded_page_fetch_config(&base, &budget).unwrap();
         assert_eq!(first.max_body_bytes, 1_200_000);
@@ -1321,7 +1593,8 @@ mod tests {
             max_page_bytes: 1_000_000,
             max_total_bytes: 1_000_000,
             max_redirects: 5,
-        }).unwrap();
+        })
+        .unwrap();
         let mut exhausted = budget;
         exhausted.record_page("example.org", 1_000_000).unwrap();
         assert!(matches!(
@@ -1350,11 +1623,13 @@ mod tests {
     #[test]
     fn queue_batch_deduplicates_canonical_urls() {
         let mut queue = CrawlQueue::new();
-        let added = queue.try_enqueue_batch([
-            ("https://example.org/a#fragment".into(), 1),
-            ("https://example.org/a".into(), 1),
-            ("https://example.org/b".into(), 2),
-        ]).unwrap();
+        let added = queue
+            .try_enqueue_batch([
+                ("https://example.org/a#fragment".into(), 1),
+                ("https://example.org/a".into(), 1),
+                ("https://example.org/b".into(), 2),
+            ])
+            .unwrap();
         assert_eq!(added, 2);
         assert_eq!(queue.len(), 2);
         assert_eq!(queue.known_len(), 2);
@@ -1362,11 +1637,16 @@ mod tests {
 
     #[test]
     fn durable_queue_recovers_unacked_leases_and_persists_acknowledgements() {
-        let path = std::env::temp_dir().join(format!("luo-coordinator-{}-frontier.bin", std::process::id()));
+        let path = std::env::temp_dir().join(format!(
+            "luo-coordinator-{}-frontier.bin",
+            std::process::id()
+        ));
         let _ = std::fs::remove_file(&path);
         {
             let mut queue = CrawlQueue::open(&path).unwrap();
-            assert!(queue.try_enqueue("https://example.org/a".into(), 2).unwrap());
+            assert!(queue
+                .try_enqueue("https://example.org/a".into(), 2)
+                .unwrap());
             let lease = queue.claim_next(0).unwrap().unwrap();
             assert_eq!(lease.depth, 2);
             assert_eq!(lease.attempts, 0);
@@ -1381,16 +1661,21 @@ mod tests {
         let mut reopened = CrawlQueue::open(&path).unwrap();
         assert!(reopened.is_empty());
         assert_eq!(reopened.known_len(), 1);
-        assert!(!reopened.try_enqueue("https://example.org/a".into(), 2).unwrap());
+        assert!(!reopened
+            .try_enqueue("https://example.org/a".into(), 2)
+            .unwrap());
         let _ = std::fs::remove_file(&path);
     }
 
     #[test]
     fn durable_queue_deferral_does_not_consume_retry_attempts() {
-        let path = std::env::temp_dir().join(format!("luo-coordinator-{}-defer.bin", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("luo-coordinator-{}-defer.bin", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let mut queue = CrawlQueue::open(&path).unwrap();
-        queue.try_enqueue("https://defer-example.com/page".into(), 0).unwrap();
+        queue
+            .try_enqueue("https://defer-example.com/page".into(), 0)
+            .unwrap();
         let lease = queue.claim_next(0).unwrap().unwrap();
         assert!(queue.defer(&lease.url, 2_000).unwrap());
         assert!(queue.claim_next(1_999).unwrap().is_none());
@@ -1402,10 +1687,13 @@ mod tests {
 
     #[test]
     fn durable_queue_retries_only_after_backoff_and_tracks_attempts() {
-        let path = std::env::temp_dir().join(format!("luo-coordinator-{}-retry.bin", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("luo-coordinator-{}-retry.bin", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let mut queue = CrawlQueue::open(&path).unwrap();
-        queue.try_enqueue("https://retry.example.org/page".into(), 0).unwrap();
+        queue
+            .try_enqueue("https://retry.example.org/page".into(), 0)
+            .unwrap();
         let lease = queue.claim_next(10).unwrap().unwrap();
         assert!(queue.retry(&lease.url, 500).unwrap());
         assert!(queue.claim_next(499).unwrap().is_none());
@@ -1417,16 +1705,24 @@ mod tests {
 
     #[test]
     fn durable_queue_rejects_corrupt_snapshot() {
-        let path = std::env::temp_dir().join(format!("luo-coordinator-{}-corrupt.bin", std::process::id()));
+        let path = std::env::temp_dir().join(format!(
+            "luo-coordinator-{}-corrupt.bin",
+            std::process::id()
+        ));
         let _ = std::fs::remove_file(&path);
         let mut queue = CrawlQueue::open(&path).unwrap();
-        queue.try_enqueue("https://integrity.example.org/".into(), 0).unwrap();
+        queue
+            .try_enqueue("https://integrity.example.org/".into(), 0)
+            .unwrap();
         drop(queue);
         let mut bytes = std::fs::read(&path).unwrap();
         let last = bytes.len() - 1;
         bytes[last] ^= 0x01;
         std::fs::write(&path, bytes).unwrap();
-        assert_eq!(CrawlQueue::open(&path).err(), Some(QueueError::ChecksumMismatch));
+        assert_eq!(
+            CrawlQueue::open(&path).err(),
+            Some(QueueError::ChecksumMismatch)
+        );
         let _ = std::fs::remove_file(&path);
     }
 
@@ -1449,11 +1745,20 @@ mod tests {
 
     #[test]
     fn durable_queue_rejects_non_https_and_excessive_depth() {
-        let path = std::env::temp_dir().join(format!("luo-coordinator-{}-invalid.bin", std::process::id()));
+        let path = std::env::temp_dir().join(format!(
+            "luo-coordinator-{}-invalid.bin",
+            std::process::id()
+        ));
         let _ = std::fs::remove_file(&path);
         let mut queue = CrawlQueue::open(&path).unwrap();
-        assert_eq!(queue.try_enqueue("http://example.org/".into(), 0), Err(QueueError::InvalidUrl));
-        assert_eq!(queue.try_enqueue("https://example.org/".into(), MAX_QUEUE_DEPTH + 1), Err(QueueError::InvalidDepth));
+        assert_eq!(
+            queue.try_enqueue("http://example.org/".into(), 0),
+            Err(QueueError::InvalidUrl)
+        );
+        assert_eq!(
+            queue.try_enqueue("https://example.org/".into(), MAX_QUEUE_DEPTH + 1),
+            Err(QueueError::InvalidDepth)
+        );
         assert!(queue.is_empty());
         let _ = std::fs::remove_file(&path);
     }
@@ -1491,31 +1796,31 @@ mod tests {
 
     #[test]
     fn robots_retrieval_failure_is_distinguished_from_a_published_disallow_rule() {
-        let failed = OriginRobotsPolicy::deny_all("https://failure.example.org/robots.txt").unwrap();
+        let failed =
+            OriginRobotsPolicy::deny_all("https://failure.example.org/robots.txt").unwrap();
         assert!(failed.is_fail_closed());
         assert!(!failed.can_fetch("https://failure.example.org/page"));
         let oversized = OriginRobotsPolicy::from_robots_text(
             "https://oversized.example.org/robots.txt",
             &"x".repeat(512 * 1024 + 1),
             "LuoBot",
-        ).unwrap();
+        )
+        .unwrap();
         assert!(oversized.is_fail_closed());
 
         let published = OriginRobotsPolicy::from_robots_text(
             "https://published.example.org/robots.txt",
             "User-agent: LuoBot\nDisallow: /",
             "LuoBot",
-        ).unwrap();
+        )
+        .unwrap();
         assert!(!published.is_fail_closed());
         assert!(!published.can_fetch("https://published.example.org/page"));
     }
 
     #[test]
     fn robots_policy_is_bound_to_exact_origin_host() {
-        let policy = RobotsPolicy::parse(
-            "User-agent: LuoBot\nDisallow: /private",
-            "LuoBot",
-        );
+        let policy = RobotsPolicy::parse("User-agent: LuoBot\nDisallow: /private", "LuoBot");
         let bound = OriginRobotsPolicy::bind("https://example.org/robots.txt", policy).unwrap();
         assert!(!bound.can_fetch("https://example.org/private/page"));
         assert!(bound.can_fetch("https://example.org/public"));
@@ -1530,36 +1835,56 @@ mod tests {
             "https://example.org/robots.txt",
             "User-agent: LuoBot\nDisallow: /private",
             "LuoBot",
-        ).unwrap();
+        )
+        .unwrap();
         let mut cache = RobotsPolicyCache::new();
         assert!(cache.insert(policy, 100, 50));
-        assert!(cache.get("HTTPS://EXAMPLE.ORG:443", 149).unwrap().can_fetch("https://example.org/public"));
+        assert!(cache
+            .get("HTTPS://EXAMPLE.ORG:443", 149)
+            .unwrap()
+            .can_fetch("https://example.org/public"));
         assert!(cache.get("https://example.org:443", 150).is_none());
         assert!(cache.is_empty());
 
-        let denied = OriginRobotsPolicy::deny_all("https://blocked.example.org/robots.txt").unwrap();
+        let denied =
+            OriginRobotsPolicy::deny_all("https://blocked.example.org/robots.txt").unwrap();
         assert!(!denied.can_fetch("https://blocked.example.org/public"));
     }
 
     #[test]
     fn coordinator_error_types_are_explicit() {
-        assert_eq!(CoordinatorError::RobotsDenied, CoordinatorError::RobotsDenied);
-        assert_eq!(CoordinatorError::CrossOriginRedirect, CoordinatorError::CrossOriginRedirect);
+        assert_eq!(
+            CoordinatorError::RobotsDenied,
+            CoordinatorError::RobotsDenied
+        );
+        assert_eq!(
+            CoordinatorError::CrossOriginRedirect,
+            CoordinatorError::CrossOriginRedirect
+        );
     }
 
     #[test]
     fn restored_frontier_must_stay_inside_configured_origins() {
         let mut queue = CrawlQueue::new();
-        queue.try_enqueue("https://allowed.example.org/page".to_owned(), 0).unwrap();
-        queue.try_enqueue("https://unexpected.example.net/page".to_owned(), 0).unwrap();
-        assert!(queue.validate_allowed_origins(&[
-            "https://allowed.example.org/".to_owned(),
-            "https://unexpected.example.net/".to_owned(),
-        ]).is_ok());
-        assert_eq!(queue.validate_allowed_origins(&[
-            "https://allowed.example.org/".to_owned(),
-        ]), Err(QueueError::InvalidUrl));
-        assert_eq!(queue.validate_allowed_origins(&[]), Err(QueueError::InvalidUrl));
+        queue
+            .try_enqueue("https://allowed.example.org/page".to_owned(), 0)
+            .unwrap();
+        queue
+            .try_enqueue("https://unexpected.example.net/page".to_owned(), 0)
+            .unwrap();
+        assert!(queue
+            .validate_allowed_origins(&[
+                "https://allowed.example.org/".to_owned(),
+                "https://unexpected.example.net/".to_owned(),
+            ])
+            .is_ok());
+        assert_eq!(
+            queue.validate_allowed_origins(&["https://allowed.example.org/".to_owned(),]),
+            Err(QueueError::InvalidUrl)
+        );
+        assert_eq!(
+            queue.validate_allowed_origins(&[]),
+            Err(QueueError::InvalidUrl)
+        );
     }
-
 }

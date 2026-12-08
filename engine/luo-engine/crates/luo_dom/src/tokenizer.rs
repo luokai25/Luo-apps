@@ -14,7 +14,9 @@ pub enum Token {
         attributes: Vec<(String, String)>,
         self_closing: bool,
     },
-    EndTag { name: String },
+    EndTag {
+        name: String,
+    },
     Comment(String),
     Text(String),
 }
@@ -87,14 +89,20 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, TokenizeError> {
                 .find("-->")
                 .ok_or(TokenizeError::UnterminatedComment)?;
             let comment_end = comment_start + relative_end;
-            push_token(&mut tokens, Token::Comment(input[comment_start..comment_end].to_string()))?;
+            push_token(
+                &mut tokens,
+                Token::Comment(input[comment_start..comment_end].to_string()),
+            )?;
             cursor = comment_end + 3;
             continue;
         }
 
         if starts_with_ignore_ascii_case(rest, b"<!doctype") {
             let end = find_tag_end(bytes, cursor + 2)?;
-            push_token(&mut tokens, Token::Doctype(input[cursor + 2..end].trim().to_string()))?;
+            push_token(
+                &mut tokens,
+                Token::Doctype(input[cursor + 2..end].trim().to_string()),
+            )?;
             cursor = end + 1;
             continue;
         }
@@ -116,19 +124,20 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, TokenizeError> {
             continue;
         }
 
-        if rest.first() == Some(&b'<')
-            && rest.get(1).is_some_and(u8::is_ascii_alphabetic)
-        {
+        if rest.first() == Some(&b'<') && rest.get(1).is_some_and(u8::is_ascii_alphabetic) {
             let end = find_tag_end(bytes, cursor + 1)?;
             let parsed = parse_start_tag(&input[cursor + 1..end])?;
-            let enters_raw_text = !parsed.self_closing
-                && matches!(parsed.name.as_str(), "script" | "style");
+            let enters_raw_text =
+                !parsed.self_closing && matches!(parsed.name.as_str(), "script" | "style");
             let raw_text_name = enters_raw_text.then(|| parsed.name.clone());
-            push_token(&mut tokens, Token::StartTag {
-                name: parsed.name,
-                attributes: parsed.attributes,
-                self_closing: parsed.self_closing,
-            })?;
+            push_token(
+                &mut tokens,
+                Token::StartTag {
+                    name: parsed.name,
+                    attributes: parsed.attributes,
+                    self_closing: parsed.self_closing,
+                },
+            )?;
             if let Some(name) = raw_text_name {
                 raw_text_tag = Some(name);
             }
@@ -142,8 +151,14 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, TokenizeError> {
             continue;
         }
 
-        let next = rest.iter().position(|byte| *byte == b'<').unwrap_or(rest.len());
-        push_token(&mut tokens, Token::Text(decode_character_references(&input[cursor..cursor + next])))?;
+        let next = rest
+            .iter()
+            .position(|byte| *byte == b'<')
+            .unwrap_or(rest.len());
+        push_token(
+            &mut tokens,
+            Token::Text(decode_character_references(&input[cursor..cursor + next])),
+        )?;
         cursor += next;
     }
 
@@ -242,9 +257,7 @@ fn parse_start_tag(raw: &str) -> Result<ParsedStartTag, TokenizeError> {
         }
 
         let attr_start = cursor;
-        while cursor < bytes.len()
-            && !bytes[cursor].is_ascii_whitespace()
-            && bytes[cursor] != b'='
+        while cursor < bytes.len() && !bytes[cursor].is_ascii_whitespace() && bytes[cursor] != b'='
         {
             cursor += 1;
         }
@@ -291,7 +304,10 @@ fn parse_start_tag(raw: &str) -> Result<ParsedStartTag, TokenizeError> {
         };
 
         // HTML drops later duplicate attributes; keep the first value.
-        if !attributes.iter().any(|(existing, _)| existing == &attr_name) {
+        if !attributes
+            .iter()
+            .any(|(existing, _)| existing == &attr_name)
+        {
             attributes.push((attr_name, value));
         }
     }
@@ -336,7 +352,9 @@ fn decode_character_references(input: &str) -> String {
             "mdash" => Some('\u{2014}'),
             "ndash" => Some('\u{2013}'),
             value if value.starts_with("#x") || value.starts_with("#X") => {
-                u32::from_str_radix(&value[2..], 16).ok().and_then(char::from_u32)
+                u32::from_str_radix(&value[2..], 16)
+                    .ok()
+                    .and_then(char::from_u32)
             }
             value if value.starts_with('#') => {
                 value[1..].parse::<u32>().ok().and_then(char::from_u32)
@@ -403,10 +421,20 @@ mod tests {
         assert_eq!(
             tokenize(r#"<script>if (a < b) { x = "<div>"; }</script><p>ok</p>"#).unwrap(),
             vec![
-                Token::StartTag { name: "script".into(), attributes: vec![], self_closing: false },
+                Token::StartTag {
+                    name: "script".into(),
+                    attributes: vec![],
+                    self_closing: false
+                },
                 Token::Text(r#"if (a < b) { x = "<div>"; }"#.into()),
-                Token::EndTag { name: "script".into() },
-                Token::StartTag { name: "p".into(), attributes: vec![], self_closing: false },
+                Token::EndTag {
+                    name: "script".into()
+                },
+                Token::StartTag {
+                    name: "p".into(),
+                    attributes: vec![],
+                    self_closing: false
+                },
                 Token::Text("ok".into()),
                 Token::EndTag { name: "p".into() },
             ]
@@ -418,9 +446,15 @@ mod tests {
         assert_eq!(
             tokenize("<style>a > b { color: red }</stylex>tail</style>").unwrap(),
             vec![
-                Token::StartTag { name: "style".into(), attributes: vec![], self_closing: false },
+                Token::StartTag {
+                    name: "style".into(),
+                    attributes: vec![],
+                    self_closing: false
+                },
                 Token::Text("a > b { color: red }</stylex>tail".into()),
-                Token::EndTag { name: "style".into() },
+                Token::EndTag {
+                    name: "style".into()
+                },
             ]
         );
     }
@@ -430,9 +464,15 @@ mod tests {
         assert_eq!(
             tokenize("<script>1 < 2</ScRiPt>").unwrap(),
             vec![
-                Token::StartTag { name: "script".into(), attributes: vec![], self_closing: false },
+                Token::StartTag {
+                    name: "script".into(),
+                    attributes: vec![],
+                    self_closing: false
+                },
                 Token::Text("1 < 2".into()),
-                Token::EndTag { name: "script".into() },
+                Token::EndTag {
+                    name: "script".into()
+                },
             ]
         );
     }
@@ -524,12 +564,24 @@ mod tests {
         assert_eq!(
             tokenize("<script>&amp;</script><style>&lt;</style>").unwrap(),
             vec![
-                Token::StartTag { name: "script".into(), attributes: vec![], self_closing: false },
+                Token::StartTag {
+                    name: "script".into(),
+                    attributes: vec![],
+                    self_closing: false
+                },
                 Token::Text("&amp;".into()),
-                Token::EndTag { name: "script".into() },
-                Token::StartTag { name: "style".into(), attributes: vec![], self_closing: false },
+                Token::EndTag {
+                    name: "script".into()
+                },
+                Token::StartTag {
+                    name: "style".into(),
+                    attributes: vec![],
+                    self_closing: false
+                },
                 Token::Text("&lt;".into()),
-                Token::EndTag { name: "style".into() },
+                Token::EndTag {
+                    name: "style".into()
+                },
             ]
         );
     }
@@ -611,9 +663,6 @@ mod tests {
 
     #[test]
     fn reports_unterminated_tag() {
-        assert_eq!(
-            tokenize("<div"),
-            Err(TokenizeError::UnterminatedTag)
-        );
+        assert_eq!(tokenize("<div"), Err(TokenizeError::UnterminatedTag));
     }
 }

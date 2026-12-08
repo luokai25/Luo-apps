@@ -11,7 +11,9 @@ use std::fmt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Node {
-    Document { children: Vec<Node> },
+    Document {
+        children: Vec<Node>,
+    },
     Element {
         tag: String,
         attributes: Vec<(String, String)>,
@@ -56,16 +58,24 @@ impl Node {
     pub fn document_metadata(&self) -> DocumentMetadata {
         let html = self.find_first("html");
         let head = self.find_first("head");
-        let title_node = head.and_then(|node| node.find_first("title"))
+        let title_node = head
+            .and_then(|node| node.find_first("title"))
             .or_else(|| self.find_first("title"));
-        let title = title_node.and_then(|node| bounded_normalized_text(node, MAX_METADATA_TITLE_BYTES));
+        let title =
+            title_node.and_then(|node| bounded_normalized_text(node, MAX_METADATA_TITLE_BYTES));
         let description = find_meta_description(self)
             .and_then(|value| bounded_attribute(value, MAX_METADATA_DESCRIPTION_BYTES));
-        let language = html.and_then(|node| node.attribute("lang"))
+        let language = html
+            .and_then(|node| node.attribute("lang"))
             .and_then(|value| bounded_attribute(value, MAX_METADATA_LANGUAGE_BYTES));
         let canonical_url = find_canonical_link(self)
             .and_then(|value| bounded_attribute(value, MAX_METADATA_CANONICAL_BYTES));
-        DocumentMetadata { title, description, language, canonical_url }
+        DocumentMetadata {
+            title,
+            description,
+            language,
+            canonical_url,
+        }
     }
 
     pub fn children(&self) -> &[Node] {
@@ -92,9 +102,7 @@ impl Node {
                 }
                 children.iter().find_map(|child| child.find_first(name))
             }
-            Self::Document { children } => {
-                children.iter().find_map(|child| child.find_first(name))
-            }
+            Self::Document { children } => children.iter().find_map(|child| child.find_first(name)),
             Self::Text(_) => None,
         }
     }
@@ -200,21 +208,41 @@ fn bounded_normalized_text(node: &Node, limit: usize) -> Option<String> {
     let mut output = String::new();
     for word in raw.split_whitespace() {
         let extra = word.len() + usize::from(!output.is_empty());
-        if output.len().saturating_add(extra) > limit { return None; }
-        if !output.is_empty() { output.push(' '); }
+        if output.len().saturating_add(extra) > limit {
+            return None;
+        }
+        if !output.is_empty() {
+            output.push(' ');
+        }
         output.push_str(word);
     }
-    if output.is_empty() { None } else { Some(output) }
+    if output.is_empty() {
+        None
+    } else {
+        Some(output)
+    }
 }
 
 fn find_meta_description(node: &Node) -> Option<&str> {
     match node {
-        Node::Element { tag, attributes, children } => {
+        Node::Element {
+            tag,
+            attributes,
+            children,
+        } => {
             if tag == "meta" {
-                let name = attributes.iter().find(|(key, _)| key == "name").map(|(_, v)| v);
-                let content = attributes.iter().find(|(key, _)| key == "content").map(|(_, v)| v);
+                let name = attributes
+                    .iter()
+                    .find(|(key, _)| key == "name")
+                    .map(|(_, v)| v);
+                let content = attributes
+                    .iter()
+                    .find(|(key, _)| key == "content")
+                    .map(|(_, v)| v);
                 if name.is_some_and(|v| v.eq_ignore_ascii_case("description")) {
-                    if let Some(value) = content { return Some(value); }
+                    if let Some(value) = content {
+                        return Some(value);
+                    }
                 }
             }
             children.iter().find_map(find_meta_description)
@@ -226,12 +254,27 @@ fn find_meta_description(node: &Node) -> Option<&str> {
 
 fn find_canonical_link(node: &Node) -> Option<&str> {
     match node {
-        Node::Element { tag, attributes, children } => {
+        Node::Element {
+            tag,
+            attributes,
+            children,
+        } => {
             if tag == "link" {
-                let rel = attributes.iter().find(|(key, _)| key == "rel").map(|(_, v)| v);
-                let href = attributes.iter().find(|(key, _)| key == "href").map(|(_, v)| v);
-                if rel.is_some_and(|v| v.split_ascii_whitespace().any(|token| token.eq_ignore_ascii_case("canonical"))) {
-                    if let Some(value) = href { return Some(value); }
+                let rel = attributes
+                    .iter()
+                    .find(|(key, _)| key == "rel")
+                    .map(|(_, v)| v);
+                let href = attributes
+                    .iter()
+                    .find(|(key, _)| key == "href")
+                    .map(|(_, v)| v);
+                if rel.is_some_and(|v| {
+                    v.split_ascii_whitespace()
+                        .any(|token| token.eq_ignore_ascii_case("canonical"))
+                }) {
+                    if let Some(value) = href {
+                        return Some(value);
+                    }
                 }
             }
             children.iter().find_map(find_canonical_link)
@@ -249,28 +292,40 @@ fn collect_searchable_text<'a>(node: &'a Node, output: &mut Vec<&'a str>) {
     match node {
         Node::Text(value) => output.push(value),
         Node::Document { children } => {
-            for child in children { collect_searchable_text(child, output); }
+            for child in children {
+                collect_searchable_text(child, output);
+            }
         }
         Node::Element { tag, children, .. } => {
             if matches!(tag.as_str(), "script" | "style" | "noscript" | "template") {
                 return;
             }
-            for child in children { collect_searchable_text(child, output); }
+            for child in children {
+                collect_searchable_text(child, output);
+            }
         }
     }
 }
 
 fn collect_link_targets(node: &Node, output: &mut Vec<String>) {
-    if output.len() >= MAX_EXTRACTED_LINKS { return; }
+    if output.len() >= MAX_EXTRACTED_LINKS {
+        return;
+    }
     match node {
         Node::Text(_) => {}
         Node::Document { children } => {
             for child in children {
-                if output.len() >= MAX_EXTRACTED_LINKS { break; }
+                if output.len() >= MAX_EXTRACTED_LINKS {
+                    break;
+                }
                 collect_link_targets(child, output);
             }
         }
-        Node::Element { tag, attributes, children } => {
+        Node::Element {
+            tag,
+            attributes,
+            children,
+        } => {
             if matches!(tag.as_str(), "a" | "area") {
                 if let Some((_, href)) = attributes.iter().find(|(name, _)| name == "href") {
                     if !href.is_empty()
@@ -283,7 +338,9 @@ fn collect_link_targets(node: &Node, output: &mut Vec<String>) {
                 }
             }
             for child in children {
-                if output.len() >= MAX_EXTRACTED_LINKS { break; }
+                if output.len() >= MAX_EXTRACTED_LINKS {
+                    break;
+                }
                 collect_link_targets(child, output);
             }
         }
@@ -323,7 +380,9 @@ impl fmt::Display for ParseError {
             Self::Tokenize(error) => write!(f, "tokenization failed: {error}"),
             Self::UnexpectedClosingTag(tag) => write!(f, "unexpected closing tag: {tag}"),
             Self::UnclosedElement(tag) => write!(f, "unclosed element: {tag}"),
-            Self::NestingLimitExceeded => write!(f, "HTML nesting exceeds the configured depth limit"),
+            Self::NestingLimitExceeded => {
+                write!(f, "HTML nesting exceeds the configured depth limit")
+            }
         }
     }
 }
@@ -343,7 +402,9 @@ impl From<TokenizeError> for ParseError {
 /// Living Standard tree builder and does not implement insertion modes.
 pub fn parse_fragment(input: &str) -> Result<Node, ParseError> {
     let tokens = tokenize(input)?;
-    let mut stack = vec![Node::Document { children: Vec::new() }];
+    let mut stack = vec![Node::Document {
+        children: Vec::new(),
+    }];
 
     for token in tokens {
         match token {
@@ -391,8 +452,10 @@ pub fn parse_fragment(input: &str) -> Result<Node, ParseError> {
                     _ => {}
                 }
 
-                if matches!(name.as_str(), "p" | "li" | "dt" | "dd" | "option" | "optgroup")
-                    || is_heading(&name)
+                if matches!(
+                    name.as_str(),
+                    "p" | "li" | "dt" | "dd" | "option" | "optgroup"
+                ) || is_heading(&name)
                 {
                     if has_open_element(&stack, &name) {
                         close_open_element(&mut stack, &name);
@@ -488,9 +551,9 @@ fn close_list_item_in_scope(stack: &mut Vec<Node>) {
         return;
     };
 
-    let has_nested_list_boundary = stack[index + 1..].iter().any(
-        |node| matches!(node, Node::Element { tag, .. } if tag == "ul" || tag == "ol"),
-    );
+    let has_nested_list_boundary = stack[index + 1..]
+        .iter()
+        .any(|node| matches!(node, Node::Element { tag, .. } if tag == "ul" || tag == "ol"));
     if !has_nested_list_boundary {
         close_open_element(stack, "li");
     }
@@ -499,11 +562,37 @@ fn close_list_item_in_scope(stack: &mut Vec<Node>) {
 fn closes_paragraph(tag: &str) -> bool {
     matches!(
         tag,
-        "address" | "article" | "aside" | "blockquote" | "details" | "dialog" | "div"
-            | "dl" | "fieldset" | "figcaption" | "figure" | "footer" | "form"
-            | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "header" | "hgroup"
-            | "hr" | "main" | "menu" | "nav" | "ol" | "p" | "pre" | "section"
-            | "table" | "ul"
+        "address"
+            | "article"
+            | "aside"
+            | "blockquote"
+            | "details"
+            | "dialog"
+            | "div"
+            | "dl"
+            | "fieldset"
+            | "figcaption"
+            | "figure"
+            | "footer"
+            | "form"
+            | "h1"
+            | "h2"
+            | "h3"
+            | "h4"
+            | "h5"
+            | "h6"
+            | "header"
+            | "hgroup"
+            | "hr"
+            | "main"
+            | "menu"
+            | "nav"
+            | "ol"
+            | "p"
+            | "pre"
+            | "section"
+            | "table"
+            | "ul"
     )
 }
 
@@ -512,7 +601,9 @@ fn is_heading(tag: &str) -> bool {
 }
 
 fn has_open_element(stack: &[Node], name: &str) -> bool {
-    stack.iter().any(|node| matches!(node, Node::Element { tag, .. } if tag == name))
+    stack
+        .iter()
+        .any(|node| matches!(node, Node::Element { tag, .. } if tag == name))
 }
 
 fn close_open_element(stack: &mut Vec<Node>, name: &str) {
@@ -542,8 +633,20 @@ fn append_child(parent: &mut Node, child: Node) {
 fn is_void(tag: &str) -> bool {
     matches!(
         tag,
-        "area" | "base" | "br" | "col" | "embed" | "hr" | "img" | "input"
-            | "link" | "meta" | "param" | "source" | "track" | "wbr"
+        "area"
+            | "base"
+            | "br"
+            | "col"
+            | "embed"
+            | "hr"
+            | "img"
+            | "input"
+            | "link"
+            | "meta"
+            | "param"
+            | "source"
+            | "track"
+            | "wbr"
     )
 }
 
@@ -567,7 +670,11 @@ mod tests {
         ).unwrap();
         assert_eq!(
             document.link_targets(),
-            vec!["/relative".to_owned(), "https://example.com/x".to_owned(), "javascript:alert(1)".to_owned()]
+            vec![
+                "/relative".to_owned(),
+                "https://example.com/x".to_owned(),
+                "javascript:alert(1)".to_owned()
+            ]
         );
     }
 
@@ -599,12 +706,15 @@ mod tests {
         let document = parse_fragment(
             r#"<html lang="en-US"><head><title>  Luo &amp; Engine </title><meta name="description" content="A first-party browser engine"><link rel="alternate" href="/feed"><link rel="stylesheet" href="/style.css"><link rel="canonical" href="https://example.test/page"></head><body><title>fallback title</title></body></html>"#
         ).unwrap();
-        assert_eq!(document.document_metadata(), DocumentMetadata {
-            title: Some("Luo & Engine".into()),
-            description: Some("A first-party browser engine".into()),
-            language: Some("en-US".into()),
-            canonical_url: Some("https://example.test/page".into()),
-        });
+        assert_eq!(
+            document.document_metadata(),
+            DocumentMetadata {
+                title: Some("Luo & Engine".into()),
+                description: Some("A first-party browser engine".into()),
+                language: Some("en-US".into()),
+                canonical_url: Some("https://example.test/page".into()),
+            }
+        );
     }
 
     #[test]
@@ -641,8 +751,7 @@ mod tests {
 
     #[test]
     fn parses_attributes_and_void_elements() {
-        let document =
-            parse_fragment(r#"<img src="logo.png"><p class=lead>Ready</p>"#).unwrap();
+        let document = parse_fragment(r#"<img src="logo.png"><p class=lead>Ready</p>"#).unwrap();
         let image = document.find_first("img").unwrap();
         assert_eq!(image.attribute("src"), Some("logo.png"));
         assert_eq!(document.text_content(), "Ready");
@@ -650,8 +759,7 @@ mod tests {
 
     #[test]
     fn retains_slashes_inside_unquoted_attribute_values() {
-        let document =
-            parse_fragment("<a href=https://example.test/path>link</a>").unwrap();
+        let document = parse_fragment("<a href=https://example.test/path>link</a>").unwrap();
         assert_eq!(
             document.find_first("a").unwrap().attribute("href"),
             Some("https://example.test/path")
@@ -666,9 +774,12 @@ mod tests {
 
     #[test]
     fn rejects_nesting_over_configured_limit() {
-        let input = "<x>".repeat(MAX_DOM_NESTING_DEPTH + 1)
-            + &"</x>".repeat(MAX_DOM_NESTING_DEPTH + 1);
-        assert_eq!(parse_fragment(&input), Err(ParseError::NestingLimitExceeded));
+        let input =
+            "<x>".repeat(MAX_DOM_NESTING_DEPTH + 1) + &"</x>".repeat(MAX_DOM_NESTING_DEPTH + 1);
+        assert_eq!(
+            parse_fragment(&input),
+            Err(ParseError::NestingLimitExceeded)
+        );
     }
 
     #[test]
@@ -692,10 +803,7 @@ mod tests {
 
     #[test]
     fn preserves_nested_list_items_when_opening_inner_list_item() {
-        let document = parse_fragment(
-            "<ul><li>outer<ul><li>inner</li></ul></li></ul>"
-        )
-        .unwrap();
+        let document = parse_fragment("<ul><li>outer<ul><li>inner</li></ul></li></ul>").unwrap();
         let outer_list = document.find_first("ul").unwrap();
         let outer_item = outer_list.children().first().unwrap();
         assert_eq!(outer_item.text_content(), "outerinner");
@@ -753,7 +861,9 @@ mod tests {
 
     #[test]
     fn supports_dom_child_mutation() {
-        let mut root = Node::Document { children: Vec::new() };
+        let mut root = Node::Document {
+            children: Vec::new(),
+        };
         root.append_child(Node::Element {
             tag: "main".into(),
             attributes: Vec::new(),

@@ -6,8 +6,8 @@
 
 use futures_util::StreamExt;
 use luo_crawler::{
-    inspect_fetch_response, plan_pinned_connection, validate_crawl_url, CrawlerTarget,
-    validate_resolved_addresses, validate_resolved_addresses_for_host,
+    inspect_fetch_response, plan_pinned_connection, validate_crawl_url,
+    validate_resolved_addresses, validate_resolved_addresses_for_host, CrawlerTarget,
     FetchResponseError, RedirectTracker, ResponseBodyBudget,
 };
 use reqwest::header::{ACCEPT, ACCEPT_ENCODING};
@@ -18,7 +18,6 @@ use tokio::net::lookup_host;
 use tokio::time::timeout;
 #[cfg(all(feature = "test-util", not(debug_assertions)))]
 compile_error!("the luo_fetch test-util feature is forbidden in release builds");
-
 
 const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
@@ -53,7 +52,9 @@ impl Default for FetchConfig {
 
 fn validate_fetch_target(url: &str) -> Result<CrawlerTarget, FetchError> {
     let target = validate_crawl_url(url).map_err(|_| FetchError::InvalidUrl)?;
-    if !target.is_https() { return Err(FetchError::HttpsRequired); }
+    if !target.is_https() {
+        return Err(FetchError::HttpsRequired);
+    }
     Ok(target)
 }
 
@@ -113,7 +114,12 @@ fn validate_response_content_type(
     allowed_mimes: &[&str],
 ) -> Result<(), FetchError> {
     let content_type = content_type.ok_or(FetchError::MissingContentType)?;
-    let mime = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    let mime = content_type
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
     if allowed_mimes.iter().any(|allowed| mime == *allowed) {
         Ok(())
     } else {
@@ -139,7 +145,8 @@ async fn resolve_fetch_addresses(
     }
 
     if is_ip_literal {
-        let literal = target.host()
+        let literal = target
+            .host()
             .trim_start_matches('[')
             .trim_end_matches(']')
             .parse::<IpAddr>()
@@ -172,12 +179,11 @@ async fn fetch_once_with_types(
     config.validate()?;
     let target = validate_fetch_target(url)?;
 
-    let is_ip_literal = target.host().starts_with('[')
-        || target.host().parse::<IpAddr>().is_ok();
+    let is_ip_literal = target.host().starts_with('[') || target.host().parse::<IpAddr>().is_ok();
     let addresses = resolve_fetch_addresses(&target, config, is_ip_literal).await?;
 
-    let plan = plan_pinned_connection(&target, &addresses)
-        .map_err(|_| FetchError::UnsafeDnsAnswer)?;
+    let plan =
+        plan_pinned_connection(&target, &addresses).map_err(|_| FetchError::UnsafeDnsAnswer)?;
 
     let mut builder = Client::builder()
         .no_proxy()
@@ -189,7 +195,10 @@ async fn fetch_once_with_types(
     if !is_ip_literal {
         let pinned = [SocketAddr::new(plan.connect_ip(), plan.port())];
         #[cfg(any(test, feature = "test-util"))]
-        let pinned = config.test_connect_addr.map(|address| [address]).unwrap_or(pinned);
+        let pinned = config
+            .test_connect_addr
+            .map(|address| [address])
+            .unwrap_or(pinned);
         builder = builder.resolve_to_addrs(target.host(), &pinned);
     }
 
@@ -200,9 +209,11 @@ async fn fetch_once_with_types(
         builder = builder.add_root_certificate(certificate);
     }
 
-    let client = builder.build()
+    let client = builder
+        .build()
         .map_err(|error| FetchError::Transport(error.to_string()))?;
-    let response = client.get(target.canonical_url())
+    let response = client
+        .get(target.canonical_url())
         .header(ACCEPT, accept)
         .header(ACCEPT_ENCODING, "identity")
         .send()
@@ -210,49 +221,65 @@ async fn fetch_once_with_types(
         .map_err(|error| FetchError::Transport(format!("{error:?}")))?;
 
     let status = response.status();
-    let header_pairs = response.headers().iter()
+    let header_pairs = response
+        .headers()
+        .iter()
         .map(|(name, value)| {
-            value.to_str()
+            value
+                .to_str()
                 .map(|value| (name.as_str().to_owned(), value.to_owned()))
                 .map_err(|_| FetchError::InvalidResponse(FetchResponseError::InvalidHeader))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let header_refs = header_pairs.iter()
+    let header_refs = header_pairs
+        .iter()
         .map(|(name, value)| (name.as_str(), value.as_str()))
         .collect::<Vec<_>>();
-    if header_pairs.iter().filter(|(name, _)| name.eq_ignore_ascii_case("content-type")).count() > 1 {
+    if header_pairs
+        .iter()
+        .filter(|(name, _)| name.eq_ignore_ascii_case("content-type"))
+        .count()
+        > 1
+    {
         return Err(FetchError::DuplicateContentType);
     }
     let metadata = inspect_fetch_response(status.as_u16(), &header_refs, config.max_body_bytes)
         .map_err(FetchError::InvalidResponse)?;
 
     if status.is_redirection() {
-        let location = metadata.redirect_location()
-            .ok_or(FetchError::InvalidResponse(FetchResponseError::MissingRedirectLocation))?;
+        let location = metadata
+            .redirect_location()
+            .ok_or(FetchError::InvalidResponse(
+                FetchResponseError::MissingRedirectLocation,
+            ))?;
         return Ok(FetchOutcome::Redirect {
             status: status.as_u16(),
             location: location.to_owned(),
         });
     }
 
-    if status.as_u16() == 404 || status.as_u16() == 410
-        || (500..=599).contains(&status.as_u16())
-    {
+    if status.as_u16() == 404 || status.as_u16() == 410 || (500..=599).contains(&status.as_u16()) {
         if allowed_mimes == ["text/plain"] {
-            return Ok(FetchOutcome::RobotsStatus { status: status.as_u16() });
+            return Ok(FetchOutcome::RobotsStatus {
+                status: status.as_u16(),
+            });
         }
-        return Err(FetchError::InvalidResponse(FetchResponseError::InvalidStatus));
+        return Err(FetchError::InvalidResponse(
+            FetchResponseError::InvalidStatus,
+        ));
     }
 
     validate_response_content_type(metadata.content_type(), allowed_mimes)?;
 
-    let mut budget = ResponseBodyBudget::new(config.max_body_bytes)
-        .map_err(FetchError::InvalidResponse)?;
+    let mut budget =
+        ResponseBodyBudget::new(config.max_body_bytes).map_err(FetchError::InvalidResponse)?;
     let mut body = Vec::new();
     let mut stream = response.bytes_stream();
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.map_err(|error| FetchError::BodyReadFailed(error.to_string()))?;
-        budget.record_chunk(chunk.len()).map_err(FetchError::InvalidResponse)?;
+        budget
+            .record_chunk(chunk.len())
+            .map_err(FetchError::InvalidResponse)?;
         body.extend_from_slice(&chunk);
     }
 
@@ -271,24 +298,32 @@ pub async fn fetch_once(url: &str, config: &FetchConfig) -> Result<FetchOutcome,
         config,
         "text/html,application/xhtml+xml",
         &["text/html", "application/xhtml+xml"],
-    ).await
+    )
+    .await
 }
 
 /// Fetch one plain-text robots policy. This shares the same HTTPS, DNS pinning,
 /// TLS verification, redirect-disabled transport and streaming byte limits as pages.
-pub async fn fetch_robots_once(url: &str, config: &FetchConfig) -> Result<FetchOutcome, FetchError> {
+pub async fn fetch_robots_once(
+    url: &str,
+    config: &FetchConfig,
+) -> Result<FetchOutcome, FetchError> {
     fetch_once_with_types(url, config, "text/plain", &["text/plain"]).await
 }
 
 /// Fetch one uncompressed XML sitemap using the same pinned HTTPS transport.
 /// Redirects remain disabled so the caller can enforce exact-origin scope.
-pub async fn fetch_sitemap_once(url: &str, config: &FetchConfig) -> Result<FetchOutcome, FetchError> {
+pub async fn fetch_sitemap_once(
+    url: &str,
+    config: &FetchConfig,
+) -> Result<FetchOutcome, FetchError> {
     fetch_once_with_types(
         url,
         config,
         "application/xml,text/xml",
         &["application/xml", "text/xml"],
-    ).await
+    )
+    .await
 }
 
 /// Follow a bounded redirect chain, revalidating and pinning DNS independently
@@ -299,16 +334,20 @@ pub async fn fetch_with_redirects(
     config: &FetchConfig,
     max_redirects: u8,
 ) -> Result<FetchOutcome, FetchError> {
-    let mut tracker = RedirectTracker::new(start_url, max_redirects)
-        .map_err(|_| FetchError::InvalidUrl)?;
+    let mut tracker =
+        RedirectTracker::new(start_url, max_redirects).map_err(|_| FetchError::InvalidUrl)?;
     loop {
         match fetch_once(tracker.current().canonical_url(), config).await? {
             page @ FetchOutcome::Page { .. } => return Ok(page),
             FetchOutcome::Redirect { location, .. } => {
-                tracker.follow(&location).map_err(|_| FetchError::InvalidUrl)?;
+                tracker
+                    .follow(&location)
+                    .map_err(|_| FetchError::InvalidUrl)?;
             }
             FetchOutcome::RobotsStatus { .. } => {
-                return Err(FetchError::InvalidResponse(FetchResponseError::InvalidStatus));
+                return Err(FetchError::InvalidResponse(
+                    FetchResponseError::InvalidStatus,
+                ));
             }
         }
     }
@@ -376,20 +415,21 @@ mod tests {
                 }
 
                 let request_line = String::from_utf8_lossy(&request);
-                let (content_type, body): (&str, &[u8]) =
-                    if request_line.starts_with("GET /robots.txt ") {
-                        (
-                            "text/plain; charset=utf-8",
-                            b"User-agent: LuoBot\nAllow: /\nDisallow: /private\n",
-                        )
-                    } else if request_line.starts_with("GET /page ") {
-                        (
+                let (content_type, body): (&str, &[u8]) = if request_line
+                    .starts_with("GET /robots.txt ")
+                {
+                    (
+                        "text/plain; charset=utf-8",
+                        b"User-agent: LuoBot\nAllow: /\nDisallow: /private\n",
+                    )
+                } else if request_line.starts_with("GET /page ") {
+                    (
                             "text/html; charset=utf-8",
                             b"<html><head><title>Luo First Crawl</title></head><body>distinctive zebra searchable page<a href=\"/next\">next</a></body></html>",
                         )
-                    } else {
-                        panic!("unexpected local test request: {request_line}");
-                    };
+                } else {
+                    panic!("unexpected local test request: {request_line}");
+                };
                 let headers = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                     body.len()
@@ -436,11 +476,17 @@ mod tests {
         let prepared = ingest_html_page(&index, "first-crawl-page", &page_url, &html).unwrap();
         assert_eq!(prepared.document.title, "Luo First Crawl");
         assert!(prepared.outbound_links.contains(&format!("{origin}/next")));
-        assert_eq!(index.search("distinctive zebra", 5).unwrap()[0].url, page_url);
+        assert_eq!(
+            index.search("distinctive zebra", 5).unwrap()[0].url,
+            page_url
+        );
         drop(index);
 
         let reopened = PersistentSearchIndex::open(&index_path).unwrap();
-        assert_eq!(reopened.search("searchable", 5).unwrap()[0].id, "first-crawl-page");
+        assert_eq!(
+            reopened.search("searchable", 5).unwrap()[0].id,
+            "first-crawl-page"
+        );
         drop(reopened);
         server.await.unwrap();
         std::fs::remove_dir_all(data_dir).unwrap();
@@ -448,10 +494,22 @@ mod tests {
 
     #[test]
     fn response_content_type_is_required_and_must_match_allowlist() {
-        assert_eq!(validate_response_content_type(None, &["text/html"]), Err(FetchError::MissingContentType));
-        assert_eq!(validate_response_content_type(Some("application/octet-stream"), &["text/html"]), Err(FetchError::UnsupportedContentType));
-        assert_eq!(validate_response_content_type(Some("Text/HTML; charset=utf-8"), &["text/html"]), Ok(()));
-        assert_eq!(validate_response_content_type(Some("text/plain"), &["text/plain"]), Ok(()));
+        assert_eq!(
+            validate_response_content_type(None, &["text/html"]),
+            Err(FetchError::MissingContentType)
+        );
+        assert_eq!(
+            validate_response_content_type(Some("application/octet-stream"), &["text/html"]),
+            Err(FetchError::UnsupportedContentType)
+        );
+        assert_eq!(
+            validate_response_content_type(Some("Text/HTML; charset=utf-8"), &["text/html"]),
+            Ok(())
+        );
+        assert_eq!(
+            validate_response_content_type(Some("text/plain"), &["text/plain"]),
+            Ok(())
+        );
     }
 
     #[test]
@@ -464,9 +522,18 @@ mod tests {
 
     #[test]
     fn fetch_config_rejects_invalid_user_agents() {
-        let empty = FetchConfig { user_agent: String::new(), ..FetchConfig::default() };
-        let control = FetchConfig { user_agent: "LuoBot\nInjected".to_owned(), ..FetchConfig::default() };
-        let too_long = FetchConfig { user_agent: "x".repeat(257), ..FetchConfig::default() };
+        let empty = FetchConfig {
+            user_agent: String::new(),
+            ..FetchConfig::default()
+        };
+        let control = FetchConfig {
+            user_agent: "LuoBot\nInjected".to_owned(),
+            ..FetchConfig::default()
+        };
+        let too_long = FetchConfig {
+            user_agent: "x".repeat(257),
+            ..FetchConfig::default()
+        };
         assert_eq!(empty.validate(), Err(FetchError::InvalidConfiguration));
         assert_eq!(control.validate(), Err(FetchError::InvalidConfiguration));
         assert_eq!(too_long.validate(), Err(FetchError::InvalidConfiguration));
@@ -474,19 +541,31 @@ mod tests {
 
     #[test]
     fn fetch_config_rejects_zero_or_excessive_limits() {
-        let zero_limit = FetchConfig { max_body_bytes: 0, ..FetchConfig::default() };
+        let zero_limit = FetchConfig {
+            max_body_bytes: 0,
+            ..FetchConfig::default()
+        };
         assert_eq!(zero_limit.validate(), Err(FetchError::InvalidConfiguration));
         let excessive_limit = FetchConfig {
             max_body_bytes: MAX_CONFIGURED_BODY_BYTES + 1,
             ..FetchConfig::default()
         };
-        assert_eq!(excessive_limit.validate(), Err(FetchError::InvalidConfiguration));
+        assert_eq!(
+            excessive_limit.validate(),
+            Err(FetchError::InvalidConfiguration)
+        );
     }
 
     #[test]
     fn fetcher_rejects_http_before_any_network_access() {
-        assert_eq!(validate_fetch_target("http://example.com/"), Err(FetchError::HttpsRequired));
-        assert_eq!(validate_fetch_target("file:///etc/passwd"), Err(FetchError::InvalidUrl));
+        assert_eq!(
+            validate_fetch_target("http://example.com/"),
+            Err(FetchError::HttpsRequired)
+        );
+        assert_eq!(
+            validate_fetch_target("file:///etc/passwd"),
+            Err(FetchError::InvalidUrl)
+        );
         assert!(validate_fetch_target("https://example.com/").is_ok());
     }
 }

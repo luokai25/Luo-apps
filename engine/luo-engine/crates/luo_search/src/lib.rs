@@ -85,10 +85,16 @@ pub struct SearchIndex {
 }
 
 impl SearchIndex {
-    pub fn new() -> Self { Self::default() }
+    pub fn new() -> Self {
+        Self::default()
+    }
 
-    pub fn len(&self) -> usize { self.documents.len() }
-    pub fn is_empty(&self) -> bool { self.documents.is_empty() }
+    pub fn len(&self) -> usize {
+        self.documents.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.documents.is_empty()
+    }
 
     /// Insert or replace a document. Replacing an ID first removes its old postings.
     pub fn upsert(&mut self, document: SearchDocument) -> Result<(), IndexError> {
@@ -114,21 +120,34 @@ impl SearchIndex {
             frequencies.entry(term).or_default().body += 1;
         }
         for (term, frequency) in frequencies {
-            self.postings.entry(term).or_default().insert(document.id.clone(), frequency);
+            self.postings
+                .entry(term)
+                .or_default()
+                .insert(document.id.clone(), frequency);
         }
         self.total_body_terms = self.total_body_terms.saturating_add(body_length);
-        self.documents.insert(document.id.clone(), IndexedDocument { document, body_length });
+        self.documents.insert(
+            document.id.clone(),
+            IndexedDocument {
+                document,
+                body_length,
+            },
+        );
     }
 
     pub fn remove(&mut self, id: &str) -> bool {
-        let Some(old) = self.documents.remove(id) else { return false };
+        let Some(old) = self.documents.remove(id) else {
+            return false;
+        };
         let title_terms = tokenize(&old.document.title);
         let body_terms = tokenize(&old.document.body);
         let terms: HashSet<String> = title_terms.into_iter().chain(body_terms).collect();
         for term in terms {
             if let Some(posting) = self.postings.get_mut(&term) {
                 posting.remove(id);
-                if posting.is_empty() { self.postings.remove(&term); }
+                if posting.is_empty() {
+                    self.postings.remove(&term);
+                }
             }
         }
         self.total_body_terms = self.total_body_terms.saturating_sub(old.body_length);
@@ -143,8 +162,11 @@ impl SearchIndex {
         }
         let mut payload = Vec::new();
         put_u32(&mut payload, self.documents.len() as u32);
-        let mut documents: Vec<&SearchDocument> =
-            self.documents.values().map(|entry| &entry.document).collect();
+        let mut documents: Vec<&SearchDocument> = self
+            .documents
+            .values()
+            .map(|entry| &entry.document)
+            .collect();
         documents.sort_by(|a, b| a.id.cmp(&b.id));
         for document in documents {
             put_string(&mut payload, &document.id)?;
@@ -170,7 +192,11 @@ impl SearchIndex {
         // following a pre-existing symlink or overwriting another writer's temp.
         let (temporary, mut file) = loop {
             let candidate = temporary_path(destination);
-            match OpenOptions::new().write(true).create_new(true).open(&candidate) {
+            match OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&candidate)
+            {
                 Ok(file) => break (candidate, file),
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
                 Err(error) => return Err(io_error(error)),
@@ -198,16 +224,20 @@ impl SearchIndex {
         }
         let mut bytes = Vec::with_capacity(metadata.len() as usize);
         file.take((MAX_SNAPSHOT_BYTES as u64) + 29)
-            .read_to_end(&mut bytes).map_err(io_error)?;
-        if bytes.len() > MAX_SNAPSHOT_BYTES + 28 || bytes.len() < 28
-            || &bytes[..8] != SNAPSHOT_MAGIC {
+            .read_to_end(&mut bytes)
+            .map_err(io_error)?;
+        if bytes.len() > MAX_SNAPSHOT_BYTES + 28
+            || bytes.len() < 28
+            || &bytes[..8] != SNAPSHOT_MAGIC
+        {
             return Err(PersistenceError::InvalidFormat);
         }
         let version = read_u32(&bytes, 8)?;
         if version != SNAPSHOT_VERSION {
             return Err(PersistenceError::UnsupportedVersion);
         }
-        let payload_len = usize::try_from(read_u64(&bytes, 12)?).map_err(|_| PersistenceError::SnapshotTooLarge)?;
+        let payload_len = usize::try_from(read_u64(&bytes, 12)?)
+            .map_err(|_| PersistenceError::SnapshotTooLarge)?;
         let expected_checksum = read_u64(&bytes, 20)?;
         if payload_len > MAX_SNAPSHOT_BYTES || bytes.len() != 28 + payload_len {
             return Err(PersistenceError::InvalidFormat);
@@ -244,53 +274,71 @@ impl SearchIndex {
     }
 
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>, IndexError> {
-        if query.chars().count() > MAX_QUERY_CHARS { return Err(IndexError::InvalidQuery); }
+        if query.chars().count() > MAX_QUERY_CHARS {
+            return Err(IndexError::InvalidQuery);
+        }
         let terms = tokenize(query);
-        if terms.is_empty() || terms.len() > MAX_QUERY_TERMS { return Err(IndexError::InvalidQuery); }
+        if terms.is_empty() || terms.len() > MAX_QUERY_TERMS {
+            return Err(IndexError::InvalidQuery);
+        }
         let query_terms = terms;
         let mut unique_terms = query_terms.clone();
         unique_terms.sort();
         unique_terms.dedup();
         let query_term_count = unique_terms.len();
         let document_count = self.documents.len() as f64;
-        if document_count == 0.0 { return Ok(Vec::new()); }
+        if document_count == 0.0 {
+            return Ok(Vec::new());
+        }
         let average_length = (self.total_body_terms as f64 / document_count).max(1.0);
         let mut scores: HashMap<String, f64> = HashMap::new();
         let mut matched_terms: HashMap<String, usize> = HashMap::new();
 
         for term in unique_terms {
-            let Some(posting) = self.postings.get(&term) else { continue };
+            let Some(posting) = self.postings.get(&term) else {
+                continue;
+            };
             let df = posting.len() as f64;
             let idf = ((document_count - df + 0.5) / (df + 0.5) + 1.0).ln();
             for (id, tf) in posting {
-                let Some(indexed) = self.documents.get(id) else { continue };
+                let Some(indexed) = self.documents.get(id) else {
+                    continue;
+                };
                 let body_tf = tf.body as f64;
-                let norm = body_tf + K1 * (1.0 - B + B * indexed.body_length as f64 / average_length);
-                let body_score = if body_tf > 0.0 { idf * body_tf * (K1 + 1.0) / norm } else { 0.0 };
+                let norm =
+                    body_tf + K1 * (1.0 - B + B * indexed.body_length as f64 / average_length);
+                let body_score = if body_tf > 0.0 {
+                    idf * body_tf * (K1 + 1.0) / norm
+                } else {
+                    0.0
+                };
                 let title_score = idf * tf.title as f64 * 2.5;
                 *scores.entry(id.clone()).or_default() += body_score + title_score;
                 *matched_terms.entry(id.clone()).or_default() += 1;
             }
         }
 
-        let mut hits: Vec<SearchHit> = scores.into_iter().filter_map(|(id, score)| {
-            let indexed = self.documents.get(&id)?;
-            let coverage = matched_terms.get(&id).copied().unwrap_or(0) as f64
-                / query_term_count.max(1) as f64;
-            // Title length is tightly bounded, so phrase matching stays cheap even
-            // when a common query term matches a large portion of the index.
-            let title_terms = tokenize(&indexed.document.title);
-            let title_phrase = contains_token_phrase(&title_terms, &query_terms);
-            let phrase_boost = if title_phrase { 4.0 } else { 0.0 };
-            let relevance_score = score * (1.0 + coverage * 0.2) + phrase_boost;
-            Some(SearchHit {
-                id,
-                url: indexed.document.url.clone(),
-                title: indexed.document.title.clone(),
-                snippet: indexed.document.snippet.clone(),
-                score: relevance_score,
+        let mut hits: Vec<SearchHit> = scores
+            .into_iter()
+            .filter_map(|(id, score)| {
+                let indexed = self.documents.get(&id)?;
+                let coverage = matched_terms.get(&id).copied().unwrap_or(0) as f64
+                    / query_term_count.max(1) as f64;
+                // Title length is tightly bounded, so phrase matching stays cheap even
+                // when a common query term matches a large portion of the index.
+                let title_terms = tokenize(&indexed.document.title);
+                let title_phrase = contains_token_phrase(&title_terms, &query_terms);
+                let phrase_boost = if title_phrase { 4.0 } else { 0.0 };
+                let relevance_score = score * (1.0 + coverage * 0.2) + phrase_boost;
+                Some(SearchHit {
+                    id,
+                    url: indexed.document.url.clone(),
+                    title: indexed.document.title.clone(),
+                    snippet: indexed.document.snippet.clone(),
+                    score: relevance_score,
+                })
             })
-        }).collect();
+            .collect();
         hits.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.url.cmp(&b.url)));
         hits.truncate(limit.clamp(1, 50));
 
@@ -309,7 +357,6 @@ impl SearchIndex {
         Ok(hits)
     }
 }
-
 
 /// Errors returned by the disk-backed index owner.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -351,7 +398,9 @@ impl StoreWriterLock {
             .map_err(io_error)?;
 
         file.try_lock().map_err(|error| {
-            PersistenceError::Io(format!("could not acquire search index writer lock: {error:?}"))
+            PersistenceError::Io(format!(
+                "could not acquire search index writer lock: {error:?}"
+            ))
         })?;
 
         // The OS releases this advisory lock automatically when the process
@@ -381,7 +430,12 @@ impl PersistentSearchIndex {
             SearchIndex::new()
         };
         replay_wal(&wal_path, &mut index)?;
-        Ok(Self { path, wal_path, _writer_lock: writer_lock, index: std::sync::Mutex::new(index) })
+        Ok(Self {
+            path,
+            wal_path,
+            _writer_lock: writer_lock,
+            index: std::sync::Mutex::new(index),
+        })
     }
 
     /// Append and sync one transaction before publishing it in memory.
@@ -405,21 +459,26 @@ impl PersistentSearchIndex {
         for document in upserts {
             validate_indexable_document(document).map_err(StoreError::Index)?;
         }
-        let record = encode_wal_transaction(upserts, removals)
-            .map_err(StoreError::Persistence)?;
+        let record = encode_wal_transaction(upserts, removals).map_err(StoreError::Persistence)?;
         let mut current = self.index.lock().map_err(|_| StoreError::LockPoisoned)?;
         append_wal_record(&self.wal_path, &record).map_err(StoreError::Persistence)?;
-        for id in removals { current.remove(id); }
-        for document in upserts { current.upsert_validated(document.clone()); }
+        for id in removals {
+            current.remove(id);
+        }
+        for document in upserts {
+            current.upsert_validated(document.clone());
+        }
         Ok(())
     }
 
     /// Commit a deletion to the WAL before publishing the deletion to readers.
     pub fn remove(&self, id: &str) -> Result<bool, StoreError> {
         let mut current = self.index.lock().map_err(|_| StoreError::LockPoisoned)?;
-        if !current.documents.contains_key(id) { return Ok(false); }
-        let record = encode_wal_transaction(&[], &[id.to_owned()])
-            .map_err(StoreError::Persistence)?;
+        if !current.documents.contains_key(id) {
+            return Ok(false);
+        }
+        let record =
+            encode_wal_transaction(&[], &[id.to_owned()]).map_err(StoreError::Persistence)?;
         append_wal_record(&self.wal_path, &record).map_err(StoreError::Persistence)?;
         current.remove(id);
         Ok(true)
@@ -443,7 +502,9 @@ impl PersistentSearchIndex {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => 0,
             Err(error) => return Err(StoreError::Persistence(io_error(error))),
         };
-        if size < threshold_bytes { return Ok(false); }
+        if size < threshold_bytes {
+            return Ok(false);
+        }
         compact_locked(&self.path, &self.wal_path, &current)?;
         Ok(true)
     }
@@ -462,11 +523,17 @@ impl PersistentSearchIndex {
     }
 
     pub fn len(&self) -> Result<usize, StoreError> {
-        self.index.lock().map(|index| index.len()).map_err(|_| StoreError::LockPoisoned)
+        self.index
+            .lock()
+            .map(|index| index.len())
+            .map_err(|_| StoreError::LockPoisoned)
     }
 
     pub fn is_empty(&self) -> Result<bool, StoreError> {
-        self.index.lock().map(|index| index.is_empty()).map_err(|_| StoreError::LockPoisoned)
+        self.index
+            .lock()
+            .map(|index| index.is_empty())
+            .map_err(|_| StoreError::LockPoisoned)
     }
 }
 
@@ -475,17 +542,27 @@ fn compact_locked(
     wal_file_path: &Path,
     index: &SearchIndex,
 ) -> Result<(), StoreError> {
-    index.save_to(snapshot_path).map_err(StoreError::Persistence)?;
-    let (file, created) = match OpenOptions::new().write(true).create_new(true).open(wal_file_path) {
+    index
+        .save_to(snapshot_path)
+        .map_err(StoreError::Persistence)?;
+    let (file, created) = match OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(wal_file_path)
+    {
         Ok(file) => (file, true),
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => (
-            OpenOptions::new().write(true).truncate(true).open(wal_file_path)
+            OpenOptions::new()
+                .write(true)
+                .truncate(true)
+                .open(wal_file_path)
                 .map_err(|error| StoreError::Persistence(io_error(error)))?,
             false,
         ),
         Err(error) => return Err(StoreError::Persistence(io_error(error))),
     };
-    file.sync_all().map_err(|error| StoreError::Persistence(io_error(error)))?;
+    file.sync_all()
+        .map_err(|error| StoreError::Persistence(io_error(error)))?;
     if created {
         sync_parent_directory(wal_file_path).map_err(StoreError::Persistence)?;
     }
@@ -504,7 +581,9 @@ fn encode_wal_transaction(
 ) -> Result<Vec<u8>, PersistenceError> {
     let mut payload = Vec::new();
     put_u32(&mut payload, removals.len() as u32);
-    for id in removals { put_string(&mut payload, id)?; }
+    for id in removals {
+        put_string(&mut payload, id)?;
+    }
     put_u32(&mut payload, upserts.len() as u32);
     for document in upserts {
         put_string(&mut payload, &document.id)?;
@@ -546,9 +625,15 @@ fn decode_wal_transaction(payload: &[u8], index: &mut SearchIndex) -> Result<(),
             body: take_string(payload, &mut cursor, MAX_BODY_CHARS)?,
         });
     }
-    if cursor != payload.len() { return Err(PersistenceError::InvalidFormat); }
-    for id in removals { index.remove(&id); }
-    for document in upserts { index.upsert(document).map_err(PersistenceError::Index)?; }
+    if cursor != payload.len() {
+        return Err(PersistenceError::InvalidFormat);
+    }
+    for id in removals {
+        index.remove(&id);
+    }
+    for document in upserts {
+        index.upsert(document).map_err(PersistenceError::Index)?;
+    }
     Ok(())
 }
 
@@ -556,10 +641,20 @@ fn append_wal_record(path: &Path, payload: &[u8]) -> Result<(), PersistenceError
     if payload.len() > MAX_WAL_RECORD_BYTES {
         return Err(PersistenceError::WalRecordTooLarge);
     }
-    let (mut file, created) = match OpenOptions::new().write(true).read(true).create_new(true).open(path) {
+    let (mut file, created) = match OpenOptions::new()
+        .write(true)
+        .read(true)
+        .create_new(true)
+        .open(path)
+    {
         Ok(file) => (file, true),
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => (
-            OpenOptions::new().truncate(false).read(true).write(true).open(path).map_err(io_error)?,
+            OpenOptions::new()
+                .truncate(false)
+                .read(true)
+                .write(true)
+                .open(path)
+                .map_err(io_error)?,
             false,
         ),
         Err(error) => return Err(io_error(error)),
@@ -572,9 +667,13 @@ fn append_wal_record(path: &Path, payload: &[u8]) -> Result<(), PersistenceError
         }
     }
     let start = file.seek(SeekFrom::End(0)).map_err(io_error)?;
-    let record_size = 20u64.checked_add(payload.len() as u64)
+    let record_size = 20u64
+        .checked_add(payload.len() as u64)
         .ok_or(PersistenceError::WalTooLarge)?;
-    if start.checked_add(record_size).is_none_or(|size| size > MAX_WAL_FILE_BYTES) {
+    if start
+        .checked_add(record_size)
+        .is_none_or(|size| size > MAX_WAL_FILE_BYTES)
+    {
         return Err(PersistenceError::WalTooLarge);
     }
     let mut record = Vec::with_capacity(20 + payload.len());
@@ -591,8 +690,14 @@ fn append_wal_record(path: &Path, payload: &[u8]) -> Result<(), PersistenceError
 }
 
 fn replay_wal(path: &Path, index: &mut SearchIndex) -> Result<(), PersistenceError> {
-    if !path.exists() { return Ok(()); }
-    let mut file = OpenOptions::new().read(true).write(true).open(path).map_err(io_error)?;
+    if !path.exists() {
+        return Ok(());
+    }
+    let mut file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)
+        .map_err(io_error)?;
     let file_len = file.metadata().map_err(io_error)?.len();
     if file_len > MAX_WAL_FILE_BYTES {
         return Err(PersistenceError::WalTooLarge);
@@ -608,11 +713,25 @@ fn replay_wal(path: &Path, index: &mut SearchIndex) -> Result<(), PersistenceErr
         file.seek(SeekFrom::Start(offset)).map_err(io_error)?;
         let mut header = [0u8; 20];
         file.read_exact(&mut header).map_err(io_error)?;
-        if &header[..8] != WAL_MAGIC { return Err(PersistenceError::InvalidFormat); }
-        let length = u32::from_le_bytes(header[8..12].try_into().map_err(|_| PersistenceError::InvalidFormat)?) as usize;
-        let expected_checksum = u64::from_le_bytes(header[12..20].try_into().map_err(|_| PersistenceError::InvalidFormat)?);
-        if length > MAX_WAL_RECORD_BYTES { return Err(PersistenceError::WalRecordTooLarge); }
-        let record_end = offset.checked_add(20).and_then(|value| value.checked_add(length as u64))
+        if &header[..8] != WAL_MAGIC {
+            return Err(PersistenceError::InvalidFormat);
+        }
+        let length = u32::from_le_bytes(
+            header[8..12]
+                .try_into()
+                .map_err(|_| PersistenceError::InvalidFormat)?,
+        ) as usize;
+        let expected_checksum = u64::from_le_bytes(
+            header[12..20]
+                .try_into()
+                .map_err(|_| PersistenceError::InvalidFormat)?,
+        );
+        if length > MAX_WAL_RECORD_BYTES {
+            return Err(PersistenceError::WalRecordTooLarge);
+        }
+        let record_end = offset
+            .checked_add(20)
+            .and_then(|value| value.checked_add(length as u64))
             .ok_or(PersistenceError::WalRecordTooLarge)?;
         if record_end > file_len {
             file.set_len(offset).map_err(io_error)?;
@@ -631,9 +750,13 @@ fn replay_wal(path: &Path, index: &mut SearchIndex) -> Result<(), PersistenceErr
 }
 
 fn sync_parent_directory(path: &Path) -> Result<(), PersistenceError> {
-    let parent = path.parent().filter(|parent| !parent.as_os_str().is_empty())
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    File::open(parent).and_then(|directory| directory.sync_all()).map_err(io_error)
+    File::open(parent)
+        .and_then(|directory| directory.sync_all())
+        .map_err(io_error)
 }
 
 fn io_error(error: std::io::Error) -> PersistenceError {
@@ -647,8 +770,12 @@ fn temporary_path(path: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
-fn put_u32(output: &mut Vec<u8>, value: u32) { output.extend_from_slice(&value.to_le_bytes()); }
-fn put_u64(output: &mut Vec<u8>, value: u64) { output.extend_from_slice(&value.to_le_bytes()); }
+fn put_u32(output: &mut Vec<u8>, value: u32) {
+    output.extend_from_slice(&value.to_le_bytes());
+}
+fn put_u64(output: &mut Vec<u8>, value: u64) {
+    output.extend_from_slice(&value.to_le_bytes());
+}
 
 fn put_string(output: &mut Vec<u8>, value: &str) -> Result<(), PersistenceError> {
     let length = u32::try_from(value.len()).map_err(|_| PersistenceError::SnapshotTooLarge)?;
@@ -658,22 +785,38 @@ fn put_string(output: &mut Vec<u8>, value: &str) -> Result<(), PersistenceError>
 }
 
 fn read_u32(bytes: &[u8], offset: usize) -> Result<u32, PersistenceError> {
-    let data = bytes.get(offset..offset + 4).ok_or(PersistenceError::InvalidFormat)?;
-    Ok(u32::from_le_bytes(data.try_into().map_err(|_| PersistenceError::InvalidFormat)?))
+    let data = bytes
+        .get(offset..offset + 4)
+        .ok_or(PersistenceError::InvalidFormat)?;
+    Ok(u32::from_le_bytes(
+        data.try_into()
+            .map_err(|_| PersistenceError::InvalidFormat)?,
+    ))
 }
 
 fn read_u64(bytes: &[u8], offset: usize) -> Result<u64, PersistenceError> {
-    let data = bytes.get(offset..offset + 8).ok_or(PersistenceError::InvalidFormat)?;
-    Ok(u64::from_le_bytes(data.try_into().map_err(|_| PersistenceError::InvalidFormat)?))
+    let data = bytes
+        .get(offset..offset + 8)
+        .ok_or(PersistenceError::InvalidFormat)?;
+    Ok(u64::from_le_bytes(
+        data.try_into()
+            .map_err(|_| PersistenceError::InvalidFormat)?,
+    ))
 }
 
 fn take_u32(bytes: &[u8], cursor: &mut usize) -> Result<u32, PersistenceError> {
     let value = read_u32(bytes, *cursor)?;
-    *cursor = (*cursor).checked_add(4).ok_or(PersistenceError::InvalidFormat)?;
+    *cursor = (*cursor)
+        .checked_add(4)
+        .ok_or(PersistenceError::InvalidFormat)?;
     Ok(value)
 }
 
-fn take_string(bytes: &[u8], cursor: &mut usize, max_chars: usize) -> Result<String, PersistenceError> {
+fn take_string(
+    bytes: &[u8],
+    cursor: &mut usize,
+    max_chars: usize,
+) -> Result<String, PersistenceError> {
     let length = take_u32(bytes, cursor)? as usize;
     if length > MAX_BODY_CHARS * 4 || *cursor > bytes.len() || length > bytes.len() - *cursor {
         return Err(PersistenceError::InvalidFormat);
@@ -703,15 +846,24 @@ fn validate_indexable_document(document: &SearchDocument) -> Result<(), IndexErr
 }
 
 fn validate_document(document: &SearchDocument) -> Result<(), IndexError> {
-    if document.id.is_empty() || document.id.chars().count() > MAX_ID_CHARS
-        || document.id.chars().any(char::is_control) { return Err(IndexError::InvalidId); }
+    if document.id.is_empty()
+        || document.id.chars().count() > MAX_ID_CHARS
+        || document.id.chars().any(char::is_control)
+    {
+        return Err(IndexError::InvalidId);
+    }
     let Some(authority_and_path) = document.url.strip_prefix("https://") else {
         return Err(IndexError::InvalidUrl);
     };
-    let authority = authority_and_path.split(['/', '?', '#']).next().unwrap_or("");
+    let authority = authority_and_path
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("");
     if authority.is_empty()
         || authority.contains('@')
-        || authority.chars().any(|character| character.is_whitespace() || character.is_control())
+        || authority
+            .chars()
+            .any(|character| character.is_whitespace() || character.is_control())
         || document.url.chars().any(char::is_control)
     {
         return Err(IndexError::InvalidUrl);
@@ -719,12 +871,18 @@ fn validate_document(document: &SearchDocument) -> Result<(), IndexError> {
     if document.url.chars().count() > MAX_URL_CHARS
         || document.title.chars().count() > MAX_TITLE_CHARS
         || document.snippet.chars().count() > MAX_SNIPPET_CHARS
-        || document.body.chars().count() > MAX_BODY_CHARS { return Err(IndexError::FieldTooLong); }
+        || document.body.chars().count() > MAX_BODY_CHARS
+    {
+        return Err(IndexError::FieldTooLong);
+    }
     Ok(())
 }
 
 fn contains_token_phrase(haystack: &[String], needle: &[String]) -> bool {
-    !needle.is_empty() && haystack.windows(needle.len()).any(|window| window == needle)
+    !needle.is_empty()
+        && haystack
+            .windows(needle.len())
+            .any(|window| window == needle)
 }
 
 /// Extract a compact, Unicode-safe excerpt around the first query-term match.
@@ -759,7 +917,9 @@ fn query_snippet(body: &str, query_terms: &[String], fallback: &str) -> String {
             continue;
         }
         if character.is_alphanumeric() {
-            if word.is_empty() { word_start = char_position; }
+            if word.is_empty() {
+                word_start = char_position;
+            }
             let normalized = match character {
                 'أ' | 'إ' | 'آ' | 'ٱ' => 'ا',
                 'ى' => 'ي',
@@ -767,7 +927,9 @@ fn query_snippet(body: &str, query_terms: &[String], fallback: &str) -> String {
                 '\u{06CC}' => 'ي',
                 other => other,
             };
-            for lower in normalized.to_lowercase() { word.push(lower); }
+            for lower in normalized.to_lowercase() {
+                word.push(lower);
+            }
         } else if !word.is_empty() {
             if let Some(term_id) = term_ids.get(word.as_str()) {
                 matches.push((word_start, *term_id));
@@ -797,12 +959,16 @@ fn query_snippet(body: &str, query_terms: &[String], fallback: &str) -> String {
     for right in 0..matches.len() {
         let (right_position, right_term) = matches[right];
         counts[right_term] += 1;
-        if counts[right_term] == 1 { distinct += 1; }
+        if counts[right_term] == 1 {
+            distinct += 1;
+        }
 
         while right_position.saturating_sub(matches[left].0) > FORWARD_CHARS {
             let left_term = matches[left].1;
             counts[left_term] -= 1;
-            if counts[left_term] == 0 { distinct -= 1; }
+            if counts[left_term] == 0 {
+                distinct -= 1;
+            }
             left += 1;
         }
         if distinct > best_distinct {
@@ -854,12 +1020,16 @@ fn tokenize(input: &str) -> Vec<String> {
                 '\u{06CC}' => 'ي', // Persian yeh
                 other => other,
             };
-            for lower in normalized.to_lowercase() { current.push(lower); }
+            for lower in normalized.to_lowercase() {
+                current.push(lower);
+            }
         } else if !current.is_empty() {
             output.push(std::mem::take(&mut current));
         }
     }
-    if !current.is_empty() { output.push(current); }
+    if !current.is_empty() {
+        output.push(current);
+    }
     output
 }
 
@@ -880,7 +1050,6 @@ mod tests {
             body: body.into(),
         }
     }
-
 
     #[test]
     fn query_snippet_prefers_window_covering_more_distinct_query_terms() {
@@ -947,7 +1116,13 @@ mod tests {
     #[test]
     fn arabic_search_matches_vocalized_indexed_content() {
         let mut index = SearchIndex::new();
-        index.upsert(doc("arabic", "دليل الإنترنت", "مقدمة عن إِنْتِرْنِت وخدمات الشبكة")).unwrap();
+        index
+            .upsert(doc(
+                "arabic",
+                "دليل الإنترنت",
+                "مقدمة عن إِنْتِرْنِت وخدمات الشبكة",
+            ))
+            .unwrap();
         let hits = index.search("انترنت", 5).unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].id, "arabic");
@@ -957,52 +1132,72 @@ mod tests {
     #[test]
     fn multilingual_smoke_queries_rank_relevant_pages_first() {
         let mut index = SearchIndex::new();
-        index.upsert(doc(
-            "arabic-ai",
-            "دليل الذكاء الاصطناعي",
-            "شرح مبسط لتطبيقات الذكاء الاصطناعي والتعلم الآلي",
-        )).unwrap();
-        index.upsert(doc(
-            "arabic-noise",
-            "دليل السفر",
-            "معلومات عن المدن والفنادق والرحلات",
-        )).unwrap();
-        index.upsert(doc(
-            "english-browser",
-            "Luo Browser Engine",
-            "Independent browser rendering and navigation architecture",
-        )).unwrap();
-        index.upsert(doc(
-            "english-noise",
-            "Cooking guide",
-            "Recipes for bread and vegetables",
-        )).unwrap();
+        index
+            .upsert(doc(
+                "arabic-ai",
+                "دليل الذكاء الاصطناعي",
+                "شرح مبسط لتطبيقات الذكاء الاصطناعي والتعلم الآلي",
+            ))
+            .unwrap();
+        index
+            .upsert(doc(
+                "arabic-noise",
+                "دليل السفر",
+                "معلومات عن المدن والفنادق والرحلات",
+            ))
+            .unwrap();
+        index
+            .upsert(doc(
+                "english-browser",
+                "Luo Browser Engine",
+                "Independent browser rendering and navigation architecture",
+            ))
+            .unwrap();
+        index
+            .upsert(doc(
+                "english-noise",
+                "Cooking guide",
+                "Recipes for bread and vegetables",
+            ))
+            .unwrap();
 
         let arabic_hits = index.search("الذَّكاء الاصطناعي", 5).unwrap();
-        assert_eq!(arabic_hits.first().map(|hit| hit.id.as_str()), Some("arabic-ai"));
+        assert_eq!(
+            arabic_hits.first().map(|hit| hit.id.as_str()),
+            Some("arabic-ai")
+        );
 
         let english_hits = index.search("browser rendering engine", 5).unwrap();
-        assert_eq!(english_hits.first().map(|hit| hit.id.as_str()), Some("english-browser"));
+        assert_eq!(
+            english_hits.first().map(|hit| hit.id.as_str()),
+            Some("english-browser")
+        );
     }
 
     #[test]
     fn mixed_arabic_english_query_prefers_documents_covering_both_scripts() {
         let mut index = SearchIndex::new();
-        index.upsert(doc(
-            "mixed",
-            "Luo Browser محرك البحث",
-            "Browser engine architecture with فهرسة وبحث عربي",
-        )).unwrap();
-        index.upsert(doc(
-            "english-only",
-            "Browser engine architecture",
-            "Rendering and navigation internals",
-        )).unwrap();
-        index.upsert(doc(
-            "arabic-only",
-            "محرك البحث",
-            "فهرسة المحتوى واسترجاع المعلومات",
-        )).unwrap();
+        index
+            .upsert(doc(
+                "mixed",
+                "Luo Browser محرك البحث",
+                "Browser engine architecture with فهرسة وبحث عربي",
+            ))
+            .unwrap();
+        index
+            .upsert(doc(
+                "english-only",
+                "Browser engine architecture",
+                "Rendering and navigation internals",
+            ))
+            .unwrap();
+        index
+            .upsert(doc(
+                "arabic-only",
+                "محرك البحث",
+                "فهرسة المحتوى واسترجاع المعلومات",
+            ))
+            .unwrap();
 
         let hits = index.search("browser محرك", 5).unwrap();
         assert_eq!(hits.first().map(|hit| hit.id.as_str()), Some("mixed"));
@@ -1011,16 +1206,20 @@ mod tests {
     #[test]
     fn punctuation_and_compound_separators_do_not_break_query_matching() {
         let mut index = SearchIndex::new();
-        index.upsert(doc(
-            "complete",
-            "Browser Engine Security",
-            "Secure browser engine design",
-        )).unwrap();
-        index.upsert(doc(
-            "partial",
-            "Browser Security",
-            "Safe browsing practices",
-        )).unwrap();
+        index
+            .upsert(doc(
+                "complete",
+                "Browser Engine Security",
+                "Secure browser engine design",
+            ))
+            .unwrap();
+        index
+            .upsert(doc(
+                "partial",
+                "Browser Security",
+                "Safe browsing practices",
+            ))
+            .unwrap();
 
         let hits = index.search("browser-engine: security?", 5).unwrap();
         assert_eq!(hits.first().map(|hit| hit.id.as_str()), Some("complete"));
@@ -1029,14 +1228,15 @@ mod tests {
     #[test]
     fn arabic_alef_variants_match_in_titles_and_body_text() {
         let mut index = SearchIndex::new();
-        index.upsert(doc(
-            "arabic-title",
-            "آثار ٱلْعِلْم",
-            "مقال عن المعرفة والبحث",
-        )).unwrap();
+        index
+            .upsert(doc("arabic-title", "آثار ٱلْعِلْم", "مقال عن المعرفة والبحث"))
+            .unwrap();
 
         let hits = index.search("اثار العلم", 5).unwrap();
-        assert_eq!(hits.first().map(|hit| hit.id.as_str()), Some("arabic-title"));
+        assert_eq!(
+            hits.first().map(|hit| hit.id.as_str()),
+            Some("arabic-title")
+        );
     }
 
     #[test]
@@ -1048,12 +1248,17 @@ mod tests {
 
     #[test]
     fn wal_threshold_compaction_is_observable_and_idempotent() {
-        let path = std::env::temp_dir().join(format!("luo-search-{}-wal-threshold.idx", std::process::id()));
+        let path = std::env::temp_dir().join(format!(
+            "luo-search-{}-wal-threshold.idx",
+            std::process::id()
+        ));
         let wal = wal_path(&path);
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(&wal);
         let store = PersistentSearchIndex::open(&path).unwrap();
-        store.upsert(doc("threshold", "Luo Search", "threshold compaction")).unwrap();
+        store
+            .upsert(doc("threshold", "Luo Search", "threshold compaction"))
+            .unwrap();
         assert!(store.wal_size_bytes().unwrap() > 0);
         assert!(store.compact_if_wal_exceeds(1).unwrap());
         assert_eq!(store.wal_size_bytes().unwrap(), 0);
@@ -1068,17 +1273,19 @@ mod tests {
 
     #[test]
     fn wal_replays_transactions_and_compaction_preserves_search_results() {
-        let path = std::env::temp_dir().join(format!("luo-search-{}-wal-compact.idx", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("luo-search-{}-wal-compact.idx", std::process::id()));
         let wal = wal_path(&path);
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(&wal);
         {
             let store = PersistentSearchIndex::open(&path).unwrap();
-            store.upsert(doc("wal-a", "Luo Browser", "durable write ahead log")).unwrap();
-            store.apply_batch(
-                &[doc("wal-b", "Luo Search", "transaction replay")],
-                &[],
-            ).unwrap();
+            store
+                .upsert(doc("wal-a", "Luo Browser", "durable write ahead log"))
+                .unwrap();
+            store
+                .apply_batch(&[doc("wal-b", "Luo Search", "transaction replay")], &[])
+                .unwrap();
             assert_eq!(store.len().unwrap(), 2);
             store.compact().unwrap();
             assert_eq!(std::fs::metadata(&wal).unwrap().len(), 0);
@@ -1092,13 +1299,16 @@ mod tests {
 
     #[test]
     fn empty_wal_is_a_valid_recovery_state() {
-        let path = std::env::temp_dir().join(format!("luo-search-{}-wal-empty.idx", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("luo-search-{}-wal-empty.idx", std::process::id()));
         let wal = wal_path(&path);
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(&wal);
         {
             let store = PersistentSearchIndex::open(&path).unwrap();
-            store.upsert(doc("empty-wal", "Empty log", "snapshot and empty wal")).unwrap();
+            store
+                .upsert(doc("empty-wal", "Empty log", "snapshot and empty wal"))
+                .unwrap();
             store.compact().unwrap();
         }
         let reopened = PersistentSearchIndex::open(&path).unwrap();
@@ -1111,7 +1321,8 @@ mod tests {
 
     #[test]
     fn wal_rejects_record_length_above_configured_limit() {
-        let path = std::env::temp_dir().join(format!("luo-search-{}-wal-length.idx", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("luo-search-{}-wal-length.idx", std::process::id()));
         let wal = wal_path(&path);
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(&wal);
@@ -1119,22 +1330,31 @@ mod tests {
         drop(store);
         let mut file = File::create(&wal).unwrap();
         file.write_all(WAL_MAGIC).unwrap();
-        file.write_all(&((MAX_WAL_RECORD_BYTES as u32) + 1).to_le_bytes()).unwrap();
+        file.write_all(&((MAX_WAL_RECORD_BYTES as u32) + 1).to_le_bytes())
+            .unwrap();
         file.write_all(&0u64.to_le_bytes()).unwrap();
         file.sync_all().unwrap();
-        assert!(matches!(PersistentSearchIndex::open(&path), Err(PersistenceError::WalRecordTooLarge)));
+        assert!(matches!(
+            PersistentSearchIndex::open(&path),
+            Err(PersistenceError::WalRecordTooLarge)
+        ));
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(&wal);
     }
 
     #[test]
     fn wal_hard_file_cap_blocks_new_commits() {
-        let path = std::env::temp_dir().join(format!("luo-search-{}-wal-cap.idx", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("luo-search-{}-wal-cap.idx", std::process::id()));
         let wal = wal_path(&path);
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(&wal);
         let store = PersistentSearchIndex::open(&path).unwrap();
-        let file = OpenOptions::new().write(true).create_new(true).open(&wal).unwrap();
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&wal)
+            .unwrap();
         file.set_len(MAX_WAL_FILE_BYTES).unwrap();
         assert!(matches!(
             store.upsert(doc("over-cap", "WAL cap", "must not commit")),
@@ -1148,13 +1368,20 @@ mod tests {
 
     #[test]
     fn wal_discards_only_an_incomplete_final_record() {
-        let path = std::env::temp_dir().join(format!("luo-search-{}-wal-torn.idx", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("luo-search-{}-wal-torn.idx", std::process::id()));
         let wal = wal_path(&path);
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(&wal);
         {
             let store = PersistentSearchIndex::open(&path).unwrap();
-            store.upsert(doc("wal-torn", "Luo Search", "recover after interrupted append")).unwrap();
+            store
+                .upsert(doc(
+                    "wal-torn",
+                    "Luo Search",
+                    "recover after interrupted append",
+                ))
+                .unwrap();
         }
         let valid_length = std::fs::metadata(&wal).unwrap().len();
         {
@@ -1171,13 +1398,16 @@ mod tests {
 
     #[test]
     fn wal_rejects_complete_record_with_invalid_checksum() {
-        let path = std::env::temp_dir().join(format!("luo-search-{}-wal-corrupt.idx", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("luo-search-{}-wal-corrupt.idx", std::process::id()));
         let wal = wal_path(&path);
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(&wal);
         {
             let store = PersistentSearchIndex::open(&path).unwrap();
-            store.upsert(doc("wal-corrupt", "Luo Search", "checksum validation")).unwrap();
+            store
+                .upsert(doc("wal-corrupt", "Luo Search", "checksum validation"))
+                .unwrap();
         }
         let mut bytes = std::fs::read(&wal).unwrap();
         let last = bytes.len() - 1;
@@ -1193,7 +1423,8 @@ mod tests {
 
     #[test]
     fn persistent_store_rejects_a_second_writer_until_first_is_dropped() {
-        let path = std::env::temp_dir().join(format!("luo-search-{}-writer-lock.idx", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("luo-search-{}-writer-lock.idx", std::process::id()));
         let lock = PathBuf::from(format!("{}.lock", path.display()));
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(wal_path(&path));
@@ -1207,7 +1438,9 @@ mod tests {
         drop(first);
 
         let second = PersistentSearchIndex::open(&path).unwrap();
-        second.upsert(doc("locked", "Single writer", "serialized durable index")).unwrap();
+        second
+            .upsert(doc("locked", "Single writer", "serialized durable index"))
+            .unwrap();
         drop(second);
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(wal_path(&path));
@@ -1216,12 +1449,17 @@ mod tests {
 
     #[test]
     fn persistent_store_commits_updates_and_deletions_across_reopen() {
-        let path = std::env::temp_dir().join(format!("luo-search-{}-store.idx", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("luo-search-{}-store.idx", std::process::id()));
         let _ = std::fs::remove_file(&path);
         {
             let store = PersistentSearchIndex::open(&path).unwrap();
-            store.upsert(doc("one", "Luo Browser", "independent rendering engine")).unwrap();
-            store.upsert(doc("two", "Luo Notes", "private documents")).unwrap();
+            store
+                .upsert(doc("one", "Luo Browser", "independent rendering engine"))
+                .unwrap();
+            store
+                .upsert(doc("two", "Luo Notes", "private documents"))
+                .unwrap();
             assert_eq!(store.len().unwrap(), 2);
             assert!(store.remove("two").unwrap());
         }
@@ -1234,14 +1472,22 @@ mod tests {
 
     #[test]
     fn batch_transaction_commits_multiple_changes_with_one_snapshot() {
-        let path = std::env::temp_dir().join(format!("luo-search-{}-batch.idx", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("luo-search-{}-batch.idx", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let store = PersistentSearchIndex::open(&path).unwrap();
-        store.upsert(doc("old", "Old page", "obsolete content")).unwrap();
-        store.apply_batch(
-            &[doc("new-a", "Luo Browser", "rendering engine"), doc("new-b", "Luo Search", "first party index")],
-            &["old".to_owned()],
-        ).unwrap();
+        store
+            .upsert(doc("old", "Old page", "obsolete content"))
+            .unwrap();
+        store
+            .apply_batch(
+                &[
+                    doc("new-a", "Luo Browser", "rendering engine"),
+                    doc("new-b", "Luo Search", "first party index"),
+                ],
+                &["old".to_owned()],
+            )
+            .unwrap();
         assert_eq!(store.len().unwrap(), 2);
         drop(store);
         let reopened = PersistentSearchIndex::open(&path).unwrap();
@@ -1253,10 +1499,15 @@ mod tests {
 
     #[test]
     fn invalid_batch_keeps_previous_snapshot_and_memory_unchanged() {
-        let path = std::env::temp_dir().join(format!("luo-search-{}-invalid-batch.idx", std::process::id()));
+        let path = std::env::temp_dir().join(format!(
+            "luo-search-{}-invalid-batch.idx",
+            std::process::id()
+        ));
         let _ = std::fs::remove_file(&path);
         let store = PersistentSearchIndex::open(&path).unwrap();
-        store.upsert(doc("stable", "Stable page", "known searchable content")).unwrap();
+        store
+            .upsert(doc("stable", "Stable page", "known searchable content"))
+            .unwrap();
         let invalid = SearchDocument {
             id: "bad".into(),
             url: "http://not-https.test/".into(),
@@ -1265,7 +1516,10 @@ mod tests {
             body: "should not be committed".into(),
         };
         assert!(matches!(
-            store.apply_batch(&[doc("temporary", "Temporary", "new data"), invalid], &["stable".into()]),
+            store.apply_batch(
+                &[doc("temporary", "Temporary", "new data"), invalid],
+                &["stable".into()]
+            ),
             Err(StoreError::Index(IndexError::InvalidUrl))
         ));
         assert_eq!(store.len().unwrap(), 1);
@@ -1302,10 +1556,15 @@ mod tests {
 
     #[test]
     fn snapshot_round_trip_preserves_searchable_documents() {
-        let path = std::env::temp_dir().join(format!("luo-search-{}-roundtrip.idx", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("luo-search-{}-roundtrip.idx", std::process::id()));
         let mut index = SearchIndex::new();
-        index.upsert(doc("one", "Luo Browser", "independent engine")).unwrap();
-        index.upsert(doc("two", "Luo Notes", "private writing")).unwrap();
+        index
+            .upsert(doc("one", "Luo Browser", "independent engine"))
+            .unwrap();
+        index
+            .upsert(doc("two", "Luo Notes", "private writing"))
+            .unwrap();
         index.save_to(&path).unwrap();
 
         let restored = SearchIndex::load_from(&path).unwrap();
@@ -1317,26 +1576,39 @@ mod tests {
 
     #[test]
     fn snapshot_rejects_corruption_and_trailing_data() {
-        let path = std::env::temp_dir().join(format!("luo-search-{}-corrupt.idx", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("luo-search-{}-corrupt.idx", std::process::id()));
         let mut index = SearchIndex::new();
-        index.upsert(doc("one", "Luo Browser", "independent engine")).unwrap();
+        index
+            .upsert(doc("one", "Luo Browser", "independent engine"))
+            .unwrap();
         index.save_to(&path).unwrap();
 
         let mut bytes = std::fs::read(&path).unwrap();
         let last = bytes.len() - 1;
         bytes[last] ^= 0x01;
         std::fs::write(&path, &bytes).unwrap();
-        assert!(matches!(SearchIndex::load_from(&path), Err(PersistenceError::ChecksumMismatch)));
+        assert!(matches!(
+            SearchIndex::load_from(&path),
+            Err(PersistenceError::ChecksumMismatch)
+        ));
 
         bytes.push(0);
         std::fs::write(&path, &bytes).unwrap();
-        assert!(matches!(SearchIndex::load_from(&path), Err(PersistenceError::InvalidFormat)));
+        assert!(matches!(
+            SearchIndex::load_from(&path),
+            Err(PersistenceError::InvalidFormat)
+        ));
         let _ = std::fs::remove_file(&path);
     }
 
     #[test]
     fn query_snippet_centers_on_match_and_preserves_unicode_boundaries() {
-        let body = format!("{} القاهرة جميلة وتضم متاحف كثيرة {}", "مقدمة ".repeat(70), "نهاية ".repeat(70));
+        let body = format!(
+            "{} القاهرة جميلة وتضم متاحف كثيرة {}",
+            "مقدمة ".repeat(70),
+            "نهاية ".repeat(70)
+        );
         let snippet = query_snippet(&body, &["القاهرة".to_owned()], "fallback");
         assert!(snippet.contains("القاهرة"));
         assert!(snippet.starts_with('…'));
@@ -1365,7 +1637,11 @@ mod tests {
     #[test]
     fn title_only_match_keeps_original_crawler_snippet() {
         let mut index = SearchIndex::new();
-        let mut document = doc("title-only", "Cairo travel guide", "The page discusses historic architecture");
+        let mut document = doc(
+            "title-only",
+            "Cairo travel guide",
+            "The page discusses historic architecture",
+        );
         document.snippet = "Original crawler excerpt".into();
         index.upsert(document).unwrap();
 
@@ -1377,7 +1653,11 @@ mod tests {
     #[test]
     fn query_snippet_uses_stored_fallback_when_no_body_match_exists() {
         assert_eq!(
-            query_snippet("A page about other topics", &["missing".to_owned()], "Saved excerpt"),
+            query_snippet(
+                "A page about other topics",
+                &["missing".to_owned()],
+                "Saved excerpt"
+            ),
             "Saved excerpt"
         );
     }
@@ -1385,8 +1665,16 @@ mod tests {
     #[test]
     fn exact_title_phrase_ranks_above_partial_term_matches() {
         let mut index = SearchIndex::new();
-        index.upsert(doc("exact", "Luo browser security", "independent software")).unwrap();
-        index.upsert(doc("partial", "Luo notes", "browser extensions and security")).unwrap();
+        index
+            .upsert(doc("exact", "Luo browser security", "independent software"))
+            .unwrap();
+        index
+            .upsert(doc(
+                "partial",
+                "Luo notes",
+                "browser extensions and security",
+            ))
+            .unwrap();
         let results = index.search("luo browser", 10).unwrap();
         assert_eq!(results[0].id, "exact");
     }
@@ -1394,8 +1682,12 @@ mod tests {
     #[test]
     fn full_query_term_coverage_improves_relevance() {
         let mut index = SearchIndex::new();
-        index.upsert(doc("full", "Research", "alpha beta gamma")).unwrap();
-        index.upsert(doc("partial", "Research", "alpha gamma")).unwrap();
+        index
+            .upsert(doc("full", "Research", "alpha beta gamma"))
+            .unwrap();
+        index
+            .upsert(doc("partial", "Research", "alpha gamma"))
+            .unwrap();
         let results = index.search("alpha beta", 10).unwrap();
         assert_eq!(results[0].id, "full");
     }
@@ -1403,8 +1695,12 @@ mod tests {
     #[test]
     fn title_match_ranks_above_body_only_match() {
         let mut index = SearchIndex::new();
-        index.upsert(doc("a", "Luo browser security", "independent software")).unwrap();
-        index.upsert(doc("b", "General software", "Luo browser security")).unwrap();
+        index
+            .upsert(doc("a", "Luo browser security", "independent software"))
+            .unwrap();
+        index
+            .upsert(doc("b", "General software", "Luo browser security"))
+            .unwrap();
         let hits = index.search("LUO browser", 10).unwrap();
         assert_eq!(hits[0].id, "a");
         assert_eq!(hits.len(), 2);
@@ -1413,8 +1709,12 @@ mod tests {
     #[test]
     fn replacing_document_removes_stale_terms() {
         let mut index = SearchIndex::new();
-        index.upsert(doc("a", "Old orchid", "orchid flower")).unwrap();
-        index.upsert(doc("a", "New mountain", "mountain trail")).unwrap();
+        index
+            .upsert(doc("a", "Old orchid", "orchid flower"))
+            .unwrap();
+        index
+            .upsert(doc("a", "New mountain", "mountain trail"))
+            .unwrap();
         assert!(index.search("orchid", 10).unwrap().is_empty());
         assert_eq!(index.search("mountain", 10).unwrap()[0].id, "a");
         assert_eq!(index.len(), 1);
@@ -1423,10 +1723,15 @@ mod tests {
     #[test]
     fn rejected_empty_replacement_preserves_existing_document() {
         let mut index = SearchIndex::new();
-        index.upsert(doc("stable", "Luo Search", "trusted indexed content")).unwrap();
+        index
+            .upsert(doc("stable", "Luo Search", "trusted indexed content"))
+            .unwrap();
 
         let mut invalid = doc("stable", "   ", "!!!");
-        assert_eq!(index.upsert(invalid.clone()), Err(IndexError::EmptyDocument));
+        assert_eq!(
+            index.upsert(invalid.clone()),
+            Err(IndexError::EmptyDocument)
+        );
         assert_eq!(index.len(), 1);
         assert_eq!(index.search("trusted", 10).unwrap()[0].id, "stable");
 
@@ -1454,7 +1759,10 @@ mod tests {
         assert_eq!(index.upsert(invalid.clone()), Err(IndexError::InvalidUrl));
         invalid.url = "https://user:pass@example.test/path".into();
         assert_eq!(index.upsert(invalid), Err(IndexError::InvalidUrl));
-        assert_eq!(index.search(&"x".repeat(MAX_QUERY_CHARS + 1), 10), Err(IndexError::InvalidQuery));
+        assert_eq!(
+            index.search(&"x".repeat(MAX_QUERY_CHARS + 1), 10),
+            Err(IndexError::InvalidQuery)
+        );
     }
 
     #[test]

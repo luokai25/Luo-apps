@@ -71,7 +71,9 @@ pub fn prepare_html_page(
         None => (final_target.canonical_url().to_owned(), false),
     };
 
-    let mut title = metadata.title.unwrap_or_else(|| final_target.host().to_owned());
+    let mut title = metadata
+        .title
+        .unwrap_or_else(|| final_target.host().to_owned());
     title = truncate_chars(&title, 512);
     let body = truncate_chars(&root.searchable_text(), MAX_INDEX_BODY_CHARS);
     let snippet = metadata
@@ -161,18 +163,20 @@ mod tests {
               <a href="//127.0.0.1/private">Local network</a>
             </body></html>
         "#;
-        let prepared = prepare_html_page(
-            "page-1",
-            "https://luo.example.org/section/page",
-            html,
-        )
-        .unwrap();
+        let prepared =
+            prepare_html_page("page-1", "https://luo.example.org/section/page", html).unwrap();
 
         assert_eq!(prepared.document.title, "Luo & Search");
-        assert_eq!(prepared.document.url, "https://luo.example.org/articles/current");
+        assert_eq!(
+            prepared.document.url,
+            "https://luo.example.org/articles/current"
+        );
         assert!(prepared.used_canonical_url);
         assert!(prepared.document.body.contains("Independent search"));
-        assert_eq!(prepared.outbound_links, vec!["https://luo.example.org/next"]);
+        assert_eq!(
+            prepared.outbound_links,
+            vec!["https://luo.example.org/next"]
+        );
         assert_eq!(prepared.rejected_or_duplicate_links, 3);
 
         let mut index = SearchIndex::new();
@@ -194,12 +198,16 @@ mod tests {
             "durable-page",
             "https://example.org/page",
             "<title>Luo Engine</title><body>Durable searchable content</body>",
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(prepared.document.id, "durable-page");
         assert_eq!(store.search("searchable", 5).unwrap()[0].id, "durable-page");
         drop(store);
         let reopened = PersistentSearchIndex::open(&path).unwrap();
-        assert_eq!(reopened.search("Durable", 5).unwrap()[0].url, "https://example.org/page");
+        assert_eq!(
+            reopened.search("Durable", 5).unwrap()[0].url,
+            "https://example.org/page"
+        );
         let _ = std::fs::remove_file(&path);
     }
 
@@ -225,7 +233,11 @@ mod tests {
             Err(IngestionError::InvalidDocumentId)
         );
         assert_eq!(
-            prepare_html_page("x".repeat(129), "https://example.org/page", "<body>text</body>"),
+            prepare_html_page(
+                "x".repeat(129),
+                "https://example.org/page",
+                "<body>text</body>"
+            ),
             Err(IngestionError::InvalidDocumentId)
         );
     }
@@ -238,7 +250,9 @@ mod tests {
         );
         assert!(matches!(
             prepare_html_page("x", "file:///etc/passwd", "text"),
-            Err(IngestionError::InvalidFinalUrl(UrlSafetyError::UnsupportedScheme))
+            Err(IngestionError::InvalidFinalUrl(
+                UrlSafetyError::UnsupportedScheme
+            ))
         ));
     }
 

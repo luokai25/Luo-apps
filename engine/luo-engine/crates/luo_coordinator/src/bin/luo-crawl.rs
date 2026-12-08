@@ -15,7 +15,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use luo_coordinator::{CoordinatorError, CrawlCoordinator, CrawlDecision, CrawlQueue};
-use luo_crawler::{validate_crawl_url, CrawlBudget, CrawlBudgetConfig, HostScheduler, SchedulerConfig};
+use luo_crawler::{
+    validate_crawl_url, CrawlBudget, CrawlBudgetConfig, HostScheduler, SchedulerConfig,
+};
 use luo_fetch::FetchConfig;
 use luo_search::PersistentSearchIndex;
 
@@ -29,7 +31,8 @@ async fn main() {
 
 fn parse_max_pages(value: Option<&str>) -> Result<usize, String> {
     let Some(value) = value else { return Ok(100) };
-    let parsed = value.strip_prefix("--max-pages=")
+    let parsed = value
+        .strip_prefix("--max-pages=")
         .ok_or_else(|| "optional fourth argument must be --max-pages=N".to_owned())?
         .parse::<usize>()
         .map_err(|_| "max pages must be an integer from 1 to 100".to_owned())?;
@@ -40,15 +43,23 @@ fn parse_max_pages(value: Option<&str>) -> Result<usize, String> {
 }
 
 fn pin_seed_origin(data_dir: &std::path::Path, seed: &str) -> Result<(), String> {
-    let target = validate_crawl_url(seed).map_err(|_| "seed URL is not a valid HTTPS crawl URL".to_owned())?;
+    let target = validate_crawl_url(seed)
+        .map_err(|_| "seed URL is not a valid HTTPS crawl URL".to_owned())?;
     if !target.is_https() {
         return Err("seed URL must use HTTPS".to_owned());
     }
     let origin = format!("https://{}:{}", target.host(), target.port());
     let lock_path = data_dir.join("origin.lock");
-    match OpenOptions::new().write(true).create_new(true).open(&lock_path) {
+    match OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&lock_path)
+    {
         Ok(mut file) => {
-            if let Err(error) = file.write_all(origin.as_bytes()).and_then(|()| file.sync_all()) {
+            if let Err(error) = file
+                .write_all(origin.as_bytes())
+                .and_then(|()| file.sync_all())
+            {
                 let _ = std::fs::remove_file(&lock_path);
                 return Err(format!("cannot persist seed origin lock: {error}"));
             }
@@ -70,7 +81,10 @@ fn pin_seed_origin(data_dir: &std::path::Path, seed: &str) -> Result<(), String>
             if stored == origin.as_bytes() {
                 Ok(())
             } else {
-                Err("data directory is pinned to a different origin; refusing to retarget it".to_owned())
+                Err(
+                    "data directory is pinned to a different origin; refusing to retarget it"
+                        .to_owned(),
+                )
             }
         }
         Err(error) => Err(format!("cannot create seed origin lock: {error}")),
@@ -104,8 +118,8 @@ async fn run() -> Result<(), String> {
     pin_seed_origin(&data_dir, &seed)?;
     let index = PersistentSearchIndex::open(data_dir.join("search.idx"))
         .map_err(|error| format!("{error:?}"))?;
-    let mut queue = CrawlQueue::open(data_dir.join("frontier.queue"))
-        .map_err(|error| format!("{error:?}"))?;
+    let mut queue =
+        CrawlQueue::open(data_dir.join("frontier.queue")).map_err(|error| format!("{error:?}"))?;
     let inserted = queue
         .try_enqueue(seed, 0)
         .map_err(|error| format!("{error:?}"))?;
@@ -172,10 +186,8 @@ async fn run() -> Result<(), String> {
                 .map_err(|error| error.to_string())?
                 .as_millis()
                 .min(u64::MAX as u128) as u64;
-            let monotonic_now_ms = monotonic_origin
-                .elapsed()
-                .as_millis()
-                .min(u64::MAX as u128) as u64;
+            let monotonic_now_ms =
+                monotonic_origin.elapsed().as_millis().min(u64::MAX as u128) as u64;
             match coordinator
                 .crawl_next(wall_now_ms, monotonic_now_ms, &product_token)
                 .await
@@ -194,7 +206,7 @@ async fn run() -> Result<(), String> {
                         println!("Reached the configured {max_pages}-page run limit.");
                         break;
                     }
-                },
+                }
                 Ok(Some(CrawlDecision::Deferred { retry_at_ms })) => {
                     println!("Deferred until Unix ms {retry_at_ms}");
                     tokio::time::sleep(Duration::from_secs(1)).await;
@@ -246,7 +258,10 @@ mod tests {
         let path = std::env::temp_dir().join(format!(
             "luo-crawl-origin-lock-{}-{}",
             std::process::id(),
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         std::fs::create_dir_all(&path).unwrap();
         assert!(pin_seed_origin(&path, "https://example.org/start").is_ok());

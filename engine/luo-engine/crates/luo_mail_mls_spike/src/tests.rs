@@ -1,6 +1,4 @@
-use openmls::{
-    prelude::{tls_codec::*, *},
-};
+use openmls::prelude::{tls_codec::*, *};
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
 use openmls_traits::types::SignatureScheme;
@@ -10,8 +8,8 @@ fn create_credential(
     provider: &OpenMlsRustCrypto,
 ) -> (CredentialWithKey, SignatureKeyPair) {
     let credential = BasicCredential::new(identity.to_vec());
-    let signature_keys =
-        SignatureKeyPair::new(SignatureScheme::ECDSA_SECP256R1_SHA256).expect("create P-256 signer");
+    let signature_keys = SignatureKeyPair::new(SignatureScheme::ECDSA_SECP256R1_SHA256)
+        .expect("create P-256 signer");
     signature_keys
         .store(provider.storage())
         .expect("store ephemeral test signer");
@@ -73,13 +71,8 @@ fn two_clients_create_group_and_exchange_encrypted_messages() {
     let join_config = MlsGroupJoinConfig::builder().build();
     let welcome: MlsMessageIn = welcome.into();
     let welcome = welcome.into_welcome().expect("convert Welcome message");
-    let staged_join = StagedWelcome::new_from_welcome(
-        &bob_provider,
-        &join_config,
-        welcome,
-        None,
-    )
-    .expect("stage Bob's Welcome");
+    let staged_join = StagedWelcome::new_from_welcome(&bob_provider, &join_config, welcome, None)
+        .expect("stage Bob's Welcome");
     let mut bob_group = staged_join
         .into_group(&bob_provider)
         .expect("join Bob to the group");
@@ -92,8 +85,8 @@ fn two_clients_create_group_and_exchange_encrypted_messages() {
         .create_message(&alice_provider, &alice_signer, alice_plaintext)
         .expect("encrypt Alice message");
     let alice_bytes = alice_message.to_bytes().expect("serialize Alice message");
-    let alice_in = MlsMessageIn::tls_deserialize_exact(alice_bytes)
-        .expect("deserialize Alice message");
+    let alice_in =
+        MlsMessageIn::tls_deserialize_exact(alice_bytes).expect("deserialize Alice message");
     let alice_protocol: ProtocolMessage = alice_in
         .try_into_protocol_message()
         .expect("parse Alice protocol message");
@@ -113,8 +106,7 @@ fn two_clients_create_group_and_exchange_encrypted_messages() {
         .create_message(&bob_provider, &bob_signer, bob_plaintext)
         .expect("encrypt Bob message");
     let bob_bytes = bob_message.to_bytes().expect("serialize Bob message");
-    let bob_in =
-        MlsMessageIn::tls_deserialize_exact(bob_bytes).expect("deserialize Bob message");
+    let bob_in = MlsMessageIn::tls_deserialize_exact(bob_bytes).expect("deserialize Bob message");
     let bob_protocol: ProtocolMessage = bob_in
         .try_into_protocol_message()
         .expect("parse Bob protocol message");
@@ -146,12 +138,7 @@ fn rejects_modified_encrypted_message() {
         create_credential(b"luo-test-account-bob/device-1", &bob_provider);
 
     let bob_key_package = KeyPackage::builder()
-        .build(
-            ciphersuite,
-            &bob_provider,
-            &bob_signer,
-            bob_credential,
-        )
+        .build(ciphersuite, &bob_provider, &bob_signer, bob_credential)
         .expect("build Bob key package");
 
     let create_config = MlsGroupCreateConfig::builder()
@@ -180,16 +167,9 @@ fn rejects_modified_encrypted_message() {
     let join_config = MlsGroupJoinConfig::builder().build();
     let welcome: MlsMessageIn = welcome.into();
     let welcome = welcome.into_welcome().expect("convert Welcome");
-    let staged_join = StagedWelcome::new_from_welcome(
-        &bob_provider,
-        &join_config,
-        welcome,
-        None,
-    )
-    .expect("stage Welcome");
-    let mut bob_group = staged_join
-        .into_group(&bob_provider)
-        .expect("join Bob");
+    let staged_join = StagedWelcome::new_from_welcome(&bob_provider, &join_config, welcome, None)
+        .expect("stage Welcome");
+    let mut bob_group = staged_join.into_group(&bob_provider).expect("join Bob");
 
     let outbound = alice_group
         .create_message(&alice_provider, &alice_signer, b"tamper me")
