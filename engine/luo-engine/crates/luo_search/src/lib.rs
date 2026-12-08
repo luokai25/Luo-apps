@@ -732,12 +732,22 @@ fn contains_token_phrase(haystack: &[String], needle: &[String]) -> bool {
 /// final, truncated result set. The stored snippet remains the fallback.
 fn query_snippet(body: &str, query_terms: &[String], fallback: &str) -> String {
     const WINDOW_CHARS: usize = 220;
+    // The visible excerpt begins one third of a window before its anchor,
+    // leaving two thirds of the window available for later matches.
+    const FORWARD_CHARS: usize = WINDOW_CHARS - WINDOW_CHARS / 3;
 
-    // Collect only query-term positions. A sliding window then chooses the
-    // excerpt containing the greatest number of distinct query terms.
-    // Ties prefer the earliest occurrence for deterministic snippets.
-    let term_ids: HashMap<&str, usize> = query_terms.iter().enumerate()
-        .map(|(index, term)| (term.as_str(), index)).collect();
+    // Deduplicate query terms: repeated words in a query must not count as
+    // separate coverage when choosing the best excerpt.
+    let mut unique_terms = Vec::new();
+    let mut term_ids = HashMap::new();
+    for term in query_terms {
+        if !term_ids.contains_key(term.as_str()) {
+            let id = unique_terms.len();
+            unique_terms.push(term.as_str());
+            term_ids.insert(term.as_str(), id);
+        }
+    }
+
     let mut matches: Vec<(usize, usize)> = Vec::new();
     let mut word = String::new();
     let mut word_start = 0usize;
@@ -764,7 +774,10 @@ fn query_snippet(body: &str, query_terms: &[String], fallback: &str) -> String {
         return fallback.chars().take(WINDOW_CHARS).collect();
     }
 
-    let mut counts = vec![0usize; query_terms.len()];
+    // A candidate excerpt anchored at the leftmost match can include matches
+    // only within FORWARD_CHARS of that anchor. Keep the sliding window aligned
+    // with the excerpt that will actually be returned.
+    let mut counts = vec![0usize; unique_terms.len()];
     let mut distinct = 0usize;
     let mut left = 0usize;
     let mut best_left = 0usize;
@@ -775,7 +788,7 @@ fn query_snippet(body: &str, query_terms: &[String], fallback: &str) -> String {
         counts[right_term] += 1;
         if counts[right_term] == 1 { distinct += 1; }
 
-        while right_position.saturating_sub(matches[left].0) >= WINDOW_CHARS {
+        while right_position.saturating_sub(matches[left].0) > FORWARD_CHARS {
             let left_term = matches[left].1;
             counts[left_term] -= 1;
             if counts[left_term] == 0 { distinct -= 1; }
@@ -837,6 +850,24 @@ mod tests {
         let snippet = query_snippet(&body, &terms, "fallback");
         assert!(snippet.contains("beta gamma"));
         assert!(!snippet.contains("alpha"));
+    }
+
+    #[test]
+    fn repeated_query_terms_do_not_inflate_snippet_coverage() {
+        let body = format!("alpha {} beta", "filler ".repeat(40));
+        let terms = vec!["alpha".to_owned(), "alpha".to_owned(), "beta".to_owned()];
+        let snippet = query_snippet(&body, &terms, "fallback");
+        assert!(snippet.contains("alpha"));
+        assert!(!snippet.contains("beta"));
+    }
+
+    #[test]
+    fn selected_snippet_window_contains_the_terms_it_counts() {
+        let body = format!("alpha {} beta", "filler ".repeat(20));
+        let terms = vec!["alpha".to_owned(), "beta".to_owned()];
+        let snippet = query_snippet(&body, &terms, "fallback");
+        assert!(snippet.contains("alpha"));
+        assert!(snippet.contains("beta"));
     }
 
     #[test]
