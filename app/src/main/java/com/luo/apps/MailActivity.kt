@@ -1,0 +1,423 @@
+package com.luo.apps
+
+import android.content.Context
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.Create
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Drafts
+import androidx.compose.material.icons.rounded.Inbox
+import androidx.compose.material.icons.rounded.Mail
+import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import org.json.JSONArray
+import org.json.JSONObject
+
+private val MailInk = Color(0xFF080A0E)
+private val MailPanel = Color(0xFF151A22)
+private val MailSilver = Color(0xFFE7ECF4)
+private val MailMuted = Color(0xFF9AA6B7)
+
+private data class LuoMailDraft(
+    val id: String,
+    val recipient: String,
+    val subject: String,
+    val body: String,
+    val updatedAt: Long
+)
+
+private enum class MailSection(val label: String) {
+    Inbox("Inbox"), Sent("Sent"), Drafts("Drafts"), Archive("Archive"), Spam("Spam"), Trash("Trash")
+}
+
+class MailActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { LuoMailScreen(onBack = ::finish) }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LuoMailScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    var section by remember { mutableStateOf(MailSection.Inbox) }
+    var composing by remember { mutableStateOf(false) }
+    var selectedDraftId by remember { mutableStateOf<String?>(null) }
+    var recipient by remember { mutableStateOf("") }
+    var subject by remember { mutableStateOf("") }
+    var body by remember { mutableStateOf("") }
+    var drafts by remember { mutableStateOf(loadMailDrafts(context)) }
+    var showServiceInfo by remember { mutableStateOf(false) }
+
+    fun clearComposer() {
+        selectedDraftId = null
+        recipient = ""
+        subject = ""
+        body = ""
+        composing = false
+    }
+
+    fun saveDraft() {
+        val current = drafts.toMutableList()
+        val id = selectedDraftId ?: System.currentTimeMillis().toString()
+        val updated = LuoMailDraft(id, recipient.trim(), subject.trim(), body, System.currentTimeMillis())
+        val index = current.indexOfFirst { it.id == id }
+        if (index >= 0) current[index] = updated else current.add(0, updated)
+        drafts = current.sortedByDescending { it.updatedAt }
+        persistMailDrafts(context, drafts)
+        section = MailSection.Drafts
+        clearComposer()
+    }
+
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            background = MailInk,
+            surface = MailPanel,
+            primary = MailSilver,
+            onPrimary = MailInk,
+            onBackground = MailSilver,
+            onSurface = MailSilver,
+            secondary = Color(0xFF9EB5D1)
+        )
+    ) {
+        Scaffold(
+            containerColor = MailInk,
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text("Luo Mail", fontWeight = FontWeight.SemiBold)
+                            Text("Your private Luo mailbox", color = MailMuted, style = MaterialTheme.typography.labelSmall)
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = if (composing) ::clearComposer else onBack) {
+                            Icon(if (composing) Icons.Rounded.ArrowBack else Icons.Rounded.Mail, contentDescription = "Back")
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { showServiceInfo = true }) {
+                            Icon(Icons.Rounded.Archive, contentDescription = "Service status")
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MailInk)
+                )
+            },
+            floatingActionButton = {
+                if (!composing) {
+                    FloatingActionButton(
+                        onClick = {
+                            selectedDraftId = null
+                            recipient = ""
+                            subject = ""
+                            body = ""
+                            composing = true
+                        },
+                        containerColor = MailSilver,
+                        contentColor = MailInk
+                    ) { Icon(Icons.Rounded.Create, contentDescription = "Compose email") }
+                }
+            }
+        ) { padding ->
+            Column(
+                Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)
+            ) {
+                ServiceStatusCard(onClick = { showServiceInfo = true })
+                Spacer(Modifier.height(14.dp))
+
+                if (composing) {
+                    ComposeMailSurface(
+                        recipient = recipient,
+                        onRecipientChange = { recipient = it },
+                        subject = subject,
+                        onSubjectChange = { subject = it },
+                        body = body,
+                        onBodyChange = { body = it },
+                        onSaveDraft = ::saveDraft
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(bottom = 96.dp)
+                    ) {
+                        item {
+                            Text("MAILBOX", color = MailMuted, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(10.dp))
+                            MailSection.entries.chunked(3).forEach { row ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    row.forEach { item ->
+                                        val selected = section == item
+                                        Surface(
+                                            modifier = Modifier.weight(1f).clickable { section = item },
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = if (selected) Color(0xFF303A49) else MailPanel,
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) Color(0xFF8094AE) else Color(0x22FFFFFF))
+                                        ) {
+                                            Column(Modifier.padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                                Icon(sectionIcon(item), contentDescription = null, tint = if (selected) MailSilver else MailMuted)
+                                                Spacer(Modifier.height(5.dp))
+                                                Text(item.label, style = MaterialTheme.typography.labelSmall, color = if (selected) MailSilver else MailMuted)
+                                                if (item == MailSection.Drafts && drafts.isNotEmpty()) {
+                                                    Text(drafts.size.toString(), style = MaterialTheme.typography.labelSmall, color = MailSilver)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(7.dp))
+                            }
+                        }
+                        if (section == MailSection.Drafts) {
+                            if (drafts.isEmpty()) {
+                                item { EmptyMailboxState("No drafts yet", "Messages you save while composing will appear here.") }
+                            } else {
+                                items(drafts, key = { it.id }) { draft ->
+                                    DraftRow(
+                                        draft = draft,
+                                        onClick = {
+                                            selectedDraftId = draft.id
+                                            recipient = draft.recipient
+                                            subject = draft.subject
+                                            body = draft.body
+                                            composing = true
+                                        },
+                                        onDelete = {
+                                            drafts = drafts.filterNot { it.id == draft.id }
+                                            persistMailDrafts(context, drafts)
+                                        }
+                                    )
+                                }
+                            }
+                        } else {
+                            item {
+                                EmptyMailboxState(
+                                    title = when (section) {
+                                        MailSection.Inbox -> "Your inbox is ready"
+                                        MailSection.Sent -> "Nothing sent yet"
+                                        MailSection.Archive -> "No archived messages"
+                                        MailSection.Spam -> "No spam"
+                                        MailSection.Trash -> "Trash is empty"
+                                        MailSection.Drafts -> "No drafts yet"
+                                    },
+                                    description = when (section) {
+                                        MailSection.Inbox -> "Your Luo-to-Luo messages will appear here after the mail service is connected."
+                                        MailSection.Sent -> "Messages accepted by the Luo Mail service will appear here."
+                                        MailSection.Archive -> "Archived conversations will be kept here."
+                                        MailSection.Spam -> "Reported or filtered messages will appear here."
+                                        MailSection.Trash -> "Deleted conversations will appear here before permanent removal."
+                                        MailSection.Drafts -> "Your saved drafts will appear here."
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showServiceInfo) {
+            AlertDialog(
+                onDismissRequest = { showServiceInfo = false },
+                title = { Text("Luo Mail service") },
+                text = {
+                    Text(
+                        "The native mailbox and local drafts are in place. Account registration, cross-device delivery and sending will activate when the secure Luo Mail service is deployed. No message is sent from this preview."
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { showServiceInfo = false }) { Text("Understood") }
+                },
+                containerColor = MailPanel,
+                titleContentColor = MailSilver,
+                textContentColor = MailMuted
+            )
+        }
+    }
+}
+
+@Composable
+private fun ServiceStatusCard(onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        color = Color(0xFF202B38),
+        shape = RoundedCornerShape(18.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x447F9AB8))
+    ) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(9.dp).background(Color(0xFFFFC56D), RoundedCornerShape(50)))
+            Column(Modifier.weight(1f)) {
+                Text("Mail service setup", fontWeight = FontWeight.SemiBold, color = MailSilver)
+                Text("Local drafts work · Network delivery is not live yet", color = MailMuted, style = MaterialTheme.typography.bodySmall)
+            }
+            Text("Details", color = Color(0xFFB8CBE2), style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable
+private fun ComposeMailSurface(
+    recipient: String,
+    onRecipientChange: (String) -> Unit,
+    subject: String,
+    onSubjectChange: (String) -> Unit,
+    body: String,
+    onBodyChange: (String) -> Unit,
+    onSaveDraft: () -> Unit
+) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("New message", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        OutlinedTextField(
+            value = recipient,
+            onValueChange = onRecipientChange,
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("To") },
+            placeholder = { Text("username@your-luo-domain") },
+            colors = mailFieldColors()
+        )
+        OutlinedTextField(
+            value = subject,
+            onValueChange = onSubjectChange,
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("Subject") },
+            colors = mailFieldColors()
+        )
+        OutlinedTextField(
+            value = body,
+            onValueChange = onBodyChange,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            label = { Text("Message") },
+            placeholder = { Text("Write something...") },
+            colors = mailFieldColors()
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = onSaveDraft, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Rounded.Drafts, contentDescription = null)
+                Spacer(Modifier.width(7.dp))
+                Text("Save draft")
+            }
+            Button(
+                onClick = {},
+                enabled = false,
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(disabledContainerColor = Color(0xFF343B46), disabledContentColor = MailMuted)
+            ) {
+                Icon(Icons.Rounded.Send, contentDescription = null)
+                Spacer(Modifier.width(7.dp))
+                Text("Send unavailable")
+            }
+        }
+        Text("Sending will be enabled only after secure account and delivery services are connected.", color = MailMuted, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun mailFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = Color(0xFF9DB2CC),
+    unfocusedBorderColor = Color(0xFF46515F),
+    focusedLabelColor = MailSilver,
+    unfocusedLabelColor = MailMuted,
+    focusedTextColor = MailSilver,
+    unfocusedTextColor = MailSilver,
+    cursorColor = MailSilver
+)
+
+@Composable
+private fun DraftRow(draft: LuoMailDraft, onClick: () -> Unit, onDelete: () -> Unit) {
+    Surface(color = MailPanel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.clickable(onClick = onClick).padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Drafts, contentDescription = null, tint = MailMuted)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(draft.subject.ifBlank { "No subject" }, color = MailSilver, fontWeight = FontWeight.Medium, maxLines = 1)
+                Text(draft.recipient.ifBlank { "No recipient" }, color = MailMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                Text(draft.body.ifBlank { "Empty draft" }, color = MailMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            }
+            IconButton(onClick = onDelete) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete draft", tint = MailMuted) }
+        }
+    }
+}
+
+@Composable
+private fun EmptyMailboxState(title: String, description: String) {
+    Column(
+        Modifier.fillMaxWidth().padding(top = 42.dp, bottom = 34.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Surface(shape = RoundedCornerShape(24.dp), color = MailPanel) {
+            Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Inbox, contentDescription = null, tint = Color(0xFFB8C8DA), modifier = Modifier.size(34.dp))
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        Text(title, color = MailSilver, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(7.dp))
+        Text(description, color = MailMuted, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+private fun sectionIcon(section: MailSection) = when (section) {
+    MailSection.Inbox -> Icons.Rounded.Inbox
+    MailSection.Sent -> Icons.Rounded.Send
+    MailSection.Drafts -> Icons.Rounded.Drafts
+    MailSection.Archive -> Icons.Rounded.Archive
+    MailSection.Spam -> Icons.Rounded.StarBorder
+    MailSection.Trash -> Icons.Rounded.DeleteOutline
+}
+
+private fun loadMailDrafts(context: Context): List<LuoMailDraft> {
+    val raw = context.getSharedPreferences("luo_mail_local", Context.MODE_PRIVATE).getString("drafts", "[]") ?: "[]"
+    return runCatching {
+        val array = JSONArray(raw)
+        (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            LuoMailDraft(
+                id = item.optString("id"),
+                recipient = item.optString("recipient"),
+                subject = item.optString("subject"),
+                body = item.optString("body"),
+                updatedAt = item.optLong("updatedAt")
+            )
+        }.filter { it.id.isNotBlank() }
+    }.getOrDefault(emptyList())
+}
+
+private fun persistMailDrafts(context: Context, drafts: List<LuoMailDraft>) {
+    val array = JSONArray()
+    drafts.forEach { draft ->
+        array.put(
+            JSONObject()
+                .put("id", draft.id)
+                .put("recipient", draft.recipient)
+                .put("subject", draft.subject)
+                .put("body", draft.body)
+                .put("updatedAt", draft.updatedAt)
+        )
+    }
+    context.getSharedPreferences("luo_mail_local", Context.MODE_PRIVATE)
+        .edit()
+        .putString("drafts", array.toString())
+        .apply()
+}
