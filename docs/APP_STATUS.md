@@ -334,3 +334,10 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - Added `docs/LUO_MAIL_ACCOUNT_TRUST_PROTOCOL.md` defining account-root identity, device enrollment certificates, trusted-device approval, user-controlled recovery, revocation, root rotation, transparency/checkpoint requirements and trust UI states.
 - Linked the protocol from the Luo Mail architecture and product specification.
 - **Design only:** no account-root key, enrollment/recovery/revocation implementation or network handshake is claimed. Cryptographic profile selection and independent review remain blockers.
+
+
+### Luo Mail — account identifier primitive
+
+- Added `LuoAccountIdentity` with domain-separated SHA-256 account-ID derivation, strict versioned ID validation and display fingerprint.
+- Added JVM unit tests for determinism, changed-key separation, canonical ID shape and input bounds.
+- This is only a deterministic helper; no account-root keypair generation, storage, enrollment, recovery or account authentication is implemented.
