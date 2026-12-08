@@ -57,3 +57,4 @@ jobs:
           path: |
             engine/luo-engine/target/release/luo-crawl.exe
             engine/luo-engine/target/release/luo-search.exe
+            engine/luo-engine/target/release/luo-searchd.exe
