@@ -20,6 +20,8 @@ import java.security.KeyPairGenerator;
 import java.security.KeyStore;
 import java.security.Signature;
 import java.security.spec.ECGenParameterSpec;
+import java.security.interfaces.ECPublicKey;
+import java.math.BigInteger;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.UUID;
 
@@ -30,8 +32,30 @@ public final class LuoMailNativeProbeTest {
         assertEquals(1, LuoMailNativeProbe.nativeProbe());
     }
 
+    private static byte[] fixedUnsigned(BigInteger value) {
+        byte[] encoded = value.toByteArray();
+        int sourceOffset = encoded.length > 32 && encoded[0] == 0 ? 1 : 0;
+        int length = encoded.length - sourceOffset;
+        if (length > 32) {
+            throw new IllegalArgumentException("P-256 coordinate exceeds 32 bytes");
+        }
+        byte[] result = new byte[32];
+        System.arraycopy(encoded, sourceOffset, result, 32 - length, length);
+        return result;
+    }
+
+    private static byte[] sec1Uncompressed(ECPublicKey publicKey) {
+        byte[] point = new byte[65];
+        point[0] = 0x04;
+        byte[] x = fixedUnsigned(publicKey.getW().getAffineX());
+        byte[] y = fixedUnsigned(publicKey.getW().getAffineY());
+        System.arraycopy(x, 0, point, 1, 32);
+        System.arraycopy(y, 0, point, 33, 32);
+        return point;
+    }
+
     @Test
-    public void androidKeystoreP256SigningProducesVerifiableDerSignature() throws Exception {
+    public void androidKeystoreP256SignatureIsAcceptedByPinnedOpenMlsRustCrypto() throws Exception {
         String alias = "luo-mail-mls-probe-" + UUID.randomUUID();
         KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
         keyStore.load(null);
@@ -53,8 +77,8 @@ public final class LuoMailNativeProbeTest {
             assertEquals("P-256 public key must use a 256-bit field",
                     256, ((java.security.interfaces.ECPublicKey) pair.getPublic())
                             .getParams().getCurve().getField().getFieldSize());
-            assertEquals("Keystore private key material must not be exportable",
-                    null, pair.getPrivate().getEncoded());
+            assertTrue("Keystore private key material must not be exportable",
+                    pair.getPrivate().getEncoded() == null);
 
             byte[] message = "Luo Mail Android Keystore signer interoperability probe"
                     .getBytes(java.nio.charset.StandardCharsets.UTF_8);
@@ -76,11 +100,24 @@ public final class LuoMailNativeProbeTest {
             assertTrue("Exported P-256 public key must verify the Keystore signature",
                     verifier.verify(derSignature));
 
+            byte[] sec1PublicKey = sec1Uncompressed((ECPublicKey) pair.getPublic());
+            assertEquals("OpenMLS P-256 key must use SEC1 uncompressed encoding",
+                    65, sec1PublicKey.length);
+            assertEquals(0x04, sec1PublicKey[0] & 0xff);
+            assertEquals("Pinned OpenMLS RustCrypto must accept the real Keystore signature",
+                    1, LuoMailNativeProbe.nativeVerifyKeystoreSignature(
+                            message, derSignature, sec1PublicKey));
+
             byte[] tampered = derSignature.clone();
             tampered[tampered.length - 1] ^= 0x01;
-            verifier.initVerify(exportedPublicKey);
-            verifier.update(message);
-            assertFalse("Modified ECDSA signature must be rejected", verifier.verify(tampered));
+            assertFalse("Pinned OpenMLS RustCrypto must reject a modified signature",
+                    LuoMailNativeProbe.nativeVerifyKeystoreSignature(
+                            message, tampered, sec1PublicKey) == 1);
+            byte[] wrongMessage = message.clone();
+            wrongMessage[0] ^= 0x01;
+            assertFalse("Pinned OpenMLS RustCrypto must reject a different message",
+                    LuoMailNativeProbe.nativeVerifyKeystoreSignature(
+                            wrongMessage, derSignature, sec1PublicKey) == 1);
 
             KeyStore.PrivateKeyEntry storedEntry =
                     (KeyStore.PrivateKeyEntry) keyStore.getEntry(alias, null);
