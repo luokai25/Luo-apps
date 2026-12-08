@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/luo_dom", "crates/luo_css", "crates/luo_layout", "crates/luo_text", "crates/luo_font", "crates/luo_search", "crates/luo_crawler", "crates/luo_pipeline", "crates/luo_fetch", "crates/luo_coordinator", "crates/luo_mail_mls_spike"]
+members = ["crates/luo_dom", "crates/luo_css", "crates/luo_layout", "crates/luo_text", "crates/luo_font", "crates/luo_search", "crates/luo_crawler", "crates/luo_pipeline", "crates/luo_fetch", "crates/luo_coordinator", "crates/luo_mail_mls_spike", "crates/luo_mail_mls_android_probe"]
 
 [workspace.package]
 version = "0.1.0"
