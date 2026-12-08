@@ -919,6 +919,13 @@ private fun createLuoWebView(activity: BrowserActivity, tab: BrowserTab): WebVie
             }
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                if (url.startsWith("https://luo.local/", true)) {
+                    tab.address = "luo://search"
+                    tab.title = "Luo Search"
+                    tab.isLoading = true
+                    tab.progress = 0
+                    return
+                }
                 if (!url.startsWith("https://", true)) {
                     view.stopLoading()
                     tab.error = "A non-HTTPS page was blocked."
@@ -935,6 +942,11 @@ private fun createLuoWebView(activity: BrowserActivity, tab: BrowserTab): WebVie
             override fun onPageFinished(view: WebView, url: String) {
                 tab.isLoading = false
                 tab.progress = 100
+                if (url.startsWith("https://luo.local/", true)) {
+                    tab.address = "luo://search"
+                    tab.title = "Luo Search"
+                    return
+                }
                 tab.address = view.url ?: url
                 tab.addressInput = tab.address
                 tab.title = view.title?.take(120)?.ifBlank { null } ?: tab.address
