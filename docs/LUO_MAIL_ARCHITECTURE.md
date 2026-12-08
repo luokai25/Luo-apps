@@ -1,7 +1,7 @@
 # Luo Mail — Decentralized Delivery and Cryptography Architecture
 
 **Decision record:** 2026-12-08  
-**Status:** approved product direction; implementation pending  
+**Status:** approved product direction; partial local identity and encrypted-draft implementation; network messaging pending  
 **Scope:** Luo-to-Luo private messaging in Luo Apps
 
 ## 1. Decision summary
@@ -87,7 +87,7 @@ A DHT or peer directory does not wake a suspended process. Android WorkManager i
 ## 8. Implementation order
 
 1. Replace SharedPreferences JSON drafts with encrypted local persistence.
-2. Define Luo identity, enrolled devices, fingerprints, key-change and recovery UX.
+2. Define Luo identity and enrolled devices; implement signed identity records, freshness challenges, verified fingerprints, key-change and recovery UX.
 3. Select and review the E2EE protocol/library and post-quantum suite.
 4. Implement versioned envelope, secure outbox and delivery-state machine.
 5. Implement signed discovery/presence and authenticated direct transport.
@@ -116,3 +116,17 @@ Security boundaries:
 - It does not provide encryption, key agreement, E2EE, post-quantum security, device enrollment, recovery or revocation.
 - Android Keystore hardware-backed status is not assumed; it must be queried and tested before making a hardware security claim.
 - A signed identity-record format, freshness/nonce challenge protocol, trust-on-first-use and key-change UX, and key transparency remain future work.
+
+
+## 11. Signed device identity record — first format
+
+A version-1 local record format has been added. It binds:
+- Protocol version and a domain separator.
+- Device ID derived from SHA-256 of the DER-encoded public key.
+- Base64-encoded public key.
+- Issue and expiry timestamps.
+- ECDSA signature over deterministic, length-prefixed binary canonical bytes.
+
+The verifier enforces the version, ID shape and public-key-derived ID, bounded key/signature sizes, signature validity, a maximum seven-day lifetime, expiry, and a five-minute future-clock tolerance. Time comparisons are written to avoid integer overflow.
+
+**This is not yet a trust protocol.** Anyone can create a self-signed keypair and a mathematically valid record. A receiving device must compare a fingerprint through an authenticated out-of-band channel or validate an account-root-signed enrollment statement before trusting it. Fresh nonce challenges are still required to prove current possession and prevent replay of old signed statements in an active session. No network exchange or peer-trust UI is wired yet.
