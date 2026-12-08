@@ -215,7 +215,6 @@ mod tests {
         assert!(decode_identity_envelope(&bytes).is_err());
     }
 
-
     #[test]
     fn independent_parser_accepts_the_valid_deterministic_vector() {
         let input = [0xa2, 0x01, 0x14, 0x02, 0x42, 0xaa, 0xbb];
