@@ -34,7 +34,8 @@ android {
         versionCode = appVersionCode.coerceAtLeast(1)
         versionName = appVersionName
         val searchApiBaseUrl = System.getenv("LUO_SEARCH_API_BASE_URL") ?: ""
-        buildConfigField("String", "LUO_SEARCH_API_BASE_URL", "\\"$searchApiBaseUrl\\"")
+        val escapedSearchApiBaseUrl = searchApiBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")
+        buildConfigField("String", "LUO_SEARCH_API_BASE_URL", "\"$escapedSearchApiBaseUrl\"")
     }
     buildFeatures {
         compose = true
