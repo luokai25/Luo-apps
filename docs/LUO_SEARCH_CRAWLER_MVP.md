@@ -71,6 +71,29 @@ it does not call Google or another external search provider. Keep it
 loopback-only; do not expose it to a LAN or public interface without
 authentication, rate limiting, and a deliberate network threat model.
 
+## Android browser integration
+
+Luo Browser now has a first-party Android search client and a results renderer.
+It sends the query only to the configured Luo Search API, displays returned
+titles/snippets as links, and opens selected HTTPS results in the same browser.
+It has explicit loading, empty-index, and unavailable-service states; it does
+not invent results or fall back to another search provider.
+
+Configure the Android release build with the environment variable
+`LUO_SEARCH_API_BASE_URL`, set to the base URL of a deployed Luo-owned HTTPS
+service (for example, `https://search-api.your-controlled-domain`). The app
+posts to `/v1/search`. The setting is intentionally empty by default, so the
+browser reports that Luo Search is not connected until a real service is
+deployed. Never configure the Android app to call the developer machine's
+127.0.0.1 daemon: on a phone, loopback refers to the phone itself.
+
+The current `luo-searchd` binary is a local development daemon and must remain
+loopback-only. It is not the production mobile API. Before connecting Android,
+deploy a separately hardened public Luo API with TLS, authentication or
+abuse-resistant anonymous access, rate limiting, request quotas, observability,
+and a multi-reader index strategy. Do not simply change the daemon's bind
+address to 0.0.0.0.
+
 ## MVP safety limits
 
 - HTTPS only; TLS certificate verification remains enabled.
