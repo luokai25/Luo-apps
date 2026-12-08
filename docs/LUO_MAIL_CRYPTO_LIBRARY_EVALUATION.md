@@ -1,0 +1,89 @@
+# Luo Mail — Cryptographic Protocol and Library Evaluation
+
+**Status:** provisional engineering recommendation; no production cryptographic integration approved
+**Date:** 2026-12-08
+**Scope:** evaluate a maintainable end-to-end messaging protocol foundation for Android API 26–35 and the Luo Rust workspace
+
+## Executive decision
+
+**Preferred candidate for an integration spike: OpenMLS 0.10.x, implementing IETF MLS 1.0 (RFC 9420).**
+
+This is a candidate, not a final production approval. Do not create account-root keys, message keys, or production network handshakes until the exact dependency versions, cryptographic provider, storage provider, Android native build, and application authentication/delivery architecture have been reviewed and tested.
+
+Reasons:
+- MLS is an IETF Standards Track protocol designed for asynchronous group key establishment from two participants through large groups, with forward secrecy and post-compromise security when its update/commit rules are followed.
+- OpenMLS is a Rust implementation of RFC 9420, licensed MIT, and fits the existing Rust workspace direction.
+- OpenMLS 0.10.0 was released on 2026-11-23. Its documented minimum Rust version is 1.94.
+- OpenMLS documents Android Rust targets (including aarch64 and armv7), but explicitly classifies them as **built on CI, not tested/supported platforms**. Luo must add its own Android device/emulator integration tests before production use.
+
+## Candidate comparison
+
+| Candidate | Strengths | Material constraints | Decision |
+|---|---|---|---|
+| OpenMLS | RFC 9420 MLS implementation in Rust; MIT; supports standard MLS ciphersuites; Android target builds documented | Android targets are not tested/supported by upstream; application must provide crypto provider, storage, Authentication Service and Delivery Service; audit excluded crypto/storage providers and production delivery integration | Preferred spike |
+| Signal libsignal | Signal Protocol implementation with Double Ratchet; Java/Android bindings and published Android artifacts | AGPLv3; upstream explicitly says external use is unsupported and APIs/bridge layers may change without notice; JDK 21 is its officially supported Android build JDK | Do not select without legal and maintenance review |
+| Matrix vodozemac | Maintained Rust implementation of Olm/Megolm; current Matrix ecosystem use | Different protocol and account/device model; integration would require adapting its lifecycle and transport semantics to Luo's own account trust and delivery system | Keep as a comparative reference, not primary candidate |
+
+## OpenMLS security review — important limitations
+
+OpenMLS underwent an independent SRLabs security assessment, published 2026-05-27. The report identified eight findings: one high, three medium, two low and two informational. The maintainers report that the findings were remediated in OpenMLS 0.8.1 and 0.7.3, with one low-severity item acknowledged / still in progress at the time of the report. The report is not a guarantee that later versions are vulnerability-free.
+
+The audit scope did **not** include the cryptographic providers, storage providers, proof-of-concept messaging client, or a production MLS Delivery Service. Luo remains responsible for these components and their security review.
+
+OpenMLS published additional security advisories during 2026, including findings involving tree membership, ratchet advancement, malformed nested extensions and pre-authentication decoding. Before pinning any release, inspect every advisory's affected and patched version ranges and verify the chosen dependency version is outside all affected ranges. Keep dependency updates and advisory monitoring in CI.
+
+## Cipher suite policy
+
+1. Begin interoperability and Android performance tests with one RFC 9420 registered ciphersuite supported by the selected OpenMLS release.
+2. Do not advertise or silently negotiate an unsupported suite.
+3. Do not enable draft post-quantum suites in production merely because the library exposes a feature flag.
+4. The MLS post-quantum ciphersuite document is still an Internet-Draft as of 2026-12-08; its IESG evaluation is ongoing and it is not yet a published RFC. OpenMLS marks the relevant suites behind a draft feature flag and its changelog warns that code points and derivations can change.
+5. Re-evaluate hybrid ML-KEM suites after the IETF document is published, stable code points are registered, the selected provider is reviewed, and interoperability vectors are available. Prefer a reviewed hybrid suite over a home-grown hybrid composition where a standardized option is available.
+6. "Post-quantum confidentiality" with classical signatures is not full post-quantum authentication. The draft explicitly distinguishes these properties. Luo must describe its protection accurately.
+
+## Required architecture around MLS
+
+MLS does not provide Luo's complete messaging product or production delivery infrastructure.
+
+- **Authentication Service (AS):** binds MLS credentials to the already verified Luo account/device trust state. Handles must never be accepted as proof of identity.
+- **Delivery Service (DS):** routes MLS messages and Welcome/commit material. Luo should design this as an untrusted, authenticated store-and-forward service. It may store opaque MLS ciphertext and minimal routing/expiry metadata, but must not receive plaintext or message secrets.
+- **Offline delivery:** when the recipient is offline, retain ciphertext in a bounded queue and send a non-sensitive wake-up hint when possible. Delivery occurs after reconnection; internet access alone does not prove direct peer reachability. Push delivery is a best-effort wake-up mechanism, not the trust authority.
+- **State persistence:** MLS group state and ratchets must be committed atomically with message processing. A crash between advancing protocol state and persisting it can cause message loss, replay or desynchronization. Storage must be encrypted at rest and have explicit rollback/corruption behavior.
+- **Multi-device:** model each enrolled device as a separately authenticated MLS client/leaf, with explicit device add/remove, state synchronization and key-update policy. Device enrollment still depends on Luo's separately reviewed account-root trust protocol.
+- **One-to-one chats:** represent a direct conversation as an MLS group with two authenticated clients, while retaining the ability to add more participants only through explicit group operations.
+- **Transport:** protect network sessions with standard authenticated transport (e.g. TLS 1.3) and bind the MLS application/session context to the authenticated endpoint and message metadata. Transport security is defense in depth, not a replacement for E2EE.
+- **Metadata:** E2EE does not automatically hide sender/recipient routing, timing, message size, IP addresses, or push-token metadata. Minimize and document these separately.
+
+## Integration gates
+
+Do not ship an implementation until all gates pass:
+
+1. Pin a reviewed OpenMLS release and every transitive dependency; inspect all security advisories and licenses.
+2. Select one supported RFC 9420 ciphersuite and one audited/maintained crypto provider. Do not enable debug features that expose secrets.
+3. Build native libraries for every ABI Luo supports (at minimum arm64-v8a; decide explicitly whether armeabi-v7a is supported) using the pinned Rust toolchain and Android NDK.
+4. Add instrumentation tests on Android API 26 and a current Android release, not only host-JVM tests.
+5. Implement a narrowly scoped JNI boundary. Never expose raw root or epoch secrets to Kotlin/UI, logs, crash reports or analytics.
+6. Design crash-safe encrypted storage for MLS state, including atomic transactions and recovery from interrupted commits.
+7. Build a two-client integration harness covering initial key packages, group creation, Welcome, message encrypt/decrypt, offline queue, reconnect, duplicate delivery, out-of-order messages, concurrent sends, restart, clock skew, device addition/removal, revocation, and corrupted/rolled-back storage.
+8. Test malformed message parsing, resource limits, fuzzing, dependency scanning, deterministic vectors and cross-version interoperability.
+9. Review AS/DS threat models, credential validation, anti-rollback, state consistency, metadata leakage, spam/DoS controls and backup behavior.
+10. Obtain independent review of Luo's application integration and operational services before enabling production messaging.
+
+## Explicit non-goals
+
+- Do not invent a proprietary cipher, key exchange, KDF, ratchet, signature scheme or "stronger than all encryption" claim.
+- Do not claim MLS itself provides delivery, account identity, push notifications, key recovery or metadata privacy.
+- Do not treat a local device challenge or self-signed device record as account authentication.
+- Do not promise immediate background delivery while a device is offline or Android prevents background execution.
+
+## Primary references
+
+- MLS 1.0, RFC 9420: https://www.rfc-editor.org/rfc/rfc9420
+- OpenMLS repository and platform/feature documentation: https://github.com/openmls/openmls
+- OpenMLS 0.10.0 changelog: https://github.com/openmls/openmls/blob/main/CHANGELOG.md
+- OpenMLS independent SRLabs assessment: https://blog.openmls.tech/SRL-OpenMLS_security_assurance_assessment.pdf
+- OpenMLS audit summary: https://blog.openmls.tech/posts/2026-05-27-independent-audit/
+- OpenMLS security advisories: https://github.com/openmls/openmls/security/advisories
+- MLS post-quantum cipher-suite Internet-Draft: https://datatracker.ietf.org/doc/draft-ietf-mls-pq-ciphersuites/
+- Signal libsignal repository and license: https://github.com/signalapp/libsignal
+- Matrix vodozemac: https://github.com/matrix-org/vodozemac
