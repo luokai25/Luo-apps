@@ -14,6 +14,7 @@ use openmls_rust_crypto::OpenMlsRustCrypto;
 use openmls_traits::types::SignatureScheme;
 
 pub mod keystore_signer;
+pub mod jni_keystore_backend;
 
 fn create_credential(
     identity: &[u8],
@@ -293,4 +294,63 @@ mod tests {
             1
         );
     }
+}
+
+
+/// Build an actual OpenMLS KeyPackage using a Java Keystore signing callback.
+///
+/// The callback object must expose public byte[] signForMls(byte[] payload).
+/// Its implementation owns the Keystore alias and never returns private-key
+/// material. This probe is isolated from the production application.
+///
+/// # Safety
+/// JNI supplies a live environment, callback object and public-key byte array
+/// for the duration of this call.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeBuildKeystoreBackedKeyPackage(
+    env: *mut std::ffi::c_void,
+    _class: *mut std::ffi::c_void,
+    callback: *mut std::ffi::c_void,
+    public_key_array: *mut std::ffi::c_void,
+) -> i32 {
+    std::panic::catch_unwind(|| {
+        let env = env.cast::<*const std::ffi::c_void>();
+        let public_key = unsafe { copy_java_bytes(env, public_key_array, 65) };
+        let Some(public_key) = public_key else {
+            return 0;
+        };
+        if public_key.len() != 65 || public_key[0] != 0x04 || callback.is_null() {
+            return 0;
+        }
+
+        use openmls::prelude::OpenMlsProvider;
+        let provider = OpenMlsRustCrypto::default();
+        let credential = BasicCredential::new(b"luo-android-keystore-probe".to_vec());
+        let credential_with_key = CredentialWithKey {
+            credential: credential.into(),
+            signature_key: public_key.into(),
+        };
+        // SAFETY: callback and env are live for this synchronous JNI call;
+        // the KeyPackage builder invokes the signer before this function exits.
+        let backend = unsafe {
+            jni_keystore_backend::JniKeystoreSigningBackend::new(env, callback)
+        };
+        let signer = keystore_signer::BoundedKeystoreSigner::new(backend);
+        let ciphersuite = Ciphersuite::MLS_128_DHKEMP256_AES128GCM_SHA256_P256;
+        let Ok(bundle) = KeyPackage::builder().build(
+            ciphersuite,
+            &provider,
+            &signer,
+            credential_with_key,
+        ) else {
+            return 0;
+        };
+        bundle
+            .key_package()
+            .tls_serialize_detached()
+            .map(|bytes| (!bytes.is_empty()) as i32)
+            .unwrap_or(0)
+    })
+    .unwrap_or(0)
 }
