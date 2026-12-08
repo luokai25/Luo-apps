@@ -327,7 +327,6 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeBuildKe
     .unwrap_or(0)
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
