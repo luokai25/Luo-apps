@@ -282,7 +282,7 @@ private val browserWebsiteAliases = mapOf(
 private fun normalizeWebsiteSearch(value: String): String = buildString {
     value.lowercase().forEach { character ->
         when (character) {
-            in '\\u064B'..'\\u065F', '\\u0670', '\\u0640' -> Unit
+            character.code in 0x064B..0x065F, 0x0670, 0x0640 -> Unit
             'أ', 'إ', 'آ', 'ٱ' -> append('ا')
             'ى', 'ئ' -> append('ي')
             'ؤ' -> append('و')
@@ -306,14 +306,19 @@ internal fun BrowserWebsiteDirectory(onOpenSite: (String) -> Unit) {
     var selectedCategory by remember { mutableStateOf("Popular") }
     val categories = listOf("Popular", "Favorites", "All") + browserWebsites.map { it.category }.distinct()
     val popular = setOf("YouTube", "Spotify", "ChatGPT", "Claude", "Instagram", "Facebook", "TikTok", "Wikipedia", "GitHub", "Netflix", "Reddit", "Discord")
-    val visible = remember(query, selectedCategory) {
+    val normalizedQuery = normalizeWebsiteSearch(query)
+    val visible = remember(normalizedQuery, selectedCategory, favorites) {
         browserWebsites.filter { site ->
             val categoryMatch = when (selectedCategory) {
                 "Popular" -> site.name in popular
+                "Favorites" -> site.url in favorites
                 "All" -> true
                 else -> site.category == selectedCategory
             }
-            categoryMatch && (query.isBlank() || site.name.contains(query, true) || site.category.contains(query, true) || site.url.contains(query, true) || browserWebsiteAliases[site.name].orEmpty().any { it.contains(query, true) })
+            val searchableText = normalizeWebsiteSearch(
+                listOf(site.name, site.category, site.url).plus(browserWebsiteAliases[site.name].orEmpty()).joinToString(" ")
+            )
+            categoryMatch && (normalizedQuery.isBlank() || searchableText.contains(normalizedQuery))
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
