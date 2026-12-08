@@ -247,13 +247,16 @@ impl SearchIndex {
         if query.chars().count() > MAX_QUERY_CHARS { return Err(IndexError::InvalidQuery); }
         let terms = tokenize(query);
         if terms.is_empty() || terms.len() > MAX_QUERY_TERMS { return Err(IndexError::InvalidQuery); }
-        let mut unique_terms = terms;
+        let query_terms = terms;
+        let mut unique_terms = query_terms.clone();
         unique_terms.sort();
         unique_terms.dedup();
+        let query_term_count = unique_terms.len();
         let document_count = self.documents.len() as f64;
         if document_count == 0.0 { return Ok(Vec::new()); }
         let average_length = (self.total_body_terms as f64 / document_count).max(1.0);
         let mut scores: HashMap<String, f64> = HashMap::new();
+        let mut matched_terms: HashMap<String, usize> = HashMap::new();
 
         for term in unique_terms {
             let Some(posting) = self.postings.get(&term) else { continue };
@@ -266,17 +269,26 @@ impl SearchIndex {
                 let body_score = if body_tf > 0.0 { idf * body_tf * (K1 + 1.0) / norm } else { 0.0 };
                 let title_score = idf * tf.title as f64 * 2.5;
                 *scores.entry(id.clone()).or_default() += body_score + title_score;
+                *matched_terms.entry(id.clone()).or_default() += 1;
             }
         }
 
         let mut hits: Vec<SearchHit> = scores.into_iter().filter_map(|(id, score)| {
             let indexed = self.documents.get(&id)?;
+            let coverage = matched_terms.get(&id).copied().unwrap_or(0) as f64
+                / query_term_count.max(1) as f64;
+            let title_terms = tokenize(&indexed.document.title);
+            let body_terms = tokenize(&indexed.document.body);
+            let title_phrase = contains_token_phrase(&title_terms, &query_terms);
+            let body_phrase = contains_token_phrase(&body_terms, &query_terms);
+            let phrase_boost = if title_phrase { 4.0 } else if body_phrase { 1.5 } else { 0.0 };
+            let relevance_score = score * (1.0 + coverage * 0.2) + phrase_boost;
             Some(SearchHit {
                 id,
                 url: indexed.document.url.clone(),
                 title: indexed.document.title.clone(),
                 snippet: indexed.document.snippet.clone(),
-                score,
+                score: relevance_score,
             })
         }).collect();
         hits.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.url.cmp(&b.url)));
@@ -698,6 +710,10 @@ fn validate_document(document: &SearchDocument) -> Result<(), IndexError> {
     Ok(())
 }
 
+fn contains_token_phrase(haystack: &[String], needle: &[String]) -> bool {
+    !needle.is_empty() && haystack.windows(needle.len()).any(|window| window == needle)
+}
+
 fn tokenize(input: &str) -> Vec<String> {
     let mut output = Vec::new();
     let mut current = String::new();
@@ -1013,6 +1029,24 @@ mod tests {
         std::fs::write(&path, &bytes).unwrap();
         assert!(matches!(SearchIndex::load_from(&path), Err(PersistenceError::InvalidFormat)));
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn exact_title_phrase_ranks_above_partial_term_matches() {
+        let mut index = SearchIndex::new();
+        index.upsert(doc("exact", "Luo browser security", "independent software")).unwrap();
+        index.upsert(doc("partial", "Luo notes", "browser extensions and security")).unwrap();
+        let results = index.search("luo browser", 10).unwrap();
+        assert_eq!(results[0].id, "exact");
+    }
+
+    #[test]
+    fn full_query_term_coverage_improves_relevance() {
+        let mut index = SearchIndex::new();
+        index.upsert(doc("full", "Research", "alpha beta gamma")).unwrap();
+        index.upsert(doc("partial", "Research", "alpha gamma")).unwrap();
+        let results = index.search("alpha beta", 10).unwrap();
+        assert_eq!(results[0].id, "full");
     }
 
     #[test]
