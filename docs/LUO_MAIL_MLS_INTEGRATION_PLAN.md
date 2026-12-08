@@ -2,7 +2,7 @@
 
 **Status:** isolated OpenMLS Android integration probe passes on API 35 emulator (CI #454); no MLS runtime code is connected to Luo Mail
 **Date:** 2026-12-09
-**Prerequisite:** read LUO_MAIL_CRYPTO_LIBRARY_EVALUATION.md and LUO_MAIL_ACCOUNT_TRUST_PROTOCOL.md
+**Prerequisite:** read LUO_MAIL_CRYPTO_LIBRARY_EVALUATION.md, LUO_MAIL_ACCOUNT_TRUST_PROTOCOL.md and LUO_MAIL_MLS_CREDENTIAL_IDENTITY_PROFILE.md
 
 ## 1. Initial integration target
 
@@ -200,7 +200,7 @@ Before invoking MLS parsing on network input:
 3. [x] Confirm the selected ciphersuite and provider are available in the exact pinned release.
 4. [x] Build native .so files for arm64, armv7 and x86_64, then load and call the JNI probe on an API 35 x86_64 emulator (CI #407).
 5. [x: API 35 emulator probe only] Exercise a real OpenMLS KeyPackage build through an Android Keystore-backed P-256 signer callback in the isolated probe; CI #454 passed the API 35 x86_64 emulator tests, including mismatched-credential-key and missing-alias rejection. API 26, physical-device, and hardware/software-backed validation remain open before production acceptance.
-6. Design the account credential/Authentication Service binding against the approved immutable-root trust protocol.
+6. [design proposal written] Review and freeze the canonical MLS credential identity profile in [LUO_MAIL_MLS_CREDENTIAL_IDENTITY_PROFILE.md](LUO_MAIL_MLS_CREDENTIAL_IDENTITY_PROFILE.md); then implement account-root-signed enrollment certificates and Authentication Service validation only after independent protocol review.
 7. Build a crash-safe transactional MLS storage provider and prove its rollback, atomicity and process-death semantics.
 8. Implement two-client encrypted message exchange in the Android runtime behind a disabled feature flag.
 9. Add opaque store-and-forward relay and authenticated acknowledgements.
@@ -211,4 +211,4 @@ Before invoking MLS parsing on network input:
 
 The repository currently contains local draft encryption, per-installation P-256 signing identity, self-signed device identity records, a local challenge/response primitive, an encrypted local replay ledger and a deterministic genesis account-ID helper. It contains an isolated OpenMLS 0.9.2 host test crate at [engine/luo-engine/crates/luo_mail_mls_spike](../engine/luo-engine/crates/luo_mail_mls_spike), using development dependencies only and the registered P-256 ciphersuite. It creates a two-client group, exchanges encrypted application messages in both directions, rejects modified ciphertext and rejects replay of an already-processed message. The separate [Android native probe crate](../engine/luo-engine/crates/luo_mail_mls_android_probe) uses the production OpenMLS API, builds as .so for arm64, armv7 and x86_64 with NDK API 26, and passes a real JNI call on an API 35 x86_64 emulator through the isolated [Android probe app](../engine/luo-engine/android-probe). None of these probe artifacts are packaged into Luo Apps.
 
-The OpenMLS spike is not linked into the Android app or production Luo Engine runtime. The repository still does not contain a production MLS group manager, an Authentication Service, a Delivery Service, a production MLS storage provider, account-root keys, device enrollment certificates, E2EE message sending or background delivery. No UI should claim that messages are end-to-end encrypted or delivered until these components are implemented and tested.
+The OpenMLS spike is not linked into the Android app or production Luo Engine runtime. The repository now also contains a proposal for binding the immutable account ID, device ID, device-authentication key and exact MLS credential signing key through a root-signed enrollment certificate and strict BasicCredential identity envelope. This is a design document only. The repository still does not contain a production MLS group manager, an Authentication Service, a Delivery Service, a production MLS storage provider, account-root keys, issued device enrollment certificates, E2EE message sending or background delivery. No UI should claim that messages are end-to-end encrypted or delivered until these components are implemented and tested.
