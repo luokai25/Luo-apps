@@ -1,168 +1,190 @@
-# Luo Mail — Product and Engineering Contract
+# Luo Mail — Product and Security Architecture Contract
 
-**Status:** foundation / pre-service implementation  
-**Product owner:** Luo Apps  
+**Status:** product architecture approved; implementation and independent security review pending  
+**Product:** Luo Apps / Luo Mail  
 **Android package:** `com.luo.apps`  
 **Minimum Android:** API 26  
-**Primary goal:** a first-party messaging system in which Luo Mail users can create accounts and exchange messages with other Luo Mail users, without requiring Gmail, Outlook, or another mail provider.
+**Scope:** private messaging between Luo identities; not public SMTP/IMAP email
 
-## Product boundary
+## Product definition
 
-Luo Mail is a native mail client backed by a Luo-operated mail service. It is not a wrapper around another provider. The first release is an internal Luo-to-Luo mailbox network. External email interoperability (SMTP delivery and IMAP/SMTP account support) is a separate later milestone and must not be implied by the internal launch.
+Luo Mail is a first-party, private Luo-to-Luo messaging system. A user addresses another Luo identity (a stable cryptographic identity with a human-readable handle), composes a message, and can choose to send immediately or queue it until the recipient becomes reachable.
 
-A working multi-device mail service requires a deployed HTTPS backend, persistent database, private object storage for attachments, domain/DNS ownership, abuse controls, operational monitoring, and a recovery process. Android UI work alone cannot provide cross-user delivery. No production service, domain, or deployment credentials are assumed to exist.
+Luo Mail is not a Gmail/Outlook wrapper. It does not require an externally routable email domain. A Luo handle is a discovery alias only; it is never proof of identity. Identity is verified cryptographically using pinned public-key fingerprints and authenticated device enrollment.
 
-## Product principles
+## Product decisions
 
-- **Real delivery:** a message is reported as sent only after the service durably accepts it and creates recipient mailbox deliveries.
-- **Account identity:** each account receives a unique, case-insensitive Luo Mail address. The final address domain is a launch decision and must be owned and configured by Luo before public signup.
-- **Private by default:** mailbox content is visible only to its sender and recipients, plus explicitly authorized service operations. Never expose mailbox existence through unauthenticated lookup endpoints.
-- **Secure transport and storage:** HTTPS/TLS for every client-to-service connection; secrets are hashed with a modern password-hashing algorithm; sensitive data is encrypted at rest with managed keys. Do not claim end-to-end encryption until a separately reviewed E2EE protocol is implemented.
-- **No silent data loss:** draft autosave, durable send queue, idempotent retries, soft-delete/recovery windows, and clear delivery states.
-- **Cross-device consistency:** server is the source of truth; local cache is encrypted and reconciled safely.
-- **Accessible and international:** Arabic/English, RTL/LTR, dynamic text sizing, screen-reader labels, and compact-phone layouts.
-- **No fake capabilities:** unsupported features are hidden or clearly marked unavailable.
+1. **Luo-to-Luo only for the first release.** External SMTP/IMAP and public email interoperability are out of scope.
+2. **Decentralized delivery as the design goal.** No central service should hold plaintext messages or be the authoritative mailbox for every user. Discovery/bootstrap infrastructure may be used, but it must not be able to decrypt content.
+3. **Deferred sending.** If the recipient cannot be reached, offer:
+   - **Send when active:** keep a locally encrypted, durable pending message in the sender's Outbox and retry automatically when Android grants background execution and a route to the recipient becomes available.
+   - **Don't send:** cancel the send attempt and preserve the content as a Draft.
+4. **Truthful delivery states.** Use Draft, Waiting for recipient, Connecting, Sending, Delivered, Failed, Expired and Canceled. "Delivered" requires an authenticated recipient-device acknowledgement. Internet connectivity alone is not delivery.
+5. **No false instant-delivery promise.** Android may suspend background work; NAT/CGNAT/firewalls can prevent inbound P2P connections; push delivery is best-effort. Without a reachable sender, reachable recipient, or an available encrypted store-and-forward relay, a message cannot be delivered.
+6. **Privacy-first notifications.** Notifications contain no message body by default. Users may explicitly opt into previews.
+7. **No custom cryptographic primitives.** Luo owns the product protocol, identity model, implementation boundaries and UX, but uses established algorithms and reviewed implementations. Never invent a cipher, key-exchange construction, signature scheme or KDF.
 
-## MVP scope — internal Luo Mail network
+## Identity and trust model
 
-### Accounts and identity
-- Signup, sign-in, sign-out, session refresh and account recovery.
-- Unique username/address reservation with normalization and anti-squatting policy.
-- Display name, avatar, profile status, account creation date and basic preferences.
-- Secure password reset and revocable sessions per device.
-- Rate limits, verification challenge, abuse reporting and account suspension controls before public signup.
+- Each Luo account has a stable random identity ID and one or more enrolled devices.
+- Each device has its own cryptographic key material; adding a device requires authenticated approval from an existing device or a separately designed recovery process.
+- Human-readable handles resolve to signed, expiring identity records. Handle resolution is not authentication.
+- First contact uses a safety-number / key-fingerprint verification flow. Key changes are visible and require explicit user confirmation according to policy.
+- Users can revoke a lost device. Revocation propagates through signed identity updates when devices reconnect.
+- Recovery must be designed before production: recovery keys or a user-controlled recovery phrase must not silently weaken end-to-end encryption.
 
-### Mailboxes
-- Inbox, Sent, Drafts, Archive, Spam and Trash.
-- Compose, reply, reply-all, forward, recipient autocomplete for known Luo Mail contacts, CC/BCC.
-- Plain text and safely sanitized rich text.
-- Read/unread, star/flag, labels/folders, search, sorting and pagination.
-- Draft autosave with conflict-safe revisions.
-- Message threading with stable conversation IDs.
-- Delivery states: queued, accepted, delivered-to-mailbox, failed. Do not call mailbox acceptance "read" or "seen".
-- Recipient blocking, spam reporting, and per-account sending quotas.
+## Cryptographic design direction
 
-### Attachments
-- Upload/download through short-lived authorized URLs.
-- Strict file size/type limits, generated storage names, malware scanning/quarantine hook, content-type sniffing, and safe download headers.
-- No public bucket URLs and no trust in client-provided filenames or MIME types.
+The target is modern, crypto-agile, end-to-end encryption with a post-quantum migration path. The exact protocol and library versions must be selected through an implementation review before production.
 
-### Notifications
-- Push notification for new mail, with privacy-preserving preview controls.
-- In-app unread state remains correct if push delivery is delayed or unavailable.
-- Device tokens are scoped to an authenticated account and can be revoked.
+### Required properties
 
-## Explicitly out of MVP scope
-- Sending to arbitrary external email addresses.
-- Public SMTP/IMAP service.
-- Mailing lists, shared/team inboxes, calendar, contacts sync, video calls.
-- End-to-end encryption claims.
-- Ads or selling mailbox data.
+- End-to-end confidentiality: only authorized sender and recipient devices can decrypt message content.
+- Authenticated key agreement and sender/device authentication.
+- Forward secrecy and post-compromise recovery through regularly refreshed message keys.
+- Replay protection, message ordering metadata, unique nonces and authenticated associated data.
+- Hybrid classical + post-quantum key establishment, using standardized components such as X25519 and NIST ML-KEM (FIPS 203), combined only through a reviewed, standardized protocol construction.
+- Post-quantum-capable identity/signature migration using standardized components such as ML-DSA (FIPS 204), after library and protocol compatibility review.
+- AEAD message encryption using a vetted implementation (for example AES-256-GCM or ChaCha20-Poly1305); no homemade encryption mode.
+- Explicit key rotation, device revocation, backup/recovery and algorithm-version negotiation.
+- Cryptographic agility: every encrypted envelope identifies a protocol version and algorithm suite; downgrade attempts are rejected or require an explicit safe migration.
+- Constant-time, memory-safe or otherwise audited cryptographic implementations wherever available.
 
-## Service architecture
+### Non-negotiable implementation rules
 
-Keep the service independently deployable from the Android APK. The initial implementation should use a versioned HTTPS JSON API and a relational database with migrations.
+- Do not implement primitives, random-number generators, KDFs, signature verification or hybrid key combiners from scratch.
+- Do not claim "quantum-proof", "unbreakable", or "strongest in the world". Post-quantum algorithms reduce specified future risks; they do not protect compromised endpoints, weak recovery, metadata leakage or implementation bugs.
+- Android Keystore can protect local wrapping keys, but Android API 26 devices do not natively provide every post-quantum key type. PQ private material may need encrypted-at-rest wrapping under a hardware-backed Keystore key where supported; this must be reviewed for each platform.
+- Do not silently fall back from a negotiated hybrid suite to classical-only encryption. Unsupported clients must show a clear compatibility/security state.
+- No plaintext message bodies, attachments, private keys, recovery secrets or session tokens in logs, analytics, crash reports or push payloads.
+- Independent cryptographic protocol review and implementation penetration testing are release blockers.
 
-Suggested logical components:
-1. **Identity:** account registration, password hashing, session lifecycle, verification and recovery.
-2. **Mailbox:** messages, recipients, folders, labels, thread membership and read state.
-3. **Delivery:** transactional outbox; one durable delivery row per recipient; idempotent workers; bounded retries and dead-letter handling.
-4. **Attachment storage:** private object storage with short-lived signed access.
-5. **Search:** per-account mailbox search with strict authorization filters.
-6. **Abuse and operations:** rate limits, quotas, audit events, abuse reports, health checks, metrics and alerting.
+## Delivery architecture
 
-A send operation must atomically persist the message and its delivery jobs (transactional outbox). Delivery workers must be idempotent. A retry must never create duplicate messages in a recipient's mailbox.
+### 1. Sender outbox
 
-## Initial API contract
+- Compose and save drafts locally.
+- On Send, encrypt the message for the recipient's verified device keys before any network transport.
+- Persist the encrypted envelope and retry metadata in an app-private encrypted outbox.
+- If the recipient is unavailable, show the two explicit choices: **Send when active** and **Don't send**.
+- "Don't send" cancels the send operation and retains the message as a draft.
+- "Send when active" schedules bounded background retries using Android WorkManager and opportunistic foreground execution. It must respect battery/network constraints and user cancellation/expiry.
+- Pending messages survive process death and device restart, but remain protected by local encryption.
 
-All endpoints are under `/v1`, require HTTPS, validate input sizes and use authenticated sessions except signup/sign-in/recovery/health.
+### 2. Discovery and presence
 
-- `POST /auth/register`
-- `POST /auth/login`
-- `POST /auth/refresh`
-- `POST /auth/logout`
-- `POST /auth/recovery/request`
-- `POST /auth/recovery/complete`
-- `GET /me`
-- `GET /mailboxes/{inbox|sent|drafts|archive|spam|trash}`
-- `GET /messages/{messageId}`
-- `POST /messages` — create/send; accepts an idempotency key
-- `PUT /drafts/{draftId}`
-- `POST /messages/{messageId}/read`
-- `POST /messages/{messageId}/star`
-- `POST /messages/{messageId}/archive`
-- `POST /messages/{messageId}/report-spam`
-- `DELETE /messages/{messageId}` — move to Trash; permanent deletion is a separate explicit operation
-- `GET /search?q=...`
-- `POST /attachments/upload-intent`
-- `POST /devices/push-token`
-- `DELETE /devices/{deviceId}`
+- Resolve the recipient's signed identity and current device endpoints through a decentralized or federated discovery layer.
+- Presence records are signed, short-lived leases and expose the minimum metadata needed to establish a connection.
+- Presence is an availability hint, not proof of identity or delivery.
+- Bootstrap nodes may help peers find one another; they must not receive plaintext or private keys.
+- Do not rely on a DHT alone to wake a suspended Android application. A DHT is discovery, not push notification.
 
-The API must enforce recipient and mailbox ownership on every request. Message IDs are opaque and unguessable, but authorization must never rely on obscurity.
+### 3. Direct transport
 
-## Core data model
+- Prefer authenticated direct device-to-device connections when network topology allows.
+- Use authenticated key agreement before exchanging encrypted envelopes.
+- Use connection timeouts, bounded retries, replay protection, rate limits and explicit peer authentication.
+- NAT traversal may fail on mobile networks and restrictive routers. Never represent a failed direct path as a delivered message.
 
-- Account: immutable ID, normalized username, address domain, password hash, status, verification state, timestamps.
-- Session: hashed refresh-token identifier, device metadata, expiry, revocation timestamp.
-- Message: immutable ID, sender account ID, thread ID, subject, sanitized body representation, created timestamp.
-- Recipient: message ID, recipient account ID, recipient type (to/cc/bcc), delivery state and timestamps.
-- MailboxItem: account ID, message ID, folder, read/starred state, deleted timestamp, per-user flags.
-- Draft: owner account ID, revision, recipients, subject, body, updated timestamp.
-- Attachment: message ID, opaque storage key, safe display name, detected media type, byte length, scan state, checksum.
-- OutboxJob: recipient/message pair, attempt count, next attempt, lease and completion state.
-- Device: account ID, push token hash/reference, platform, last seen and revoked state.
-- AuditEvent: actor, action, target, timestamp and minimal security metadata.
+### 4. Wake-up and store-and-forward policy
 
-## Security and privacy gates
+- Android background execution is opportunistic, not guaranteed. WorkManager can retry when the OS permits; it cannot guarantee an exact send time.
+- Optional platform push (for example, a privacy-preserving wake-up hint) may notify a recipient device that a peer is trying to connect. Push payloads must not contain message content or secrets. Push is a best-effort transport hint, not the mailbox.
+- If the product later requires delivery while the sender is offline or while the recipient cannot accept direct connections, introduce opt-in or protocol-governed store-and-forward relays that hold **only end-to-end encrypted envelopes**, with bounded retention, quotas, expiry, deletion receipts and abuse controls. A relay is not a plaintext mailbox.
+- A fully decentralized relay network cannot guarantee availability unless enough relay peers are online. A managed relay improves availability but introduces an infrastructure trust/availability dependency. This trade-off must be visible and documented.
+- The first implementation must not claim that "recipient has internet" alone guarantees delivery.
 
-- Passwords: Argon2id or an equivalently reviewed password-hashing implementation; never reversible encryption or plain SHA-256.
-- Sessions: short-lived access tokens; rotating, revocable refresh tokens stored hashed server-side; protect against replay.
-- Authorization: deny by default; test cross-account IDOR attempts for every mailbox/message/attachment route.
-- Input: strict schema, maximum body/subject/recipient/attachment limits, HTML sanitization, safe URL handling and output encoding.
-- Abuse: signup/login/send rate limits, recipient caps, quotas, bounce/complaint handling, block lists and operator suspension.
-- Storage: private buckets, encryption at rest, key rotation plan, retention/deletion policy and tested backups.
-- Logs: never log passwords, access/refresh tokens, full message bodies, or attachment contents.
-- Client: no hardcoded secrets; certificate validation stays enabled; local cached mail is excluded from Android cloud backup unless a secure backup design explicitly opts in.
-- Threat model and independent security review are required before public launch.
+### 5. Acknowledgements and status
 
-## Delivery milestones and release gates
+- Recipient devices authenticate and acknowledge successful envelope receipt.
+- Sender marks Delivered only after verifying the acknowledgement.
+- Read receipts are separate, optional and user-controlled; receipt of a message is not proof it was read.
+- Duplicate transport attempts are idempotent by message ID and recipient-device ID.
+- Retry with exponential backoff and jitter; stop on cancellation, expiry, permanent key failure or recipient block.
 
-### M0 — Product foundation
-- Product contract, trust boundaries, API shape, data model, threat model and deployment prerequisites.
-- No claim of a working mail network.
+## Message and attachment format
 
-### M1 — Native app foundation
-- Dedicated Luo Mail activity, icon-only launcher integration, polished mailbox shell, responsive compose and message-detail surfaces.
-- Local drafts may be implemented, but sending stays disabled until the authenticated service is available.
+- Use a versioned, authenticated envelope with opaque message ID, sender identity/device ID, recipient device key ID, creation/expiry metadata, protocol suite, nonce and ciphertext.
+- Keep routing metadata minimal; encrypt subject/body and sensitive attachment metadata.
+- Attachments are encrypted client-side with per-attachment random keys; the message envelope transports the encrypted attachment key to authorized recipient devices.
+- Chunk large attachments, authenticate each chunk and verify the complete object before exposing it.
+- Filenames and MIME types are untrusted metadata and must be sanitized.
+- Do not place plaintext content in URLs, push messages, relay logs or discovery records.
 
-### M2 — Service alpha
-- Account lifecycle, database migrations, internal recipient resolution, transactional send/outbox, mailbox APIs, integration tests and local deployment instructions.
-- Two independent test accounts on separate devices must exchange a message through the service.
+## Android local security
 
-### M3 — Private beta
-- Attachments, search, push, spam/report/block, recovery, backups, monitoring, abuse limits and security testing.
-- Test interruption/retry, duplicate submission, offline mode, revoked sessions, malicious HTML and cross-account authorization.
+- Replace the current SharedPreferences JSON draft store before any real user data is handled. Use an encrypted database or encrypted record store with a Keystore-protected key hierarchy.
+- Exclude private mail data and keys from Android cloud backup/device transfer unless an explicit end-to-end encrypted backup format is designed and tested.
+- Protect key material with Android Keystore; prefer hardware-backed storage when available and report the actual security level rather than assuming it.
+- Handle key invalidation, device migration, app reinstall and recovery without silently deleting ciphertext.
+- Support screen-lock/biometric re-authentication as a local access control, not as a substitute for E2EE.
+- Minimize notification content and clipboard exposure.
 
-### M4 — Public readiness
-- Owned mail domain and DNS, production hosting, TLS, operational on-call/alerting, data retention/legal review, support/recovery procedures, load tests and independent security review.
-- Only after these gates may Luo Mail be described as production-ready.
+## Threat model and abuse controls
 
-## Acceptance criteria for the first real send
+Protect against network eavesdropping, malicious discovery nodes, relay compromise, message tampering/replay, spoofed identities, unauthorized device enrollment, lost devices, duplicate delivery, malicious attachments, spam, denial of service and cross-account data access.
 
-1. Two separately registered accounts exist in the service.
-2. Account A composes a message addressed to account B.
-3. Service authenticates A and validates B without revealing whether arbitrary addresses exist to unauthenticated callers.
-4. One database transaction persists the message and recipient delivery job.
-5. Idempotent worker creates exactly one inbox item for B.
-6. B sees the message after refresh or push notification.
-7. A sees a truthful accepted/delivered state; retries do not duplicate.
-8. A cannot fetch B's message or attachment by guessing IDs.
-9. Automated integration tests cover duplicate requests, worker crash/retry, unauthorized reads and recipient blocking.
+Explicit residual risks:
+- A compromised or unlocked endpoint can expose plaintext.
+- Recipients can copy, photograph or forward messages after decryption.
+- Traffic timing, approximate peer IP addresses and some routing metadata may remain observable.
+- Denial of service and network blocking cannot be eliminated by encryption.
+- Android OEM power management can delay background work.
+- A decentralized system still needs bootstrap/discovery availability and sufficient online peers.
 
-## Decisions still required before production deployment
+Required controls include device revocation, key transparency/auditable identity changes, contact blocking, invite/rate limits, message/attachment quotas, expiry, abuse reporting, safe attachment handling, replay protection, protocol downgrade prevention, minimal telemetry and security event auditing without content.
 
-- Final owned address domain (do not advertise a guessed `@luo...` domain).
-- Backend hosting and database/object-storage provider.
-- Email verification and account-recovery channel.
-- Data residency, retention and deletion policy.
-- Whether internal beta signup is invite-only.
+## Current implementation status
+
+- Native mailbox shell and local draft UX exist.
+- Current drafts are stored as JSON in SharedPreferences and are not yet suitable for production-sensitive content.
+- Cross-user send is disabled.
+- No account identity, key enrollment, E2EE protocol, discovery network, P2P transport, push wake-up or relay is implemented.
+- The architecture in this document is a design contract, not a claim of a working secure network.
+
+## Milestones and release gates
+
+### M0 — Architecture and threat model
+- Approve identity, key lifecycle, delivery semantics, metadata policy and relay trade-offs.
+- Select audited protocol/library versions; document licenses and supported Android APIs.
+- Complete a threat model and protocol review.
+
+### M1 — Local secure foundation
+- Encrypted local drafts/outbox using Keystore-wrapped keys.
+- Identity/device model and key enrollment UX.
+- Unit tests for persistence, key invalidation, cancellation and recovery.
+- No network sending yet.
+
+### M2 — Secure direct-message alpha
+- Implement reviewed E2EE session protocol and versioned encrypted envelopes.
+- Device-to-device authenticated transport and signed discovery/presence.
+- WorkManager retry queue and truthful delivery states.
+- Two accounts on separate physical devices exchange messages with airplane-mode, process-death, duplicate and key-change tests.
+
+### M3 — Reachability and wake-up
+- Test NAT traversal across Wi-Fi, carrier networks and restrictive routers.
+- Add privacy-preserving best-effort wake-up hints where supported.
+- Measure Android Doze/OEM delay behavior. Do not promise instant background delivery.
+
+### M4 — Encrypted relay option (only if needed)
+- Specify relay trust boundaries, encrypted retention, expiry, quotas and deletion receipts.
+- Test sender-offline and recipient-offline scenarios.
+- Decide whether relay participation is decentralized, federated or managed; document availability trade-offs.
+
+### M5 — Security and release readiness
+- Independent cryptographic protocol audit and Android implementation penetration test.
+- Fuzz parsers/envelopes; test replay, downgrade, malformed ciphertext, revoked keys/devices, corrupted storage, backup/restore and malicious attachments.
+- Complete privacy, retention, abuse response, operational and incident-recovery plans.
+- No production E2EE or post-quantum security claim before the audit gates pass.
+
+## Acceptance criteria
+
+1. Two independently enrolled Luo identities exchange an encrypted message across separate devices.
+2. Network captures, discovery nodes, push providers and relays cannot read message content or attachment plaintext.
+3. Recipient device identity and message integrity are cryptographically verified.
+4. Sender's pending queue survives process death/reboot and can be canceled or expired.
+5. "Delivered" appears only after a valid recipient-device acknowledgement.
+6. Direct connection failures and Android background delays are surfaced honestly.
+7. Replay, duplicate delivery, key change, device revocation, downgrade and malformed-envelope tests pass.
+8. No sensitive message data or key material appears in logs, analytics, crash reports or push payloads.
+9. Independent review findings are resolved before production release.
