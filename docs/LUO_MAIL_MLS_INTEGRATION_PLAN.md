@@ -165,16 +165,17 @@ Before invoking MLS parsing on network input:
 
 ## 9. Implementation sequence
 
-1. Create a host-only Rust spike with OpenMLS and two in-memory clients; no network or real user keys.
-2. Pin all crate versions and commit Cargo.lock. Use cargo --locked in CI.
-3. Confirm the selected ciphersuite and provider are available in the exact pinned release.
-4. Prototype both signer paths and benchmark on Android.
-5. Design the account credential/Authentication Service binding against the approved root trust protocol.
-6. Build a crash-safe transactional storage provider and prove its semantics.
-7. Implement two-client encrypted message exchange behind a disabled feature flag.
-8. Add opaque store-and-forward relay and authenticated acknowledgements.
-9. Add device membership, revocation and offline retry.
-10. Complete independent review and device/API matrix before enabling the Send control.
+1. <done> Create a host-only Rust spike with OpenMLS and two in-memory clients; no network or real user keys.
+2. <done> Pin all crate versions and commit Cargo.lock. Use cargo --locked in CI.
+3. <done> Confirm the selected ciphersuite and provider are available in the exact pinned release.
+4. <done> Build native .so files for arm64, armv7 and x86_64, then load and call the JNI probe on an API 35 x86_64 emulator.
+5. Implement and test an Android Keystore-backed P-256 signer adapter; verify DER signature interoperability with the RustCrypto provider and measure hardware-backed availability.
+6. Design the account credential/Authentication Service binding against the approved immutable-root trust protocol.
+7. Build a crash-safe transactional MLS storage provider and prove its rollback, atomicity and process-death semantics.
+8. Implement two-client encrypted message exchange in the Android runtime behind a disabled feature flag.
+9. Add opaque store-and-forward relay and authenticated acknowledgements.
+10. Add device membership, revocation, offline retry and multi-device consistency.
+11. Complete independent cryptographic review and the physical-device/API/OEM matrix before enabling the Send control.
 
 ## 10. Current implementation boundary
 
