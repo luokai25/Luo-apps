@@ -1,0 +1,96 @@
+package com.luo.apps
+
+import android.util.Base64
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
+import java.nio.charset.StandardCharsets
+import java.security.KeyFactory
+import java.security.MessageDigest
+import java.security.PublicKey
+import java.security.spec.X509EncodedKeySpec
+
+/**
+ * Versioned, self-signed device identity statement.
+ *
+ * A valid signature proves possession of the corresponding private key only.
+ * Callers must still establish trust by fingerprint verification or an
+ * authenticated account/device-enrollment chain.
+ */
+internal object LuoSignedDeviceIdentityRecord {
+    private const val VERSION = 1
+    private const val DOMAIN = "LUO-DEVICE-IDENTITY"
+    private const val MAX_LIFETIME_MS = 7L * 24 * 60 * 60 * 1000
+    private const val FUTURE_SKEW_MS = 5L * 60 * 1000
+    private const val MAX_PUBLIC_KEY_BYTES = 1024
+    private const val MAX_SIGNATURE_BYTES = 256
+
+    data class Record(
+        val version: Int,
+        val identityId: String,
+        val publicKeyBase64: String,
+        val issuedAtEpochMs: Long,
+        val expiresAtEpochMs: Long,
+        val signatureBase64: String
+    )
+
+    fun create(nowEpochMs: Long = System.currentTimeMillis()): Record {
+        require(nowEpochMs > 0L)
+        val identity = LuoDeviceIdentityStore.getOrCreate()
+        val unsigned = Record(
+            version = VERSION,
+            identityId = identity.identityId,
+            publicKeyBase64 = identity.publicKeyBase64,
+            issuedAtEpochMs = nowEpochMs,
+            expiresAtEpochMs = Math.addExact(nowEpochMs, MAX_LIFETIME_MS),
+            signatureBase64 = ""
+        )
+        val signature = LuoDeviceIdentityStore.signChallenge(canonicalBytes(unsigned))
+        return unsigned.copy(signatureBase64 = Base64.encodeToString(signature, Base64.NO_WRAP))
+    }
+
+    fun verify(record: Record, nowEpochMs: Long = System.currentTimeMillis()): Boolean {
+        if (record.version != VERSION || nowEpochMs <= 0L) return false
+        if (record.identityId.length != 69 || !record.identityId.startsWith("luo1:")) return false
+        if (record.issuedAtEpochMs <= 0L || record.expiresAtEpochMs <= record.issuedAtEpochMs) return false
+        if (record.expiresAtEpochMs - record.issuedAtEpochMs > MAX_LIFETIME_MS) return false
+        if (record.issuedAtEpochMs > nowEpochMs + FUTURE_SKEW_MS || record.expiresAtEpochMs <= nowEpochMs) return false
+
+        return try {
+            val publicBytes = Base64.decode(record.publicKeyBase64, Base64.DEFAULT)
+            val signatureBytes = Base64.decode(record.signatureBase64, Base64.DEFAULT)
+            if (publicBytes.isEmpty() || publicBytes.size > MAX_PUBLIC_KEY_BYTES) return false
+            if (signatureBytes.isEmpty() || signatureBytes.size > MAX_SIGNATURE_BYTES) return false
+            val expectedId = "luo1:" + MessageDigest.getInstance("SHA-256")
+                .digest(publicBytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            if (record.identityId != expectedId) return false
+
+            val publicKey: PublicKey = KeyFactory.getInstance("EC")
+                .generatePublic(X509EncodedKeySpec(publicBytes))
+            LuoDeviceIdentityStore.verifyChallenge(canonicalBytes(record), signatureBytes, publicKey)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** Stable binary encoding: domain separator + fixed-width integers + length-prefixed UTF-8. */
+    internal fun canonicalBytes(record: Record): ByteArray {
+        val identity = record.identityId.toByteArray(StandardCharsets.UTF_8)
+        val publicKey = record.publicKeyBase64.toByteArray(StandardCharsets.UTF_8)
+        require(identity.size in 1..128)
+        require(publicKey.size in 1..2048)
+        return ByteArrayOutputStream().use { buffer ->
+            DataOutputStream(buffer).use { out ->
+                out.writeInt(DOMAIN.toByteArray(StandardCharsets.UTF_8).size)
+                out.write(DOMAIN.toByteArray(StandardCharsets.UTF_8))
+                out.writeInt(record.version)
+                out.writeInt(identity.size)
+                out.write(identity)
+                out.writeInt(publicKey.size)
+                out.write(publicKey)
+                out.writeLong(record.issuedAtEpochMs)
+                out.writeLong(record.expiresAtEpochMs)
+            }
+            buffer.toByteArray()
+        }
+    }
+}
