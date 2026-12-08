@@ -274,27 +274,6 @@ pub extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeProbe(
         .unwrap_or(0)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn creates_two_client_group_and_checks_message_security() {
-        assert_eq!(run_two_client_probe(), Some(1));
-    }
-
-    #[test]
-    fn jni_entry_point_returns_success_for_native_probe() {
-        assert_eq!(
-            Java_com_luo_apps_LuoMailNativeProbe_nativeProbe(
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            ),
-            1
-        );
-    }
-}
-
 /// Build an actual OpenMLS KeyPackage using a Java Keystore signing callback.
 ///
 /// The callback object must expose public byte[] signForMls(byte[] payload).
@@ -346,4 +325,26 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeBuildKe
             .unwrap_or(0)
     })
     .unwrap_or(0)
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn creates_two_client_group_and_checks_message_security() {
+        assert_eq!(run_two_client_probe(), Some(1));
+    }
+
+    #[test]
+    fn jni_entry_point_returns_success_for_native_probe() {
+        assert_eq!(
+            Java_com_luo_apps_LuoMailNativeProbe_nativeProbe(
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            ),
+            1
+        );
+    }
 }
