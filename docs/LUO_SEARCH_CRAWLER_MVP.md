@@ -38,9 +38,10 @@ that data directory: to crawl a different site, use a new empty data directory.
 
 ## Search the index
 
-Stop the crawler with Ctrl+C before opening the same index in a query process.
-The persistent index uses an exclusive writer lock, so the crawler and search
-process must not open the same index simultaneously.
+For a one-off local query, stop the crawler first because separate processes
+cannot open the same index at the same time. For live search while crawling,
+use the combined `luo-searchd` mode below: its HTTP API and crawler share
+one in-process index, protected by the index's synchronization lock.
 
 One-off query:
 
@@ -71,6 +72,24 @@ it does not call Google or another external search provider. Keep it
 loopback-only; do not expose it to a LAN or public interface without
 authentication, rate limiting, and a deliberate network threat model.
 
+### Run search and crawling together
+
+The same daemon can run the crawler and serve search requests against the
+same live in-memory index. This avoids the separate-process writer-lock
+conflict and makes newly indexed pages searchable without restarting the API:
+
+```sh
+cargo run --release -p luo_coordinator --bin luo-searchd -- ./luo-search-data \
+  --crawl-seed=https://example.org/ --crawler-token=LuoBot --max-pages=100
+```
+
+The data directory is pinned to the seed origin. The crawler remains
+single-worker, obeys robots.txt and host politeness, and stops after the
+configured page budget; the search API continues serving the index. The
+daemon itself remains loopback-only. A production deployment still needs a
+TLS reverse proxy with authentication, rate limiting, request quotas,
+monitoring, and operational controls before mobile clients can connect.
+
 ## Android browser integration
 
 Luo Browser now has a first-party Android search client and a results renderer.
@@ -88,11 +107,11 @@ deployed. Never configure the Android app to call the developer machine's
 127.0.0.1 daemon: on a phone, loopback refers to the phone itself.
 
 The current `luo-searchd` binary is a local development daemon and must remain
-loopback-only. It is not the production mobile API. Before connecting Android,
-deploy a separately hardened public Luo API with TLS, authentication or
-abuse-resistant anonymous access, rate limiting, request quotas, observability,
-and a multi-reader index strategy. Do not simply change the daemon's bind
-address to 0.0.0.0.
+loopback-only. Its combined crawler/API mode now supports live in-process
+indexing and querying, but it is not yet a hardened public mobile API. Before
+connecting Android, deploy it behind a TLS reverse proxy with authentication,
+rate limiting, request quotas, observability, and abuse controls. Do not simply
+change the daemon's bind address to 0.0.0.0.
 
 ## MVP safety limits
 
@@ -127,9 +146,10 @@ still required before calling the deployed runtime operationally proven.
 ## What is not claimed yet
 
 This is not a production-scale crawl service. It does not yet provide
-distributed workers, a background service, Android integration, or an
-operational dashboard. A live crawl has not been verified merely by building
-the binary. Before calling the MVP operationally proven, run it against a
+distributed workers, managed background operation, public API hosting, or an
+operational dashboard. The Android client is implemented but remains
+disconnected until a Luo-owned HTTPS endpoint is deployed. A live crawl has
+not been verified merely by building the binary. Before calling the MVP operationally proven, run it against a
 controlled HTTPS origin that you own or are authorized to crawl, then verify
 robots handling, page fetch, same-origin link discovery, durable indexing,
 restart recovery, and retrieval of indexed results.
