@@ -241,23 +241,17 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeVerifyK
         let provider = OpenMlsRustCrypto::default();
         use openmls::prelude::OpenMlsProvider;
         use openmls_traits::{crypto::OpenMlsCrypto, signatures::Signer};
-        let signer = keystore_signer::BoundedKeystoreSigner::new(
-            SuppliedKeystoreSignatureBackend {
+        let signer =
+            keystore_signer::BoundedKeystoreSigner::new(SuppliedKeystoreSignatureBackend {
                 expected_payload: message.clone(),
                 signature,
-            },
-        );
+            });
         let Ok(signature) = signer.sign(&message) else {
             return 0;
         };
         provider
             .crypto()
-            .verify_signature(
-                signer.signature_scheme(),
-                &message,
-                &public_key,
-                &signature,
-            )
+            .verify_signature(signer.signature_scheme(), &message, &public_key, &signature)
             .is_ok() as i32
     })
     .unwrap_or(0)
