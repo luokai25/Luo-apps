@@ -51,6 +51,13 @@ Luo's parser boundary must impose a strict maximum serialized MLS message size, 
 
 The MLS storage provider is security-critical. Message processing, ratchet advancement, staged commits, merge, and persistence must have a crash-safe transaction model. A storage failure must not be converted into success, and retry logic must not silently re-use or skip a message key.
 
+### Crypto-provider decision is still open
+
+OpenMLS documents two upstream providers:
+- **RustCrypto provider:** the documented default/go-to provider, based on established Rust crypto crates including hpke-rs, sha2, p256, x25519-dalek, ed25519-dalek, aes-gcm and chacha20poly1305. This is the first provider to evaluate in the Android integration spike, not a claim that the provider itself has passed the SRLabs OpenMLS audit.
+- **Libcrux provider:** backed by the higher-assurance libcrux project and supports a narrower ciphersuite set. However, libcrux currently describes itself as pre-release (crates below 0.1) and asks production users to contact maintainers before adoption. It also has platform/architecture constraints. Do not select it for production until maintainers confirm production suitability and Android ABI coverage.
+
+The SRLabs assessment explicitly excluded both OpenMLS crypto providers. The selected provider therefore needs its own dependency audit, platform tests, side-channel and memory-handling review, and independent assessment. Do not implement a custom OpenMlsCrypto provider in Luo.
 ## Cipher suite policy
 
 1. Begin interoperability and Android performance tests with one RFC 9420 registered ciphersuite supported by the selected OpenMLS release.
