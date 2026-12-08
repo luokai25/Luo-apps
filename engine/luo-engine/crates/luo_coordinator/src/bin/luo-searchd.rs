@@ -9,7 +9,7 @@
 //! The HTTP listener is loopback-only. Put a separately hardened TLS reverse
 //! proxy in front of it for remote clients; never expose this listener directly.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::env;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
@@ -24,9 +24,9 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use luo_coordinator::{CoordinatorError, CrawlCoordinator, CrawlDecision, CrawlQueue};
-use luo_crawler::{validate_crawl_url, CrawlBudget, CrawlBudgetConfig, HostScheduler, SchedulerConfig};
-use luo_fetch::FetchConfig;
+use luo_coordinator::{retrieve_robots_policy, CoordinatorError, CrawlCoordinator, CrawlDecision, CrawlQueue, OriginRobotsPolicy};
+use luo_crawler::{parse_sitemap_xml, validate_crawl_url, CrawlBudget, CrawlBudgetConfig, HostScheduler, SchedulerConfig, SitemapKind, MAX_SITEMAP_BYTES, MAX_SITEMAP_LOCATIONS};
+use luo_fetch::{fetch_sitemap_once, FetchConfig, FetchOutcome};
 use luo_search::{PersistentSearchIndex, SearchHit};
 use serde::{Deserialize, Serialize};
 
@@ -275,6 +275,105 @@ fn validate_crawler_token(token: &str) -> Result<(), String> {
     Ok(())
 }
 
+
+fn same_https_origin(left: &str, right: &str) -> bool {
+    match (validate_crawl_url(left), validate_crawl_url(right)) {
+        (Ok(a), Ok(b)) => a.is_https() && b.is_https()
+            && a.host() == b.host() && a.port() == b.port(),
+        _ => false,
+    }
+}
+
+async fn discover_sitemap_pages(
+    seeds: &[String],
+    fetch_config: &FetchConfig,
+    product_token: &str,
+) -> Result<(Vec<OriginRobotsPolicy>, Vec<String>), String> {
+    const MAX_SITEMAP_FILES_PER_RUN: usize = 20;
+    const MAX_DISCOVERED_PAGES_PER_RUN: usize = 5_000;
+
+    let mut policies: Vec<(String, OriginRobotsPolicy)> = Vec::new();
+    let mut origin_seen = BTreeSet::new();
+    let mut sitemap_frontier: VecDeque<(String, String, u8)> = VecDeque::new();
+    let mut sitemap_seen = HashSet::new();
+
+    for seed in seeds {
+        let target = validate_crawl_url(seed)
+            .map_err(|_| format!("invalid sitemap seed: {seed}"))?;
+        let origin_key = format!("https://{}:{}", target.host(), target.port());
+        if !origin_seen.insert(origin_key) { continue; }
+
+        let policy = retrieve_robots_policy(seed, fetch_config, product_token).await
+            .map_err(|error| format!("cannot retrieve robots policy for {seed}: {error:?}"))?;
+        if !policy.is_fail_closed() {
+            for sitemap in policy.sitemaps() {
+                if same_https_origin(seed, sitemap) && policy.can_fetch(sitemap)
+                    && sitemap_seen.insert(sitemap.clone()) {
+                    sitemap_frontier.push_back((sitemap.clone(), seed.clone(), 0));
+                }
+            }
+        }
+        policies.push((seed.clone(), policy));
+    }
+
+    let mut sitemap_pages = Vec::new();
+    let mut fetched_sitemaps = 0usize;
+    while fetched_sitemaps < MAX_SITEMAP_FILES_PER_RUN {
+        let Some((sitemap_url, seed, depth)) = sitemap_frontier.pop_front() else { break };
+        let Some((_, policy)) = policies.iter().find(|(origin_seed, _)| same_https_origin(origin_seed, &seed)) else {
+            continue;
+        };
+        if policy.is_fail_closed() || !same_https_origin(&seed, &sitemap_url)
+            || !policy.can_fetch(&sitemap_url) {
+            continue;
+        }
+
+        if fetched_sitemaps > 0 {
+            let delay = policy.crawl_delay_ms().unwrap_or(1_000).max(1_000);
+            tokio::time::sleep(Duration::from_millis(delay)).await;
+        }
+        let mut bounded_config = fetch_config.clone();
+        bounded_config.max_body_bytes = bounded_config.max_body_bytes.min(MAX_SITEMAP_BYTES as u64);
+        match fetch_sitemap_once(&sitemap_url, &bounded_config).await {
+            Ok(FetchOutcome::Page { body, .. }) => {
+                fetched_sitemaps += 1;
+                match parse_sitemap_xml(&body) {
+                    Ok(parsed) if parsed.kind == SitemapKind::UrlSet => {
+                        for location in parsed.locations {
+                            if sitemap_pages.len() >= MAX_DISCOVERED_PAGES_PER_RUN { break; }
+                            if same_https_origin(&seed, &location) && policy.can_fetch(&location) {
+                                sitemap_pages.push(location);
+                            }
+                        }
+                    }
+                    Ok(parsed) if parsed.kind == SitemapKind::Index && depth == 0 => {
+                        for child in parsed.locations {
+                            if sitemap_frontier.len() + fetched_sitemaps >= MAX_SITEMAP_FILES_PER_RUN {
+                                break;
+                            }
+                            if same_https_origin(&seed, &child) && policy.can_fetch(&child)
+                                && sitemap_seen.insert(child.clone()) {
+                                sitemap_frontier.push_back((child, seed.clone(), 1));
+                            }
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(error) => eprintln!("Luo crawler: rejected sitemap {sitemap_url}: {error:?}"),
+                }
+            }
+            Ok(FetchOutcome::Redirect { .. }) => {
+                eprintln!("Luo crawler: ignored sitemap redirect outside the explicit fetch policy: {sitemap_url}");
+            }
+            Ok(FetchOutcome::RobotsStatus { .. }) => {}
+            Err(error) => eprintln!("Luo crawler: sitemap fetch failed for {sitemap_url}: {error:?}"),
+        }
+    }
+
+    let mut deduplicated = HashSet::new();
+    sitemap_pages.retain(|url| deduplicated.insert(url.clone()));
+    Ok((policies.into_iter().map(|(_, policy)| policy).collect(), sitemap_pages))
+}
+
 async fn crawl_worker(
     index: Arc<PersistentSearchIndex>,
     data_dir: PathBuf,
@@ -289,17 +388,27 @@ async fn crawl_worker(
     queue.validate_allowed_origins(&seeds)
         .map_err(|error| format!("crawl frontier violates configured origin allowlist: {error:?}"))?;
     let mut added = 0usize;
-    for seed in seeds {
-        let target = validate_crawl_url(&seed)
+    for seed in &seeds {
+        let target = validate_crawl_url(seed)
             .map_err(|_| format!("invalid HTTPS crawl seed: {seed}"))?;
         if !target.is_https() {
             return Err("all crawl seeds must use HTTPS".to_owned());
         }
-        if queue.try_enqueue(seed, 0).map_err(|error| format!("cannot queue seed: {error:?}"))? {
+        if queue.try_enqueue(seed.clone(), 0).map_err(|error| format!("cannot queue seed: {error:?}"))? {
             added += 1;
         }
     }
-    eprintln!("Luo crawler: queued {added} new seeds; {} URLs pending across the configured origins.", queue.len());
+
+    let fetch_config = FetchConfig {
+        user_agent: format!("{product_token}/0.1 (+https://luo.local/bot)"),
+        ..FetchConfig::default()
+    };
+    let (robots_policies, sitemap_pages) =
+        discover_sitemap_pages(&seeds, &fetch_config, &product_token).await?;
+    let sitemap_added = queue.try_enqueue_batch(
+        sitemap_pages.into_iter().map(|url| (url, 1)),
+    ).map_err(|error| format!("cannot queue Sitemap URLs: {error:?}"))?;
+    eprintln!("Luo crawler: queued {added} new seeds and {sitemap_added} Sitemap URLs; {} URLs pending.", queue.len());
 
     let mut scheduler = HostScheduler::new(SchedulerConfig {
         max_global_in_flight: 1,
@@ -313,14 +422,16 @@ async fn crawl_worker(
         max_total_bytes: 100 * 1024 * 1024,
         max_redirects: 5,
     }).map_err(|error| format!("crawl budget configuration failed: {error:?}"))?;
-    let fetch_config = FetchConfig {
-        user_agent: format!("{product_token}/0.1 (+https://luo.local/bot)"),
-        ..FetchConfig::default()
-    };
-
     let mut coordinator = CrawlCoordinator::new(
         index.as_ref(), &mut scheduler, &mut budget, &mut queue, fetch_config,
     );
+    let policy_now_ms = SystemTime::now().duration_since(UNIX_EPOCH)
+        .map_err(|error| error.to_string())?
+        .as_millis().min(u64::MAX as u128) as u64;
+    for policy in robots_policies {
+        coordinator.prime_robots_policy(policy, policy_now_ms)
+            .map_err(|error| format!("cannot cache preflight robots policy: {error:?}"))?;
+    }
     let monotonic_origin = Instant::now();
     let mut indexed_pages = 0usize;
     eprintln!("Luo crawler: active; max {max_pages} pages this process.");
