@@ -311,7 +311,11 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeBuildKe
         // the KeyPackage builder invokes the signer before this function exits.
         let backend =
             unsafe { jni_keystore_backend::JniKeystoreSigningBackend::new(env, callback) };
-        let signer = keystore_signer::BoundedKeystoreSigner::new(backend);
+        let signer = keystore_signer::CredentialBoundKeystoreSigner::new(
+            backend,
+            OpenMlsRustCrypto::default(),
+            public_key,
+        );
         let ciphersuite = Ciphersuite::MLS_128_DHKEMP256_AES128GCM_SHA256_P256;
         let Ok(bundle) =
             KeyPackage::builder().build(ciphersuite, &provider, &signer, credential_with_key)
