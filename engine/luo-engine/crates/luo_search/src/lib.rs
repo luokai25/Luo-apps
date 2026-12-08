@@ -1097,6 +1097,37 @@ mod tests {
     }
 
     #[test]
+    fn search_results_return_query_centered_body_snippets() {
+        let mut index = SearchIndex::new();
+        let body = format!(
+            "{} Cairo has a rich history and remarkable architecture. {}",
+            "Background material. ".repeat(40),
+            "Additional reading. ".repeat(40)
+        );
+        let mut document = doc("cairo-page", "Travel guide", &body);
+        document.snippet = "Original crawler excerpt".into();
+        index.upsert(document).unwrap();
+
+        let hits = index.search("cairo", 5).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].snippet.contains("Cairo"));
+        assert_ne!(hits[0].snippet, "Original crawler excerpt");
+        assert!(hits[0].snippet.starts_with('…'));
+    }
+
+    #[test]
+    fn title_only_match_keeps_original_crawler_snippet() {
+        let mut index = SearchIndex::new();
+        let mut document = doc("title-only", "Cairo travel guide", "The page discusses historic architecture");
+        document.snippet = "Original crawler excerpt".into();
+        index.upsert(document).unwrap();
+
+        let hits = index.search("cairo", 5).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].snippet, "Original crawler excerpt");
+    }
+
+    #[test]
     fn query_snippet_uses_stored_fallback_when_no_body_match_exists() {
         assert_eq!(
             query_snippet("A page about other topics", &["missing".to_owned()], "Saved excerpt"),
