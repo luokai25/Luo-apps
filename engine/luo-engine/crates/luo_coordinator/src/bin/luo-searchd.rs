@@ -1,18 +1,29 @@
-//! Local-only HTTP API for querying the persistent first-party Luo Search index.
+//! Luo Search API and optional in-process crawler.
 //!
-//! Usage:
-//!   cargo run --release -p luo_coordinator --bin luo-searchd -- <data-dir> [127.0.0.1:8765]
+//! Search-only:
+//!   luo-searchd <data-dir> [127.0.0.1:8765]
+//!
+//! Search plus crawler (one shared index, safe concurrent reads/writes):
+//!   luo-searchd <data-dir> [127.0.0.1:8765] --crawl-seed=https://example.org/ --crawler-token=LuoBot --max-pages=100
+//!
+//! The HTTP listener is loopback-only. Put a separately hardened TLS reverse
+//! proxy in front of it for remote clients; never expose this listener directly.
 
 use std::env;
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use luo_coordinator::{CoordinatorError, CrawlCoordinator, CrawlDecision, CrawlQueue};
+use luo_crawler::{validate_crawl_url, CrawlBudget, CrawlBudgetConfig, HostScheduler, SchedulerConfig};
+use luo_fetch::FetchConfig;
 use luo_search::{PersistentSearchIndex, SearchHit};
 use serde::{Deserialize, Serialize};
 
@@ -93,9 +104,7 @@ fn validate_search_request(request: SearchRequest) -> Result<(String, usize), Ap
 }
 
 async fn health(State(state): State<AppState>) -> Result<Json<HealthResponse>, ApiError> {
-    let indexed_documents = state
-        .index
-        .len()
+    let indexed_documents = state.index.len()
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "index unavailable"))?;
     Ok(Json(HealthResponse { status: "ok", indexed_documents }))
 }
@@ -105,13 +114,9 @@ async fn search(
     Json(request): Json<SearchRequest>,
 ) -> Result<Json<SearchResponse>, ApiError> {
     let (query, limit) = validate_search_request(request)?;
-    let results = state
-        .index
-        .search(&query, limit)
+    let results = state.index.search(&query, limit)
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "search index unavailable"))?
-        .into_iter()
-        .map(SearchResult::from)
-        .collect();
+        .into_iter().map(SearchResult::from).collect();
     Ok(Json(SearchResponse { query, results }))
 }
 
@@ -123,71 +128,193 @@ fn app(state: AppState) -> Router {
         .with_state(state)
 }
 
-async fn shutdown_signal() {
+async fn shutdown_signal(stop: Arc<AtomicBool>) {
     let _ = tokio::signal::ctrl_c().await;
+    stop.store(true, Ordering::Release);
+}
+
+fn validate_crawler_token(token: &str) -> Result<(), String> {
+    if token.trim().is_empty() || token.len() > 64
+        || !token.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    {
+        return Err("crawler token must be 1-64 ASCII letters, digits, '-' or '_'".to_owned());
+    }
+    Ok(())
+}
+
+async fn crawl_worker(
+    index: Arc<PersistentSearchIndex>,
+    data_dir: PathBuf,
+    seed: String,
+    product_token: String,
+    max_pages: usize,
+    stop: Arc<AtomicBool>,
+) -> Result<(), String> {
+    let target = validate_crawl_url(&seed)
+        .map_err(|_| "crawl seed must be a valid HTTPS URL".to_owned())?;
+    if !target.is_https() {
+        return Err("crawl seed must use HTTPS".to_owned());
+    }
+
+    let mut queue = CrawlQueue::open(data_dir.join("frontier.queue"))
+        .map_err(|error| format!("cannot open crawl frontier: {error:?}"))?;
+    if queue.try_enqueue(seed, 0).map_err(|error| format!("cannot queue seed: {error:?}"))? {
+        eprintln!("Luo crawler: seed queued; {} URLs pending.", queue.len());
+    } else {
+        eprintln!("Luo crawler: resuming durable frontier; {} URLs pending.", queue.len());
+    }
+
+    let mut scheduler = HostScheduler::new(SchedulerConfig {
+        max_global_in_flight: 1,
+        max_per_host_in_flight: 1,
+        default_delay_ms: 1_000,
+    }).map_err(|error| format!("scheduler configuration failed: {error:?}"))?;
+    let mut budget = CrawlBudget::new(CrawlBudgetConfig {
+        max_pages,
+        max_pages_per_host: max_pages,
+        max_page_bytes: 2 * 1024 * 1024,
+        max_total_bytes: 100 * 1024 * 1024,
+        max_redirects: 5,
+    }).map_err(|error| format!("crawl budget configuration failed: {error:?}"))?;
+    let fetch_config = FetchConfig {
+        user_agent: format!("{product_token}/0.1 (+https://luo.local/bot)"),
+        ..FetchConfig::default()
+    };
+
+    let mut coordinator = CrawlCoordinator::new(
+        index.as_ref(), &mut scheduler, &mut budget, &mut queue, fetch_config,
+    );
+    let monotonic_origin = Instant::now();
+    let mut indexed_pages = 0usize;
+    eprintln!("Luo crawler: active; max {max_pages} pages this process.");
+    while !stop.load(Ordering::Acquire) && indexed_pages < max_pages {
+        let wall_now_ms = SystemTime::now().duration_since(UNIX_EPOCH)
+            .map_err(|error| error.to_string())?
+            .as_millis().min(u64::MAX as u128) as u64;
+        let monotonic_now_ms = monotonic_origin.elapsed()
+            .as_millis().min(u64::MAX as u128) as u64;
+        match coordinator.crawl_next(wall_now_ms, monotonic_now_ms, &product_token).await {
+            Ok(Some(CrawlDecision::Indexed { final_url, discovered_links, body_bytes, .. })) => {
+                eprintln!("Luo crawler: indexed {final_url} ({body_bytes} bytes; {discovered_links} links queued)");
+                indexed_pages += 1;
+            }
+            Ok(Some(CrawlDecision::Deferred { retry_at_ms })) => {
+                eprintln!("Luo crawler: deferred until {retry_at_ms}");
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+            Ok(Some(CrawlDecision::SkippedRobots { url })) => {
+                eprintln!("Luo crawler: robots denied {url}");
+            }
+            Ok(None) if coordinator.pending_urls() == 0 => {
+                eprintln!("Luo crawler: frontier empty; worker finished.");
+                break;
+            }
+            Ok(None) => tokio::time::sleep(Duration::from_secs(2)).await,
+            Err(error @ CoordinatorError::Queue(_))
+            | Err(error @ CoordinatorError::CrawlBudget(_)) => {
+                return Err(format!("crawler reached terminal condition: {error:?}"));
+            }
+            Err(error) => {
+                eprintln!("Luo crawler: attempt deferred after error: {error:?}");
+                tokio::time::sleep(Duration::from_secs(2)).await;
+            }
+        }
+    }
+    eprintln!("Luo crawler: stopped after {indexed_pages} indexed pages; budget used {} pages / {} bytes.",
+        budget.pages(), budget.total_bytes());
+    Ok(())
+}
+
+async fn run() -> Result<(), String> {
+    let mut args = env::args().skip(1);
+    let Some(data_dir_arg) = args.next() else {
+        return Err("usage: luo-searchd <data-dir> [127.0.0.1:8765] [--crawl-seed=https://...] [--crawler-token=TOKEN] [--max-pages=1..100]".to_owned());
+    };
+    if data_dir_arg == "--help" || data_dir_arg == "-h" {
+        println!("Usage: luo-searchd <data-dir> [127.0.0.1:8765] [--crawl-seed=https://...] [--crawler-token=TOKEN] [--max-pages=1..100]");
+        println!("Search API binds to loopback only. Optional crawler shares the same in-process index safely.");
+        return Ok(());
+    }
+    let data_dir = PathBuf::from(data_dir_arg);
+    let mut bind = "127.0.0.1:8765".parse::<SocketAddr>().unwrap();
+    let mut crawl_seed: Option<String> = None;
+    let mut crawler_token: Option<String> = None;
+    let mut max_pages = 100usize;
+    let mut bind_seen = false;
+    for arg in args {
+        if let Some(value) = arg.strip_prefix("--crawl-seed=") {
+            if crawl_seed.replace(value.to_owned()).is_some() { return Err("duplicate --crawl-seed".to_owned()); }
+        } else if let Some(value) = arg.strip_prefix("--crawler-token=") {
+            if crawler_token.replace(value.to_owned()).is_some() { return Err("duplicate --crawler-token".to_owned()); }
+        } else if let Some(value) = arg.strip_prefix("--max-pages=") {
+            max_pages = value.parse::<usize>().map_err(|_| "max-pages must be 1..100".to_owned())?;
+            if !(1..=100).contains(&max_pages) { return Err("max-pages must be 1..100".to_owned()); }
+        } else if !arg.starts_with("--") && !bind_seen {
+            bind = arg.parse().map_err(|_| "invalid bind address".to_owned())?;
+            bind_seen = true;
+        } else {
+            return Err(format!("unexpected argument: {arg}"));
+        }
+    }
+    if !bind.ip().is_loopback() {
+        return Err("Luo Search API may bind only to a loopback address".to_owned());
+    }
+    if crawl_seed.is_some() != crawler_token.is_some() {
+        return Err("--crawl-seed and --crawler-token must be supplied together".to_owned());
+    }
+    if let Some(token) = crawler_token.as_deref() { validate_crawler_token(token)?; }
+    if let Some(seed) = crawl_seed.as_deref() {
+        let target = validate_crawl_url(seed).map_err(|_| "crawl seed must be a valid HTTPS URL".to_owned())?;
+        if !target.is_https() { return Err("crawl seed must use HTTPS".to_owned()); }
+    }
+
+    std::fs::create_dir_all(&data_dir).map_err(|error| format!("cannot create data directory: {error}"))?;
+    let index = Arc::new(PersistentSearchIndex::open(data_dir.join("search.idx"))
+        .map_err(|error| format!("cannot open Luo index: {error:?}"))?);
+    let listener = tokio::net::TcpListener::bind(bind).await
+        .map_err(|error| format!("cannot bind local search API: {error}"))?;
+
+    let stop = Arc::new(AtomicBool::new(false));
+    if let (Some(seed), Some(token)) = (crawl_seed, crawler_token) {
+        let worker_index = Arc::clone(&index);
+        let worker_stop = Arc::clone(&stop);
+        let worker_dir = data_dir.clone();
+        tokio::spawn(async move {
+            if let Err(error) = crawl_worker(worker_index, worker_dir, seed, token, max_pages, worker_stop).await {
+                eprintln!("Luo crawler worker stopped: {error}");
+            }
+        });
+    }
+
+    println!("Luo Search API ready at http://{bind}");
+    println!("GET /health");
+    println!("POST /v1/search with JSON {{\"query\":\"...\",\"limit\":10}}");
+    println!("Loopback-only. Use a hardened TLS reverse proxy for remote mobile access.");
+    if crawl_seed.is_none() { println!("Search-only mode; no crawler worker configured."); }
+
+    axum::serve(listener, app(AppState { index }))
+        .with_graceful_shutdown(shutdown_signal(stop))
+        .await
+        .map_err(|error| format!("search API server failed: {error}"))?;
+    Ok(())
 }
 
 #[tokio::main]
 async fn main() {
     if let Err(error) = run().await {
-        eprintln!("Luo Search API stopped: {error}");
+        eprintln!("Luo Search node stopped: {error}");
         std::process::exit(1);
     }
-}
-
-async fn run() -> Result<(), String> {
-    let mut args = env::args().skip(1);
-    let Some(data_dir) = args.next() else {
-        return Err(
-            "usage: luo-searchd <data-dir> [127.0.0.1:8765] (binds to loopback only)".to_owned()
-        );
-    };
-    if data_dir == "--help" || data_dir == "-h" {
-        println!("Usage: luo-searchd <data-dir> [127.0.0.1:8765]");
-        println!("Serves Luo's local persistent index on a loopback address only.");
-        return Ok(());
-    }
-    let bind: SocketAddr = args
-        .next()
-        .unwrap_or_else(|| "127.0.0.1:8765".to_owned())
-        .parse()
-        .map_err(|_| "invalid bind address".to_owned())?;
-    if !bind.ip().is_loopback() {
-        return Err("Luo Search API may bind only to a loopback address".to_owned());
-    }
-    if args.next().is_some() {
-        return Err("unexpected extra arguments".to_owned());
-    }
-
-    let index_path = PathBuf::from(data_dir).join("search.idx");
-    let index = PersistentSearchIndex::open(&index_path)
-        .map_err(|error| format!("cannot open local search index: {error:?}"))?;
-    let state = AppState { index: Arc::new(index) };
-    let listener = tokio::net::TcpListener::bind(bind)
-        .await
-        .map_err(|error| format!("cannot bind local search API: {error}"))?;
-
-    println!("Luo Search API is ready at http://{bind}");
-    println!("GET /health");
-    println!("POST /v1/search with JSON {{\"query\":\"...\",\"limit\":10}}");
-    println!("Loopback-only. Stop luo-crawl before opening the same index here.");
-
-    axum::serve(listener, app(state))
-        .with_graceful_shutdown(shutdown_signal())
-        .await
-        .map_err(|error| format!("local API server failed: {error}"))?;
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use luo_search::SearchDocument;
+    use std::time::SystemTime;
 
     #[tokio::test]
     async fn search_handler_returns_only_documents_from_the_luo_index() {
-        use luo_search::SearchDocument;
-        use std::time::{SystemTime, UNIX_EPOCH};
-
         let path = std::env::temp_dir().join(format!(
             "luo-searchd-handler-{}-{}.idx",
             std::process::id(),
@@ -201,7 +328,6 @@ mod tests {
             snippet: "Local indexed result".to_owned(),
             body: "luofirstpartyneedle crawler index".to_owned(),
         }).unwrap();
-
         let response = search(
             State(AppState { index: Arc::new(index) }),
             Json(SearchRequest { query: "luofirstpartyneedle".to_owned(), limit: Some(10) }),
@@ -210,7 +336,6 @@ mod tests {
         assert_eq!(response.results.len(), 1);
         assert_eq!(response.results[0].url, "https://example.org/luo");
         assert_eq!(response.results[0].title, "Luo first-party search");
-
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(format!("{}.wal", path.display()));
         let _ = std::fs::remove_file(format!("{}.lock", path.display()));
@@ -218,15 +343,20 @@ mod tests {
 
     #[test]
     fn validates_search_query_and_result_limit() {
-        assert_eq!(
-            validate_search_request(SearchRequest { query: "  luo engine  ".to_owned(), limit: None })
-                .unwrap(),
-            ("luo engine".to_owned(), 10)
-        );
+        assert_eq!(validate_search_request(SearchRequest { query: "  luo engine  ".to_owned(), limit: None }).unwrap(),
+            ("luo engine".to_owned(), 10));
         assert!(validate_search_request(SearchRequest { query: " ".to_owned(), limit: None }).is_err());
         assert!(validate_search_request(SearchRequest { query: "x".repeat(513), limit: None }).is_err());
         assert!(validate_search_request(SearchRequest { query: "hello\nworld".to_owned(), limit: None }).is_err());
         assert!(validate_search_request(SearchRequest { query: "hello".to_owned(), limit: Some(0) }).is_err());
         assert!(validate_search_request(SearchRequest { query: "hello".to_owned(), limit: Some(21) }).is_err());
+    }
+
+    #[test]
+    fn validates_crawler_token_and_page_budget() {
+        assert!(validate_crawler_token("LuoBot").is_ok());
+        assert!(validate_crawler_token("bad token").is_err());
+        assert!(validate_crawler_token(&"x".repeat(65)).is_err());
+        assert!((1..=100).contains(&100));
     }
 }
