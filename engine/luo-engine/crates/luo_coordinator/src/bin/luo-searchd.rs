@@ -306,10 +306,19 @@ async fn discover_sitemap_pages(
         let policy = retrieve_robots_policy(seed, fetch_config, product_token).await
             .map_err(|error| format!("cannot retrieve robots policy for {seed}: {error:?}"))?;
         if !policy.is_fail_closed() {
-            for sitemap in policy.sitemaps() {
-                if same_https_origin(seed, sitemap) && policy.can_fetch(sitemap)
-                    && sitemap_seen.insert(sitemap.clone()) {
-                    sitemap_frontier.push_back((sitemap.clone(), seed.clone(), 0));
+            let mut candidates = policy.sitemaps().iter()
+                .filter(|sitemap| same_https_origin(seed, sitemap) && policy.can_fetch(sitemap))
+                .cloned()
+                .collect::<Vec<_>>();
+            if candidates.is_empty() {
+                let conventional = format!("https://{}:{}/sitemap.xml", target.host(), target.port());
+                if policy.can_fetch(&conventional) {
+                    candidates.push(conventional);
+                }
+            }
+            for sitemap in candidates {
+                if sitemap_seen.insert(sitemap.clone()) {
+                    sitemap_frontier.push_back((sitemap, seed.clone(), 0));
                 }
             }
         }
