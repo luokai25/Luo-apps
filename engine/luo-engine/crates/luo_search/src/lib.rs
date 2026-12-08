@@ -902,7 +902,7 @@ mod tests {
 
     #[test]
     fn arabic_snippet_end_keeps_combining_marks_with_visible_base() {
-        let body = format!("{}target{}بَ", "x".repeat(73), " ".repeat(140));
+        let body = format!("{} target{}بَ", "x".repeat(72), " ".repeat(140));
         let snippet = query_snippet(&body, &tokenize("target"), "fallback");
         assert!(snippet.contains("target"));
         assert!(snippet.ends_with("بَ…") || snippet.ends_with("بَ"));
