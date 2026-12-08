@@ -44,6 +44,24 @@ The existing Keystore device identity remains the device root identity. The acco
 
 Do not silently mix the two paths or rotate keys without a signed account-state transition.
 
+### 2.1 Exact OpenMLS signer boundary (pinned API review)
+
+The pinned `openmls_traits 0.6.0` signer contract is deliberately narrow:
+
+- `Signer::sign(payload)` returns signature bytes or a `SignerError`.
+- `Signer::signature_scheme()` declares the fixed signature scheme.
+- The signer is supplied to OpenMLS operations; it is separate from the `OpenMlsCrypto` provider.
+
+This means the first integration should **not** replace or fork the full RustCrypto provider. Keep OpenMLS's reviewed hash, AEAD, HPKE and signature-verification implementation intact, and prototype only a narrowly scoped `Signer` adapter for the enrolled Android Keystore key. The adapter must hard-code `ECDSA_SECP256R1_SHA256`; it must not accept an algorithm from callers. Any JNI bridge should expose only the operation “sign these exact bytes with this registered alias”, enforce payload and result bounds, and convert Java/Keystore failures into a signing error without fallback.
+
+The pinned RustCrypto provider's P-256 verifier parses the public key as an SEC1 encoded point and parses the signature as ASN.1 DER ECDSA before verification. Its P-256 signing path also emits DER. This matches the representation observed from Android `SHA256withECDSA` in the current instrumentation test, but source-level format agreement is **not yet an end-to-end interoperability pass**.
+
+**Required proof before Path A is accepted:** the Android instrumentation test must pass the actual Keystore-produced signature and corresponding SEC1 public key into the exact pinned RustCrypto verifier for the same message bytes, then assert that a modified signature and a different message are rejected. A Java JCA self-verification alone is insufficient. Also verify that the public key is exactly the one embedded in the MLS credential and that a missing/invalidated alias fails closed.
+
+Pinned API references:
+- `openmls_traits 0.6.0` Signer contract: https://docs.rs/openmls_traits/0.6.0/openmls_traits/signatures/trait.Signer.html
+- `openmls_rust_crypto 0.6.0` provider implementation: https://docs.rs/openmls_rust_crypto/0.6.0/src/openmls_rust_crypto/provider.rs.html
+
 ## 3. MLS identity and Authentication Service
 
 The MLS BasicCredential is not, by itself, proof that a device belongs to a Luo account.
