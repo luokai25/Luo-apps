@@ -34,6 +34,24 @@ class LuoSignedDeviceIdentityRecordTest {
         assertFalse(original.contentEquals(LuoSignedDeviceIdentityRecord.canonicalBytes(record.copy(expiresAtEpochMs = 2_001L))))
     }
 
+    @Test
+    fun timeValidationAcceptsCurrentAndSmallClockSkew() {
+        assertTrue(LuoSignedDeviceIdentityRecord.isTimeValid(1_000L, 2_000L, 1_500L))
+        assertTrue(LuoSignedDeviceIdentityRecord.isTimeValid(1_300L, 2_000L, 1_000L))
+    }
+
+    @Test
+    fun timeValidationRejectsExpiredOverlongAndExcessivelyFutureRecords() {
+        assertFalse(LuoSignedDeviceIdentityRecord.isTimeValid(1_000L, 2_000L, 2_000L))
+        assertFalse(LuoSignedDeviceIdentityRecord.isTimeValid(1_000L, 700_000_000L, 1_500L))
+        assertFalse(LuoSignedDeviceIdentityRecord.isTimeValid(1_400_000L, 1_500_000L, 1_000L))
+    }
+
+    @Test
+    fun timeValidationDoesNotOverflowNearMaximumClockValue() {
+        assertFalse(LuoSignedDeviceIdentityRecord.isTimeValid(1L, Long.MAX_VALUE, Long.MAX_VALUE - 1L))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun canonicalEncodingRejectsOversizedIdentity() {
         LuoSignedDeviceIdentityRecord.canonicalBytes(sample().copy(identityId = "x".repeat(129)))
