@@ -125,7 +125,7 @@ A version-1 local record format binds:
 - Issue and expiry timestamps.
 - ECDSA signature over deterministic, length-prefixed binary canonical bytes.
 
-The verifier enforces the version, ID shape and public-key-derived ID, bounded key/signature sizes, signature validity, a maximum seven-day lifetime, expiry, and a five-minute future-clock tolerance. Time comparisons are written to avoid integer overflow.
+The verifier enforces the version, ID shape and public-key-derived ID, bounded key/signature sizes, the protocol's P-256 curve profile, signature validity, a maximum seven-day lifetime, expiry, and a five-minute future-clock tolerance. It rejects otherwise-valid EC signatures made with a different curve rather than silently widening the v1 profile. Time comparisons are written to avoid integer overflow.
 
 **This is not yet a trust protocol.** Anyone can create a self-signed keypair and a mathematically valid record. A receiving device must compare a fingerprint through an authenticated out-of-band channel or validate an account-root-signed enrollment statement before trusting it.
 
