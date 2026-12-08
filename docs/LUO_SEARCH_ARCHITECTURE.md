@@ -6,6 +6,8 @@ Luo Search is a first-party Luo product, not a Google/Bing/DuckDuckGo results pa
 
 The current mobile implementation deliberately renders a local Luo Search screen and does not forward search terms to an external search provider. Until Luo's own index service is deployed, it must say that the independent index is in development; it must not fabricate results or silently fall back to another provider.
 
+The Android browser now includes a first-party API client and a Luo-owned results renderer. It sends searches only to the configured `LUO_SEARCH_API_BASE_URL`, renders returned HTTPS results as in-browser links, and has explicit loading, empty-index, and unavailable-service states. The base URL remains empty by default, so no public endpoint is assumed or fabricated. The current local `luo-searchd` daemon binds only to loopback and is not suitable as the mobile production API.
+
 ## System architecture
 
 1. **Luo Search UI (Android / Luo Browser)**
