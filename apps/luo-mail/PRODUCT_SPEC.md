@@ -113,7 +113,7 @@ The target is modern, crypto-agile, end-to-end encryption with a post-quantum mi
 
 ## Android local security
 
-- Replace the current SharedPreferences JSON draft store before any real user data is handled. Use an encrypted database or encrypted record store with a Keystore-protected key hierarchy.
+- Expand the initial Keystore-backed encrypted draft file into a transactional encrypted database/outbox with a Keystore-protected key hierarchy, migrations, concurrency controls and recovery semantics.
 - Exclude private mail data and keys from Android cloud backup/device transfer unless an explicit end-to-end encrypted backup format is designed and tested.
 - Protect key material with Android Keystore; prefer hardware-backed storage when available and report the actual security level rather than assuming it.
 - Handle key invalidation, device migration, app reinstall and recovery without silently deleting ciphertext.
@@ -137,7 +137,7 @@ Required controls include device revocation, key transparency/auditable identity
 ## Current implementation status
 
 - Native mailbox shell and local draft UX exist.
-- Current drafts are stored as JSON in SharedPreferences and are not yet suitable for production-sensitive content.
+- Current drafts use AES-256-GCM with a non-exportable Android Keystore key and atomic ciphertext storage in `noBackupFilesDir`. Legacy SharedPreferences drafts are migrated only after encrypted persistence succeeds. This protects local drafts at rest; it is not the final E2EE protocol or encrypted multi-device outbox.
 - Cross-user send is disabled.
 - No account identity, key enrollment, E2EE protocol, discovery network, P2P transport, push wake-up or relay is implemented.
 - The architecture in this document is a design contract, not a claim of a working secure network.
