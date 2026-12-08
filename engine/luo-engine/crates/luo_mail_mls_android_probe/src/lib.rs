@@ -34,7 +34,11 @@ pub extern "C" fn luo_mail_mls_android_probe() -> u32 {
             .build();
         let group = MlsGroup::new(&provider, &signer, &config, credential_with_key).ok()?;
 
-        if group.members().count() == 1 { Some(1) } else { Some(0) }
+        if group.members().count() == 1 {
+            Some(1)
+        } else {
+            Some(0)
+        }
     })
     .ok()
     .flatten()
