@@ -1,7 +1,18 @@
 use cbor2::{de::Deserializer, Value};
+use cbor_core::{DecodeOptions, Strictness};
 
 const MAX_INPUT_BYTES: usize = 16 * 1024;
 const MAX_NESTING_DEPTH: usize = 16;
+
+fn accepted_by_cbor_core(input: &[u8]) -> bool {
+    DecodeOptions::new()
+        .recursion_limit(MAX_NESTING_DEPTH as u16)
+        .length_limit(MAX_INPUT_BYTES as u64)
+        .oom_mitigation(MAX_INPUT_BYTES)
+        .strictness(Strictness::STRICT)
+        .decode(&input)
+        .is_ok()
+}
 
 /// Decodes the strict deterministic-CBOR subset proposed for Luo Mail.
 ///
@@ -202,6 +213,39 @@ mod tests {
         let bytes =
             cbor2::to_canonical_vec(&valid_identity_envelope(vec![0xaa; 8 * 1024 + 1])).unwrap();
         assert!(decode_identity_envelope(&bytes).is_err());
+    }
+
+
+    #[test]
+    fn independent_parser_accepts_the_valid_deterministic_vector() {
+        let input = [0xa2, 0x01, 0x14, 0x02, 0x42, 0xaa, 0xbb];
+        assert!(accepted_by_cbor_core(&input));
+    }
+
+    #[test]
+    fn independent_parser_rejects_non_deterministic_vectors() {
+        let rejected: &[&[u8]] = &[
+            &[0x18, 0x01],
+            &[0xa2, 0x02, 0x00, 0x01, 0x00],
+            &[0xa2, 0x01, 0x00, 0x01, 0x01],
+            &[0x9f, 0x01, 0xff],
+            &[0x61, 0xff],
+        ];
+        for input in rejected {
+            assert!(!accepted_by_cbor_core(input), "accepted {input:02x?}");
+        }
+    }
+
+    #[test]
+    fn independent_parser_enforces_configured_nesting_limit() {
+        let mut input = vec![0x81; MAX_NESTING_DEPTH + 1];
+        input.push(0x00);
+        assert!(!accepted_by_cbor_core(&input));
+    }
+
+    #[test]
+    fn independent_parser_rejects_forged_huge_declared_lengths() {
+        assert!(!accepted_by_cbor_core(&[0x5a, 0xff, 0xff, 0xff, 0xff]));
     }
 
     #[test]
