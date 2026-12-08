@@ -1,6 +1,6 @@
 # Luo Apps
 
-**Luo Apps by Luo's Creations** is a collection of ten purpose-built Android experiences inside one native app. The launcher opens directly to an icon-only app field; each icon opens its own full-screen experience.
+**Luo Apps by Luo's Creations** is a collection of native Android experiences inside one app, with Luo Mail now entering its first implementation milestone. The launcher opens directly to an icon-only app field; each icon opens its own full-screen experience.
 
 ## The ten apps
 
@@ -57,3 +57,8 @@ Luo Browser is part of the Luo Apps product family. Its web engine is being deve
 The engine is experimental and is not yet the page renderer. The first Luo Browser build uses the Android System WebView renderer so users can open real HTTPS websites while Luo Engine is developed independently. This is an incremental product milestone, not a claim that the custom engine or a production-grade browser security architecture is complete.
 
 Engine CI runs independently when engine files change. See `engine/luo-engine/docs/ROADMAP.md` for the full development plan.
+
+
+## Luo Mail (initial implementation)
+
+Luo Mail is being built as a first-party mail network inside Luo Apps. The first product milestone adds a native mailbox experience and persistent local drafts. Cross-user sending is intentionally not enabled until the independent Luo Mail service, account system, durable delivery pipeline, and owned address domain are deployed and security-tested. See [apps/luo-mail/PRODUCT_SPEC.md](apps/luo-mail/PRODUCT_SPEC.md) for the product contract, API, security gates and release milestones.
