@@ -721,6 +721,11 @@ impl<'a> CrawlCoordinator<'a> {
         }
     }
 
+    /// Number of URLs currently pending in the durable crawl frontier.
+    pub fn pending_urls(&self) -> usize {
+        self.queue.len()
+    }
+
     /// Snapshot best-effort maintenance outcomes for diagnostics/monitoring.
     pub fn index_maintenance_stats(&self) -> &IndexMaintenanceStats {
         &self.index_maintenance
