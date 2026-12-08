@@ -11,7 +11,7 @@
 
 use std::env;
 use std::fs::{File, OpenOptions};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -391,6 +391,21 @@ mod tests {
         assert!(validate_search_request(SearchRequest { query: "hello\nworld".to_owned(), limit: None }).is_err());
         assert!(validate_search_request(SearchRequest { query: "hello".to_owned(), limit: Some(0) }).is_err());
         assert!(validate_search_request(SearchRequest { query: "hello".to_owned(), limit: Some(21) }).is_err());
+    }
+
+    #[test]
+    fn integrated_crawler_data_directory_cannot_be_retargeted() {
+        let path = std::env::temp_dir().join(format!(
+            "luo-searchd-origin-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        std::fs::create_dir_all(&path).unwrap();
+        assert!(pin_seed_origin(&path, "https://example.org/start").is_ok());
+        assert!(pin_seed_origin(&path, "https://example.org/another").is_ok());
+        assert!(pin_seed_origin(&path, "https://example.net/").is_err());
+        assert!(pin_seed_origin(&path, "http://example.org/").is_err());
+        std::fs::remove_dir_all(path).unwrap();
     }
 
     #[test]
