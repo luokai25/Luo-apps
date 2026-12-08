@@ -9,6 +9,7 @@ use openmls_traits::{
     crypto::OpenMlsCrypto,
     signatures::{Signer, SignerError},
     types::SignatureScheme,
+    OpenMlsProvider,
 };
 
 /// Maximum transcript size accepted by the signer boundary.
