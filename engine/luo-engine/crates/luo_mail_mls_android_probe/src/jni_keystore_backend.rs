@@ -129,8 +129,8 @@ unsafe fn invoke_sign_callback(
         get_method_id(
             env,
             class,
-            b"signForMls\0".as_ptr().cast(),
-            b"([B)[B\0".as_ptr().cast(),
+            c"signForMls".as_ptr(),
+            c"([B)[B".as_ptr(),
         )
     };
     if method.is_null() || unsafe { exception_check(env) } != 0 {
