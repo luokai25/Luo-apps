@@ -7,75 +7,16 @@
 //! budgets and robots cache are intentionally process-local in this first MVP.
 
 use std::env;
-use axum::{
-    extract::{Query, State},
-    routing::get,
-    Json, Router,
-};
-use serde::{Deserialize, Serialize};
-use std::net::SocketAddr;
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use luo_coordinator::{CoordinatorError, CrawlCoordinator, CrawlDecision, CrawlQueue};
 use luo_crawler::{validate_crawl_url, CrawlBudget, CrawlBudgetConfig, HostScheduler, SchedulerConfig};
 use luo_fetch::FetchConfig;
-use luo_search::{PersistentSearchIndex, SearchHit};
-
-#[derive(Clone)]
-struct SearchApiState {
-    index: Arc<PersistentSearchIndex>,
-}
-
-#[derive(Deserialize)]
-struct SearchParams {
-    q: String,
-    limit: Option<usize>,
-}
-
-#[derive(Serialize)]
-struct SearchApiResult {
-    id: String,
-    url: String,
-    title: String,
-    snippet: String,
-    score: f64,
-}
-
-#[derive(Serialize)]
-struct SearchApiResponse {
-    query: String,
-    count: usize,
-    results: Vec<SearchApiResult>,
-}
-
-async fn search_api(
-    State(state): State<SearchApiState>,
-    Query(params): Query<SearchParams>,
-) -> Result<Json<SearchApiResponse>, (axum::http::StatusCode, String)> {
-    if params.q.trim().is_empty() || params.q.chars().count() > 512 {
-        return Err((axum::http::StatusCode::BAD_REQUEST, "query must contain 1-512 characters".to_owned()));
-    }
-    let limit = params.limit.unwrap_or(10).clamp(1, 20);
-    let hits: Vec<SearchHit> = state.index.search(&params.q, limit)
-        .map_err(|error| (axum::http::StatusCode::BAD_REQUEST, format!("invalid query: {error:?}")))?;
-    let results: Vec<SearchApiResult> = hits.into_iter().map(|hit| SearchApiResult {
-        id: hit.id,
-        url: hit.url,
-        title: hit.title,
-        snippet: hit.snippet,
-        score: hit.score,
-    }).collect();
-    Ok(Json(SearchApiResponse { query: params.q, count: results.len(), results }))
-}
-
-async fn health_api() -> Json<serde_json::Value> {
-    Json(serde_json::json!({"service":"Luo Search","status":"ready","api_version":1}))
-}
+use luo_search::PersistentSearchIndex;
 
 #[tokio::main]
 async fn main() {
@@ -147,8 +88,8 @@ async fn run() -> Result<(), String> {
 
     std::fs::create_dir_all(&data_dir).map_err(|error| error.to_string())?;
     pin_seed_origin(&data_dir, &seed)?;
-    let index = Arc::new(PersistentSearchIndex::open(data_dir.join("search.idx"))
-        .map_err(|error| format!("{error:?}"))?);
+    let index = PersistentSearchIndex::open(data_dir.join("search.idx"))
+        .map_err(|error| format!("{error:?}"))?;
     let mut queue = CrawlQueue::open(data_dir.join("frontier.queue"))
         .map_err(|error| format!("{error:?}"))?;
     let inserted = queue
@@ -185,27 +126,7 @@ async fn run() -> Result<(), String> {
         ..FetchConfig::default()
     };
 
-    // The first search API is loopback-only. It exposes indexed content to a
-    // local Luo client without opening an unauthenticated network listener.
-    let api_address: SocketAddr = "127.0.0.1:8765".parse().expect("valid loopback address");
-    let api_listener = tokio::net::TcpListener::bind(api_address).await
-        .map_err(|error| format!("cannot bind local Luo Search API at {api_address}: {error}"))?;
-    let api_app = Router::new()
-        .route("/healthz", get(health_api))
-        .route("/v1/search", get(search_api))
-        .with_state(SearchApiState { index: Arc::clone(&index) });
-
     let stop = Arc::new(AtomicBool::new(false));
-    let api_stop = Arc::clone(&stop);
-    let api_handle = tokio::spawn(async move {
-        axum::serve(api_listener, api_app)
-            .with_graceful_shutdown(async move {
-                while !api_stop.load(Ordering::Acquire) {
-                    tokio::time::sleep(Duration::from_millis(100)).await;
-                }
-            })
-            .await
-    });
     let signal_stop = Arc::clone(&stop);
     tokio::spawn(async move {
         if tokio::signal::ctrl_c().await.is_ok() {
@@ -216,7 +137,6 @@ async fn run() -> Result<(), String> {
     println!("Luo Search crawler started.");
     println!("Index: {}", data_dir.join("search.idx").display());
     println!("Frontier: {}", data_dir.join("frontier.queue").display());
-    println!("Local search API: http://{api_address}/v1/search?q=your%20terms");
     println!(
         "Scope: HTTPS; one request at a time; 1s host politeness delay; 100-page process budget."
     );
@@ -224,7 +144,7 @@ async fn run() -> Result<(), String> {
 
     {
         let mut coordinator = CrawlCoordinator::new(
-            index.as_ref(),
+            &index,
             &mut scheduler,
             &mut budget,
             &mut queue,
@@ -272,8 +192,6 @@ async fn run() -> Result<(), String> {
             }
         }
     }
-    api_handle.await.map_err(|error| format!("search API task failed: {error}"))?
-        .map_err(|error| format!("search API stopped unexpectedly: {error}"))?;
     println!(
         "Stopped. {} pages indexed; {} bytes fetched in this process.",
         budget.pages(),
@@ -285,42 +203,6 @@ async fn run() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use luo_search::SearchDocument;
-
-    #[tokio::test]
-    async fn local_search_api_returns_only_persisted_luo_index_hits() {
-        let path = std::env::temp_dir().join(format!(
-            "luo-search-api-test-{}-{}.idx",
-            std::process::id(),
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
-        ));
-        let index = PersistentSearchIndex::open(&path).unwrap();
-        index.upsert(SearchDocument {
-            id: "api-test-doc".to_owned(),
-            url: "https://example.org/luo".to_owned(),
-            title: "Luo independent search".to_owned(),
-            snippet: "First-party index result".to_owned(),
-            body: "luoindependentneedle crawler index".to_owned(),
-        }).unwrap();
-        let state = SearchApiState { index: Arc::new(index) };
-        let response = search_api(
-            State(state.clone()),
-            Query(SearchParams { q: "luoindependentneedle".to_owned(), limit: Some(100) }),
-        ).await.unwrap().0;
-        assert_eq!(response.query, "luoindependentneedle");
-        assert_eq!(response.count, 1);
-        assert_eq!(response.results[0].url, "https://example.org/luo");
-        assert!(response.results[0].title.contains("Luo independent search"));
-
-        let invalid = search_api(
-            State(state),
-            Query(SearchParams { q: " ".to_owned(), limit: None }),
-        ).await;
-        assert!(matches!(invalid, Err((axum::http::StatusCode::BAD_REQUEST, _))));
-        std::fs::remove_file(&path).unwrap();
-        let _ = std::fs::remove_file(format!("{}.wal", path.display()));
-        let _ = std::fs::remove_file(format!("{}.lock", path.display()));
-    }
 
     #[test]
     fn durable_data_directory_cannot_be_retargeted_to_another_origin() {
