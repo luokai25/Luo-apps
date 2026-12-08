@@ -734,23 +734,24 @@ fn query_snippet(body: &str, query_terms: &[String], fallback: &str) -> String {
     const WINDOW_CHARS: usize = 220;
     let mut match_char = None;
     let mut word = String::new();
-    let mut word_start = 0usize;
+    let mut word_start = None;
 
     for (byte_index, character) in body.char_indices() {
         if character.is_alphanumeric() {
-            if word.is_empty() { word_start = byte_index; }
+            if word.is_empty() { word_start = Some(byte_index); }
             for lower in character.to_lowercase() { word.push(lower); }
         } else if !word.is_empty() {
             if query_terms.iter().any(|term| term == &word) {
-                match_char = Some(body[..word_start].chars().count());
+                match_char = Some(body[..word_start.expect("non-empty word has a start")].chars().count());
                 break;
             }
             word.clear();
+            word_start = None;
         }
     }
     if match_char.is_none() && !word.is_empty()
         && query_terms.iter().any(|term| term == &word) {
-        match_char = Some(body[..word_start].chars().count());
+        match_char = Some(body[..word_start.expect("non-empty word has a start")].chars().count());
     }
     let Some(position) = match_char else {
         return fallback.chars().take(WINDOW_CHARS).collect();
@@ -1089,7 +1090,7 @@ mod tests {
     #[test]
     fn query_snippet_centers_on_match_and_preserves_unicode_boundaries() {
         let body = format!("{} القاهرة جميلة وتضم متاحف كثيرة {}", "مقدمة ".repeat(70), "نهاية ".repeat(70));
-        let snippet = query_snippet(&body, &vec!["القاهرة".to_owned()], "fallback");
+        let snippet = query_snippet(&body, &["القاهرة".to_owned()], "fallback");
         assert!(snippet.contains("القاهرة"));
         assert!(snippet.starts_with('…'));
         assert!(snippet.chars().count() <= 222);
@@ -1098,7 +1099,7 @@ mod tests {
     #[test]
     fn query_snippet_uses_stored_fallback_when_no_body_match_exists() {
         assert_eq!(
-            query_snippet("A page about other topics", &vec!["missing".to_owned()], "Saved excerpt"),
+            query_snippet("A page about other topics", &["missing".to_owned()], "Saved excerpt"),
             "Saved excerpt"
         );
     }
