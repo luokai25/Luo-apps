@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -278,11 +279,32 @@ private val browserWebsiteAliases = mapOf(
     "Al Masry Al Youm" to listOf("المصري اليوم")
 )
 
+private fun normalizeWebsiteSearch(value: String): String = buildString {
+    value.lowercase().forEach { character ->
+        when (character) {
+            in '\\u064B'..'\\u065F', '\\u0670', '\\u0640' -> Unit
+            'أ', 'إ', 'آ', 'ٱ' -> append('ا')
+            'ى', 'ئ' -> append('ي')
+            'ؤ' -> append('و')
+            'ک' -> append('ك')
+            'ی' -> append('ي')
+            else -> append(character)
+        }
+    }
+}.trim()
+
 @Composable
 internal fun BrowserWebsiteDirectory(onOpenSite: (String) -> Unit) {
+    val context = LocalContext.current
+    val favoritesPreferences = remember(context) {
+        context.getSharedPreferences("luo_browser_sites", android.content.Context.MODE_PRIVATE)
+    }
+    var favorites by remember {
+        mutableStateOf(favoritesPreferences.getStringSet("favorites", emptySet()).orEmpty().toSet())
+    }
     var query by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("Popular") }
-    val categories = listOf("Popular", "All") + browserWebsites.map { it.category }.distinct()
+    val categories = listOf("Popular", "Favorites", "All") + browserWebsites.map { it.category }.distinct()
     val popular = setOf("YouTube", "Spotify", "ChatGPT", "Claude", "Instagram", "Facebook", "TikTok", "Wikipedia", "GitHub", "Netflix", "Reddit", "Discord")
     val visible = remember(query, selectedCategory) {
         browserWebsites.filter { site ->
@@ -303,7 +325,7 @@ internal fun BrowserWebsiteDirectory(onOpenSite: (String) -> Unit) {
             textStyle = androidx.compose.ui.text.TextStyle(color = Color(0xFFF2F6FC), fontSize = 14.sp),
             modifier = Modifier.fillMaxWidth().background(Color(0xFF111D2A), RoundedCornerShape(13.dp)).padding(horizontal = 14.dp, vertical = 13.dp),
             decorationBox = { inner ->
-                if (query.isEmpty()) Text("Find a website...", color = Color(0xFF71849A), fontSize = 14.sp)
+                if (query.isEmpty()) Text("Find a website in English or Arabic...", color = Color(0xFF71849A), fontSize = 14.sp)
                 inner()
             }
         )
@@ -316,7 +338,7 @@ internal fun BrowserWebsiteDirectory(onOpenSite: (String) -> Unit) {
                         .clickable { selectedCategory = category }.padding(horizontal = 12.dp, vertical = 8.dp))
             }
         }
-        Text("${visible.size} websites", color = Color(0xFF71849A), fontSize = 10.sp)
+        Text("${visible.size} websites • ${favorites.size} favorites", color = Color(0xFF71849A), fontSize = 10.sp)
         Text("Luo Search is independent. Other search engines are optional websites, not Luo\u2019s search provider.", color = Color(0xFF71849A), fontSize = 10.sp, lineHeight = 14.sp)
         LazyColumn(
             modifier = Modifier.fillMaxWidth().heightIn(max = 390.dp),
@@ -337,6 +359,18 @@ internal fun BrowserWebsiteDirectory(onOpenSite: (String) -> Unit) {
                         Text(site.name, color = Color(0xFFEAF1F8), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Text(site.category, color = Color(0xFF8297AD), fontSize = 10.sp)
                     }
+                    Text(
+                        if (site.url in favorites) "★" else "☆",
+                        color = if (site.url in favorites) Color(0xFFFFD27A) else Color(0xFF8297AD),
+                        fontSize = 19.sp,
+                        modifier = Modifier.clickable {
+                            val updated = favorites.toMutableSet().apply {
+                                if (!add(site.url)) remove(site.url)
+                            }.toSet()
+                            favorites = updated
+                            favoritesPreferences.edit().putStringSet("favorites", updated).apply()
+                        }.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
                     Text("OPEN", color = Color(0xFF9DCBFF), fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 }
             }
