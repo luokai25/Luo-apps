@@ -141,7 +141,7 @@ internal object LuoDeviceChallenge {
     internal fun canonicalBytes(challenge: Challenge): ByteArray {
         require(isIdentityIdShape(challenge.requesterIdentityId))
         require(isIdentityIdShape(challenge.expectedResponderIdentityId))
-        val id = requireNotNull(decodeCanonicalUrlBase64(challenge.challengeId, CHALLENGE_ID_BYTES))
+        requireNotNull(decodeCanonicalUrlBase64(challenge.challengeId, CHALLENGE_ID_BYTES))
         val nonce = requireNotNull(decodeCanonicalUrlBase64(challenge.nonceBase64, NONCE_BYTES))
         return ByteArrayOutputStream().use { buffer ->
             DataOutputStream(buffer).use { out ->
