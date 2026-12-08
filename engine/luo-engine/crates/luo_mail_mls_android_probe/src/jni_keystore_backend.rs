@@ -30,6 +30,7 @@ impl JniKeystoreSigningBackend {
     /// env must be the active JNI environment and callback a live Java object
     /// reference belonging to that environment. The backend must be used
     /// synchronously on the same thread before the native call returns.
+    #[allow(unsafe_code)]
     pub unsafe fn new(env: *mut *const c_void, callback: *mut c_void) -> Self {
         Self { env, callback }
     }
