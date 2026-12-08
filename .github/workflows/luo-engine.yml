@@ -30,11 +30,11 @@ jobs:
         with:
           workspaces: engine/luo-engine
       - name: Format Rust sources
-        run: cargo fmt --all
+        run: cargo fmt --all -- --check
       - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Tests
-        run: cargo test --workspace
+        run: cargo test --workspace --locked
       - name: Persist the tested Rust dependency lockfile
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
@@ -55,7 +55,7 @@ jobs:
           git commit -m "Lock Rust workspace dependencies"
           git push origin main
       - name: Build Luo crawler and search binaries (release)
-        run: cargo build --release -p luo_coordinator --bins
+        run: cargo build --release --locked -p luo_coordinator --bins
 
   windows-release:
     runs-on: windows-latest
