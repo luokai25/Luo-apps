@@ -818,14 +818,30 @@ fn tokenize(input: &str) -> Vec<String> {
     let mut output = Vec::new();
     let mut current = String::new();
     for character in input.chars() {
+        // Arabic diacritics and tatweel are presentation marks, not word
+        // boundaries. Ignore them so vocalized and unvocalized text match.
+        if is_arabic_diacritic(character) || character == '\u{0640}' {
+            continue;
+        }
         if character.is_alphanumeric() {
-            for lower in character.to_lowercase() { current.push(lower); }
+            let normalized = match character {
+                'أ' | 'إ' | 'آ' | 'ٱ' => 'ا',
+                'ى' => 'ي',
+                '\u{06A9}' => 'ك', // Persian kaf
+                '\u{06CC}' => 'ي', // Persian yeh
+                other => other,
+            };
+            for lower in normalized.to_lowercase() { current.push(lower); }
         } else if !current.is_empty() {
             output.push(std::mem::take(&mut current));
         }
     }
     if !current.is_empty() { output.push(current); }
     output
+}
+
+fn is_arabic_diacritic(character: char) -> bool {
+    matches!(character as u32, 0x0610..=0x061A | 0x064B..=0x065F | 0x0670 | 0x06D6..=0x06ED)
 }
 
 #[cfg(test)]
@@ -877,6 +893,13 @@ mod tests {
         let snippet = query_snippet(&body, &terms, "fallback");
         assert!(snippet.contains("alpha"));
         assert!(!snippet.contains("beta"));
+    }
+
+    #[test]
+    fn tokenizer_normalizes_arabic_diacritics_and_letter_variants() {
+        assert_eq!(tokenize("إِنْتِرْنِت"), vec!["انترنت"]);
+        assert_eq!(tokenize("آثار ٱلْعِلْم"), vec!["اثار", "العلم"]);
+        assert_eq!(tokenize("على"), vec!["علي"]);
     }
 
     #[test]
