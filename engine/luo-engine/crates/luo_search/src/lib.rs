@@ -277,11 +277,11 @@ impl SearchIndex {
             let indexed = self.documents.get(&id)?;
             let coverage = matched_terms.get(&id).copied().unwrap_or(0) as f64
                 / query_term_count.max(1) as f64;
+            // Title length is tightly bounded, so phrase matching stays cheap even
+            // when a common query term matches a large portion of the index.
             let title_terms = tokenize(&indexed.document.title);
-            let body_terms = tokenize(&indexed.document.body);
             let title_phrase = contains_token_phrase(&title_terms, &query_terms);
-            let body_phrase = contains_token_phrase(&body_terms, &query_terms);
-            let phrase_boost = if title_phrase { 4.0 } else if body_phrase { 1.5 } else { 0.0 };
+            let phrase_boost = if title_phrase { 4.0 } else { 0.0 };
             let relevance_score = score * (1.0 + coverage * 0.2) + phrase_boost;
             Some(SearchHit {
                 id,
