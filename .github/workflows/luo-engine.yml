@@ -29,7 +29,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: engine/luo-engine
-      - name: Format Rust sources
+      - name: Format Rust sources on main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: cargo fmt --all
+      - name: Check Rust formatting on pull requests
+        if: github.event_name == 'pull_request'
         run: cargo fmt --all -- --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -47,7 +51,7 @@ jobs:
           git checkout -B main origin/main
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Cargo.lock
+          git add -A
           if git diff --cached --quiet; then
             echo "Cargo.lock is already up to date."
             exit 0
