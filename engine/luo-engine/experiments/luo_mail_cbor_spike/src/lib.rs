@@ -145,7 +145,6 @@ pub fn decode_identity_envelope(input: &[u8]) -> Result<CredentialIdentityEnvelo
 mod tests {
     use super::*;
 
-
     fn valid_identity_envelope(certificate: Vec<u8>) -> Value {
         Value::Map(vec![
             (Value::from(1u64), Value::from(1u64)),
