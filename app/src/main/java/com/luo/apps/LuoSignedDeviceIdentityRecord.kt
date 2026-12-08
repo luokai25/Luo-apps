@@ -1,6 +1,6 @@
 package com.luo.apps
 
-import android.util.Base64
+import java.util.Base64
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.nio.charset.StandardCharsets
@@ -45,7 +45,7 @@ internal object LuoSignedDeviceIdentityRecord {
             signatureBase64 = ""
         )
         val signature = LuoDeviceIdentityStore.signChallenge(canonicalBytes(unsigned))
-        return unsigned.copy(signatureBase64 = Base64.encodeToString(signature, Base64.NO_WRAP))
+        return unsigned.copy(signatureBase64 = Base64.getEncoder().encodeToString(signature))
     }
 
     fun verify(record: Record, nowEpochMs: Long = System.currentTimeMillis()): Boolean {
@@ -55,8 +55,8 @@ internal object LuoSignedDeviceIdentityRecord {
         if (!isTimeValid(record.issuedAtEpochMs, record.expiresAtEpochMs, nowEpochMs)) return false
 
         return try {
-            val publicBytes = Base64.decode(record.publicKeyBase64, Base64.DEFAULT)
-            val signatureBytes = Base64.decode(record.signatureBase64, Base64.DEFAULT)
+            val publicBytes = Base64.getDecoder().decode(record.publicKeyBase64)
+            val signatureBytes = Base64.getDecoder().decode(record.signatureBase64)
             if (publicBytes.isEmpty() || publicBytes.size > MAX_PUBLIC_KEY_BYTES) return false
             if (signatureBytes.isEmpty() || signatureBytes.size > MAX_SIGNATURE_BYTES) return false
             val expectedId = "luo1:" + MessageDigest.getInstance("SHA-256")
