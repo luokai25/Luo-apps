@@ -25,13 +25,15 @@ class LuoDeviceChallengeTest {
 
     private fun signedIdentityAndResponse(
         challenge: LuoDeviceChallenge.Challenge
-    ): Pair<LuoSignedDeviceIdentityRecord.Record, LuoDeviceChallenge.Response> {
+    ): Triple<LuoDeviceChallenge.Challenge, LuoSignedDeviceIdentityRecord.Record, LuoDeviceChallenge.Response> {
         val generator = KeyPairGenerator.getInstance("EC")
         generator.initialize(ECGenParameterSpec("secp256r1"))
         val pair = generator.generateKeyPair()
         val publicBytes = pair.public.encoded
         val identityId = "luo1:" + MessageDigest.getInstance("SHA-256")
             .digest(publicBytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        // The responder ID in the challenge must identify the key that will sign it.
+        val boundChallenge = challenge.copy(expectedResponderIdentityId = identityId)
         val unsignedRecord = LuoSignedDeviceIdentityRecord.Record(
             version = 1,
             identityId = identityId,
@@ -50,15 +52,15 @@ class LuoDeviceChallengeTest {
         )
         val responseSignature = Signature.getInstance("SHA256withECDSA").run {
             initSign(pair.private)
-            update(LuoDeviceChallenge.canonicalBytes(challenge))
+            update(LuoDeviceChallenge.canonicalBytes(boundChallenge))
             sign()
         }
         val response = LuoDeviceChallenge.Response(
-            challengeId = challenge.challengeId,
+            challengeId = boundChallenge.challengeId,
             responderIdentityId = identityId,
             signatureBase64 = Base64.getEncoder().encodeToString(responseSignature)
         )
-        return record to response
+        return Triple(boundChallenge, record, response)
     }
 
     @Test
@@ -69,15 +71,13 @@ class LuoDeviceChallengeTest {
 
     @Test
     fun verifiesSignedChallengeResponseAgainstMatchingDeviceRecord() {
-        val challenge = sample()
-        val (record, response) = signedIdentityAndResponse(challenge)
+        val (challenge, record, response) = signedIdentityAndResponse(sample())
         assertTrue(LuoDeviceChallenge.verify(challenge, response, record, 30_000L))
     }
 
     @Test
     fun rejectsResponseWhenChallengeOrDeviceIdentityWasChanged() {
-        val challenge = sample()
-        val (record, response) = signedIdentityAndResponse(challenge)
+        val (challenge, record, response) = signedIdentityAndResponse(sample())
         assertFalse(LuoDeviceChallenge.verify(
             challenge.copy(nonceBase64 = "Q".repeat(43)), response, record, 30_000L
         ))
