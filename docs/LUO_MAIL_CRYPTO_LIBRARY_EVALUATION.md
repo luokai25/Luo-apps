@@ -6,7 +6,7 @@
 
 ## Executive decision
 
-**Preferred candidate for an integration spike: OpenMLS 0.10.x, implementing IETF MLS 1.0 (RFC 9420).**
+**Preferred candidate for an integration spike: stable OpenMLS 0.9.2, implementing IETF MLS 1.0 (RFC 9420).**
 
 This is a candidate, not a final production approval. Do not create account-root keys, message keys, or production network handshakes until the exact dependency versions, cryptographic provider, storage provider, Android native build, and application authentication/delivery architecture have been reviewed and tested.
 
