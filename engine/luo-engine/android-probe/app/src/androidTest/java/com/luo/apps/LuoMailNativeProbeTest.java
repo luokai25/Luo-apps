@@ -132,8 +132,26 @@ public final class LuoMailNativeProbeTest {
             assertEquals("Key must only allow signing and verification",
                     KeyProperties.PURPOSE_SIGN | KeyProperties.PURPOSE_VERIFY,
                     keyInfo.getPurposes());
+            // The native OpenMLS KeyPackage builder must call back into this
+            // object to sign its real MLS transcript with the same Keystore key.
+            LuoMailKeystoreSigner mlsSigner = new LuoMailKeystoreSigner(alias);
+            assertEquals("OpenMLS must build a KeyPackage with the Keystore signer",
+                    1, LuoMailNativeProbe.nativeBuildKeystoreBackedKeyPackage(
+                            mlsSigner, sec1PublicKey));
+            assertTrue("OpenMLS Signer adapter must invoke the Java Keystore callback",
+                    mlsSigner.getInvocationCount() > 0);
+            byte[] mlsPayload = mlsSigner.getLastPayload();
+            byte[] mlsSignature = mlsSigner.getLastSignature();
+            assertTrue("The MLS signer callback must capture its transcript", mlsPayload != null);
+            assertTrue("The MLS signer callback must capture its signature", mlsSignature != null);
+            Signature mlsVerifier = Signature.getInstance("SHA256withECDSA");
+            mlsVerifier.initVerify(exportedPublicKey);
+            mlsVerifier.update(mlsPayload);
+            assertTrue("The MLS KeyPackage signature must match the Keystore public key",
+                    mlsVerifier.verify(mlsSignature));
+
             Log.i("LuoMailNativeProbe",
-                    "P-256 Keystore signature verified; insideSecureHardware="
+                    "OpenMLS KeyPackage signed by Android Keystore; insideSecureHardware="
                             + keyInfo.isInsideSecureHardware());
         } finally {
             keyStore.load(null);
