@@ -1049,10 +1049,12 @@ pub fn parse_sitemap_xml(bytes: &[u8]) -> Result<ParsedSitemap, SitemapError> {
         return Err(SitemapError::UnsafeXml);
     }
 
-    let root_start = xml.find('<').ok_or(SitemapError::InvalidStructure)?;
-    let root_end = xml[root_start..].find('>').map(|n| root_start + n)
-        .ok_or(SitemapError::InvalidStructure)?;
-    let root_tag = xml[root_start + 1..root_end].trim_start_matches('?').trim();
+    // Ignore the XML declaration and comments when identifying the document root.
+    let root_tag = xml.split('<').skip(1)
+        .find(|candidate| !candidate.starts_with('?') && !candidate.starts_with('!'))
+        .and_then(|candidate| candidate.split('>').next())
+        .ok_or(SitemapError::InvalidStructure)?
+        .trim();
     let kind = if root_tag.starts_with("sitemapindex") || root_tag.ends_with(":sitemapindex") {
         SitemapKind::Index
     } else if root_tag.starts_with("urlset") || root_tag.ends_with(":urlset") {
