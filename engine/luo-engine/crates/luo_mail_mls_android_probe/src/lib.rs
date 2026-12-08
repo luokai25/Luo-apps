@@ -295,7 +295,6 @@ mod tests {
     }
 }
 
-
 /// Build an actual OpenMLS KeyPackage using a Java Keystore signing callback.
 ///
 /// The callback object must expose public byte[] signForMls(byte[] payload).
