@@ -165,10 +165,10 @@ Before invoking MLS parsing on network input:
 
 ## 9. Implementation sequence
 
-1. <done> Create a host-only Rust spike with OpenMLS and two in-memory clients; no network or real user keys.
-2. <done> Pin all crate versions and commit Cargo.lock. Use cargo --locked in CI.
-3. <done> Confirm the selected ciphersuite and provider are available in the exact pinned release.
-4. <done> Build native .so files for arm64, armv7 and x86_64, then load and call the JNI probe on an API 35 x86_64 emulator.
+1. [x] Create a host-only Rust spike with OpenMLS and two in-memory clients; no network or real user keys.
+2. [x] Pin all crate versions and commit Cargo.lock. Use cargo --locked in CI.
+3. [x] Confirm the selected ciphersuite and provider are available in the exact pinned release.
+4. [x] Build native .so files for arm64, armv7 and x86_64, then load and call the JNI probe on an API 35 x86_64 emulator.
 5. Implement and test an Android Keystore-backed P-256 signer adapter; verify DER signature interoperability with the RustCrypto provider and measure hardware-backed availability.
 6. Design the account credential/Authentication Service binding against the approved immutable-root trust protocol.
 7. Build a crash-safe transactional MLS storage provider and prove its rollback, atomicity and process-death semantics.
