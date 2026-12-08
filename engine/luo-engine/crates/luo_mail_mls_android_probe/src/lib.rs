@@ -203,8 +203,7 @@ pub extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeVerifyKeystore
         let message = unsafe { copy_java_bytes(env, message_array, 4096) };
         let signature = unsafe { copy_java_bytes(env, signature_array, 72) };
         let public_key = unsafe { copy_java_bytes(env, public_key_array, 65) };
-        let (Some(message), Some(signature), Some(public_key)) =
-            (message, signature, public_key)
+        let (Some(message), Some(signature), Some(public_key)) = (message, signature, public_key)
         else {
             return 0;
         };
