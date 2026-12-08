@@ -6,9 +6,6 @@ on:
     paths:
       - 'app/**'
       - 'apps/luo-browser/**'
-      - 'engine/luo-engine/**'
-      - 'docs/LUO_SEARCH*.md'
-      - 'docs/LUO_CRAWLER*.md'
       - 'build.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle.properties'
