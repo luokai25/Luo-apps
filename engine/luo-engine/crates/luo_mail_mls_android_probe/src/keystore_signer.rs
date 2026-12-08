@@ -18,8 +18,11 @@ const MAX_P256_DER_SIGNATURE_BYTES: usize = 72;
 ///
 /// Implementations must use SHA-256 with ECDSA, must not accept an algorithm
 /// selected by the caller, and must never fall back to an exportable key.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct BackendSigningError;
+
 pub(crate) trait KeystoreSigningBackend {
-    fn sign_p256_sha256(&self, payload: &[u8]) -> Result<Vec<u8>, ()>;
+    fn sign_p256_sha256(&self, payload: &[u8]) -> Result<Vec<u8>, BackendSigningError>;
 }
 
 /// OpenMLS signer adapter with a fixed signature scheme and strict bounds.
@@ -70,15 +73,21 @@ mod tests {
     struct TestBackend(SignatureKeyPair);
 
     impl KeystoreSigningBackend for TestBackend {
-        fn sign_p256_sha256(&self, payload: &[u8]) -> Result<Vec<u8>, ()> {
-            Signer::sign(&self.0, payload).map_err(|_| ())
+        fn sign_p256_sha256(
+            &self,
+            payload: &[u8],
+        ) -> Result<Vec<u8>, BackendSigningError> {
+            Signer::sign(&self.0, payload).map_err(|_| BackendSigningError)
         }
     }
 
     struct InvalidBackend;
 
     impl KeystoreSigningBackend for InvalidBackend {
-        fn sign_p256_sha256(&self, _payload: &[u8]) -> Result<Vec<u8>, ()> {
+        fn sign_p256_sha256(
+            &self,
+            _payload: &[u8],
+        ) -> Result<Vec<u8>, BackendSigningError> {
             Ok(vec![0x30, 0x00])
         }
     }
@@ -87,7 +96,7 @@ mod tests {
 
     impl KeystoreSigningBackend for FailingBackend {
         fn sign_p256_sha256(&self, _payload: &[u8]) -> Result<Vec<u8>, ()> {
-            Err(())
+            Err(BackendSigningError)
         }
     }
 
