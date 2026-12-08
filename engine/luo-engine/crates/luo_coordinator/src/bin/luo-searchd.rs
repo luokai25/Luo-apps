@@ -10,6 +10,8 @@
 //! proxy in front of it for remote clients; never expose this listener directly.
 
 use std::env;
+use std::fs::{File, OpenOptions};
+use std::io::Read;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -131,6 +133,43 @@ fn app(state: AppState) -> Router {
 async fn shutdown_signal(stop: Arc<AtomicBool>) {
     let _ = tokio::signal::ctrl_c().await;
     stop.store(true, Ordering::Release);
+}
+
+
+fn pin_seed_origin(data_dir: &std::path::Path, seed: &str) -> Result<(), String> {
+    let target = validate_crawl_url(seed)
+        .map_err(|_| "seed URL is not a valid HTTPS crawl URL".to_owned())?;
+    if !target.is_https() {
+        return Err("seed URL must use HTTPS".to_owned());
+    }
+    let origin = format!("https://{}:{}", target.host(), target.port());
+    let lock_path = data_dir.join("origin.lock");
+    match OpenOptions::new().write(true).create_new(true).open(&lock_path) {
+        Ok(mut file) => {
+            file.write_all(origin.as_bytes()).and_then(|()| file.sync_all())
+                .map_err(|error| format!("cannot persist seed origin lock: {error}"))
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            let metadata = std::fs::symlink_metadata(&lock_path)
+                .map_err(|error| format!("cannot inspect seed origin lock: {error}"))?;
+            if !metadata.file_type().is_file() || metadata.len() > 512 {
+                return Err("seed origin lock is not a valid regular file".to_owned());
+            }
+            let mut stored = Vec::new();
+            File::open(&lock_path)
+                .and_then(|file| file.take(513).read_to_end(&mut stored))
+                .map_err(|error| format!("cannot read seed origin lock: {error}"))?;
+            if stored.len() > 512 {
+                return Err("seed origin lock exceeds its size limit".to_owned());
+            }
+            if stored == origin.as_bytes() {
+                Ok(())
+            } else {
+                Err("data directory is pinned to a different origin; refusing to retarget it".to_owned())
+            }
+        }
+        Err(error) => Err(format!("cannot create seed origin lock: {error}")),
+    }
 }
 
 fn validate_crawler_token(token: &str) -> Result<(), String> {
@@ -269,6 +308,7 @@ async fn run() -> Result<(), String> {
     }
 
     std::fs::create_dir_all(&data_dir).map_err(|error| format!("cannot create data directory: {error}"))?;
+    if let Some(seed) = crawl_seed.as_deref() { pin_seed_origin(&data_dir, seed)?; }
     let index = Arc::new(PersistentSearchIndex::open(data_dir.join("search.idx"))
         .map_err(|error| format!("cannot open Luo index: {error:?}"))?);
     let listener = tokio::net::TcpListener::bind(bind).await
