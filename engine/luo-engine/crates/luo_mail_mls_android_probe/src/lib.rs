@@ -89,8 +89,11 @@ fn run_two_client_probe() -> Option<i32> {
         .process_message(&bob_provider, alice_protocol)
         .ok()?;
     match received_by_bob.into_content() {
-        ProcessedMessageContent::ApplicationMessage(message)
-            if message.into_bytes() == alice_plaintext => {}
+        ProcessedMessageContent::ApplicationMessage(message) => {
+            if message.into_bytes() != alice_plaintext {
+                return Some(0);
+            }
+        }
         _ => return Some(0),
     }
 
@@ -115,8 +118,11 @@ fn run_two_client_probe() -> Option<i32> {
         .process_message(&alice_provider, bob_protocol)
         .ok()?;
     match received_by_alice.into_content() {
-        ProcessedMessageContent::ApplicationMessage(message)
-            if message.into_bytes() == bob_plaintext => {}
+        ProcessedMessageContent::ApplicationMessage(message) => {
+            if message.into_bytes() != bob_plaintext {
+                return Some(0);
+            }
+        }
         _ => return Some(0),
     }
 
