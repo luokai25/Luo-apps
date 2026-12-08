@@ -32,6 +32,25 @@ The audit scope did **not** include the cryptographic providers, storage provide
 
 OpenMLS published additional security advisories during 2026, including findings involving tree membership, ratchet advancement, malformed nested extensions and pre-authentication decoding. Before pinning any release, inspect every advisory's affected and patched version ranges and verify the chosen dependency version is outside all affected ranges. Keep dependency updates and advisory monitoring in CI.
 
+### Security-advisory baseline and application-side defenses
+
+The public advisories reviewed for this evaluation show why a version floor and input/state handling matter:
+
+| Advisory | Impact class | Affected range | Published fix |
+|---|---|---|---|
+| GHSA-94v4-rg25-x625 | Removed members could reappear after certain external commits | 0.5.0–0.8.2; 0.9.0–0.9.1 | 0.8.3 / 0.9.2 |
+| GHSA-p276-g3f3-wwgh | Rejected private messages could advance a sender ratchet and block later messages | before 0.8.3; 0.9.0–0.9.1 | 0.8.3 / 0.9.2 |
+| GHSA-gc79-23g3-8g52 | Deeply nested invalid extensions could cause unbounded recursion / process abort | before 0.8.2; 0.9.0 | 0.8.2 / 0.9.1 |
+| GHSA-w62v-gv48-63rh | Quadratic pre-authentication extension duplicate detection could enable CPU exhaustion | before 0.9.0 | 0.9.0 |
+| GHSA-rrmv-c79f-cf5r | Crafted byte input could trigger an out-of-bounds panic during parsing | releases through 0.8.1 | 0.9.0 |
+| GHSA-8x3w-qj7j-gqhf | Truncated/empty authentication tags could be accepted | before 0.7.2 | 0.7.2 / 0.8.0 |
+
+The candidate release must be newer than every applicable patched version and must be rechecked against the complete advisory list immediately before pinning. A version floor is not a substitute for checking the exact release's dependency tree and security notices.
+
+Luo's parser boundary must impose a strict maximum serialized MLS message size, per-account request rate limits, bounded concurrent decode work, and bounded attachment sizes **before** passing untrusted bytes into MLS decoding. Do not enable external commits, custom extensions, or proposal types unless the product requires them and their authorization/state behavior has dedicated tests.
+
+The MLS storage provider is security-critical. Message processing, ratchet advancement, staged commits, merge, and persistence must have a crash-safe transaction model. A storage failure must not be converted into success, and retry logic must not silently re-use or skip a message key.
+
 ## Cipher suite policy
 
 1. Begin interoperability and Android performance tests with one RFC 9420 registered ciphersuite supported by the selected OpenMLS release.
@@ -58,7 +77,7 @@ MLS does not provide Luo's complete messaging product or production delivery inf
 
 Do not ship an implementation until all gates pass:
 
-1. Pin a reviewed OpenMLS release and every transitive dependency; inspect all security advisories and licenses.
+1. Pin a reviewed OpenMLS release and every transitive dependency in a committed Cargo.lock; make CI use --locked and inspect all security advisories and licenses.
 2. Select one supported RFC 9420 ciphersuite and one audited/maintained crypto provider. Do not enable debug features that expose secrets.
 3. Build native libraries for every ABI Luo supports (at minimum arm64-v8a; decide explicitly whether armeabi-v7a is supported) using the pinned Rust toolchain and Android NDK.
 4. Add instrumentation tests on Android API 26 and a current Android release, not only host-JVM tests.
