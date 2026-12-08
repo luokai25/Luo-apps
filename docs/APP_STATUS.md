@@ -327,3 +327,10 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - Added JVM tests for deterministic encoding, field binding, oversized identity rejection and time-validation edge cases.
 - Important trust boundary: a self-signed record is not automatically trusted. It must be anchored by a separately verified fingerprint or authenticated account/device enrollment. The record format is not yet wired to a network exchange or a peer-verification UI.
 - Latest implementation commit at time of this note: `67ec06cb6666b6fcfdb42857ec326fc293533704`. CI for that commit is queued; no build/test success is claimed yet.
+
+
+### Luo Mail — account trust protocol design
+
+- Added `docs/LUO_MAIL_ACCOUNT_TRUST_PROTOCOL.md` defining account-root identity, device enrollment certificates, trusted-device approval, user-controlled recovery, revocation, root rotation, transparency/checkpoint requirements and trust UI states.
+- Linked the protocol from the Luo Mail architecture and product specification.
+- **Design only:** no account-root key, enrollment/recovery/revocation implementation or network handshake is claimed. Cryptographic profile selection and independent review remain blockers.
