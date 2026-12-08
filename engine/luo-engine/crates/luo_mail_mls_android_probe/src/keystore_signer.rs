@@ -90,6 +90,8 @@ impl<B> CredentialBoundKeystoreSigner<B> {
 impl<B: KeystoreSigningBackend> Signer for CredentialBoundKeystoreSigner<B> {
     fn sign(&self, payload: &[u8]) -> Result<Vec<u8>, SignerError> {
         let signature = self.signer.sign(payload)?;
+        // Do not let OpenMLS consume a signature unless it verifies against
+        // the exact credential key that will be published in the KeyPackage.
         self.verifier
             .crypto()
             .verify_signature(
