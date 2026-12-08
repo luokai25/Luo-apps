@@ -85,7 +85,7 @@ internal object LuoDeviceChallenge {
         if (!LuoSignedDeviceIdentityRecord.verify(identityRecord, nowEpochMs)) return false
         if (response.signatureBase64.isEmpty() || response.signatureBase64.length > 512) return false
         return try {
-            val signature = Base64.getDecoder().decode(response.signatureBase64)
+            val signature = decodeCanonicalStandardBase64(response.signatureBase64) ?: return false
             if (signature.isEmpty() || signature.size > 256) return false
             val publicBytes = Base64.getDecoder().decode(identityRecord.publicKeyBase64)
             val publicKey = java.security.KeyFactory.getInstance("EC")
@@ -155,6 +155,16 @@ internal object LuoDeviceChallenge {
                 out.write(nonce)
             }
             buffer.toByteArray()
+        }
+    }
+
+    private fun decodeCanonicalStandardBase64(value: String): ByteArray? {
+        if (value.isEmpty() || value.length > 512) return null
+        return try {
+            val decoded = Base64.getDecoder().decode(value)
+            if (Base64.getEncoder().encodeToString(decoded) == value) decoded else null
+        } catch (_: IllegalArgumentException) {
+            null
         }
     }
 
