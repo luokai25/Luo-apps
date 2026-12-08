@@ -341,3 +341,10 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - Added `LuoAccountIdentity` with domain-separated SHA-256 account-ID derivation, strict versioned ID validation and display fingerprint.
 - Added JVM unit tests for determinism, changed-key separation, canonical ID shape and input bounds.
 - This is only a deterministic helper; no account-root keypair generation, storage, enrollment, recovery or account authentication is implemented.
+
+### Luo Mail — identity and challenge verification tests
+
+- Added a deterministic versioned account-ID helper with strict format validation and display fingerprint; no account-root key lifecycle is implemented.
+- Migrated signed device identity record Base64 handling to the standard JVM codec and required canonical encoded public keys/signatures.
+- Added JVM-generated P-256 tests for valid signed device records and possession challenge responses, plus tampering, expiry, malformed encoding and alternate-padding rejection.
+- These tests cover cryptographic primitives only; account enrollment, recovery, revocation, authenticated transport and E2EE remain unimplemented.
