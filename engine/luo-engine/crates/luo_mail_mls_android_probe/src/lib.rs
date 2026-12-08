@@ -9,13 +9,14 @@
 
 use openmls::credentials::BasicCredential;
 use openmls::prelude::{Ciphersuite, CredentialWithKey, MlsGroup, MlsGroupCreateConfig};
-use openmls_basic_credential::{BasicCredential, SignatureKeyPair};
+use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
 use openmls_traits::{types::SignatureScheme, OpenMlsProvider};
 
 /// Returns 1 when the pinned OpenMLS P-256 provider can create a local test group.
 ///
 /// Returns 0 on any error. Panics are contained at the FFI boundary.
+// SAFETY: this is the single uniquely named C symbol in this isolated cdylib.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn luo_mail_mls_android_probe() -> u32 {
