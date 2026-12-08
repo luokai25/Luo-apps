@@ -293,6 +293,19 @@ impl SearchIndex {
         }).collect();
         hits.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.url.cmp(&b.url)));
         hits.truncate(limit.clamp(1, 50));
+
+        // Build query-aware snippets only for the final result set. This keeps
+        // snippet extraction bounded by the requested page size, not the full
+        // number of documents matching common terms.
+        for hit in &mut hits {
+            if let Some(indexed) = self.documents.get(&hit.id) {
+                hit.snippet = query_snippet(
+                    &indexed.document.body,
+                    &query_terms,
+                    &indexed.document.snippet,
+                );
+            }
+        }
         Ok(hits)
     }
 }
@@ -714,6 +727,48 @@ fn contains_token_phrase(haystack: &[String], needle: &[String]) -> bool {
     !needle.is_empty() && haystack.windows(needle.len()).any(|window| window == needle)
 }
 
+/// Extract a compact, Unicode-safe excerpt around the first query-term match.
+/// The body is already bounded at ingestion; callers invoke this only for the
+/// final, truncated result set. The stored snippet remains the fallback.
+fn query_snippet(body: &str, query_terms: &[String], fallback: &str) -> String {
+    const WINDOW_CHARS: usize = 220;
+    let mut match_char = None;
+    let mut word = String::new();
+    let mut word_start = 0usize;
+
+    for (byte_index, character) in body.char_indices() {
+        if character.is_alphanumeric() {
+            if word.is_empty() { word_start = byte_index; }
+            for lower in character.to_lowercase() { word.push(lower); }
+        } else if !word.is_empty() {
+            if query_terms.iter().any(|term| term == &word) {
+                match_char = Some(body[..word_start].chars().count());
+                break;
+            }
+            word.clear();
+        }
+    }
+    if match_char.is_none() && !word.is_empty()
+        && query_terms.iter().any(|term| term == &word) {
+        match_char = Some(body[..word_start].chars().count());
+    }
+    let Some(position) = match_char else {
+        return fallback.chars().take(WINDOW_CHARS).collect();
+    };
+
+    let total_chars = body.chars().count();
+    let start = position.saturating_sub(WINDOW_CHARS / 3);
+    let end = (start + WINDOW_CHARS).min(total_chars);
+    let excerpt: String = body.chars().skip(start).take(end - start).collect();
+    let excerpt = excerpt.trim();
+    if excerpt.is_empty() {
+        return fallback.chars().take(WINDOW_CHARS).collect();
+    }
+    let prefix = if start > 0 { "…" } else { "" };
+    let suffix = if end < total_chars { "…" } else { "" };
+    format!("{prefix}{excerpt}{suffix}")
+}
+
 fn tokenize(input: &str) -> Vec<String> {
     let mut output = Vec::new();
     let mut current = String::new();
@@ -1029,6 +1084,23 @@ mod tests {
         std::fs::write(&path, &bytes).unwrap();
         assert!(matches!(SearchIndex::load_from(&path), Err(PersistenceError::InvalidFormat)));
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn query_snippet_centers_on_match_and_preserves_unicode_boundaries() {
+        let body = format!("{} القاهرة جميلة وتضم متاحف كثيرة {}", "مقدمة ".repeat(70), "نهاية ".repeat(70));
+        let snippet = query_snippet(&body, &vec!["القاهرة".to_owned()], "fallback");
+        assert!(snippet.contains("القاهرة"));
+        assert!(snippet.starts_with('…'));
+        assert!(snippet.chars().count() <= 222);
+    }
+
+    #[test]
+    fn query_snippet_uses_stored_fallback_when_no_body_match_exists() {
+        assert_eq!(
+            query_snippet("A page about other topics", &vec!["missing".to_owned()], "Saved excerpt"),
+            "Saved excerpt"
+        );
     }
 
     #[test]
