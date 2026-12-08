@@ -13,7 +13,7 @@ This is a candidate, not a final production approval. Do not create account-root
 Reasons:
 - MLS is an IETF Standards Track protocol designed for asynchronous group key establishment from two participants through large groups, with forward secrecy and post-compromise security when its update/commit rules are followed.
 - OpenMLS is a Rust implementation of RFC 9420, licensed MIT, and fits the existing Rust workspace direction.
-- OpenMLS 0.10.0 was released on 2026-11-23. Its documented minimum Rust version is 1.94.
+- Important release status: crates.io currently lists 0.9.2 as the latest stable OpenMLS release. The 0.10.0 line is currently only 0.10.0-rc.1 (a release candidate), despite the 0.10.0 changelog heading dated 2026-11-23. Do not use the release candidate as the initial production baseline. Re-evaluate it only after a stable release and fresh advisory review.
 - OpenMLS documents Android Rust targets (including aarch64 and armv7), but explicitly classifies them as **built on CI, not tested/supported platforms**. Luo must add its own Android device/emulator integration tests before production use.
 
 ## Candidate comparison
