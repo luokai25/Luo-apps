@@ -50,10 +50,8 @@ internal object LuoSignedDeviceIdentityRecord {
 
     fun verify(record: Record, nowEpochMs: Long = System.currentTimeMillis()): Boolean {
         if (record.version != VERSION || nowEpochMs <= 0L) return false
-        if (record.identityId.length != 69 || !record.identityId.startsWith("luo1:")) return false
-        if (record.issuedAtEpochMs <= 0L || record.expiresAtEpochMs <= record.issuedAtEpochMs) return false
-        if (record.expiresAtEpochMs - record.issuedAtEpochMs > MAX_LIFETIME_MS) return false
-        if (record.issuedAtEpochMs > nowEpochMs + FUTURE_SKEW_MS || record.expiresAtEpochMs <= nowEpochMs) return false
+        if (!hasValidIdentityIdShape(record.identityId)) return false
+        if (!isTimeValid(record.issuedAtEpochMs, record.expiresAtEpochMs, nowEpochMs)) return false
 
         return try {
             val publicBytes = Base64.decode(record.publicKeyBase64, Base64.DEFAULT)
@@ -72,16 +70,29 @@ internal object LuoSignedDeviceIdentityRecord {
         }
     }
 
+    internal fun isTimeValid(issuedAt: Long, expiresAt: Long, now: Long): Boolean {
+        if (now <= 0L || issuedAt <= 0L || expiresAt <= issuedAt) return false
+        if (expiresAt - issuedAt > MAX_LIFETIME_MS || expiresAt <= now) return false
+        // Subtract only after ordering is established; avoids now + skew overflow.
+        return issuedAt <= now || issuedAt - now <= FUTURE_SKEW_MS
+    }
+
+    private fun hasValidIdentityIdShape(identityId: String): Boolean =
+        identityId.length == 69 &&
+            identityId.startsWith("luo1:") &&
+            identityId.substring(5).all { it in '0'..'9' || it in 'a'..'f' }
+
     /** Stable binary encoding: domain separator + fixed-width integers + length-prefixed UTF-8. */
     internal fun canonicalBytes(record: Record): ByteArray {
+        val domain = DOMAIN.toByteArray(StandardCharsets.UTF_8)
         val identity = record.identityId.toByteArray(StandardCharsets.UTF_8)
         val publicKey = record.publicKeyBase64.toByteArray(StandardCharsets.UTF_8)
         require(identity.size in 1..128)
         require(publicKey.size in 1..2048)
         return ByteArrayOutputStream().use { buffer ->
             DataOutputStream(buffer).use { out ->
-                out.writeInt(DOMAIN.toByteArray(StandardCharsets.UTF_8).size)
-                out.write(DOMAIN.toByteArray(StandardCharsets.UTF_8))
+                out.writeInt(domain.size)
+                out.write(domain)
                 out.writeInt(record.version)
                 out.writeInt(identity.size)
                 out.write(identity)
