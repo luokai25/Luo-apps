@@ -13,6 +13,8 @@ use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
 use openmls_traits::types::SignatureScheme;
 
+mod keystore_signer;
+
 fn create_credential(
     identity: &[u8],
     provider: &OpenMlsRustCrypto,
