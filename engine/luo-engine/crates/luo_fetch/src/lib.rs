@@ -280,6 +280,17 @@ pub async fn fetch_robots_once(url: &str, config: &FetchConfig) -> Result<FetchO
     fetch_once_with_types(url, config, "text/plain", &["text/plain"]).await
 }
 
+/// Fetch one uncompressed XML sitemap using the same pinned HTTPS transport.
+/// Redirects remain disabled so the caller can enforce exact-origin scope.
+pub async fn fetch_sitemap_once(url: &str, config: &FetchConfig) -> Result<FetchOutcome, FetchError> {
+    fetch_once_with_types(
+        url,
+        config,
+        "application/xml,text/xml",
+        &["application/xml", "text/xml"],
+    ).await
+}
+
 /// Follow a bounded redirect chain, revalidating and pinning DNS independently
 /// at every hop. No cookies, credentials, or caller-supplied authorization headers
 /// are forwarded between origins.
