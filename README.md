@@ -58,7 +58,10 @@ The engine is experimental and is not yet the page renderer. The first Luo Brows
 
 Engine CI runs independently when engine files change. See `engine/luo-engine/docs/ROADMAP.md` for the full development plan.
 
+## Luo Mail
 
-## Luo Mail (initial implementation)
+Luo Mail is being designed as a private Luo-to-Luo messaging network, not public email and not a wrapper around another mail provider. The selected direction is device-centric, end-to-end encrypted delivery: encrypted pending messages stay in the sender's local Outbox, direct device-to-device delivery is preferred, and signed discovery/presence helps peers find one another.
 
-Luo Mail is being built as a first-party mail network inside Luo Apps. The first product milestone adds a native mailbox experience and persistent local drafts. Cross-user sending is intentionally not enabled until the independent Luo Mail service, account system, durable delivery pipeline, and owned address domain are deployed and security-tested. See [apps/luo-mail/PRODUCT_SPEC.md](apps/luo-mail/PRODUCT_SPEC.md) for the product contract, API, security gates and release milestones.
+If a recipient is unavailable, users can choose **Send when active** (encrypted local queue with opportunistic background retries) or **Don't send** (keep as a Draft). Android background execution and direct P2P reachability are not guaranteed, so internet connectivity alone cannot guarantee immediate delivery. An encrypted store-and-forward relay may be evaluated if reliable delivery while the sender is offline is required.
+
+The cryptographic target is a reviewed, crypto-agile hybrid classical/post-quantum E2EE protocol using standardized components such as X25519, NIST ML-KEM and ML-DSA, with vetted AEAD encryption. No custom cipher and no "unbreakable" claim. The current app still has only a native mailbox shell and local drafts; real sending, identity, encrypted storage, discovery, transport and cryptography are not yet implemented. See [apps/luo-mail/PRODUCT_SPEC.md](apps/luo-mail/PRODUCT_SPEC.md) and [docs/LUO_MAIL_ARCHITECTURE.md](docs/LUO_MAIL_ARCHITECTURE.md).
