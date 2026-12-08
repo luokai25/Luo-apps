@@ -37,6 +37,7 @@ impl JniKeystoreSigningBackend {
 }
 
 impl KeystoreSigningBackend for JniKeystoreSigningBackend {
+    #[allow(unsafe_code)]
     fn sign_p256_sha256(&self, payload: &[u8]) -> Result<Vec<u8>, BackendSigningError> {
         if payload.is_empty() || payload.len() > MAX_INPUT_BYTES {
             return Err(BackendSigningError);
