@@ -305,7 +305,7 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeBuildKe
         let credential = BasicCredential::new(b"luo-android-keystore-probe".to_vec());
         let credential_with_key = CredentialWithKey {
             credential: credential.into(),
-            signature_key: public_key.into(),
+            signature_key: public_key.clone().into(),
         };
         // SAFETY: callback and env are live for this synchronous JNI call;
         // the KeyPackage builder invokes the signer before this function exits.
