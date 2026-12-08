@@ -57,6 +57,8 @@ jobs:
           cargo check --locked --target armv7-linux-androideabi -p luo_mail_mls_spike --tests
           cargo check --locked --target x86_64-linux-android -p luo_mail_mls_spike --tests
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - name: Install pinned Android NDK
         run: sdkmanager "ndk;27.2.12479018"
       - name: Build and link OpenMLS native probe for Android ABIs
