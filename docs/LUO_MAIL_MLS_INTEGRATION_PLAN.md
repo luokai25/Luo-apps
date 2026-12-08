@@ -1,6 +1,6 @@
 # Luo Mail — MLS Integration Plan
 
-**Status:** isolated OpenMLS Android integration probe passes on API 35 emulator; no MLS runtime code is connected to Luo Mail
+**Status:** isolated OpenMLS Android integration probe passes on API 35 emulator (CI #454); no MLS runtime code is connected to Luo Mail
 **Date:** 2026-12-09
 **Prerequisite:** read LUO_MAIL_CRYPTO_LIBRARY_EVALUATION.md and LUO_MAIL_ACCOUNT_TRUST_PROTOCOL.md
 
@@ -56,11 +56,11 @@ This means the first integration should **not** replace or fork the full RustCry
 
 The pinned RustCrypto provider's P-256 verifier parses the public key as an SEC1 encoded point and parses the signature as ASN.1 DER ECDSA before verification. Its P-256 signing path also emits DER. This matches the representation observed from Android `SHA256withECDSA` in the current instrumentation test, but source-level format agreement is **not yet an end-to-end interoperability pass**.
 
-**Android-to-provider interoperability probe (implemented in the isolated test app; CI verification pending):**
+**Android-to-provider interoperability probe (implemented in the isolated test app; CI #454 passed):**
 
 The probe now exercises the actual OpenMLS KeyPackage builder with a Keystore-backed signer callback. Rust constructs a `BoundedKeystoreSigner` whose backend synchronously calls the supplied Java callback, `LuoMailKeystoreSigner.signForMls(byte[])`. The Java callback retrieves one pre-registered Android Keystore alias and performs only `SHA256withECDSA`; no algorithm or alias is selected by Rust, and private-key bytes never cross JNI. The public key supplied to the MLS `CredentialWithKey` is the matching 65-byte SEC1 uncompressed P-256 point from that Keystore key. The instrumentation test asserts that the OpenMLS KeyPackage build succeeds, that the callback was actually invoked, and that the captured MLS transcript signature verifies against the same Keystore public key. The Rust signer now independently verifies every callback signature against the exact public key embedded in `CredentialWithKey`, before returning it to OpenMLS. A negative test deliberately supplies a different credential public key and expects KeyPackage construction to fail. A second negative test supplies a missing Keystore alias and expects failure without a software-key fallback.
 
-This is an isolated integration probe, not production Luo Mail code. The JNI bridge currently uses narrowly scoped raw JNI function-table calls rather than a maintained JNI wrapper. It bounds inputs and outputs, deletes local references, clears Java exceptions and maps callback failures to a signing error without fallback. This low-level bridge must be replaced or independently reviewed before production use; it must never be copied into the application as-is. The test still needs successful CI, API 26 coverage, physical-device testing, hardware/software-backed coverage and explicit invalid-alias failure assertions before Path A is accepted.
+This is an isolated integration probe, not production Luo Mail code. The JNI bridge currently uses narrowly scoped raw JNI function-table calls rather than a maintained JNI wrapper. It bounds inputs and outputs, deletes local references, clears Java exceptions and maps callback failures to a signing error without fallback. This low-level bridge must be replaced or independently reviewed before production use; it must never be copied into the application as-is. The test passed in CI #454 on an Android 15 / API 35 x86_64 emulator, including the real KeyPackage callback path and negative mismatched-key / missing-alias cases. API 26 coverage, physical-device testing, and hardware/software-backed coverage remain outstanding before Path A is accepted.
 
 The earlier standalone signature-interoperability test remains useful as a lower-level check, but it is no longer the sole proof: the KeyPackage test exercises the real OpenMLS signing call path rather than passing a Java-created signature into a Rust adapter.
 
@@ -177,8 +177,8 @@ Before invoking MLS parsing on network input:
 
 ### Android integration tests
 - CI now compile-checks the OpenMLS host test harness for aarch64-linux-android, armv7-linux-androideabi and x86_64-linux-android. All three compile-only checks passed in Luo Engine CI #373. This does not perform NDK linking, load a .so, or run on an Android device.
-- CI now also builds and links the isolated OpenMLS native probe as Android .so files with pinned NDK 27.2.12479018 and API 26 linker wrappers for aarch64, armv7 and x86_64. The native probe creates two ephemeral clients, forms a two-member group, exchanges encrypted messages in both directions, and checks duplicate-message replay and modified-ciphertext rejection. CI #407 (commit `f9ce3bb09001b48967128f271c33ffb0bf5bc6ea`) passed all three ABI links, the API 35 instrumentation APK build, and the x86_64 emulator JNI runtime test. The probe libraries are test artifacts only and are not packaged into Luo Apps. CI #408 (commit `de4ec0bd0db4e7e3d4c1067affcb27b0512e878a`) additionally compiles and links the same Android ABIs and passes the Rust and Windows jobs; its API 35 emulator step, including the new Keystore assertions, was still running at the last status check and must not be counted as passed until the run concludes.
-- Next gate after the current API 35 x86_64 emulator test: run the native probe on API 26 and a current Android physical device/emulator, then validate Android Keystore-backed signer integration and persistence separately.
+- CI builds and links the isolated OpenMLS native probe as Android .so files with pinned NDK 27.2.12479018 and API 26 linker wrappers for aarch64, armv7 and x86_64. The native probe creates two ephemeral clients, forms a two-member group, exchanges encrypted messages in both directions, and checks duplicate-message replay and modified-ciphertext rejection. CI #407 passed all three ABI links, the API 35 instrumentation APK build, and the x86_64 emulator JNI runtime test. CI #454 additionally passed Rust formatting, Clippy, Rust tests, Windows Release, all three Android ABI links, APK prebuild, and the API 35 x86_64 emulator instrumentation run, including the Keystore-backed KeyPackage signer callback, credential-key mismatch rejection, and missing-alias fail-closed checks. The probe libraries are test artifacts only and are not packaged into Luo Apps.
+- Next gate: run the native probe on API 26 and a current Android physical device, then validate Android Keystore-backed signer integration and persistence across hardware-backed and software-backed implementations.
 - API 26 and a current Android release at minimum.
 - Keystore hardware-backed and software-backed keys.
 - JNI signer behavior and signature encoding.
@@ -199,7 +199,7 @@ Before invoking MLS parsing on network input:
 2. [x] Pin all crate versions and commit Cargo.lock. Use cargo --locked in CI.
 3. [x] Confirm the selected ciphersuite and provider are available in the exact pinned release.
 4. [x] Build native .so files for arm64, armv7 and x86_64, then load and call the JNI probe on an API 35 x86_64 emulator (CI #407).
-5. [in progress] Exercise a real OpenMLS KeyPackage build through an Android Keystore-backed P-256 signer callback in the isolated probe; complete CI, API 26, physical-device, invalid-alias and hardware/software-backed validation before production acceptance.
+5. [x: API 35 emulator probe only] Exercise a real OpenMLS KeyPackage build through an Android Keystore-backed P-256 signer callback in the isolated probe; CI #454 passed the API 35 x86_64 emulator tests, including mismatched-credential-key and missing-alias rejection. API 26, physical-device, and hardware/software-backed validation remain open before production acceptance.
 6. Design the account credential/Authentication Service binding against the approved immutable-root trust protocol.
 7. Build a crash-safe transactional MLS storage provider and prove its rollback, atomicity and process-death semantics.
 8. Implement two-client encrypted message exchange in the Android runtime behind a disabled feature flag.
