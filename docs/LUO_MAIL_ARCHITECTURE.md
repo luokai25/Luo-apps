@@ -129,15 +129,21 @@ The verifier enforces the version, ID shape and public-key-derived ID, bounded k
 
 **This is not yet a trust protocol.** Anyone can create a self-signed keypair and a mathematically valid record. A receiving device must compare a fingerprint through an authenticated out-of-band channel or validate an account-root-signed enrollment statement before trusting it.
 
-## 12. Fresh device-possession challenge — first local primitive
+## 12. Fresh device-possession challenge
 
-A challenge/response helper now creates a fresh 256-bit random nonce and a random challenge identifier. The signed response binds:
-- A domain separator.
-- Challenge identifier and nonce.
-- Requester device identity ID.
-- Expected responder device identity ID.
-- Issue and expiry timestamps.
+A challenge/response helper creates a fresh 256-bit random nonce and a random 128-bit challenge identifier. The signed response binds a domain separator, challenge ID, nonce, requester identity ID, expected responder identity ID, and issue/expiry timestamps. Challenge ID and nonce encodings are decoded and length-checked before use.
 
-The challenge lifetime is capped at two minutes with a 30-second future-clock tolerance. The responder checks that the challenge targets its own device identity before signing. Verification checks the response's challenge ID and responder ID, validates the signed device identity record, and verifies the response signature with the public key from that record.
+The challenge lifetime is capped at two minutes with a 30-second future-clock tolerance. The responder checks that the challenge targets its own device identity before signing. Verification checks the response challenge ID and responder ID, validates the signed device identity record, and verifies the response signature with the public key from that record.
 
-**Important protocol limits:** the helper is stateless. The verifier must store issued challenge IDs/nonces and mark each as consumed exactly once; otherwise a valid response could be replayed within its validity window. The exchange must also be bound to an authenticated session, and the requester identity must be authenticated. This code does not yet implement a network handshake, persistent replay cache, peer trust, account enrollment, or E2EE.
+### 12.1 One-time replay ledger
+
+A device-local replay ledger now stores successfully verified challenge IDs with their expiry times. The ledger:
+- Is encrypted with AES-256-GCM using a non-exportable Android Keystore key.
+- Uses authenticated additional data and an atomic file replacement.
+- Removes expired entries, has a strict entry/file-size limit, and never evicts a live entry to make room.
+- Serializes consumption and rejects a challenge ID already recorded.
+- Fails closed if the ledger is corrupt, the key is invalidated, or storage fails.
+
+The `verifyAndConsume` entry point verifies the signed identity record and response before recording the challenge ID. Concurrent duplicate responses cannot both consume the same ID. The caller must treat a false result as unverified and must not bypass the replay ledger.
+
+**Remaining protocol limits:** this is still a local primitive, not a network handshake. The requester identity must be authenticated independently, the exchange must be bound to an authenticated session, and the peer fingerprint must already be trusted or enrolled. No account root, enrollment/revocation flow, peer trust UI, E2EE message protocol, or transport is implemented yet.
