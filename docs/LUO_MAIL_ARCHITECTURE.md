@@ -161,3 +161,9 @@ See [Luo Mail Account Trust Protocol](LUO_MAIL_ACCOUNT_TRUST_PROTOCOL.md). Crypt
 ## Account identifier primitive
 
 Added `LuoAccountIdentity` for deterministic, versioned account-ID derivation from caller-supplied canonical account-root public-key bytes, plus strict format validation and a human-comparison fingerprint. This helper does not generate or store a root key and does not authenticate or establish trust in an account. Root key lifecycle remains blocked on the reviewed protocol profile.
+
+## Device identity and challenge verification hardening
+
+The signed device identity record now uses the standard JVM Base64 codec and rejects non-canonical encoded public keys/signatures by decode-and-re-encode comparison. This keeps the verification logic testable without Android Base64 stubs and gives the wire representation one accepted spelling.
+
+JVM tests now generate a temporary P-256 keypair, sign a device identity record and a device-possession challenge response, then verify valid signatures and reject altered identity IDs, signed fields, challenge fields, signatures and alternate Base64 padding. These tests exercise cryptographic verification primitives only; they do not establish account trust or implement a network handshake.
