@@ -11,4 +11,7 @@ public final class LuoMailNativeProbe {
 
     public static native int nativeVerifyKeystoreSignature(
             byte[] message, byte[] derSignature, byte[] sec1PublicKey);
+
+    public static native int nativeBuildKeystoreBackedKeyPackage(
+            LuoMailKeystoreSigner signer, byte[] sec1PublicKey);
 }
