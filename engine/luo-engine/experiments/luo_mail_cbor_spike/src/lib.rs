@@ -197,7 +197,8 @@ mod tests {
 
     #[test]
     fn rejects_oversized_enrollment_certificate() {
-        let bytes = cbor2::to_canonical_vec(&valid_identity_envelope(vec![0xaa; 8 * 1024 + 1])).unwrap();
+        let bytes =
+            cbor2::to_canonical_vec(&valid_identity_envelope(vec![0xaa; 8 * 1024 + 1])).unwrap();
         assert!(decode_identity_envelope(&bytes).is_err());
     }
 
