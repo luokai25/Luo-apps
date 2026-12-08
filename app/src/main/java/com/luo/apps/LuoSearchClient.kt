@@ -47,6 +47,9 @@ internal object LuoSearchClient {
                     else "Luo Search is temporarily unavailable (HTTP $status)."
                 )
             }
+            if (connection.contentType?.substringBefore(';')?.trim() != "application/json") {
+                throw IllegalStateException("Luo Search returned an unexpected response type.")
+            }
             val declaredLength = connection.getHeaderFieldLong("Content-Length", -1L)
             if (declaredLength > MAX_RESPONSE_BYTES) {
                 throw IllegalStateException("Luo Search returned an oversized response.")
@@ -100,8 +103,7 @@ internal object LuoSearchClient {
         val host = uri.host
         require(
             uri.scheme.equals("https", true) &&
-                !host.isNullOrBlank() &&
-                host.contains('.') &&
+                isPublicDnsHostname(host) &&
                 uri.rawUserInfo == null &&
                 uri.rawQuery == null &&
                 uri.rawFragment == null &&
@@ -110,13 +112,27 @@ internal object LuoSearchClient {
         return uri.toASCIIString() + "/v1/search"
     }
 
-    private fun isSafeResultUrl(value: String): Boolean = try {
+    internal fun isSafeResultUrl(value: String): Boolean = try {
+        if (value.length > 8_192) return false
         val uri = URI(value)
         uri.scheme.equals("https", true) &&
-            !uri.host.isNullOrBlank() &&
+            isPublicDnsHostname(uri.host) &&
             uri.rawUserInfo == null &&
-            uri.port in -1..65535
+            uri.port in -1..65535 &&
+            uri.port != 0
     } catch (_: Exception) {
         false
+    }
+
+    private fun isPublicDnsHostname(host: String?): Boolean {
+        if (host.isNullOrBlank() || host.length > 253 || !host.any(Char::isLetter)) return false
+        val labels = host.removeSuffix(".").split('.')
+        if (labels.size < 2 || labels.last().length < 2) return false
+        return labels.all { label ->
+            label.length in 1..63 &&
+                label.first().isLetterOrDigit() &&
+                label.last().isLetterOrDigit() &&
+                label.all { it.isLetterOrDigit() || it == '-' }
+        }
     }
 }
