@@ -240,10 +240,7 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeVerifyK
 
         let provider = OpenMlsRustCrypto::default();
         use openmls::prelude::OpenMlsProvider;
-        use openmls_traits::{
-            crypto::OpenMlsCrypto,
-            signatures::Signer,
-        };
+        use openmls_traits::{crypto::OpenMlsCrypto, signatures::Signer};
         let signer = keystore_signer::BoundedKeystoreSigner::new(
             SuppliedKeystoreSignatureBackend {
                 expected_payload: message.clone(),
