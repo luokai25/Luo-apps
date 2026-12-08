@@ -10,7 +10,7 @@ From the repository root:
 ```sh
 cd engine/luo-engine
 cargo run --release -p luo_coordinator --bin luo-crawl -- \
-  https://example.org/ ./luo-search-data LuoBot
+  https://example.org/ ./luo-search-data LuoBot --max-pages=10
 ```
 
 Windows PowerShell:
@@ -25,6 +25,8 @@ Arguments:
 1. An HTTPS seed URL.
 2. A writable data directory.
 3. A robots product token (1-64 ASCII letters, digits, hyphen, or underscore).
+4. Optional `--max-pages=N`, where N is 1-100; defaults to 100. The crawler
+   exits after indexing that many pages, which is useful for controlled runs.
 
 The process runs until Ctrl+C. It stores the durable frontier in
 `frontier.queue`, the persistent search index in `search.idx`, and the pinned
