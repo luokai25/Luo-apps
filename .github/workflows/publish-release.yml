@@ -105,6 +105,16 @@ jobs:
           cd release-assets
           sha256sum "Luo-Apps-${LUO_VERSION_NAME}.apk" > "Luo-Apps-${LUO_VERSION_NAME}.apk.sha256"
 
+      - name: Preserve APK and checksum as workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Luo-Apps-${{ env.LUO_VERSION_NAME }}
+          path: |
+            release-assets/Luo-Apps-${{ env.LUO_VERSION_NAME }}.apk
+            release-assets/Luo-Apps-${{ env.LUO_VERSION_NAME }}.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
