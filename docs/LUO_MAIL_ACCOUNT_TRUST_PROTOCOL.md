@@ -19,13 +19,15 @@ The root key must not be used for routine message encryption or every message si
 
 ## 2. Stable account identifier
 
-The account identifier is derived from a canonical encoding of the account-root public key and a versioned domain separator, for example:
+The account identifier is derived exactly once from the canonical public-key encoding of the **genesis (first) account root**, using a versioned domain separator:
 
-`accountId = "luo-account:v1:" || HEX(SHA-256("LUO-ACCOUNT-ROOT-v1" || rootPublicKey))`
+`accountId = "luo-account:v1:" || HEX(SHA-256("LUO-ACCOUNT-ROOT-v1" || genesisRootPublicKey))`
 
-The exact public-key encoding and root signature algorithm are protocol-version fields and must be fixed by the reviewed protocol profile. IDs are not based on handles or mutable profile data.
+The exact public-key encoding and genesis-root signature profile are protocol-version fields and must be fixed by the reviewed protocol profile. IDs are not based on handles or mutable profile data.
 
-A root-key rotation does not silently change account ownership. It must carry a verifiable transition statement from the previous root, or a recovery-authorized transition when the previous root is unavailable. The account ID remains a stable namespace only if the transition chain can be verified back to its original anchor.
+**Critical rotation rule:** the account ID is permanently anchored to the genesis root public key. It is not re-derived from the currently active root after a rotation. Each normal rotation must be authorized by the previous active root and bind the same immutable account ID, the new root public key/fingerprint, and the next monotonic account-state sequence. A recovery-authorized rotation must bind that same account ID and prove authority under the separately reviewed recovery mechanism. Peers validate the transition chain from the previously trusted root (or the trusted genesis anchor) to the current root. A new root key therefore changes the active authorization key, not the account ID.
+
+The local `LuoAccountIdentity.deriveAccountId` helper is only for deriving this genesis account ID from caller-supplied canonical public-key bytes. Callers must not pass a rotated root key to derive a replacement ID.
 
 ## 3. Device enrollment certificate
 
