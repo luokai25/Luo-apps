@@ -66,7 +66,23 @@ private fun LuoMailScreen(onBack: () -> Unit) {
     var draftStorageError by remember { mutableStateOf(false) }
     var draftOperationBusy by remember { mutableStateOf(false) }
     var showServiceInfo by remember { mutableStateOf(false) }
+    var deviceIdentity by remember { mutableStateOf<LuoDeviceIdentityStore.DeviceIdentity?>(null) }
+    var identityLoading by remember { mutableStateOf(false) }
+    var identityError by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(showServiceInfo) {
+        if (showServiceInfo && deviceIdentity == null && !identityLoading) {
+            identityLoading = true
+            try {
+                deviceIdentity = withContext(Dispatchers.IO) { LuoDeviceIdentityStore.getOrCreate() }
+            } catch (_: Exception) {
+                identityError = true
+            } finally {
+                identityLoading = false
+            }
+        }
+    }
 
     LaunchedEffect(context) {
         try {
@@ -284,9 +300,22 @@ private fun LuoMailScreen(onBack: () -> Unit) {
                 onDismissRequest = { showServiceInfo = false },
                 title = { Text("Luo Mail service") },
                 text = {
-                    Text(
-                        "The native mailbox and local drafts are in place. Account registration, cross-device delivery and sending will activate when the secure Luo Mail service is deployed. No message is sent from this preview."
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            "Your first device identity is stored in Android Keystore. Its private signing key is non-exportable. This is an identity foundation only: message encryption, account enrollment and network delivery are not active yet.",
+                            color = MailMuted
+                        )
+                        Text("DEVICE ID", color = MailSilver, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelSmall)
+                        when {
+                            identityLoading -> Text("Creating secure device identity…", color = MailMuted)
+                            identityError -> Text("Could not access Android Keystore. No replacement identity was created.", color = Color(0xFFFFC56D))
+                            deviceIdentity != null -> {
+                                Text(deviceIdentity!!.identityId, color = MailSilver, style = MaterialTheme.typography.bodySmall)
+                                Text("PUBLIC-KEY FINGERPRINT", color = MailSilver, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelSmall)
+                                Text(deviceIdentity!!.fingerprint, color = MailMuted, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
                 },
                 confirmButton = {
                     TextButton(onClick = { showServiceInfo = false }) { Text("Understood") }
