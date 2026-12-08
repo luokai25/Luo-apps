@@ -103,6 +103,7 @@ impl OriginRobotsPolicy {
     }
 
     pub fn crawl_delay_ms(&self) -> Option<u64> { self.policy.crawl_delay_ms() }
+    pub fn sitemaps(&self) -> &[String] { self.policy.sitemaps() }
     pub fn is_fail_closed(&self) -> bool { self.fail_closed }
     pub fn host(&self) -> &str { &self.host }
 
@@ -744,6 +745,29 @@ impl<'a> CrawlCoordinator<'a> {
             robots_cache: RobotsPolicyCache::new(),
             index_maintenance: IndexMaintenanceStats::default(),
         }
+    }
+
+    /// Prime the coordinator with a policy already fetched for this exact origin.
+    /// This lets bounded sitemap discovery and page crawling share one robots fetch.
+    pub fn prime_robots_policy(
+        &mut self,
+        policy: OriginRobotsPolicy,
+        now_ms: u64,
+    ) -> Result<(), CoordinatorError> {
+        if policy.is_fail_closed() {
+            if !self.robots_cache.insert(policy, now_ms, ROBOTS_FAILURE_RETRY_MS) {
+                return Err(CoordinatorError::RobotsCacheCapacityReached);
+            }
+            return Ok(());
+        }
+        let delay = policy.crawl_delay_ms()
+            .unwrap_or(DEFAULT_POLITE_DELAY_MS)
+            .max(DEFAULT_POLITE_DELAY_MS);
+        self.scheduler.set_host_delay(policy.host(), delay)?;
+        if !self.robots_cache.insert(policy, now_ms, ROBOTS_CACHE_TTL_MS) {
+            return Err(CoordinatorError::RobotsCacheCapacityReached);
+        }
+        Ok(())
     }
 
     /// Number of URLs currently pending in the durable crawl frontier.
