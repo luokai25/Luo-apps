@@ -68,6 +68,12 @@ Pinned API references:
 - `openmls_traits 0.6.0` Signer contract: https://docs.rs/openmls_traits/0.6.0/openmls_traits/signatures/trait.Signer.html
 - `openmls_rust_crypto 0.6.0` provider implementation: https://docs.rs/openmls_rust_crypto/0.6.0/src/openmls_rust_crypto/provider.rs.html
 
+### 2.2 Bounded signer adapter scaffold (host-side only)
+
+The isolated probe crate now contains a small adapter implementing the pinned OpenMLS `Signer` trait. It fixes the scheme to `ECDSA_SECP256R1_SHA256`, rejects empty or oversized signing inputs, bounds returned DER signature bytes, maps backend failures to `SignerError`, and has no software-key fallback path. Host tests exercise valid provider-verifiable output, invalid output shape, input bounds, and backend failure.
+
+This is an adapter contract, **not an Android Keystore implementation**. Its test backend delegates to an ephemeral Rust test key. The production Android backend still needs a reviewed JNI abstraction, a registered non-exportable Keystore alias, key/public-key binding checks, and Android lifecycle/error handling. Do not package this isolated probe crate into the app or describe this scaffold as device-backed signing.
+
 ## 3. MLS identity and Authentication Service
 
 The MLS BasicCredential is not, by itself, proof that a device belongs to a Luo account.
