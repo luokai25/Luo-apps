@@ -20,6 +20,61 @@ class LuoSignedDeviceIdentityRecordTest {
         signatureBase64 = ""
     )
 
+    private fun signedRecord(
+        issuedAt: Long = 1_000L,
+        expiresAt: Long = 2_000L
+    ): LuoSignedDeviceIdentityRecord.Record {
+        val generator = KeyPairGenerator.getInstance("EC")
+        generator.initialize(ECGenParameterSpec("secp256r1"))
+        val pair = generator.generateKeyPair()
+        val publicBytes = pair.public.encoded
+        val identityId = "luo1:" + MessageDigest.getInstance("SHA-256")
+            .digest(publicBytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val unsigned = LuoSignedDeviceIdentityRecord.Record(
+            version = 1,
+            identityId = identityId,
+            publicKeyBase64 = Base64.getEncoder().encodeToString(publicBytes),
+            issuedAtEpochMs = issuedAt,
+            expiresAtEpochMs = expiresAt,
+            signatureBase64 = ""
+        )
+        val signature = Signature.getInstance("SHA256withECDSA").run {
+            initSign(pair.private)
+            update(LuoSignedDeviceIdentityRecord.canonicalBytes(unsigned))
+            sign()
+        }
+        return unsigned.copy(signatureBase64 = Base64.getEncoder().encodeToString(signature))
+    }
+
+    @Test
+    fun verifiesValidSelfSignedRecordButDoesNotImplyExternalTrust() {
+        val record = signedRecord()
+        assertTrue(LuoSignedDeviceIdentityRecord.verify(record, 1_500L))
+        assertFalse(LuoSignedDeviceIdentityRecord.verify(record, 2_000L))
+    }
+
+    @Test
+    fun rejectsTamperedSignedFieldsAndSignature() {
+        val record = signedRecord()
+        assertFalse(LuoSignedDeviceIdentityRecord.verify(record.copy(expiresAtEpochMs = 1_999L), 1_500L))
+        assertFalse(LuoSignedDeviceIdentityRecord.verify(
+            record.copy(identityId = "luo1:" + "0".repeat(64)), 1_500L
+        ))
+        val alteredSignature = record.signatureBase64.dropLast(2) + "AA"
+        assertFalse(LuoSignedDeviceIdentityRecord.verify(record.copy(signatureBase64 = alteredSignature), 1_500L))
+    }
+
+    @Test
+    fun rejectsNonCanonicalAndMalformedBase64() {
+        val record = signedRecord()
+        assertFalse(LuoSignedDeviceIdentityRecord.verify(
+            record.copy(publicKeyBase64 = record.publicKeyBase64 + "="), 1_500L
+        ))
+        assertFalse(LuoSignedDeviceIdentityRecord.verify(
+            record.copy(signatureBase64 = "!".repeat(16)), 1_500L
+        ))
+    }
+
     @Test
     fun canonicalEncodingIsDeterministic() {
         val record = sample()
