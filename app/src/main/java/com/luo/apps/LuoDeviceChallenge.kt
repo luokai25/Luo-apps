@@ -1,5 +1,6 @@
 package com.luo.apps
 
+import android.content.Context
 import android.util.Base64
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
@@ -7,15 +8,16 @@ import java.nio.charset.StandardCharsets
 import java.security.SecureRandom
 
 /**
- * Stateless challenge/response primitives for proving current possession of a device key.
+ * Challenge/response primitives for proving current possession of a device key.
  *
- * The verifier MUST issue unpredictable nonces, track them as single-use, and bind the
- * exchange to an authenticated transport/session. This helper does not provide replay
- * storage, peer discovery, account authentication, or transport security.
+ * Use verifyAndConsume on the requesting device. The requester identity must itself
+ * be authenticated and the exchange bound to an authenticated session. This is not
+ * account authentication, peer discovery, transport security, or an E2EE protocol.
  */
 internal object LuoDeviceChallenge {
     private const val DOMAIN = "LUO-DEVICE-POSSESSION"
     private const val NONCE_BYTES = 32
+    private const val CHALLENGE_ID_BYTES = 16
     private const val MAX_CHALLENGE_LIFETIME_MS = 2L * 60 * 1000
     private const val CLOCK_SKEW_MS = 30L * 1000
     private const val MAX_ID_LENGTH = 128
@@ -43,8 +45,9 @@ internal object LuoDeviceChallenge {
         require(isIdentityIdShape(requesterIdentityId))
         require(isIdentityIdShape(expectedResponderIdentityId))
         require(nowEpochMs > 0L)
-        val nonce = ByteArray(NONCE_BYTES).also(SecureRandom()::nextBytes)
-        val id = ByteArray(16).also(SecureRandom()::nextBytes)
+        val random = SecureRandom()
+        val nonce = ByteArray(NONCE_BYTES).also(random::nextBytes)
+        val id = ByteArray(CHALLENGE_ID_BYTES).also(random::nextBytes)
         return Challenge(
             challengeId = Base64.encodeToString(id, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING),
             nonceBase64 = Base64.encodeToString(nonce, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING),
@@ -93,23 +96,55 @@ internal object LuoDeviceChallenge {
         }
     }
 
+    /**
+     * Verifies the response and durably consumes its challenge ID exactly once.
+     * Storage corruption, key invalidation or I/O failure returns false (fail closed).
+     */
+    fun verifyAndConsume(
+        context: Context,
+        challenge: Challenge,
+        response: Response,
+        identityRecord: LuoSignedDeviceIdentityRecord.Record,
+        nowEpochMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (!verify(challenge, response, identityRecord, nowEpochMs)) return false
+        return try {
+            LuoDeviceChallengeReplayStore.consumeOnce(
+                context.applicationContext,
+                challenge.challengeId,
+                challenge.expiresAtEpochMs,
+                nowEpochMs
+            )
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     internal fun isValidChallenge(challenge: Challenge, nowEpochMs: Long): Boolean {
         if (!isIdentityIdShape(challenge.requesterIdentityId) ||
             !isIdentityIdShape(challenge.expectedResponderIdentityId)) return false
-        if (challenge.challengeId.length !in 16..64 || challenge.nonceBase64.length !in 32..64) return false
         if (nowEpochMs <= 0L || challenge.issuedAtEpochMs <= 0L ||
             challenge.expiresAtEpochMs <= challenge.issuedAtEpochMs) return false
+        // Ordering is checked first so these subtractions cannot overflow.
         if (challenge.expiresAtEpochMs - challenge.issuedAtEpochMs > MAX_CHALLENGE_LIFETIME_MS) return false
         if (challenge.expiresAtEpochMs <= nowEpochMs) return false
-        return challenge.issuedAtEpochMs <= nowEpochMs ||
-            challenge.issuedAtEpochMs - nowEpochMs <= CLOCK_SKEW_MS
+        if (challenge.issuedAtEpochMs > nowEpochMs &&
+            challenge.issuedAtEpochMs - nowEpochMs > CLOCK_SKEW_MS) return false
+        return try {
+            val id = Base64.decode(challenge.challengeId, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+            val nonce = Base64.decode(challenge.nonceBase64, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+            id.size == CHALLENGE_ID_BYTES && nonce.size == NONCE_BYTES
+        } catch (_: IllegalArgumentException) {
+            false
+        }
     }
 
     internal fun canonicalBytes(challenge: Challenge): ByteArray {
         require(isIdentityIdShape(challenge.requesterIdentityId))
         require(isIdentityIdShape(challenge.expectedResponderIdentityId))
-        val nonce = Base64.decode(challenge.nonceBase64, Base64.URL_SAFE or Base64.NO_WRAP)
-        require(nonce.size == NONCE_BYTES)
+        val id = Base64.decode(challenge.challengeId, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+        val nonce = Base64.decode(challenge.nonceBase64, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+        require(id.size == CHALLENGE_ID_BYTES && nonce.size == NONCE_BYTES)
         return ByteArrayOutputStream().use { buffer ->
             DataOutputStream(buffer).use { out ->
                 writeField(out, DOMAIN)
