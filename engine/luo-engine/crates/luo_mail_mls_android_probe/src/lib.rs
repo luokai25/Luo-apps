@@ -7,8 +7,8 @@
 //! that the pinned OpenMLS provider can create a one-member MLS group.
 //! No user identity, persistent key, network transport or message plaintext is used.
 
-use openmls::prelude::{BasicCredential, Ciphersuite, CredentialWithKey, MlsGroup, MlsGroupCreateConfig};
-use openmls_basic_credential::SignatureKeyPair;
+use openmls::prelude::{Ciphersuite, CredentialWithKey, MlsGroup, MlsGroupCreateConfig};
+use openmls_basic_credential::{BasicCredential, SignatureKeyPair};
 use openmls_rust_crypto::OpenMlsRustCrypto;
 use openmls_traits::types::SignatureScheme;
 
@@ -34,7 +34,7 @@ pub extern "C" fn luo_mail_mls_android_probe() -> u32 {
             .build();
         let group = MlsGroup::new(&provider, &signer, &config, credential_with_key).ok()?;
 
-        Some(u32::from(group.members().count() == 1))
+        if group.members().count() == 1 { Some(1) } else { Some(0) }
     })
     .ok()
     .flatten()
