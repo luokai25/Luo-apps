@@ -252,7 +252,7 @@ private val browserWebsites = listOf(
     BrowserWebsite("OpenAI", "AI", "https://openai.com", "O"),
     BrowserWebsite("Anthropic", "AI", "https://www.anthropic.com", "A"),
     BrowserWebsite("The Guardian Arabic", "News", "https://www.theguardian.com/international", "G"),
-    BrowserWebsite("Internet Movie Database", "Entertainment", "https://www.imdb.com", "IMDb"),
+    BrowserWebsite("NASA", "Knowledge", "https://www.nasa.gov", "N"),
 )
 
 @Composable
