@@ -36,7 +36,7 @@ The updater displays the Luo Apps name and available version number instead of r
 
 ## Automatic GitHub Releases
 
-Changes to Android app or build files on `main` start the Build and Publish Luo Apps Release workflow. Documentation-only and standalone engine changes do not publish a new Android APK. The workflow builds a signed release APK and publishes the versioned APK plus SHA-256 checksum to GitHub Releases. Release versions are generated as `1.0.<GitHub workflow run number>`. Pull requests build debug APKs only.
+Changes to Android app or build files on `main` start the Build and Publish Luo Apps Release workflow. Documentation-only and standalone engine changes do not publish a new Android APK. The workflow builds a signed release APK and publishes the versioned APK plus SHA-256 checksum to GitHub Releases. Release versions are generated as `1.0.<GitHub workflow run number>`. Pull requests build debug APKs only. The workflow explicitly requests `contents: write`; the repository's GitHub Actions settings must also allow read-and-write workflow permissions. If APK assembly succeeds but release creation returns `403 Resource not accessible by integration`, check **Settings → Actions → General → Workflow permissions** and enable read/write permissions for `GITHUB_TOKEN` (or have a repository/organization administrator review the enforced policy).
 
 ## Build and verification
 
