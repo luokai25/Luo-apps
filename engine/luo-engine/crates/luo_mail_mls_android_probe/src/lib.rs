@@ -37,24 +37,23 @@ fn run_two_client_probe() -> Option<i32> {
 
     let (alice_credential, alice_signer) =
         create_credential(b"luo-android-probe-alice", &alice_provider)?;
-    let (bob_credential, bob_signer) =
-        create_credential(b"luo-android-probe-bob", &bob_provider)?;
+    let (bob_credential, bob_signer) = create_credential(b"luo-android-probe-bob", &bob_provider)?;
 
     let bob_key_package = KeyPackage::builder()
-        .build(
-            ciphersuite,
-            &bob_provider,
-            &bob_signer,
-            bob_credential,
-        )
+        .build(ciphersuite, &bob_provider, &bob_signer, bob_credential)
         .ok()?;
 
     let create_config = MlsGroupCreateConfig::builder()
         .ciphersuite(ciphersuite)
         .use_ratchet_tree_extension(true)
         .build();
-    let mut alice_group =
-        MlsGroup::new(&alice_provider, &alice_signer, &create_config, alice_credential).ok()?;
+    let mut alice_group = MlsGroup::new(
+        &alice_provider,
+        &alice_signer,
+        &create_config,
+        alice_credential,
+    )
+    .ok()?;
 
     let (_commit, welcome, _group_info) = alice_group
         .add_members(
@@ -67,7 +66,10 @@ fn run_two_client_probe() -> Option<i32> {
 
     let join_config = MlsGroupJoinConfig::builder().build();
     let welcome: MlsMessageIn = welcome.into();
-    let welcome = welcome.into_welcome().ok()?;
+    let welcome = match welcome.extract() {
+        MlsMessageBodyIn::Welcome(welcome) => welcome,
+        _ => return Some(0),
+    };
     let staged_join =
         StagedWelcome::new_from_welcome(&bob_provider, &join_config, welcome, None).ok()?;
     let mut bob_group = staged_join.into_group(&bob_provider).ok()?;
