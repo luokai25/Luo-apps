@@ -254,6 +254,8 @@ async fn crawl_worker(
 ) -> Result<(), String> {
     let mut queue = CrawlQueue::open(data_dir.join("frontier.queue"))
         .map_err(|error| format!("cannot open crawl frontier: {error:?}"))?;
+    queue.validate_allowed_origins(&seeds)
+        .map_err(|error| format!("crawl frontier violates configured origin allowlist: {error:?}"))?;
     let mut added = 0usize;
     for seed in seeds {
         let target = validate_crawl_url(&seed)
