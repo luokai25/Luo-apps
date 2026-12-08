@@ -22,8 +22,8 @@ The device-authentication key and MLS signing key may be the same only if a revi
 
 - Account ID: 32 raw bytes, displayed as `luo-account:v1:` followed by 64 lowercase hexadecimal characters.
 - Device ID: 32 raw bytes, displayed as `luo1:` followed by 64 lowercase hexadecimal characters.
-- Device authentication key: existing enrolled P-256 ECDSA key, represented as a 65-byte SEC1 uncompressed point.
-- MLS signature key: P-256 ECDSA key for the currently selected `MLS_128_DHKEMP256_AES128GCM_SHA256_P256` profile, represented as a 65-byte SEC1 uncompressed point.
+- Device authentication key: existing enrolled P-256 ECDSA key, represented as canonical DER X.509 SubjectPublicKeyInfo (SPKI) bytes. The current `LuoDeviceIdentityStore` derives `luo1:` from SHA-256 of `PublicKey.encoded`; the certificate's device-key encoding and device-ID derivation must preserve that exact representation unless a separately versioned migration is approved.
+- MLS signature key: P-256 ECDSA key for the currently selected `MLS_128_DHKEMP256_AES128GCM_SHA256_P256` profile, represented as a 65-byte SEC1 uncompressed point for OpenMLS RustCrypto verification.
 - Enrollment certificate issuer: the currently active account root, validated from the immutable genesis anchor and signed root-transition chain.
 
 The profile identifier and signature-scheme identifiers must be explicit, versioned constants. No peer may infer algorithms from key length or silently negotiate a different signature scheme.
@@ -52,7 +52,7 @@ The root-signed certificate binds the MLS key to an already enrolled device. Pro
 | 1 | version | unsigned integer, exactly 1 |
 | 2 | account_id | 32-byte genesis-anchored account ID |
 | 3 | device_id | 32-byte device ID |
-| 4 | device_auth_key | 65-byte SEC1 P-256 public key |
+| 4 | device_auth_key | canonical DER X.509 SubjectPublicKeyInfo bytes for P-256; hash these exact bytes to verify the existing `luo1:` device ID |
 | 5 | mls_signature_profile | registered profile identifier |
 | 6 | mls_signature_key | 65-byte SEC1 P-256 public key |
 | 7 | account_state_sequence | unsigned 64-bit monotonic sequence |
@@ -92,7 +92,7 @@ For every newly received MLS leaf credential:
 1. Parse the identity envelope using strict deterministic-CBOR validation and enforce all size/depth limits.
 2. Require exact supported envelope and certificate versions.
 3. Require the account ID and device ID in the envelope to exactly equal the corresponding certificate fields.
-4. Require the device ID to equal the protocol-defined hash of the device-authentication public key.
+4. Require the device ID to equal `luo1:` plus the lowercase hexadecimal SHA-256 digest of the exact canonical DER X.509 SubjectPublicKeyInfo bytes in `device_auth_key`, matching the current `LuoDeviceIdentityStore` implementation. Do not hash the SEC1 point for this check. Any future change to this derivation requires a new device-ID version and an explicit migration.
 5. Validate the certificate issuer root by walking the root-transition chain from the trusted genesis root to the currently active root.
 6. Require the certificate issuer fingerprint to match that active root.
 7. Verify the root signature over the domain-separated deterministic certificate bytes.
@@ -125,7 +125,7 @@ Any parse, signature, chain, checkpoint, key-match, expiry, revocation, or polic
 
 ## 9. Implementation boundary
 
-Nothing in this proposal is currently implemented. Existing code has a local account-ID helper, per-installation device signing identity, and an isolated OpenMLS signer probe. It does not yet create account roots, issue enrollment certificates, construct this BasicCredential identity envelope, validate account-state checkpoints, or connect MLS credentials to Luo Mail runtime. Do not label any account or device as verified based on this proposal alone.
+Nothing in this proposal is currently implemented. Existing code has a local account-ID helper, per-installation device signing identity (whose `luo1:` ID is SHA-256 over the Android public key's DER SPKI encoding), and an isolated OpenMLS signer probe. It does not yet create account roots, issue enrollment certificates, construct this BasicCredential identity envelope, validate account-state checkpoints, or connect MLS credentials to Luo Mail runtime. Do not label any account or device as verified based on this proposal alone.
 
 ## 10. Standards references
 
