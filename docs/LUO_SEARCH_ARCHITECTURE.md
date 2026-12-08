@@ -32,6 +32,14 @@ The Android browser now includes a first-party API client and a Luo-owned result
    - Provide abuse reporting, domain blocklists, crawler kill switches, index deletion, and incident response.
    - Publish crawler policy, privacy policy, and contact information before broad crawling.
 
+## Current implementation checkpoint
+
+The current first-party Rust index includes an inverted index with BM25-style lexical scoring, title-term weighting, query-term coverage weighting, and a bounded exact-title-phrase boost. Phrase matching is deliberately limited to the short title field so a common query cannot trigger full-body rescans across a large result set.
+
+The controlled crawler now reads same-origin Sitemap declarations from robots.txt (or tries /sitemap.xml when none are usable), fetches XML through the pinned HTTPS transport, parses URL sets and one sitemap-index level, and queues only same-origin URLs allowed by the selected robots policy. Resource limits and the current MVP exclusions are documented in `LUO_SEARCH_CRAWLER_MVP.md`.
+
+These improvements do not change the deployment boundary: the Android search client still needs a deployed Luo-owned HTTPS API endpoint before it can return live search results.
+
 ## API contract (initial)
 
 Endpoint: POST /v1/search
