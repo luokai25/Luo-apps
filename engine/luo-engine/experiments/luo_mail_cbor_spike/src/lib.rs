@@ -16,8 +16,7 @@ pub fn decode_profile_value(input: &[u8]) -> Result<Value, String> {
 
     cbor2::validate_slice(input).map_err(|_| "malformed CBOR or trailing data".to_string())?;
 
-    let mut deserializer =
-        Deserializer::from_slice_with_recursion_limit(input, MAX_NESTING_DEPTH);
+    let mut deserializer = Deserializer::from_slice_with_recursion_limit(input, MAX_NESTING_DEPTH);
     let mut value = <Value as serde::Deserialize>::deserialize(&mut deserializer)
         .map_err(|_| "CBOR decoding failed or nesting limit exceeded".to_string())?;
 
@@ -27,8 +26,8 @@ pub fn decode_profile_value(input: &[u8]) -> Result<Value, String> {
         .canonicalize()
         .map_err(|_| "duplicate or non-canonicalizable CBOR map key".to_string())?;
 
-    let canonical =
-        cbor2::to_canonical_vec(&value).map_err(|_| "canonical CBOR encoding failed".to_string())?;
+    let canonical = cbor2::to_canonical_vec(&value)
+        .map_err(|_| "canonical CBOR encoding failed".to_string())?;
     if canonical.as_slice() != input {
         return Err("CBOR is valid but not RFC 8949 core deterministic encoding".into());
     }
