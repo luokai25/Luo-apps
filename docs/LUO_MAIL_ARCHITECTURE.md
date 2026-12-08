@@ -37,14 +37,16 @@ The product must not equate "recipient has internet" with "recipient is reachabl
 
 Use a reviewed protocol and maintained cryptographic libraries; do not invent primitives or a custom hybrid combiner.
 
-Target properties:
-- Hybrid classical/post-quantum key establishment using standardized primitives such as X25519 and ML-KEM (FIPS 203), only through a reviewed protocol construction.
-- Post-quantum-capable signatures using standardized ML-DSA (FIPS 204) when supported by the selected protocol/library and platform.
-- AEAD encryption such as AES-256-GCM or ChaCha20-Poly1305.
-- Forward secrecy, ratcheting, replay protection, device authentication, key rotation and explicit downgrade resistance.
-- Versioned algorithm suites and a documented migration path.
+Protocol candidate and current direction:
+- OpenMLS 0.10.x / MLS 1.0 (RFC 9420) is the preferred candidate for a controlled integration spike. It is Rust-based and MIT-licensed, but upstream Android targets are built rather than tested/supported; Luo must provide Android ABI and device integration tests.
+- Start with one explicitly selected, registered RFC 9420 ciphersuite. Do not enable experimental or draft post-quantum suites in production.
+- Re-evaluate hybrid ML-KEM suites only after the relevant IETF draft is published as a stable standard, code points are registered, and the chosen crypto provider and Android implementation are reviewed.
+- Use the protocol's specified AEAD, KDF, signature and ratchet constructions; do not independently combine algorithms or invent a hybrid.
+- Require forward secrecy, post-compromise security, replay protection, authenticated device credentials, key rotation and downgrade resistance.
 
-The exact protocol/library selection is a security review gate. Algorithm names alone do not make the implementation secure. No "unbreakable", "quantum-proof" or "strongest on Earth" claim is permitted. Endpoint compromise, metadata leakage, weak recovery and implementation flaws remain risks.
+OpenMLS is only a candidate, not an approved production dependency. Its application still needs a reviewed cryptographic provider, crash-safe state storage, Authentication Service, Delivery Service, and Android integration. See [Luo Mail Cryptographic Protocol and Library Evaluation](LUO_MAIL_CRYPTO_LIBRARY_EVALUATION.md).
+
+No "unbreakable", "quantum-proof" or "strongest on Earth" claim is permitted. Endpoint compromise, metadata leakage, weak recovery and implementation flaws remain risks.
 
 Android Keystore protects local wrapping keys. API 26 devices do not natively expose every post-quantum key type, so any stored PQ private material requires a reviewed encrypted-at-rest strategy and compatibility testing.
 
@@ -88,8 +90,8 @@ A DHT or peer directory does not wake a suspended process. Android WorkManager i
 
 1. Replace SharedPreferences JSON drafts with encrypted local persistence.
 2. Define Luo identity and enrolled devices; implement signed identity records, freshness challenges, verified fingerprints, key-change and recovery UX.
-3. Select and review the E2EE protocol/library and post-quantum suite.
-4. Implement versioned envelope, secure outbox and delivery-state machine.
+3. Complete the OpenMLS integration spike, Android ABI/device tests, provider and storage review; then obtain approval for the exact RFC 9420 ciphersuite.
+4. Implement the versioned MLS envelope, secure outbox and delivery-state machine; re-evaluate standardized post-quantum MLS suites separately when available.
 5. Implement signed discovery/presence and authenticated direct transport.
 6. Add WorkManager retry and best-effort wake-up integration.
 7. Evaluate encrypted relay only after real-world connectivity testing.
