@@ -6,8 +6,10 @@ import android.os.Environment
 import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 import java.net.URLConnection
@@ -108,6 +110,7 @@ private class BrowserTab(val id: Int) {
     var error by mutableStateOf<String?>(null)
     var webView by mutableStateOf<WebView?>(null)
     var webViewGeneration by mutableIntStateOf(0)
+    var searchGeneration by mutableIntStateOf(0)
 }
 
 class BrowserActivity : ComponentActivity() {
@@ -329,6 +332,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
     fun updateTab(tab: BrowserTab, raw: String) {
         when (val intent = navigationController.prepare(raw)) {
             is NavigationIntent.OpenUrl -> {
+                tab.searchGeneration++
                 if (!intent.url.startsWith("https://", ignoreCase = true)) {
                     tab.error = "For this first browser build, only secure HTTPS websites are enabled."
                     notice = tab.error.orEmpty()
@@ -349,19 +353,42 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                 tab.error = null
                 tab.addressInput = intent.query
                 tab.address = "luo://search"
-                tab.isLoading = false
-                tab.progress = 100
+                tab.title = "Luo Search"
+                tab.isLoading = true
+                tab.progress = 0
+                val generation = ++tab.searchGeneration
                 val view = tab.webView ?: createLuoWebView(activity, tab).also {
                     tab.webView = it
                     activity.registerBrowserWebView(it)
                 }
-                view.loadDataWithBaseURL(
-                    "https://luo.local/",
-                    LuoSearchPage.html(intent.query),
-                    "text/html",
-                    "UTF-8",
-                    null
-                )
+                fun renderSearchPage(results: List<LuoSearchResult> = emptyList(), loading: Boolean = false, message: String? = null) {
+                    view.loadDataWithBaseURL(
+                        "https://luo.local/",
+                        LuoSearchPage.html(intent.query, results, loading, message),
+                        "text/html",
+                        "UTF-8",
+                        null
+                    )
+                }
+                renderSearchPage(loading = true)
+                activity.lifecycleScope.launch {
+                    try {
+                        val results = withContext(Dispatchers.IO) {
+                            LuoSearchClient.search(BuildConfig.LUO_SEARCH_API_BASE_URL, intent.query)
+                        }
+                        if (tab.searchGeneration != generation) return@launch
+                        tab.isLoading = false
+                        tab.progress = 100
+                        renderSearchPage(results = results)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        if (tab.searchGeneration != generation) return@launch
+                        tab.isLoading = false
+                        tab.progress = 100
+                        renderSearchPage(message = error.message ?: "Luo Search could not complete this request.")
+                    }
+                }
             }
             is NavigationIntent.Reject -> {
                 tab.error = intent.reason
