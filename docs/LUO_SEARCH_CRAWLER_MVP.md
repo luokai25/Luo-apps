@@ -29,7 +29,9 @@ Arguments:
 
 The process runs until Ctrl+C. It stores the durable frontier in
 `frontier.queue`, the persistent search index in `search.idx`, and the pinned
-seed origin in `origin.lock`. The data directory cannot be reused with a different
+seed origin in `origin.lock`. It also starts a loopback-only HTTP API at
+`http://127.0.0.1:8765`; the API is intentionally not exposed to the LAN or
+public internet. The data directory cannot be reused with a different
 origin. Restarting
 with the same data directory resumes pending work and recovers in-flight leases.
 A seed URL already known to the frontier is not duplicated. The origin lock
@@ -53,6 +55,20 @@ cargo run --release -p luo_coordinator --bin luo-search -- ".\luo-search-data" "
 
 The query command reads only Luo's local persistent index; it does not call an
 external search provider.
+
+While `luo-crawl` is running, the local API can query the same live index without
+opening a second writer or using an external provider:
+
+```sh
+curl "http://127.0.0.1:8765/healthz"
+curl --get --data-urlencode "q=your search terms" "http://127.0.0.1:8765/v1/search"
+```
+
+The search endpoint accepts `q` (1-512 characters) and optional `limit`
+(clamped to 1-20), returning JSON with titles, URLs, snippets, and relevance
+scores. It binds only to IPv4 loopback; do not change this to a public interface
+without adding authentication, rate limiting, and a deliberate network threat
+model.
 
 ## MVP safety limits
 
