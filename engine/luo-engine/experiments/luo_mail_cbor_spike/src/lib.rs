@@ -66,7 +66,6 @@ fn validate_profile_shape(value: &Value, depth: usize) -> Result<(), String> {
     Ok(())
 }
 
-
 /// Parsed shape of the proposed MLS BasicCredential identity envelope.
 ///
 /// The enrollment certificate remains opaque here; this parser does not
