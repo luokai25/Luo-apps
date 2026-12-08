@@ -40,6 +40,8 @@ The controlled crawler now reads same-origin Sitemap declarations from robots.tx
 
 These improvements do not change the deployment boundary: the Android search client still needs a deployed Luo-owned HTTPS API endpoint before it can return live search results.
 
+The search crate now has a small multilingual relevance smoke set covering Arabic text with diacritics and English browser-engine queries. These are regression checks for tokenizer consistency and top-result relevance, not a substitute for a larger judged evaluation corpus or production relevance metrics. Ranking changes should be measured against a curated query/document set before rollout.
+
 ## API contract (initial)
 
 Endpoint: POST /v1/search
