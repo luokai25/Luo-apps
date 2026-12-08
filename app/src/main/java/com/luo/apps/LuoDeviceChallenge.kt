@@ -131,9 +131,8 @@ internal object LuoDeviceChallenge {
         if (challenge.issuedAtEpochMs > nowEpochMs &&
             challenge.issuedAtEpochMs - nowEpochMs > CLOCK_SKEW_MS) return false
         return try {
-            val id = Base64.decode(challenge.challengeId, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-            val nonce = Base64.decode(challenge.nonceBase64, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-            id.size == CHALLENGE_ID_BYTES && nonce.size == NONCE_BYTES
+            decodeCanonicalUrlBase64(challenge.challengeId, CHALLENGE_ID_BYTES) != null &&
+                decodeCanonicalUrlBase64(challenge.nonceBase64, NONCE_BYTES) != null
         } catch (_: IllegalArgumentException) {
             false
         }
@@ -142,9 +141,8 @@ internal object LuoDeviceChallenge {
     internal fun canonicalBytes(challenge: Challenge): ByteArray {
         require(isIdentityIdShape(challenge.requesterIdentityId))
         require(isIdentityIdShape(challenge.expectedResponderIdentityId))
-        val id = Base64.decode(challenge.challengeId, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-        val nonce = Base64.decode(challenge.nonceBase64, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-        require(id.size == CHALLENGE_ID_BYTES && nonce.size == NONCE_BYTES)
+        val id = requireNotNull(decodeCanonicalUrlBase64(challenge.challengeId, CHALLENGE_ID_BYTES))
+        val nonce = requireNotNull(decodeCanonicalUrlBase64(challenge.nonceBase64, NONCE_BYTES))
         return ByteArrayOutputStream().use { buffer ->
             DataOutputStream(buffer).use { out ->
                 writeField(out, DOMAIN)
@@ -157,6 +155,24 @@ internal object LuoDeviceChallenge {
                 out.write(nonce)
             }
             buffer.toByteArray()
+        }
+    }
+
+    private fun decodeCanonicalUrlBase64(value: String, expectedBytes: Int): ByteArray? {
+        if (value.isEmpty() || value.length > 128) return null
+        return try {
+            val decoded = Base64.decode(
+                value,
+                Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+            )
+            if (decoded.size != expectedBytes) return null
+            val canonical = Base64.encodeToString(
+                decoded,
+                Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+            )
+            if (canonical == value) decoded else null
+        } catch (_: IllegalArgumentException) {
+            null
         }
     }
 
