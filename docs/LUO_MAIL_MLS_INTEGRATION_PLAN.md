@@ -147,7 +147,8 @@ Before invoking MLS parsing on network input:
 
 ### Android integration tests
 - CI now compile-checks the OpenMLS host test harness for aarch64-linux-android, armv7-linux-androideabi and x86_64-linux-android. All three compile-only checks passed in Luo Engine CI #373. This does not perform NDK linking, load a .so, or run on an Android device.
-- Next gate: build/link a JNI native library with a pinned Android NDK and API 26 minimum, then load it on arm64-v8a, armeabi-v7a and x86_64 emulator targets as applicable.
+- CI now also builds and links the isolated OpenMLS native probe as Android .so files with pinned NDK 27.2.12479018 and API 26 linker wrappers for aarch64, armv7 and x86_64; all three links and artifact upload passed in CI #385. These libraries are test artifacts only and are not packaged into Luo Apps.
+- Next gate: load the native probe in a dedicated Android instrumentation test, verify JNI symbol/calling behavior and execute the probe on API 26 and a current Android device/emulator.
 - API 26 and a current Android release at minimum.
 - Keystore hardware-backed and software-backed keys.
 - JNI signer behavior and signature encoding.
