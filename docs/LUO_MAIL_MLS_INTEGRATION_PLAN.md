@@ -6,7 +6,7 @@
 
 ## 1. Initial integration target
 
-Run a controlled two-client integration spike with OpenMLS and one registered RFC 9420 ciphersuite:
+Run a controlled two-client integration spike with stable OpenMLS 0.9.2 and one registered RFC 9420 ciphersuite:
 
 MLS_128_DHKEMP256_AES128GCM_SHA256_P256
 
