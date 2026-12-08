@@ -9,6 +9,7 @@
 //! The HTTP listener is loopback-only. Put a separately hardened TLS reverse
 //! proxy in front of it for remote clients; never expose this listener directly.
 
+use std::collections::BTreeSet;
 use std::env;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
@@ -172,6 +173,59 @@ fn pin_seed_origin(data_dir: &std::path::Path, seed: &str) -> Result<(), String>
     }
 }
 
+fn pin_seed_origins(data_dir: &std::path::Path, seeds: &[String]) -> Result<(), String> {
+    if seeds.is_empty() || seeds.len() > 20 {
+        return Err("provide between 1 and 20 HTTPS crawl seeds".to_owned());
+    }
+    let mut origins = BTreeSet::new();
+    for seed in seeds {
+        let target = validate_crawl_url(seed)
+            .map_err(|_| format!("invalid HTTPS crawl seed: {seed}"))?;
+        if !target.is_https() {
+            return Err("all crawl seeds must use HTTPS".to_owned());
+        }
+        origins.insert(format!("https://{}:{}", target.host(), target.port()));
+    }
+    let expected = origins.into_iter().collect::<Vec<_>>().join("\n");
+    let lock_path = data_dir.join("origins.lock");
+    match OpenOptions::new().write(true).create_new(true).open(&lock_path) {
+        Ok(mut file) => {
+            if seeds.len() == 1 {
+                // Preserve compatibility with a data directory created by luo-crawl.
+                if let Err(error) = pin_seed_origin(data_dir, &seeds[0]) {
+                    let _ = std::fs::remove_file(&lock_path);
+                    return Err(error);
+                }
+            } else if data_dir.join("origin.lock").exists() {
+                let _ = std::fs::remove_file(&lock_path);
+                return Err("multi-origin crawling requires a fresh data directory".to_owned());
+            }
+            file.write_all(expected.as_bytes()).and_then(|()| file.sync_all())
+                .map_err(|error| format!("cannot persist crawl origin allowlist: {error}"))
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            let metadata = std::fs::symlink_metadata(&lock_path)
+                .map_err(|error| format!("cannot inspect crawl origin allowlist: {error}"))?;
+            if !metadata.file_type().is_file() || metadata.len() > 16 * 1024 {
+                return Err("crawl origin allowlist is not a valid regular file".to_owned());
+            }
+            let mut stored = Vec::new();
+            File::open(&lock_path)
+                .and_then(|file| file.take((16 * 1024) + 1).read_to_end(&mut stored))
+                .map_err(|error| format!("cannot read crawl origin allowlist: {error}"))?;
+            if stored.len() > 16 * 1024 {
+                return Err("crawl origin allowlist exceeds its size limit".to_owned());
+            }
+            if stored == expected.as_bytes() {
+                Ok(())
+            } else {
+                Err("data directory is pinned to a different set of origins; use the same seeds or a new directory".to_owned())
+            }
+        }
+        Err(error) => Err(format!("cannot create crawl origin allowlist: {error}")),
+    }
+}
+
 fn parse_max_pages(value: &str) -> Result<usize, String> {
     let pages = value.parse::<usize>()
         .map_err(|_| "max-pages must be an integer from 1 to 100".to_owned())?;
@@ -193,24 +247,25 @@ fn validate_crawler_token(token: &str) -> Result<(), String> {
 async fn crawl_worker(
     index: Arc<PersistentSearchIndex>,
     data_dir: PathBuf,
-    seed: String,
+    seeds: Vec<String>,
     product_token: String,
     max_pages: usize,
     stop: Arc<AtomicBool>,
 ) -> Result<(), String> {
-    let target = validate_crawl_url(&seed)
-        .map_err(|_| "crawl seed must be a valid HTTPS URL".to_owned())?;
-    if !target.is_https() {
-        return Err("crawl seed must use HTTPS".to_owned());
-    }
-
     let mut queue = CrawlQueue::open(data_dir.join("frontier.queue"))
         .map_err(|error| format!("cannot open crawl frontier: {error:?}"))?;
-    if queue.try_enqueue(seed, 0).map_err(|error| format!("cannot queue seed: {error:?}"))? {
-        eprintln!("Luo crawler: seed queued; {} URLs pending.", queue.len());
-    } else {
-        eprintln!("Luo crawler: resuming durable frontier; {} URLs pending.", queue.len());
+    let mut added = 0usize;
+    for seed in seeds {
+        let target = validate_crawl_url(&seed)
+            .map_err(|_| format!("invalid HTTPS crawl seed: {seed}"))?;
+        if !target.is_https() {
+            return Err("all crawl seeds must use HTTPS".to_owned());
+        }
+        if queue.try_enqueue(seed, 0).map_err(|error| format!("cannot queue seed: {error:?}"))? {
+            added += 1;
+        }
     }
+    eprintln!("Luo crawler: queued {added} new seeds; {} URLs pending across the configured origins.", queue.len());
 
     let mut scheduler = HostScheduler::new(SchedulerConfig {
         max_global_in_flight: 1,
@@ -276,7 +331,7 @@ async fn crawl_worker(
 async fn run() -> Result<(), String> {
     let mut args = env::args().skip(1);
     let Some(data_dir_arg) = args.next() else {
-        return Err("usage: luo-searchd <data-dir> [127.0.0.1:8765] [--crawl-seed=https://...] [--crawler-token=TOKEN] [--max-pages=1..100]".to_owned());
+        return Err("usage: luo-searchd <data-dir> [127.0.0.1:8765] [--crawl-seed=https://... (repeat up to 20)] [--crawler-token=TOKEN] [--max-pages=1..100]".to_owned());
     };
     if data_dir_arg == "--help" || data_dir_arg == "-h" {
         println!("Usage: luo-searchd <data-dir> [127.0.0.1:8765] [--crawl-seed=https://...] [--crawler-token=TOKEN] [--max-pages=1..100]");
@@ -285,13 +340,14 @@ async fn run() -> Result<(), String> {
     }
     let data_dir = PathBuf::from(data_dir_arg);
     let mut bind = "127.0.0.1:8765".parse::<SocketAddr>().unwrap();
-    let mut crawl_seed: Option<String> = None;
+    let mut crawl_seeds: Vec<String> = Vec::new();
     let mut crawler_token: Option<String> = None;
     let mut max_pages = 100usize;
     let mut bind_seen = false;
     for arg in args {
         if let Some(value) = arg.strip_prefix("--crawl-seed=") {
-            if crawl_seed.replace(value.to_owned()).is_some() { return Err("duplicate --crawl-seed".to_owned()); }
+            if crawl_seeds.len() >= 20 { return Err("a maximum of 20 crawl seeds is allowed".to_owned()); }
+            crawl_seeds.push(value.to_owned());
         } else if let Some(value) = arg.strip_prefix("--crawler-token=") {
             if crawler_token.replace(value.to_owned()).is_some() { return Err("duplicate --crawler-token".to_owned()); }
         } else if let Some(value) = arg.strip_prefix("--max-pages=") {
@@ -306,30 +362,31 @@ async fn run() -> Result<(), String> {
     if !bind.ip().is_loopback() {
         return Err("Luo Search API may bind only to a loopback address".to_owned());
     }
-    if crawl_seed.is_some() != crawler_token.is_some() {
+    if crawl_seeds.is_empty() != crawler_token.is_none() {
         return Err("--crawl-seed and --crawler-token must be supplied together".to_owned());
     }
     if let Some(token) = crawler_token.as_deref() { validate_crawler_token(token)?; }
-    if let Some(seed) = crawl_seed.as_deref() {
-        let target = validate_crawl_url(seed).map_err(|_| "crawl seed must be a valid HTTPS URL".to_owned())?;
-        if !target.is_https() { return Err("crawl seed must use HTTPS".to_owned()); }
+    for seed in &crawl_seeds {
+        let target = validate_crawl_url(seed).map_err(|_| format!("invalid HTTPS crawl seed: {seed}"))?;
+        if !target.is_https() { return Err("all crawl seeds must use HTTPS".to_owned()); }
     }
 
     std::fs::create_dir_all(&data_dir).map_err(|error| format!("cannot create data directory: {error}"))?;
-    if let Some(seed) = crawl_seed.as_deref() { pin_seed_origin(&data_dir, seed)?; }
+    if !crawl_seeds.is_empty() { pin_seed_origins(&data_dir, &crawl_seeds)?; }
     let index = Arc::new(PersistentSearchIndex::open(data_dir.join("search.idx"))
         .map_err(|error| format!("cannot open Luo index: {error:?}"))?);
     let listener = tokio::net::TcpListener::bind(bind).await
         .map_err(|error| format!("cannot bind local search API: {error}"))?;
 
     let stop = Arc::new(AtomicBool::new(false));
-    let crawler_enabled = crawl_seed.is_some();
-    if let (Some(seed), Some(token)) = (crawl_seed, crawler_token) {
+    let crawler_enabled = !crawl_seeds.is_empty();
+    if let Some(token) = crawler_token {
+        let seeds = crawl_seeds;
         let worker_index = Arc::clone(&index);
         let worker_stop = Arc::clone(&stop);
         let worker_dir = data_dir.clone();
         tokio::spawn(async move {
-            if let Err(error) = crawl_worker(worker_index, worker_dir, seed, token, max_pages, worker_stop).await {
+            if let Err(error) = crawl_worker(worker_index, worker_dir, seeds, token, max_pages, worker_stop).await {
                 eprintln!("Luo crawler worker stopped: {error}");
             }
         });
@@ -399,6 +456,24 @@ mod tests {
         assert!(validate_search_request(SearchRequest { query: "hello\nworld".to_owned(), limit: None }).is_err());
         assert!(validate_search_request(SearchRequest { query: "hello".to_owned(), limit: Some(0) }).is_err());
         assert!(validate_search_request(SearchRequest { query: "hello".to_owned(), limit: Some(21) }).is_err());
+    }
+
+    #[test]
+    fn multi_origin_allowlist_is_durable_and_cannot_be_retargeted() {
+        let path = std::env::temp_dir().join(format!(
+            "luo-searchd-origins-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        std::fs::create_dir_all(&path).unwrap();
+        let seeds = vec![
+            "https://example.org/start".to_owned(),
+            "https://example.net/".to_owned(),
+        ];
+        assert!(pin_seed_origins(&path, &seeds).is_ok());
+        assert!(pin_seed_origins(&path, &seeds).is_ok());
+        assert!(pin_seed_origins(&path, &seeds[..1]).is_err());
+        let _ = std::fs::remove_dir_all(path);
     }
 
     #[test]
