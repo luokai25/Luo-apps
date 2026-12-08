@@ -8,7 +8,7 @@ import org.junit.Test
 
 class LuoAccountIdentityTest {
     @Test
-    fun derivesStableAccountIdFromSameRootPublicKey() {
+    fun derivesStableAccountIdFromSameGenesisRootPublicKey() {
         val key = ByteArray(65) { it.toByte() }
         assertEquals(
             LuoAccountIdentity.deriveAccountId(key),
@@ -26,7 +26,7 @@ class LuoAccountIdentityTest {
     }
 
     @Test
-    fun differentRootPublicKeysProduceDifferentAccountIds() {
+    fun differentGenesisRootPublicKeysProduceDifferentAccountIds() {
         val first = ByteArray(65) { it.toByte() }
         val second = first.copyOf().also { it[it.lastIndex] = (it.last() + 1).toByte() }
         assertNotEquals(
