@@ -27,6 +27,18 @@ async fn main() {
     }
 }
 
+fn parse_max_pages(value: Option<&str>) -> Result<usize, String> {
+    let Some(value) = value else { return Ok(100) };
+    let parsed = value.strip_prefix("--max-pages=")
+        .ok_or_else(|| "optional fourth argument must be --max-pages=N".to_owned())?
+        .parse::<usize>()
+        .map_err(|_| "max pages must be an integer from 1 to 100".to_owned())?;
+    if !(1..=100).contains(&parsed) {
+        return Err("max pages must be an integer from 1 to 100".to_owned());
+    }
+    Ok(parsed)
+}
+
 fn pin_seed_origin(data_dir: &std::path::Path, seed: &str) -> Result<(), String> {
     let target = validate_crawl_url(seed).map_err(|_| "seed URL is not a valid HTTPS crawl URL".to_owned())?;
     if !target.is_https() {
@@ -70,6 +82,7 @@ async fn run() -> Result<(), String> {
     let seed = args.next().ok_or("missing seed URL")?;
     let data_dir = PathBuf::from(args.next().ok_or("missing data directory")?);
     let product_token = args.next().ok_or("missing crawler product token")?;
+    let max_pages = parse_max_pages(args.next().as_deref())?;
     if args.next().is_some() {
         return Err("unexpected extra arguments".to_owned());
     }
@@ -115,8 +128,8 @@ async fn run() -> Result<(), String> {
     })
     .map_err(|error| format!("{error:?}"))?;
     let mut budget = CrawlBudget::new(CrawlBudgetConfig {
-        max_pages: 100,
-        max_pages_per_host: 100,
+        max_pages,
+        max_pages_per_host: max_pages,
         max_page_bytes: 2 * 1024 * 1024,
         max_total_bytes: 100 * 1024 * 1024,
         max_redirects: 5,
@@ -139,7 +152,7 @@ async fn run() -> Result<(), String> {
     println!("Index: {}", data_dir.join("search.idx").display());
     println!("Frontier: {}", data_dir.join("frontier.queue").display());
     println!(
-        "Scope: HTTPS; one request at a time; 1s host politeness delay; 100-page process budget."
+        "Scope: HTTPS; one request at a time; 1s host politeness delay; {max_pages}-page process budget."
     );
     println!("Press Ctrl+C to stop safely.");
 
@@ -152,6 +165,7 @@ async fn run() -> Result<(), String> {
             fetch_config,
         );
         let monotonic_origin = Instant::now();
+        let mut indexed_pages = 0usize;
         while !stop.load(Ordering::Acquire) {
             let wall_now_ms = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -171,9 +185,16 @@ async fn run() -> Result<(), String> {
                     discovered_links,
                     body_bytes,
                     ..
-                })) => println!(
-                    "INDEXED {final_url} ({body_bytes} bytes; {discovered_links} same-origin links queued)"
-                ),
+                })) => {
+                    println!(
+                        "INDEXED {final_url} ({body_bytes} bytes; {discovered_links} same-origin links queued)"
+                    );
+                    indexed_pages += 1;
+                    if indexed_pages >= max_pages {
+                        println!("Reached the configured {max_pages}-page run limit.");
+                        break;
+                    }
+                },
                 Ok(Some(CrawlDecision::Deferred { retry_at_ms })) => {
                     println!("Deferred until Unix ms {retry_at_ms}");
                     tokio::time::sleep(Duration::from_secs(1)).await;
@@ -204,6 +225,17 @@ async fn run() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn max_pages_argument_is_bounded_and_defaults_to_one_hundred() {
+        assert_eq!(parse_max_pages(None).unwrap(), 100);
+        assert_eq!(parse_max_pages(Some("--max-pages=1")).unwrap(), 1);
+        assert_eq!(parse_max_pages(Some("--max-pages=100")).unwrap(), 100);
+        assert!(parse_max_pages(Some("--max-pages=0")).is_err());
+        assert!(parse_max_pages(Some("--max-pages=101")).is_err());
+        assert!(parse_max_pages(Some("--max-pages=abc")).is_err());
+        assert!(parse_max_pages(Some("100")).is_err());
+    }
 
     #[test]
     fn durable_data_directory_cannot_be_retargeted_to_another_origin() {
