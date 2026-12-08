@@ -7,6 +7,10 @@ import java.nio.charset.StandardCharsets
 import java.security.KeyFactory
 import java.security.MessageDigest
 import java.security.PublicKey
+import java.security.AlgorithmParameters
+import java.security.interfaces.ECPublicKey
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.ECFieldFp
 import java.security.spec.X509EncodedKeySpec
 
 /**
@@ -65,7 +69,31 @@ internal object LuoSignedDeviceIdentityRecord {
 
             val publicKey: PublicKey = KeyFactory.getInstance("EC")
                 .generatePublic(X509EncodedKeySpec(publicBytes))
+            if (!isP256PublicKey(publicKey)) return false
             LuoDeviceIdentityStore.verifyChallenge(canonicalBytes(record), signatureBytes, publicKey)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Device identity v1 is specifically P-256. Accepting arbitrary EC curves here
+     * would silently widen the protocol profile beyond the curve used by Android Keystore.
+     */
+    private fun isP256PublicKey(publicKey: PublicKey): Boolean {
+        val actual = (publicKey as? ECPublicKey)?.params ?: return false
+        return try {
+            val parameters = AlgorithmParameters.getInstance("EC").apply {
+                init(ECGenParameterSpec("secp256r1"))
+            }.getParameterSpec(java.security.spec.ECParameterSpec::class.java)
+            val actualField = actual.curve.field as? ECFieldFp ?: return false
+            val expectedField = parameters.curve.field as? ECFieldFp ?: return false
+            actualField.p == expectedField.p &&
+                actual.curve.a == parameters.curve.a &&
+                actual.curve.b == parameters.curve.b &&
+                actual.generator == parameters.generator &&
+                actual.order == parameters.order &&
+                actual.cofactor == parameters.cofactor
         } catch (_: Exception) {
             false
         }
