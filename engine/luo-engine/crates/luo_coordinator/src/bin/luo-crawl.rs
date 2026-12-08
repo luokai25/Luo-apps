@@ -24,7 +24,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use luo_coordinator::{CoordinatorError, CrawlCoordinator, CrawlDecision, CrawlQueue};
 use luo_crawler::{validate_crawl_url, CrawlBudget, CrawlBudgetConfig, HostScheduler, SchedulerConfig};
 use luo_fetch::FetchConfig;
-use luo_search::{PersistentSearchIndex, SearchDocument, SearchHit};
+use luo_search::{PersistentSearchIndex, SearchHit};
 
 #[derive(Clone)]
 struct SearchApiState {
@@ -285,6 +285,7 @@ async fn run() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use luo_search::SearchDocument;
 
     #[tokio::test]
     async fn local_search_api_returns_only_persisted_luo_index_hits() {
