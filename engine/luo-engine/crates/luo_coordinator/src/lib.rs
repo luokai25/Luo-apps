@@ -618,8 +618,13 @@ impl CrawlQueue {
             let attempts = queue_read_u16(bytes, &mut cursor, checksum_offset)?;
             let retry_at_ms = queue_read_u64(bytes, &mut cursor, checksum_offset)?;
             let length = queue_read_u32(bytes, &mut cursor, checksum_offset)? as usize;
-            if depth > MAX_QUEUE_DEPTH || attempts > MAX_QUEUE_RETRY_ATTEMPTS || length == 0
-                || length > 8_192 || cursor > checksum_offset || length > checksum_offset - cursor {
+            // A record at the retry ceiling must already be terminal. Accepting
+            // it as pending/in-flight would let a hand-crafted but checksummed
+            // snapshot bypass the bounded retry policy after every restart.
+            if depth > MAX_QUEUE_DEPTH || attempts > MAX_QUEUE_RETRY_ATTEMPTS
+                || (attempts >= MAX_QUEUE_RETRY_ATTEMPTS && status != QueueStatus::Complete)
+                || length == 0 || length > 8_192
+                || cursor > checksum_offset || length > checksum_offset - cursor {
                 return Err(QueueError::InvalidFormat);
             }
             let url = std::str::from_utf8(&bytes[cursor..cursor + length])
@@ -1399,6 +1404,23 @@ mod tests {
         std::fs::write(&path, bytes).unwrap();
         assert_eq!(CrawlQueue::open(&path).err(), Some(QueueError::ChecksumMismatch));
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn durable_queue_rejects_retry_ceiling_records_that_are_not_terminal() {
+        let mut queue = CrawlQueue::new();
+        queue.records.push_back(QueueRecord {
+            url: "https://retry-ceiling.example.org/page".to_owned(),
+            depth: 0,
+            attempts: MAX_QUEUE_RETRY_ATTEMPTS,
+            retry_at_ms: 0,
+            status: QueueStatus::Pending,
+        });
+        let bytes = queue.encode().unwrap();
+        assert_eq!(
+            CrawlQueue::decode(PathBuf::from("unused"), &bytes).err(),
+            Some(QueueError::InvalidFormat),
+        );
     }
 
     #[test]
