@@ -28,7 +28,8 @@ Arguments:
 4. Optional `--max-pages=N`, where N is 1-100; defaults to 100. The crawler
    exits after indexing that many pages, which is useful for controlled runs.
 
-The process runs until Ctrl+C. It stores the durable frontier in
+The process stops when it reaches the configured page limit, the durable
+frontier becomes empty, or you press Ctrl+C. It stores the durable frontier in
 `frontier.queue`, the persistent search index in `search.idx`, and the pinned
 seed origin in `origin.lock`. Restarting with the same data directory resumes
 pending work and recovers in-flight leases. A seed URL already known to the
