@@ -1,0 +1,185 @@
+# Luo Mail — Account Root and Device Trust Protocol
+
+**Status:** protocol design proposal; not implemented; cryptographic review required before code or production use  
+**Date:** 2026-12-08  
+**Scope:** account identity, multi-device enrollment, recovery, revocation and identity-change verification for Luo-to-Luo messaging
+
+## 1. Purpose and security boundary
+
+Luo Mail needs a stable account identity that can authorize multiple independently keyed devices. A device signing key proves control of one installation; it must not silently become the account identity.
+
+This protocol separates:
+
+- **Account root identity:** long-lived authority that binds an account to enrolled device keys and signs lifecycle changes.
+- **Device identity:** per-installation signing key held by Android Keystore, used for device authentication and protocol sessions.
+- **Recovery authority:** user-held recovery material capable of restoring or rotating the account root after all trusted devices are lost.
+- **Handle:** human-readable discovery alias only. A handle, username, email address or server response is never proof of account ownership.
+
+The root key must not be used for routine message encryption or every message signature. It is a high-value authorization key used only for enrollment, revocation, root rotation and recovery transitions.
+
+## 2. Stable account identifier
+
+The account identifier is derived from a canonical encoding of the account-root public key and a versioned domain separator, for example:
+
+`accountId = "luo-account:v1:" || HEX(SHA-256("LUO-ACCOUNT-ROOT-v1" || rootPublicKey))`
+
+The exact public-key encoding and root signature algorithm are protocol-version fields and must be fixed by the reviewed protocol profile. IDs are not based on handles or mutable profile data.
+
+A root-key rotation does not silently change account ownership. It must carry a verifiable transition statement from the previous root, or a recovery-authorized transition when the previous root is unavailable. The account ID remains a stable namespace only if the transition chain can be verified back to its original anchor.
+
+## 3. Device enrollment certificate
+
+An enrollment statement binds at least:
+
+- Protocol version and domain separator.
+- Stable account ID and root-key fingerprint.
+- Device ID derived from the device public key.
+- Device signing public key and supported key-purpose/profile identifiers.
+- Enrollment sequence number and issuance time.
+- Optional user-visible device label (untrusted display metadata).
+- Root signature over deterministic, length-prefixed canonical bytes.
+
+The device certificate must have a bounded lifetime or be refreshed through a signed account-state checkpoint. The exact expiry/renewal model must not allow an expired certificate to become valid merely by changing a client clock.
+
+A device may be trusted only when:
+1. Its certificate signature verifies against the already trusted account root.
+2. The account ID and root fingerprint match the account being opened.
+3. Its device ID matches the hash of the included device public key.
+4. Its enrollment sequence is not superseded by a later revocation or account-state checkpoint.
+5. The peer proves current possession of the enrolled device private key in a fresh, session-bound challenge.
+
+A self-signed device record is not an enrollment certificate.
+
+## 4. First-device bootstrap
+
+1. Generate a new account root keypair using a reviewed cryptographic provider and a fixed, versioned profile.
+2. Generate the first device signing key inside Android Keystore.
+3. Derive the account ID from the root public key and the device ID from the device public key.
+4. Create a root-signed enrollment certificate for the first device.
+5. Persist the root private key only in an encrypted, access-controlled form. Never log, export to analytics, or include it in ordinary Android backup.
+6. Show the account recovery setup and verify that the user has saved the recovery material before presenting recovery as enabled.
+7. Show account and device fingerprints in a verification screen. A user may compare a short authentication string/QR with another trusted channel.
+
+Root-key algorithm, private-key wrapping, user-authentication policy and recovery format are implementation gates; do not silently choose an ad hoc cryptographic construction.
+
+## 5. Adding another device
+
+Preferred path: approval by an already enrolled device.
+
+1. New installation creates its own device keypair locally and displays a short-lived enrollment request containing account ID, device public key, device ID, nonce and expiry.
+2. An existing trusted device scans or receives the request through an authenticated channel.
+3. Both sides compare a short authentication string derived from the complete enrollment transcript. The user explicitly approves the new device and sees its requested label/key fingerprint.
+4. The trusted device verifies freshness and proof of possession of the new device private key.
+5. The account root signs a new enrollment certificate with a monotonically increasing account-state sequence.
+6. The new device receives the root public key, signed certificate and latest signed account-state checkpoint; it verifies the chain before showing the account as trusted.
+7. Existing devices learn the new signed state and may verify it independently.
+
+No discovery server, push provider, QR payload or untrusted relay can authorize a device. The enrollment request is not itself an authorization.
+
+## 6. Recovery and root-key portability
+
+Recovery is the highest-risk part of the design. A weak recovery path can undo strong message encryption.
+
+Required properties:
+
+- Recovery material is generated with a cryptographically secure random source and has enough entropy to resist offline guessing.
+- The recovery secret is user-controlled and is never sent to Luo servers in plaintext.
+- If a remote encrypted backup is offered, servers store only authenticated ciphertext and metadata minimized to support retrieval.
+- The root private key is wrapped using a reviewed KDF/key-wrapping construction and authenticated encryption. Do not invent a custom KDF, phrase encoding, wordlist or cipher composition.
+- The user must complete a restore verification ceremony before recovery is considered configured.
+- A lost recovery secret cannot be reconstructed by Luo support, a handle, a phone number or a normal login.
+- Recovery does not restore old device private keys; each replacement device generates a new device keypair and receives a new enrollment certificate.
+- Recovery events generate a signed, auditable account-state transition and notify remaining devices where possible.
+
+Two distinct paths must be documented and tested:
+- **Trusted-device recovery:** an existing enrolled device authorizes a replacement device.
+- **Recovery-secret recovery:** no trusted device remains; user-held recovery material unlocks the protected root authority or authorizes a root rotation.
+
+Do not ship recovery until the threat model covers malware, phishing, shoulder-surfing, cloud-backup exposure, device compromise, user loss and malicious support/social-engineering attempts.
+
+## 7. Device revocation
+
+A revocation statement is root-signed and binds:
+
+- Account ID and root-key fingerprint.
+- Revoked device ID and public-key fingerprint.
+- Monotonic account-state sequence number.
+- Revocation time and reason code (avoid sensitive free-text).
+- Previous state/checkpoint hash where applicable.
+
+After revocation:
+- The device must not be accepted for new sessions or new message-key distribution.
+- Peers reject its stale enrollment certificate when they have a newer signed checkpoint.
+- The sender stops routing new messages to the revoked device.
+- Other devices receive the revocation update when reachable.
+- Existing conversations require a reviewed key-rotation/rekey policy; revocation alone does not erase keys already copied by a compromised device.
+- The UI must say that offline peers may not learn of revocation until they receive an updated checkpoint. Revocation cannot remotely erase data already stored or copied on a lost device.
+
+## 8. Root rotation and compromise
+
+Root rotation must be explicit and chained:
+- Normal rotation: old root signs a transition to a new root, including the new public-key fingerprint and next state sequence.
+- Recovery rotation: recovery authority proves control under the reviewed recovery protocol and creates a new root; this is visibly marked as a recovery event and requires stronger peer re-verification.
+- Suspected compromise: freeze new enrollments where possible, publish the signed transition/revocation checkpoint, notify all reachable devices and contacts, and require fresh verification for high-risk contacts.
+
+A directory must not be able to rewrite history or present different account roots to different contacts without detection. Design for signed checkpoints, monotonic sequence numbers and an append-only transparency mechanism with independent gossip/consistency checks. A single server's statement is not sufficient proof of the latest account state.
+
+## 9. Trust UI requirements
+
+The UI must distinguish:
+- **Unverified:** handle or record found, but no trust anchor exists.
+- **Verified account:** root fingerprint verified and signed account state valid.
+- **Verified device:** device certificate valid and possession challenge completed.
+- **Changed key:** previously trusted fingerprint differs; block automatic trust and show a high-signal warning.
+- **Revoked:** signed revocation is known; do not establish new sessions.
+- **Stale state:** latest account checkpoint cannot be confirmed; show limited trust and avoid silently treating old state as current.
+- **Recovery event:** explain that the account authority was restored/rotated and require contact re-verification according to policy.
+
+Never use a green "verified" indicator based only on a valid self-signature or a matching handle.
+
+## 10. Threat model and residual risks
+
+Controls must address:
+- Malicious discovery/bootstrap servers and relay operators.
+- Device-key substitution and QR/enrollment request replay.
+- Unauthorized enrollment by a stolen unlocked device.
+- Root-key theft, recovery-secret phishing and malicious backup apps.
+- Rollback/equivocation by a directory withholding newer revocations.
+- Stale offline devices and delayed revocation propagation.
+- Compromised Android endpoints and malware with accessibility/screen capture privileges.
+- Social engineering and support impersonation.
+
+Residual risks remain: a compromised trusted device can authorize an attacker while unlocked; users can be tricked into approving a malicious device; revocation cannot recall copied plaintext; availability and transparency gossip depend on reachable infrastructure/peers.
+
+## 11. Implementation gates
+
+Do not implement production enrollment or recovery until all gates are satisfied:
+
+1. Select a maintained, audited cryptographic library and protocol profile compatible with Android API 26–35.
+2. Decide root signing algorithm and portable private-key representation with an explicit portability/security analysis.
+3. Select and review KDF and authenticated key-wrapping format for recovery.
+4. Specify canonical serialization, version negotiation, expiry, sequence and rollback rules.
+5. Define signed account-state checkpoints and transparency/gossip behavior.
+6. Review the complete enrollment, recovery and revocation state machines.
+7. Add deterministic vectors, malformed-input fuzzing, replay/rollback/equivocation tests and multi-device integration tests.
+8. Obtain independent cryptographic review before enabling real sending.
+
+## 12. Current implementation boundary
+
+Implemented locally today:
+- Per-installation P-256 ECDSA signing identity in Android Keystore.
+- Self-signed device identity record.
+- Fresh device-possession challenge helper.
+- Encrypted local one-time challenge replay ledger.
+
+Not implemented:
+- Account-root keypair or stable account ID.
+- Root-signed device enrollment certificates.
+- Multi-device approval.
+- Recovery secret or portable root backup.
+- Signed revocation/checkpoint state.
+- Transparency log/gossip.
+- Peer trust UI or network-bound authenticated handshake.
+- End-to-end message encryption, network transport or message delivery.
+
+The existing device challenge helper is not a substitute for authenticated enrollment. Its requester identity must be authenticated independently, and its exchange must be bound to an authenticated session before any network use.
