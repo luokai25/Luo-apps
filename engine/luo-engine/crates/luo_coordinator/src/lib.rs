@@ -1500,4 +1500,20 @@ mod tests {
         assert_eq!(CoordinatorError::RobotsDenied, CoordinatorError::RobotsDenied);
         assert_eq!(CoordinatorError::CrossOriginRedirect, CoordinatorError::CrossOriginRedirect);
     }
+
+    #[test]
+    fn restored_frontier_must_stay_inside_configured_origins() {
+        let mut queue = CrawlQueue::new();
+        queue.try_enqueue("https://allowed.example.org/page".to_owned(), 0).unwrap();
+        queue.try_enqueue("https://unexpected.example.net/page".to_owned(), 0).unwrap();
+        assert!(queue.validate_allowed_origins(&[
+            "https://allowed.example.org/".to_owned(),
+            "https://unexpected.example.net/".to_owned(),
+        ]).is_ok());
+        assert_eq!(queue.validate_allowed_origins(&[
+            "https://allowed.example.org/".to_owned(),
+        ]), Err(QueueError::InvalidUrl));
+        assert_eq!(queue.validate_allowed_origins(&[]), Err(QueueError::InvalidUrl));
+    }
+
 }
