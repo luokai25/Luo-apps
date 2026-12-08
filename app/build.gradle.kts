@@ -33,6 +33,8 @@ android {
         targetSdk = 35
         versionCode = appVersionCode.coerceAtLeast(1)
         versionName = appVersionName
+        val searchApiBaseUrl = System.getenv("LUO_SEARCH_API_BASE_URL") ?: ""
+        buildConfigField("String", "LUO_SEARCH_API_BASE_URL", "\\"$searchApiBaseUrl\\"")
     }
     buildFeatures {
         compose = true
