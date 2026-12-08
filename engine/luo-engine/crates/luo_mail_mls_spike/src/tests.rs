@@ -85,8 +85,8 @@ fn two_clients_create_group_and_exchange_encrypted_messages() {
         .create_message(&alice_provider, &alice_signer, alice_plaintext)
         .expect("encrypt Alice message");
     let alice_bytes = alice_message.to_bytes().expect("serialize Alice message");
-    let alice_in =
-        MlsMessageIn::tls_deserialize_exact(alice_bytes.clone()).expect("deserialize Alice message");
+    let alice_in = MlsMessageIn::tls_deserialize_exact(alice_bytes.clone())
+        .expect("deserialize Alice message");
     let alice_protocol: ProtocolMessage = alice_in
         .try_into_protocol_message()
         .expect("parse Alice protocol message");
@@ -102,8 +102,8 @@ fn two_clients_create_group_and_exchange_encrypted_messages() {
     }
 
     // A replay of an already-consumed MLS message must not be delivered twice.
-    let duplicate_in =
-        MlsMessageIn::tls_deserialize_exact(alice_bytes).expect("deserialize duplicate Alice message");
+    let duplicate_in = MlsMessageIn::tls_deserialize_exact(alice_bytes)
+        .expect("deserialize duplicate Alice message");
     let duplicate_protocol: ProtocolMessage = duplicate_in
         .try_into_protocol_message()
         .expect("parse duplicate Alice protocol message");
