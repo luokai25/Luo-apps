@@ -38,7 +38,7 @@ The product must not equate "recipient has internet" with "recipient is reachabl
 Use a reviewed protocol and maintained cryptographic libraries; do not invent primitives or a custom hybrid combiner.
 
 Protocol candidate and current direction:
-- OpenMLS 0.10.x / MLS 1.0 (RFC 9420) is the preferred candidate for a controlled integration spike. It is Rust-based and MIT-licensed, but upstream Android targets are built rather than tested/supported; Luo must provide Android ABI and device integration tests.
+- Stable OpenMLS 0.9.2 / MLS 1.0 (RFC 9420) is the preferred candidate for a controlled integration spike. It is Rust-based and MIT-licensed, but upstream Android targets are built rather than tested/supported; Luo must provide Android ABI and device integration tests.
 - Start with one explicitly selected, registered RFC 9420 ciphersuite. Do not enable experimental or draft post-quantum suites in production.
 - Re-evaluate hybrid ML-KEM suites only after the relevant IETF draft is published as a stable standard, code points are registered, and the chosen crypto provider and Android implementation are reviewed.
 - Use the protocol's specified AEAD, KDF, signature and ratchet constructions; do not independently combine algorithms or invent a hybrid.
