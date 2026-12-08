@@ -131,7 +131,7 @@ The verifier enforces the version, ID shape and public-key-derived ID, bounded k
 
 ## 12. Fresh device-possession challenge
 
-A challenge/response helper creates a fresh 256-bit random nonce and a random 128-bit challenge identifier. The signed response binds a domain separator, challenge ID, nonce, requester identity ID, expected responder identity ID, and issue/expiry timestamps. Challenge ID and nonce encodings are decoded and length-checked before use.
+A challenge/response helper creates a fresh 256-bit random nonce and a random 128-bit challenge identifier. The signed response binds a domain separator, challenge ID, nonce, requester identity ID, expected responder identity ID, and issue/expiry timestamps. Challenge ID and nonce encodings are decoded, length-checked, and required to round-trip to one canonical unpadded URL-safe Base64 representation before use; this prevents alternate textual encodings from creating distinct replay-ledger keys for the same random bytes.
 
 The challenge lifetime is capped at two minutes with a 30-second future-clock tolerance. The responder checks that the challenge targets its own device identity before signing. Verification checks the response challenge ID and responder ID, validates the signed device identity record, and verifies the response signature with the public key from that record.
 
