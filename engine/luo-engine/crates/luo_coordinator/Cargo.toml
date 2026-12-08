@@ -9,7 +9,10 @@ luo_crawler = { path = "../luo_crawler" }
 luo_fetch = { path = "../luo_fetch" }
 luo_pipeline = { path = "../luo_pipeline" }
 luo_search = { path = "../luo_search" }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "time"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "time"] }
+axum = { version = "0.8", features = ["json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 sha2 = "0.10"
 
 [dev-dependencies]
