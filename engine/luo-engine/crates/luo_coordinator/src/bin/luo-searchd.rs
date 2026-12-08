@@ -25,7 +25,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use luo_coordinator::{retrieve_robots_policy, CoordinatorError, CrawlCoordinator, CrawlDecision, CrawlQueue, OriginRobotsPolicy};
-use luo_crawler::{parse_sitemap_xml, validate_crawl_url, CrawlBudget, CrawlBudgetConfig, HostScheduler, SchedulerConfig, SitemapKind, MAX_SITEMAP_BYTES, MAX_SITEMAP_LOCATIONS};
+use luo_crawler::{parse_sitemap_xml, validate_crawl_url, CrawlBudget, CrawlBudgetConfig, HostScheduler, SchedulerConfig, SitemapKind, MAX_SITEMAP_BYTES};
 use luo_fetch::{fetch_sitemap_once, FetchConfig, FetchOutcome};
 use luo_search::{PersistentSearchIndex, SearchHit};
 use serde::{Deserialize, Serialize};
@@ -327,6 +327,7 @@ async fn discover_sitemap_pages(
 
     let mut sitemap_pages = Vec::new();
     let mut attempted_sitemaps = 0usize;
+    let mut final_politeness_delay_ms = 0u64;
     while attempted_sitemaps < MAX_SITEMAP_FILES_PER_RUN {
         let Some((sitemap_url, seed, depth)) = sitemap_frontier.pop_front() else { break };
         let Some((_, policy)) = policies.iter().find(|(origin_seed, _)| same_https_origin(origin_seed, &seed)) else {
@@ -337,10 +338,9 @@ async fn discover_sitemap_pages(
             continue;
         }
 
-        if attempted_sitemaps > 0 {
-            let delay = policy.crawl_delay_ms().unwrap_or(1_000).max(1_000);
-            tokio::time::sleep(Duration::from_millis(delay)).await;
-        }
+        let delay = policy.crawl_delay_ms().unwrap_or(1_000).max(1_000);
+        tokio::time::sleep(Duration::from_millis(delay)).await;
+        final_politeness_delay_ms = delay;
         attempted_sitemaps += 1;
         let mut bounded_config = fetch_config.clone();
         bounded_config.max_body_bytes = bounded_config.max_body_bytes.min(MAX_SITEMAP_BYTES as u64);
@@ -378,6 +378,9 @@ async fn discover_sitemap_pages(
         }
     }
 
+    if final_politeness_delay_ms > 0 {
+        tokio::time::sleep(Duration::from_millis(final_politeness_delay_ms)).await;
+    }
     let mut deduplicated = HashSet::new();
     sitemap_pages.retain(|url| deduplicated.insert(url.clone()));
     Ok((policies.into_iter().map(|(_, policy)| policy).collect(), sitemap_pages))
