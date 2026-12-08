@@ -48,6 +48,14 @@ public final class LuoMailNativeProbeTest {
                     .build());
             KeyPair pair = generator.generateKeyPair();
 
+            assertEquals("Keystore private key must be EC",
+                    KeyProperties.KEY_ALGORITHM_EC, pair.getPrivate().getAlgorithm());
+            assertEquals("P-256 public key must use a 256-bit field",
+                    256, ((java.security.interfaces.ECPublicKey) pair.getPublic())
+                            .getParams().getCurve().getField().getFieldSize());
+            assertEquals("Keystore private key material must not be exportable",
+                    null, pair.getPrivate().getEncoded());
+
             byte[] message = "Luo Mail Android Keystore signer interoperability probe"
                     .getBytes(java.nio.charset.StandardCharsets.UTF_8);
             Signature signer = Signature.getInstance("SHA256withECDSA");
@@ -74,8 +82,19 @@ public final class LuoMailNativeProbeTest {
             verifier.update(message);
             assertFalse("Modified ECDSA signature must be rejected", verifier.verify(tampered));
 
+            KeyStore.PrivateKeyEntry storedEntry =
+                    (KeyStore.PrivateKeyEntry) keyStore.getEntry(alias, null);
+            assertTrue("Generated private key must remain in Android Keystore",
+                    storedEntry != null && storedEntry.getPrivateKey().getEncoded() == null);
+
             KeyInfo keyInfo = KeyFactory.getInstance("EC", "AndroidKeyStore")
                     .getKeySpec(pair.getPrivate(), KeyInfo.class);
+            assertEquals("Keystore must report the requested key size", 256, keyInfo.getKeySize());
+            assertEquals("Key must be generated inside Android Keystore",
+                    KeyProperties.ORIGIN_GENERATED, keyInfo.getOrigin());
+            assertEquals("Key must only allow signing and verification",
+                    KeyProperties.PURPOSE_SIGN | KeyProperties.PURPOSE_VERIFY,
+                    keyInfo.getPurposes());
             Log.i("LuoMailNativeProbe",
                     "P-256 Keystore signature verified; insideSecureHardware="
                             + keyInfo.isInsideSecureHardware());
