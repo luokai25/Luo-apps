@@ -144,7 +144,7 @@ A device-local replay ledger now stores successfully verified challenge IDs with
 - Serializes consumption and rejects a challenge ID already recorded.
 - Fails closed if the ledger is corrupt, the key is invalidated, or storage fails.
 
-The `verifyAndConsume` entry point verifies the signed identity record and response before recording the challenge ID. Concurrent duplicate responses cannot both consume the same ID. The caller must treat a false result as unverified and must not bypass the replay ledger.
+The `verifyAndConsume` entry point verifies the signed identity record and response before recording the challenge ID. Concurrent duplicate responses cannot both consume the same ID. The caller must treat a false result as unverified and must not bypass the replay ledger. Because this ledger is local app storage, it is not a hardware monotonic counter: a fully compromised/rooted device able to roll back or delete app-private state may defeat local replay history. Network protocol security must also enforce short challenge expiry, session binding and server/peer-side replay controls; the local ledger is defense in depth, not a global anti-rollback guarantee.
 
 **Remaining protocol limits:** this is still a local primitive, not a network handshake. The requester identity must be authenticated independently, the exchange must be bound to an authenticated session, and the peer fingerprint must already be trusted or enrolled. No account root, enrollment/revocation flow, peer trust UI, E2EE message protocol, or transport is implemented yet.
 
