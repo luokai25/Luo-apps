@@ -148,7 +148,11 @@ async fn search(
 ) -> Result<Json<SearchResponse>, ApiError> {
     let (query, limit) = validate_search_request(request)?;
     let results = state.index.search(&query, limit)
-        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "search index unavailable"))?
+        .map_err(|error| match error {
+            luo_search::StoreError::Index(luo_search::IndexError::InvalidQuery) =>
+                ApiError(StatusCode::BAD_REQUEST, "query does not contain a supported number of searchable terms"),
+            _ => ApiError(StatusCode::INTERNAL_SERVER_ERROR, "search index unavailable"),
+        })?
         .into_iter().map(SearchResult::from).collect();
     Ok(Json(SearchResponse { query, results }))
 }
@@ -614,6 +618,25 @@ mod tests {
         assert_eq!(response.results.len(), 1);
         assert_eq!(response.results[0].url, "https://example.org/luo");
         assert_eq!(response.results[0].title, "Luo first-party search");
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(format!("{}.wal", path.display()));
+        let _ = std::fs::remove_file(format!("{}.lock", path.display()));
+    }
+
+    #[tokio::test]
+    async fn search_handler_rejects_unsupported_term_count_as_bad_request() {
+        let path = std::env::temp_dir().join(format!(
+            "luo-searchd-invalid-query-{}-{}.idx",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let index = PersistentSearchIndex::open(&path).unwrap();
+        let query = (0..65).map(|_| "term").collect::<Vec<_>>().join(" ");
+        let error = search(
+            State(AppState { index: Arc::new(index), crawler: None }),
+            Json(SearchRequest { query, limit: Some(10) }),
+        ).await.unwrap_err();
+        assert_eq!(error.0, StatusCode::BAD_REQUEST);
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(format!("{}.wal", path.display()));
         let _ = std::fs::remove_file(format!("{}.lock", path.display()));
