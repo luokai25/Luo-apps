@@ -56,6 +56,28 @@ jobs:
           cargo check --locked --target aarch64-linux-android -p luo_mail_mls_spike --tests
           cargo check --locked --target armv7-linux-androideabi -p luo_mail_mls_spike --tests
           cargo check --locked --target x86_64-linux-android -p luo_mail_mls_spike --tests
+      - uses: android-actions/setup-android@v3
+      - name: Install pinned Android NDK
+        run: sdkmanager "ndk;27.2.12479018"
+      - name: Build and link OpenMLS native probe for Android ABIs
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          export TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export PATH="$TOOLCHAIN:$PATH"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android26-clang"
+          export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$TOOLCHAIN/armv7a-linux-androideabi26-clang"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$TOOLCHAIN/x86_64-linux-android26-clang"
+          cargo build --locked --release --target aarch64-linux-android -p luo_mail_mls_android_probe
+          cargo build --locked --release --target armv7-linux-androideabi -p luo_mail_mls_android_probe
+          cargo build --locked --release --target x86_64-linux-android -p luo_mail_mls_android_probe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: luo-mail-mls-native-probe
+          path: |
+            engine/luo-engine/target/aarch64-linux-android/release/libluo_mail_mls_android_probe.so
+            engine/luo-engine/target/armv7-linux-androideabi/release/libluo_mail_mls_android_probe.so
+            engine/luo-engine/target/x86_64-linux-android/release/libluo_mail_mls_android_probe.so
+          if-no-files-found: error
 
   windows-release:
     runs-on: windows-latest
