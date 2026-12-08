@@ -149,6 +149,10 @@ fn run_two_client_probe() -> Option<i32> {
 ///
 /// Only the two JNI table entries used here are accessed. The caller supplies
 /// arrays from the instrumentation test; no Java object is retained.
+///
+/// # Safety
+/// `env` must be the active JNI environment for this native call and `array`
+/// must be a valid Java byte array for that environment.
 #[allow(unsafe_code)]
 unsafe fn copy_java_bytes(
     env: *mut *const std::ffi::c_void,
@@ -189,9 +193,13 @@ unsafe fn copy_java_bytes(
 
 /// Verify an Android Keystore ECDSA signature with the exact pinned
 /// OpenMLS RustCrypto provider. The public key must be SEC1 uncompressed P-256.
+///
+/// # Safety
+/// This is a JNI entry point. The VM must supply a valid environment and three
+/// live byte arrays matching the declared Java native method signature.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeVerifyKeystoreSignature(
+pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeVerifyKeystoreSignature(
     env: *mut std::ffi::c_void,
     _class: *mut std::ffi::c_void,
     message_array: *mut std::ffi::c_void,
