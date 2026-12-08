@@ -68,7 +68,7 @@ mod tests {
     use super::*;
     use openmls_basic_credential::SignatureKeyPair;
     use openmls_rust_crypto::OpenMlsRustCrypto;
-    use openmls_traits::crypto::OpenMlsCrypto;
+    use openmls_traits::{crypto::OpenMlsCrypto, OpenMlsProvider};
 
     struct TestBackend(SignatureKeyPair);
 
