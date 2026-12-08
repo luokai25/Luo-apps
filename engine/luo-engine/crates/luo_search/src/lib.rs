@@ -754,9 +754,20 @@ fn query_snippet(body: &str, query_terms: &[String], fallback: &str) -> String {
     let mut char_position = 0usize;
 
     for character in body.chars() {
+        if is_arabic_diacritic(character) || character == '\u{0640}' {
+            char_position += 1;
+            continue;
+        }
         if character.is_alphanumeric() {
             if word.is_empty() { word_start = char_position; }
-            for lower in character.to_lowercase() { word.push(lower); }
+            let normalized = match character {
+                'أ' | 'إ' | 'آ' | 'ٱ' => 'ا',
+                'ى' => 'ي',
+                '\u{06A9}' => 'ك',
+                '\u{06CC}' => 'ي',
+                other => other,
+            };
+            for lower in normalized.to_lowercase() { word.push(lower); }
         } else if !word.is_empty() {
             if let Some(term_id) = term_ids.get(word.as_str()) {
                 matches.push((word_start, *term_id));
@@ -866,6 +877,15 @@ mod tests {
         let snippet = query_snippet(&body, &terms, "fallback");
         assert!(snippet.contains("beta gamma"));
         assert!(!snippet.contains("alpha"));
+    }
+
+    #[test]
+    fn arabic_query_snippet_matches_vocalized_body_text() {
+        let body = "مقدمة عن إِنْتِرْنِت ثم شرح طويل";
+        let terms = tokenize("انترنت");
+        let snippet = query_snippet(body, &terms, "fallback");
+        assert!(snippet.contains("إِنْتِرْنِت"));
+        assert_ne!(snippet, "fallback");
     }
 
     #[test]
