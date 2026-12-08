@@ -115,12 +115,10 @@ Security boundaries:
 - This is a device signing identity, not a Luo account root identity.
 - It does not provide encryption, key agreement, E2EE, post-quantum security, device enrollment, recovery or revocation.
 - Android Keystore hardware-backed status is not assumed; it must be queried and tested before making a hardware security claim.
-- A signed identity-record format, freshness/nonce challenge protocol, trust-on-first-use and key-change UX, and key transparency remain future work.
-
 
 ## 11. Signed device identity record — first format
 
-A version-1 local record format has been added. It binds:
+A version-1 local record format binds:
 - Protocol version and a domain separator.
 - Device ID derived from SHA-256 of the DER-encoded public key.
 - Base64-encoded public key.
@@ -129,4 +127,17 @@ A version-1 local record format has been added. It binds:
 
 The verifier enforces the version, ID shape and public-key-derived ID, bounded key/signature sizes, signature validity, a maximum seven-day lifetime, expiry, and a five-minute future-clock tolerance. Time comparisons are written to avoid integer overflow.
 
-**This is not yet a trust protocol.** Anyone can create a self-signed keypair and a mathematically valid record. A receiving device must compare a fingerprint through an authenticated out-of-band channel or validate an account-root-signed enrollment statement before trusting it. Fresh nonce challenges are still required to prove current possession and prevent replay of old signed statements in an active session. No network exchange or peer-trust UI is wired yet.
+**This is not yet a trust protocol.** Anyone can create a self-signed keypair and a mathematically valid record. A receiving device must compare a fingerprint through an authenticated out-of-band channel or validate an account-root-signed enrollment statement before trusting it.
+
+## 12. Fresh device-possession challenge — first local primitive
+
+A challenge/response helper now creates a fresh 256-bit random nonce and a random challenge identifier. The signed response binds:
+- A domain separator.
+- Challenge identifier and nonce.
+- Requester device identity ID.
+- Expected responder device identity ID.
+- Issue and expiry timestamps.
+
+The challenge lifetime is capped at two minutes with a 30-second future-clock tolerance. The responder checks that the challenge targets its own device identity before signing. Verification checks the response's challenge ID and responder ID, validates the signed device identity record, and verifies the response signature with the public key from that record.
+
+**Important protocol limits:** the helper is stateless. The verifier must store issued challenge IDs/nonces and mark each as consumed exactly once; otherwise a valid response could be replayed within its validity window. The exchange must also be bound to an authenticated session, and the requester identity must be authenticated. This code does not yet implement a network handshake, persistent replay cache, peer trust, account enrollment, or E2EE.
