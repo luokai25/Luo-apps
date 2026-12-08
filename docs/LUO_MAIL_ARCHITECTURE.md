@@ -147,3 +147,12 @@ A device-local replay ledger now stores successfully verified challenge IDs with
 The `verifyAndConsume` entry point verifies the signed identity record and response before recording the challenge ID. Concurrent duplicate responses cannot both consume the same ID. The caller must treat a false result as unverified and must not bypass the replay ledger.
 
 **Remaining protocol limits:** this is still a local primitive, not a network handshake. The requester identity must be authenticated independently, the exchange must be bound to an authenticated session, and the peer fingerprint must already be trusted or enrolled. No account root, enrollment/revocation flow, peer trust UI, E2EE message protocol, or transport is implemented yet.
+
+
+## 13. Account root, enrollment, recovery and revocation design
+
+A separate protocol specification now defines the account-root trust model, root-signed device enrollment, trusted-device approval, recovery authority, device revocation, root rotation, transparency/checkpoint requirements and trust UI states.
+
+Design boundary: this is a specification only. No account-root keypair, portable recovery key, enrollment certificate, revocation state or transparency service has been implemented. The device-local P-256 identity and challenge helpers remain primitives and must not be treated as account authentication.
+
+See [Luo Mail Account Trust Protocol](LUO_MAIL_ACCOUNT_TRUST_PROTOCOL.md). Cryptographic library/profile selection and independent review remain blockers before implementation.
