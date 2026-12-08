@@ -24,7 +24,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use luo_coordinator::{CoordinatorError, CrawlCoordinator, CrawlDecision, CrawlQueue};
 use luo_crawler::{validate_crawl_url, CrawlBudget, CrawlBudgetConfig, HostScheduler, SchedulerConfig};
 use luo_fetch::FetchConfig;
-use luo_search::{PersistentSearchIndex, SearchHit};
+use luo_search::{PersistentSearchIndex, SearchDocument, SearchHit};
 
 #[derive(Clone)]
 struct SearchApiState {
@@ -285,6 +285,41 @@ async fn run() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn local_search_api_returns_only_persisted_luo_index_hits() {
+        let path = std::env::temp_dir().join(format!(
+            "luo-search-api-test-{}-{}.idx",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let index = PersistentSearchIndex::open(&path).unwrap();
+        index.upsert(SearchDocument {
+            id: "api-test-doc".to_owned(),
+            url: "https://example.org/luo".to_owned(),
+            title: "Luo independent search".to_owned(),
+            snippet: "First-party index result".to_owned(),
+            body: "luoindependentneedle crawler index".to_owned(),
+        }).unwrap();
+        let state = SearchApiState { index: Arc::new(index) };
+        let response = search_api(
+            State(state.clone()),
+            Query(SearchParams { q: "luoindependentneedle".to_owned(), limit: Some(100) }),
+        ).await.unwrap().0;
+        assert_eq!(response.query, "luoindependentneedle");
+        assert_eq!(response.count, 1);
+        assert_eq!(response.results[0].url, "https://example.org/luo");
+        assert!(response.results[0].title.contains("Luo independent search"));
+
+        let invalid = search_api(
+            State(state),
+            Query(SearchParams { q: " ".to_owned(), limit: None }),
+        ).await;
+        assert!(matches!(invalid, Err((axum::http::StatusCode::BAD_REQUEST, _))));
+        std::fs::remove_file(&path).unwrap();
+        let _ = std::fs::remove_file(format!("{}.wal", path.display()));
+        let _ = std::fs::remove_file(format!("{}.lock", path.display()));
+    }
 
     #[test]
     fn durable_data_directory_cannot_be_retargeted_to_another_origin() {
