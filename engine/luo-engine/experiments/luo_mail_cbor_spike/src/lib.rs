@@ -108,6 +108,16 @@ mod tests {
     }
 
     #[test]
+    fn rejects_non_integer_map_keys() {
+        assert!(decode_profile_value(&[0xa1, 0x61, b'a', 0x00]).is_err());
+    }
+
+    #[test]
+    fn rejects_forged_oversized_declared_string() {
+        assert!(decode_profile_value(&[0x5a, 0xff, 0xff, 0xff, 0xff]).is_err());
+    }
+
+    #[test]
     fn rejects_tags_and_floats() {
         assert!(decode_profile_value(&[0xc0, 0x00]).is_err());
         assert!(decode_profile_value(&[0xf9, 0x3c, 0x00]).is_err());
