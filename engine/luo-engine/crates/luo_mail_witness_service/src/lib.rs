@@ -1,579 +1,773 @@
-//! HTTP boundary for one independently operated Luo Mail witness.
+//! Durable PostgreSQL adapter for the Luo Mail witness-head CAS contract.
 //!
-//! Authentication and account/device trust data are deliberately injected as
-//! server-side providers. This crate does not accept client-selected account
-//! IDs, device keys, root keys, or generation floors as authoritative.
+//! The caller must cryptographically verify a root-authorized snapshot before
+//! advancing a head. This crate stores monotonic state; it does not verify
+//! account signatures, issue witness receipts, or establish independent
+//! witness quorum.
 
-use axum::{
-    extract::{DefaultBodyLimit, State},
-    http::{header::AUTHORIZATION, HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
-    routing::{get, post},
-    Json, Router,
-};
-use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use luo_mail_account_trust::{
-    verify_root_authorized_trust_snapshot, AccountTrustSnapshot,
-    RootAuthorizedTrustSnapshotVerificationContext, WitnessReceiptSigner,
+    advance_witness_head, sign_witness_head_receipt_with_signer, RootAuthorizedTrustSnapshot,
+    SignedWitnessHeadReceipt, WitnessAdvanceResult, WitnessHead, WitnessHeadStore,
+    WitnessReceiptSigner,
 };
-use luo_mail_witness_postgres::{PostgresWitnessHeadStore, WitnessReceiptAdvance};
-use serde::{Deserialize, Serialize};
-use std::{
-    collections::{HashMap, VecDeque},
-    sync::{Arc, Mutex},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
-};
-use tokio::task;
+use postgres::{Client, Row, Transaction};
+use postgres_native_tls::MakeTlsConnector;
+use std::sync::{Mutex, MutexGuard};
 
-const MAX_REQUEST_BYTES: usize = 256 * 1024;
-const CHALLENGE_LIFETIME_SECONDS: u64 = 600;
-const MAX_CLOCK_FUTURE_SKEW_SECONDS: u64 = 300;
-const RATE_LIMIT_WINDOW: Duration = Duration::from_secs(60);
-const RATE_LIMIT_REQUESTS: usize = 12;
-
-#[derive(Clone, Debug)]
-pub struct AuthenticatedPrincipal {
-    /// Opaque stable server-side principal identifier; never a bearer token.
-    pub id: String,
+/// Result of committing a head and, only afterward, signing its receipt.
+pub enum WitnessReceiptAdvance {
+    AdvancedWithReceipt(SignedWitnessHeadReceipt),
+    AlreadyCurrentWithReceipt(SignedWitnessHeadReceipt),
+    Conflict,
 }
 
-/// Implement with the production identity/session system.
-pub trait PrincipalAuthenticator: Send + Sync + 'static {
-    fn authenticate_bearer(&self, token: &str) -> Result<AuthenticatedPrincipal, String>;
-}
-
-/// All fields must come from authenticated server-side account/device state.
-#[derive(Clone, Debug)]
-pub struct AuthenticatedTrustContext {
-    pub account_id: [u8; 32],
-    pub device_signer_spki_der: Vec<u8>,
-    pub active_root_spki_der: Vec<u8>,
-    pub expected_device_fingerprint: [u8; 32],
-    pub minimum_generation: u64,
-}
-
-/// Implement using the account registry, not request-body fields.
-pub trait TrustContextProvider: Send + Sync + 'static {
-    fn load_for_principal(
-        &self,
-        principal: &AuthenticatedPrincipal,
-    ) -> Result<AuthenticatedTrustContext, String>;
-}
-
-/// Enforces this operator's locally pinned/authorized witness-policy state.
-///
-/// A root-authorized snapshot authenticates what the account root asserted;
-/// it does not automatically authorize that policy for this witness operator.
-/// Production implementations must validate policy authorization against
-/// operator-controlled trust anchors and reject unknown or revoked policy epochs.
-pub trait WitnessPolicyAuthorizer: Send + Sync + 'static {
-    fn authorize_snapshot_policy(&self, snapshot: &AccountTrustSnapshot) -> Result<(), String>;
-}
-
-#[derive(Clone)]
-pub struct WitnessServiceState {
-    pub store: Arc<PostgresWitnessHeadStore>,
-    pub authenticator: Arc<dyn PrincipalAuthenticator>,
-    pub trust_context: Arc<dyn TrustContextProvider>,
-    pub policy_authorizer: Arc<dyn WitnessPolicyAuthorizer>,
-    pub signer: Arc<dyn WitnessReceiptSigner>,
-    rate_limiter: Arc<PrincipalRateLimiter>,
-}
-
-impl WitnessServiceState {
-    pub fn new(
-        store: Arc<PostgresWitnessHeadStore>,
-        authenticator: Arc<dyn PrincipalAuthenticator>,
-        trust_context: Arc<dyn TrustContextProvider>,
-        policy_authorizer: Arc<dyn WitnessPolicyAuthorizer>,
-        signer: Arc<dyn WitnessReceiptSigner>,
-    ) -> Self {
-        Self {
-            store,
-            authenticator,
-            trust_context,
-            policy_authorizer,
-            signer,
-            rate_limiter: Arc::new(PrincipalRateLimiter::default()),
-        }
-    }
-}
-
-#[derive(Default)]
-struct PrincipalRateLimiter {
-    requests: Mutex<HashMap<String, VecDeque<Instant>>>,
-}
-
-impl PrincipalRateLimiter {
-    fn check(&self, principal: &str) -> Result<(), ApiError> {
-        let now = Instant::now();
-        let mut map = self
-            .requests
-            .lock()
-            .map_err(|_| ApiError::internal("rate limiter unavailable"))?;
-
-        if let Some(queue) = map.get_mut(principal) {
-            while queue
-                .front()
-                .is_some_and(|at| now.duration_since(*at) >= RATE_LIMIT_WINDOW)
-            {
-                queue.pop_front();
-            }
-            if queue.len() >= RATE_LIMIT_REQUESTS {
-                return Err(ApiError::new(
-                    StatusCode::TOO_MANY_REQUESTS,
-                    "rate_limited",
-                    "request rate limit exceeded",
-                ));
-            }
-            queue.push_back(now);
-            return Ok(());
-        }
-
-        // Bound memory under a flood of distinct authenticated principals.
-        // Expired identities are evicted before rejecting a new identity.
-        if map.len() >= 10_000 {
-            map.retain(|_, entries| {
-                while entries
-                    .front()
-                    .is_some_and(|at| now.duration_since(*at) >= RATE_LIMIT_WINDOW)
-                {
-                    entries.pop_front();
-                }
-                !entries.is_empty()
-            });
-        }
-        if map.len() >= 10_000 {
-            return Err(ApiError::new(
-                StatusCode::TOO_MANY_REQUESTS,
-                "rate_limited",
-                "witness is at its active-principal rate-limit capacity",
-            ));
-        }
-
-        map.insert(principal.to_owned(), VecDeque::from([now]));
-        Ok(())
-    }
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AttestationRequest {
-    /// Base64-encoded exact deterministic-CBOR snapshot bytes.
-    pub snapshot_cbor_base64: String,
-    pub device_signature_der_base64: String,
-    pub account_root_signature_der_base64: String,
-    pub challenge_base64: String,
-    pub challenge_issued_at_unix_seconds: u64,
-    pub challenge_expires_at_unix_seconds: u64,
-}
-
-#[derive(Debug, Serialize)]
-pub struct ChallengeResponse {
-    pub challenge_base64: String,
+/// Server-issued challenge metadata bound to one authenticated device identity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WitnessChallengeBinding {
+    pub device_fingerprint: [u8; 32],
+    pub challenge: [u8; 32],
     pub issued_at_unix_seconds: u64,
     pub expires_at_unix_seconds: u64,
+    pub trusted_now_unix_seconds: u64,
 }
 
-#[derive(Debug, Serialize)]
-pub struct AttestationResponse {
-    pub status: &'static str,
-    pub receipt_payload_base64: String,
-    pub receipt_signature_der_base64: String,
+/// A single witness operator's PostgreSQL-backed monotonic head store.
+pub struct PostgresWitnessHeadStore {
+    client: Mutex<Client>,
 }
 
-#[derive(Debug, Serialize)]
-struct ErrorBody {
-    code: &'static str,
-    message: &'static str,
-}
-
-#[derive(Debug)]
-struct ApiError {
-    status: StatusCode,
-    code: &'static str,
-    message: &'static str,
-}
-
-impl ApiError {
-    fn new(status: StatusCode, code: &'static str, message: &'static str) -> Self {
-        Self {
-            status,
-            code,
-            message,
+impl PostgresWitnessHeadStore {
+    /// Connects to PostgreSQL using the supplied connection string.
+    ///
+    /// Configure TLS and database credentials in the deployment environment.
+    ///
+    /// rust-postgres accepts `sslmode=require` (not libpq's
+    /// `verify-full` spelling). Certificate-chain and hostname verification
+    /// are enforced by the default native-tls connector; invalid certificates
+    /// are never accepted.
+    pub fn connect(connection_string: &str) -> Result<Self, String> {
+        if !connection_string.contains("sslmode=require") {
+            return Err("PostgreSQL witness connections require sslmode=require with native TLS verification".into());
         }
+        let native_tls = native_tls::TlsConnector::new()
+            .map_err(|error| format!("initialize PostgreSQL TLS: {error}"))?;
+        let tls = MakeTlsConnector::new(native_tls);
+        let client = Client::connect(connection_string, tls)
+            .map_err(|error| format!("connect to witness database with verified TLS: {error}"))?;
+        Ok(Self {
+            client: Mutex::new(client),
+        })
     }
 
-    fn internal(message: &'static str) -> Self {
-        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", message)
-    }
-}
+    /// Applies ordered migrations once, under a PostgreSQL transaction-scoped lock.
+    ///
+    /// Use a dedicated migration-capable role before starting the service.
+    /// The runtime role should not have schema mutation privileges.
+    pub fn apply_migrations(&self) -> Result<(), String> {
+        let mut client = self.lock_client()?;
+        let mut transaction = client.transaction().map_err(db_error)?;
+        transaction
+            .query_one("SELECT pg_advisory_xact_lock(1280268109, 1)", &[])
+            .map_err(db_error)?;
+        transaction
+            .batch_execute(
+                "CREATE TABLE IF NOT EXISTS luo_mail_witness_schema_migrations (
+                    version INTEGER PRIMARY KEY,
+                    applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )",
+            )
+            .map_err(db_error)?;
 
-impl IntoResponse for ApiError {
-    fn into_response(self) -> Response {
-        no_store(
+        let migrations: &[(i32, &str)] = &[
             (
-                self.status,
-                Json(ErrorBody {
-                    code: self.code,
-                    message: self.message,
-                }),
-            )
-                .into_response(),
-        )
-    }
-}
+                1,
+                include_str!("../../../migrations/0001_luo_mail_witness_heads.sql"),
+            ),
+            (
+                2,
+                include_str!("../../../migrations/0002_luo_mail_witness_head_cas.sql"),
+            ),
+            (
+                3,
+                include_str!("../../../migrations/0003_luo_mail_witness_challenges.sql"),
+            ),
+            (
+                4,
+                include_str!("../../../migrations/0004_luo_mail_witness_issue_then_consume.sql"),
+            ),
+            (
+                5,
+                include_str!(
+                    "../../../migrations/0005_luo_mail_witness_challenge_device_binding.sql"
+                ),
+            ),
+        ];
 
-/// Prevent shared proxies and clients from caching challenge or receipt data.
-fn no_store(mut response: Response) -> Response {
-    response.headers_mut().insert(
-        axum::http::header::CACHE_CONTROL,
-        axum::http::HeaderValue::from_static("no-store"),
-    );
-    response
-}
-
-/// Apply cache protection after every route and extractor, including Axum's
-/// own malformed-JSON and body-limit rejection responses.
-async fn no_store_response(response: Response) -> Response {
-    no_store(response)
-}
-
-/// Build the router for a single witness operator. TLS termination and
-/// authenticated service-to-service transport belong at the deployment edge.
-pub fn router(state: WitnessServiceState) -> Router {
-    Router::new()
-        .route("/health/live", get(liveness))
-        .route("/v1/challenges", post(issue_challenge))
-        .route("/v1/attestations", post(submit_attestation))
-        .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
-        .layer(axum::middleware::map_response(no_store_response))
-        .with_state(state)
-}
-
-/// Serve the router on a listener supplied by the deployment host.
-///
-/// Bind only behind the deployment's TLS/authenticated edge; this function
-/// does not configure TLS or trust forwarded client-IP headers.
-pub async fn serve(
-    listener: tokio::net::TcpListener,
-    state: WitnessServiceState,
-) -> Result<(), std::io::Error> {
-    axum::serve(listener, router(state)).await
-}
-
-async fn liveness() -> impl IntoResponse {
-    (StatusCode::OK, "ok")
-}
-
-fn bearer_token(headers: &HeaderMap) -> Result<&str, ApiError> {
-    let value = headers
-        .get(AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .ok_or_else(|| {
-            ApiError::new(
-                StatusCode::UNAUTHORIZED,
-                "unauthorized",
-                "bearer token required",
-            )
-        })?;
-    let token = value
-        .strip_prefix("Bearer ")
-        .filter(|token| !token.is_empty() && token.len() <= 4096)
-        .ok_or_else(|| {
-            ApiError::new(
-                StatusCode::UNAUTHORIZED,
-                "unauthorized",
-                "invalid authorization header",
-            )
-        })?;
-    Ok(token)
-}
-
-fn authenticate(
-    state: &WitnessServiceState,
-    headers: &HeaderMap,
-) -> Result<(AuthenticatedPrincipal, AuthenticatedTrustContext), ApiError> {
-    let token = bearer_token(headers)?;
-    let principal = state
-        .authenticator
-        .authenticate_bearer(token)
-        .map_err(|_| {
-            ApiError::new(
-                StatusCode::UNAUTHORIZED,
-                "unauthorized",
-                "authentication failed",
-            )
-        })?;
-    if principal.id.is_empty() || principal.id.len() > 256 {
-        return Err(ApiError::new(
-            StatusCode::UNAUTHORIZED,
-            "unauthorized",
-            "invalid principal",
-        ));
-    }
-    state.rate_limiter.check(&principal.id)?;
-    let trust = state
-        .trust_context
-        .load_for_principal(&principal)
-        .map_err(|_| {
-            ApiError::new(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "trust_context_unavailable",
-                "account trust context unavailable",
-            )
-        })?;
-    Ok((principal, trust))
-}
-
-fn unix_time_now() -> Result<u64, ApiError> {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_secs())
-        .map_err(|_| ApiError::internal("system clock is before Unix epoch"))
-}
-
-async fn issue_challenge(
-    State(state): State<WitnessServiceState>,
-    headers: HeaderMap,
-) -> Result<Response, ApiError> {
-    let (_principal, trust) = authenticate(&state, &headers)?;
-    let issued = unix_time_now()?;
-    let expires = issued
-        .checked_add(CHALLENGE_LIFETIME_SECONDS)
-        .ok_or_else(|| ApiError::internal("challenge expiry overflow"))?;
-    let mut challenge = [0u8; 32];
-    getrandom::getrandom(&mut challenge)
-        .map_err(|_| ApiError::internal("secure random generator unavailable"))?;
-    let store = Arc::clone(&state.store);
-    let account_id = trust.account_id;
-    let device_fingerprint = trust.expected_device_fingerprint;
-    task::spawn_blocking(move || {
-        store.issue_challenge(
-            &account_id,
-            &device_fingerprint,
-            &challenge,
-            issued,
-            expires,
-            issued,
-        )
-    })
-    .await
-    .map_err(|_| ApiError::internal("challenge persistence task failed"))?
-    .map_err(|_| {
-        ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "challenge_persistence_failed",
-            "could not persist challenge",
-        )
-    })?;
-    Ok(no_store(
-        Json(ChallengeResponse {
-            challenge_base64: BASE64.encode(challenge),
-            issued_at_unix_seconds: issued,
-            expires_at_unix_seconds: expires,
-        })
-        .into_response(),
-    ))
-}
-
-async fn submit_attestation(
-    State(state): State<WitnessServiceState>,
-    headers: HeaderMap,
-    Json(request): Json<AttestationRequest>,
-) -> Result<Response, ApiError> {
-    let (_principal, trust) = authenticate(&state, &headers)?;
-    let snapshot = decode_bounded(&request.snapshot_cbor_base64, 128 * 1024)?;
-    let device_signature = decode_bounded(&request.device_signature_der_base64, 256)?;
-    let root_signature = decode_bounded(&request.account_root_signature_der_base64, 256)?;
-    let challenge_bytes = decode_bounded(&request.challenge_base64, 32)?;
-    let challenge: [u8; 32] = challenge_bytes.try_into().map_err(|_| {
-        ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "invalid_challenge",
-            "challenge must be exactly 32 bytes",
-        )
-    })?;
-
-    let now = unix_time_now()?;
-    if request.challenge_issued_at_unix_seconds > now.saturating_add(MAX_CLOCK_FUTURE_SKEW_SECONDS)
-        || now >= request.challenge_expires_at_unix_seconds
-        || request.challenge_expires_at_unix_seconds <= request.challenge_issued_at_unix_seconds
-        || request.challenge_expires_at_unix_seconds - request.challenge_issued_at_unix_seconds
-            > CHALLENGE_LIFETIME_SECONDS
-    {
-        return Err(ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "invalid_challenge_window",
-            "challenge is expired or outside protocol time bounds",
-        ));
-    }
-
-    let verified = verify_root_authorized_trust_snapshot(
-        &snapshot,
-        &device_signature,
-        &root_signature,
-        &RootAuthorizedTrustSnapshotVerificationContext {
-            device_signer_spki_der: &trust.device_signer_spki_der,
-            active_root_spki_der: &trust.active_root_spki_der,
-            expected_device_fingerprint: &trust.expected_device_fingerprint,
-            expected_account_id: &trust.account_id,
-            minimum_generation: trust.minimum_generation,
-        },
-    )
-    .map_err(|_| {
-        ApiError::new(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "snapshot_verification_failed",
-            "snapshot authorization verification failed",
-        )
-    })?;
-
-    state
-        .policy_authorizer
-        .authorize_snapshot_policy(verified.as_snapshot())
-        .map_err(|_| {
-            ApiError::new(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "witness_policy_rejected",
-                "snapshot witness policy is not authorized by this operator",
-            )
-        })?;
-
-    let store = Arc::clone(&state.store);
-    let signer = Arc::clone(&state.signer);
-    let device_fingerprint = trust.expected_device_fingerprint;
-    let issued = request.challenge_issued_at_unix_seconds;
-    let expires = request.challenge_expires_at_unix_seconds;
-    let trusted_now = now;
-    let result = task::spawn_blocking(move || {
-        store.advance_and_sign_receipt_with_signer(
-            &verified,
-            &device_fingerprint,
-            challenge,
-            issued,
-            expires,
-            trusted_now,
-            signer.as_ref(),
-        )
-    })
-    .await
-    .map_err(|_| ApiError::internal("witness persistence task failed"))?
-    .map_err(|_| {
-        ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "witness_unavailable",
-            "witness could not process request; obtain a fresh challenge before retrying",
-        )
-    })?;
-
-    let (status, signed) = match result {
-        WitnessReceiptAdvance::AdvancedWithReceipt(receipt) => ("advanced", receipt),
-        WitnessReceiptAdvance::AlreadyCurrentWithReceipt(receipt) => ("already_current", receipt),
-        WitnessReceiptAdvance::Conflict => {
-            return Err(ApiError::new(
-                StatusCode::CONFLICT,
-                "witness_conflict",
-                "witness head has advanced; request a new challenge",
-            ));
+        for (version, sql) in migrations {
+            let already_applied = transaction
+                .query_opt(
+                    "SELECT version FROM luo_mail_witness_schema_migrations WHERE version = $1",
+                    &[version],
+                )
+                .map_err(db_error)?
+                .is_some();
+            if !already_applied {
+                transaction.batch_execute(sql).map_err(db_error)?;
+                transaction
+                    .execute(
+                        "INSERT INTO luo_mail_witness_schema_migrations (version) VALUES ($1)",
+                        &[version],
+                    )
+                    .map_err(db_error)?;
+            }
         }
-    };
-    Ok(no_store(
-        Json(AttestationResponse {
-            status,
-            receipt_payload_base64: BASE64.encode(signed.exact_payload),
-            receipt_signature_der_base64: BASE64.encode(signed.signature_der),
+
+        transaction.commit().map_err(db_error)
+    }
+
+    /// Persists a freshly generated challenge before it is sent to a client.
+    ///
+    /// Generate `challenge` with an operating-system CSPRNG in the service.
+    /// The database uniqueness constraint prevents accidental reuse.
+    pub fn issue_challenge(
+        &self,
+        account_id: &[u8; 32],
+        device_fingerprint: &[u8; 32],
+        challenge: &[u8; 32],
+        issued_at_unix_seconds: u64,
+        expires_at_unix_seconds: u64,
+        trusted_now_unix_seconds: u64,
+    ) -> Result<(), String> {
+        if challenge.iter().all(|byte| *byte == 0) {
+            return Err("witness challenge must not be all zeroes".into());
+        }
+        validate_challenge_window(
+            issued_at_unix_seconds,
+            expires_at_unix_seconds,
+            trusted_now_unix_seconds,
+        )?;
+        let mut client = self.lock_client()?;
+        let inserted = client
+            .execute(
+                "INSERT INTO luo_mail_witness_challenges
+                    (challenge, account_id, issued_at_unix_seconds, expires_at_unix_seconds, device_fingerprint)
+                 VALUES ($1, $2, $3::text::numeric, $4::text::numeric, $5)
+                 ON CONFLICT (challenge) DO NOTHING",
+                &[
+                    &&challenge[..],
+                    &&account_id[..],
+                    &issued_at_unix_seconds.to_string(),
+                    &expires_at_unix_seconds.to_string(),
+                    &&device_fingerprint[..],
+                ],
+            )
+            .map_err(db_error)?;
+        if inserted != 1 {
+            return Err("witness challenge collision; generate a fresh challenge".into());
+        }
+        Ok(())
+    }
+
+    /// Atomically consumes a challenge that was previously issued and persisted.
+    ///
+    /// Account binding, exact timestamps, expiry, and the unconsumed state are
+    /// checked in the same conditional UPDATE. Concurrent replays can have
+    /// only one winner.
+    pub fn consume_challenge(
+        &self,
+        account_id: &[u8; 32],
+        device_fingerprint: &[u8; 32],
+        challenge: &[u8; 32],
+        issued_at_unix_seconds: u64,
+        expires_at_unix_seconds: u64,
+        trusted_now_unix_seconds: u64,
+    ) -> Result<bool, String> {
+        if challenge.iter().all(|byte| *byte == 0) {
+            return Err("witness challenge must not be all zeroes".into());
+        }
+        validate_challenge_window(
+            issued_at_unix_seconds,
+            expires_at_unix_seconds,
+            trusted_now_unix_seconds,
+        )?;
+        let mut client = self.lock_client()?;
+        let consumed = client
+            .execute(
+                "UPDATE luo_mail_witness_challenges
+                 SET consumed_at = CURRENT_TIMESTAMP
+                 WHERE challenge = $1
+                   AND account_id = $2
+                   AND device_fingerprint = $5
+                   AND issued_at_unix_seconds = $3::text::numeric
+                   AND expires_at_unix_seconds = $4::text::numeric
+                   AND expires_at_unix_seconds >
+                       FLOOR(EXTRACT(EPOCH FROM clock_timestamp()))::numeric
+                   AND consumed_at IS NULL",
+                &[
+                    &&challenge[..],
+                    &&account_id[..],
+                    &issued_at_unix_seconds.to_string(),
+                    &expires_at_unix_seconds.to_string(),
+                    &&device_fingerprint[..],
+                ],
+            )
+            .map_err(db_error)?;
+        Ok(consumed == 1)
+    }
+
+    /// Commits a verified head transition and signs its receipt only afterward.
+    ///
+    /// The challenge is durably consumed first. A failed CAS burns it safely;
+    /// callers must obtain a new challenge before retrying. The receipt is
+    /// created only after the head transaction commits and read-back matches.
+    pub fn advance_and_sign_receipt(
+        &self,
+        candidate: &RootAuthorizedTrustSnapshot,
+        challenge: &WitnessChallengeBinding,
+        witness_signing_key: &p256::ecdsa::SigningKey,
+    ) -> Result<WitnessReceiptAdvance, String> {
+        self.advance_and_sign_receipt_with_signer(candidate, challenge, witness_signing_key)
+    }
+
+    /// Commits a verified head transition and signs through an abstract signer.
+    ///
+    /// This is the production integration point for a managed HSM/KMS signer.
+    /// The challenge is consumed before CAS; a failed CAS burns it. The
+    /// signature is produced only after commit and an exact head read-back.
+    pub fn advance_and_sign_receipt_with_signer(
+        &self,
+        candidate: &RootAuthorizedTrustSnapshot,
+        challenge: &WitnessChallengeBinding,
+        witness_signer: &dyn WitnessReceiptSigner,
+    ) -> Result<WitnessReceiptAdvance, String> {
+        let account_id = &candidate.as_snapshot().account_id;
+        if !self.consume_challenge(
+            account_id,
+            &challenge.device_fingerprint,
+            &challenge.challenge,
+            challenge.issued_at_unix_seconds,
+            challenge.expires_at_unix_seconds,
+            challenge.trusted_now_unix_seconds,
+        )? {
+            return Err("witness challenge has already been consumed".into());
+        }
+        let outcome = advance_witness_head(self, candidate)?;
+        let already_current = match outcome {
+            WitnessAdvanceResult::Conflict => return Ok(WitnessReceiptAdvance::Conflict),
+            WitnessAdvanceResult::Advanced => false,
+            WitnessAdvanceResult::AlreadyCurrent => true,
+        };
+        let expected_snapshot_hash = candidate.exact_snapshot_sha256();
+        let committed_head = self
+            .load_head(&candidate.as_snapshot().account_id)?
+            .ok_or_else(|| "witness head missing after successful CAS".to_string())?;
+        if committed_head.generation != candidate.as_snapshot().generation
+            || &committed_head.snapshot_sha256 != expected_snapshot_hash
+        {
+            return Err("witness head changed before receipt signing".into());
+        }
+        let receipt = sign_witness_head_receipt_with_signer(
+            &committed_head,
+            challenge,
+            issued_at_unix_seconds,
+            expires_at_unix_seconds,
+            witness_signer,
+        )?;
+        Ok(if already_current {
+            WitnessReceiptAdvance::AlreadyCurrentWithReceipt(receipt)
+        } else {
+            WitnessReceiptAdvance::AdvancedWithReceipt(receipt)
         })
-        .into_response(),
-    ))
+    }
+
+    fn lock_client(&self) -> Result<MutexGuard<'_, Client>, String> {
+        self.client
+            .lock()
+            .map_err(|_| "witness database client mutex poisoned".to_string())
+    }
 }
 
-fn decode_bounded(encoded: &str, max_decoded: usize) -> Result<Vec<u8>, ApiError> {
-    if encoded.is_empty() || encoded.len() > max_decoded.saturating_mul(4).div_ceil(3) + 4 {
-        return Err(ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "invalid_encoding",
-            "encoded field is empty or too large",
-        ));
+fn validate_challenge_window(
+    issued_at: u64,
+    expires_at: u64,
+    trusted_now: u64,
+) -> Result<(), String> {
+    if issued_at == 0 || expires_at <= issued_at || trusted_now == 0 {
+        return Err("witness challenge timestamps must be nonzero and ordered".into());
     }
-    let decoded = BASE64.decode(encoded).map_err(|_| {
-        ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "invalid_encoding",
-            "invalid base64 field",
+    if expires_at - issued_at > 600 {
+        return Err("witness challenge lifetime exceeds ten minutes".into());
+    }
+    if issued_at > trusted_now.saturating_add(300) {
+        return Err("witness challenge issue time is too far in the future".into());
+    }
+    if trusted_now >= expires_at {
+        return Err("witness challenge has expired".into());
+    }
+    Ok(())
+}
+
+fn fixed_digest(value: Vec<u8>, field: &str) -> Result<[u8; 32], String> {
+    value
+        .try_into()
+        .map_err(|_| format!("database {field} must be exactly 32 bytes"))
+}
+
+fn parse_counter(value: String, field: &str) -> Result<u64, String> {
+    value
+        .parse::<u64>()
+        .map_err(|_| format!("database {field} is not a valid unsigned 64-bit counter"))
+}
+
+fn decode_head(row: &Row) -> Result<WitnessHead, String> {
+    Ok(WitnessHead {
+        account_id: fixed_digest(row.try_get("account_id").map_err(db_error)?, "account_id")?,
+        generation: parse_counter(row.try_get("generation").map_err(db_error)?, "generation")?,
+        snapshot_sha256: fixed_digest(
+            row.try_get("snapshot_sha256").map_err(db_error)?,
+            "snapshot_sha256",
+        )?,
+        checkpoint_sequence: parse_counter(
+            row.try_get("checkpoint_sequence").map_err(db_error)?,
+            "checkpoint_sequence",
+        )?,
+        checkpoint_sha256: fixed_digest(
+            row.try_get("checkpoint_sha256").map_err(db_error)?,
+            "checkpoint_sha256",
+        )?,
+        active_root_fingerprint: fixed_digest(
+            row.try_get("active_root_fingerprint").map_err(db_error)?,
+            "active_root_fingerprint",
+        )?,
+        rotation_sequence: parse_counter(
+            row.try_get("rotation_sequence").map_err(db_error)?,
+            "rotation_sequence",
+        )?,
+        revocation_sequence: parse_counter(
+            row.try_get("revocation_sequence").map_err(db_error)?,
+            "revocation_sequence",
+        )?,
+        revoked_devices_sha256: fixed_digest(
+            row.try_get("revoked_devices_sha256").map_err(db_error)?,
+            "revoked_devices_sha256",
+        )?,
+        witness_policy_epoch: parse_counter(
+            row.try_get("witness_policy_epoch").map_err(db_error)?,
+            "witness_policy_epoch",
+        )?,
+        witness_policy_effective_checkpoint_sequence: parse_counter(
+            row.try_get("witness_policy_effective_checkpoint_sequence")
+                .map_err(db_error)?,
+            "witness_policy_effective_checkpoint_sequence",
+        )?,
+        witness_policy_sha256: fixed_digest(
+            row.try_get("witness_policy_sha256").map_err(db_error)?,
+            "witness_policy_sha256",
+        )?,
+    })
+}
+
+fn db_error(error: postgres::Error) -> String {
+    format!("witness database operation failed: {error}")
+}
+
+const SELECT_HEAD: &str = "
+    SELECT account_id,
+           generation::text AS generation,
+           snapshot_sha256,
+           checkpoint_sequence::text AS checkpoint_sequence,
+           checkpoint_sha256,
+           active_root_fingerprint,
+           rotation_sequence::text AS rotation_sequence,
+           revocation_sequence::text AS revocation_sequence,
+           revoked_devices_sha256,
+           witness_policy_epoch::text AS witness_policy_epoch,
+           witness_policy_effective_checkpoint_sequence::text
+               AS witness_policy_effective_checkpoint_sequence,
+           witness_policy_sha256
+    FROM luo_mail_witness_heads
+    WHERE account_id = $1
+";
+
+fn validate_transition(previous: &WitnessHead, next: &WitnessHead) -> Result<(), String> {
+    if previous.account_id != next.account_id {
+        return Err("witness account ID cannot change".into());
+    }
+    if next.generation
+        != previous
+            .generation
+            .checked_add(1)
+            .ok_or_else(|| "witness generation overflow".to_string())?
+    {
+        return Err("witness generation must advance by exactly one".into());
+    }
+    if next.checkpoint_sequence < previous.checkpoint_sequence
+        || (next.checkpoint_sequence == previous.checkpoint_sequence
+            && next.checkpoint_sha256 != previous.checkpoint_sha256)
+    {
+        return Err("witness checkpoint rollback or equivocation".into());
+    }
+    if next.rotation_sequence < previous.rotation_sequence
+        || (next.rotation_sequence == previous.rotation_sequence
+            && next.active_root_fingerprint != previous.active_root_fingerprint)
+    {
+        return Err("account root changed without a newer rotation".into());
+    }
+    if next.revocation_sequence < previous.revocation_sequence
+        || (next.revocation_sequence == previous.revocation_sequence
+            && next.revoked_devices_sha256 != previous.revoked_devices_sha256)
+    {
+        return Err("revoked-device state changed without a newer sequence".into());
+    }
+    if next.witness_policy_epoch < previous.witness_policy_epoch {
+        return Err("witness policy epoch rollback".into());
+    }
+    if next.witness_policy_epoch == previous.witness_policy_epoch
+        && (next.witness_policy_sha256 != previous.witness_policy_sha256
+            || next.witness_policy_effective_checkpoint_sequence
+                != previous.witness_policy_effective_checkpoint_sequence)
+    {
+        return Err("witness policy changed without a new epoch".into());
+    }
+    if next.witness_policy_epoch > previous.witness_policy_epoch
+        && next.witness_policy_effective_checkpoint_sequence
+            <= previous.witness_policy_effective_checkpoint_sequence
+    {
+        return Err("new witness policy must take effect at a later checkpoint".into());
+    }
+    Ok(())
+}
+
+fn insert_initial(transaction: &mut Transaction<'_>, head: &WitnessHead) -> Result<bool, String> {
+    let generation = head.generation.to_string();
+    let checkpoint_sequence = head.checkpoint_sequence.to_string();
+    let rotation_sequence = head.rotation_sequence.to_string();
+    let revocation_sequence = head.revocation_sequence.to_string();
+    let policy_epoch = head.witness_policy_epoch.to_string();
+    let policy_effective = head
+        .witness_policy_effective_checkpoint_sequence
+        .to_string();
+
+    let result = transaction
+        .execute(
+            "INSERT INTO luo_mail_witness_heads (
+                account_id, generation, snapshot_sha256,
+                checkpoint_sequence, checkpoint_sha256,
+                active_root_fingerprint, rotation_sequence,
+                revocation_sequence, revoked_devices_sha256,
+                witness_policy_epoch,
+                witness_policy_effective_checkpoint_sequence,
+                witness_policy_sha256
+             ) VALUES (
+                $1, $2::text::numeric, $3,
+                $4::text::numeric, $5,
+                $6, $7::text::numeric,
+                $8::text::numeric, $9,
+                $10::text::numeric, $11::text::numeric, $12
+             )
+             ON CONFLICT (account_id) DO NOTHING",
+            &[
+                &&head.account_id[..],
+                &generation,
+                &&head.snapshot_sha256[..],
+                &checkpoint_sequence,
+                &&head.checkpoint_sha256[..],
+                &&head.active_root_fingerprint[..],
+                &rotation_sequence,
+                &revocation_sequence,
+                &&head.revoked_devices_sha256[..],
+                &policy_epoch,
+                &policy_effective,
+                &&head.witness_policy_sha256[..],
+            ],
         )
-    })?;
-    if decoded.is_empty() || decoded.len() > max_decoded {
-        return Err(ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "invalid_encoding",
-            "decoded field is empty or too large",
-        ));
+        .map_err(db_error)?;
+    Ok(result == 1)
+}
+
+fn update_existing(
+    transaction: &mut Transaction<'_>,
+    expected: &WitnessHead,
+    next: &WitnessHead,
+) -> Result<bool, String> {
+    let generation = next.generation.to_string();
+    let checkpoint_sequence = next.checkpoint_sequence.to_string();
+    let rotation_sequence = next.rotation_sequence.to_string();
+    let revocation_sequence = next.revocation_sequence.to_string();
+    let policy_epoch = next.witness_policy_epoch.to_string();
+    let policy_effective = next
+        .witness_policy_effective_checkpoint_sequence
+        .to_string();
+    let expected_generation = expected.generation.to_string();
+
+    let result = transaction
+        .execute(
+            "UPDATE luo_mail_witness_heads
+             SET generation = $3::text::numeric,
+                 snapshot_sha256 = $4,
+                 checkpoint_sequence = $5::text::numeric,
+                 checkpoint_sha256 = $6,
+                 active_root_fingerprint = $7,
+                 rotation_sequence = $8::text::numeric,
+                 revocation_sequence = $9::text::numeric,
+                 revoked_devices_sha256 = $10,
+                 witness_policy_epoch = $11::text::numeric,
+                 witness_policy_effective_checkpoint_sequence = $12::text::numeric,
+                 witness_policy_sha256 = $13,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE account_id = $1
+               AND generation = $2::text::numeric
+               AND snapshot_sha256 = $14",
+            &[
+                &&expected.account_id[..],
+                &expected_generation,
+                &generation,
+                &&next.snapshot_sha256[..],
+                &checkpoint_sequence,
+                &&next.checkpoint_sha256[..],
+                &&next.active_root_fingerprint[..],
+                &rotation_sequence,
+                &revocation_sequence,
+                &&next.revoked_devices_sha256[..],
+                &policy_epoch,
+                &policy_effective,
+                &&next.witness_policy_sha256[..],
+                &&expected.snapshot_sha256[..],
+            ],
+        )
+        .map_err(db_error)?;
+    Ok(result == 1)
+}
+
+impl WitnessHeadStore for PostgresWitnessHeadStore {
+    fn load_head(&self, account_id: &[u8; 32]) -> Result<Option<WitnessHead>, String> {
+        let mut client = self.lock_client()?;
+        let row = client
+            .query_opt(SELECT_HEAD, &[&&account_id[..]])
+            .map_err(db_error)?;
+        row.as_ref().map(decode_head).transpose()
     }
-    Ok(decoded)
+
+    fn compare_and_swap(
+        &self,
+        account_id: &[u8; 32],
+        expected: Option<&WitnessHead>,
+        replacement: WitnessHead,
+    ) -> Result<bool, String> {
+        if replacement.account_id != *account_id {
+            return Err("replacement account ID does not match CAS key".into());
+        }
+
+        let mut client = self.lock_client()?;
+        let mut transaction = client.transaction().map_err(db_error)?;
+        let stored = transaction
+            .query_opt(&format!("{SELECT_HEAD} FOR UPDATE"), &[&&account_id[..]])
+            .map_err(db_error)?;
+        let current = stored.as_ref().map(decode_head).transpose()?;
+
+        let advanced = match (current.as_ref(), expected) {
+            (None, None) => {
+                if replacement.generation != 1 {
+                    false
+                } else {
+                    insert_initial(&mut transaction, &replacement)?
+                }
+            }
+            (Some(current), Some(expected)) if current == expected => {
+                validate_transition(current, &replacement)?;
+                update_existing(&mut transaction, expected, &replacement)?
+            }
+            _ => false,
+        };
+
+        transaction.commit().map_err(db_error)?;
+        Ok(advanced)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn middleware_response_wrapper_disables_caching() {
-        let response = no_store_response(Response::new(axum::body::Body::empty())).await;
-        assert_eq!(
-            response
-                .headers()
-                .get(axum::http::header::CACHE_CONTROL)
-                .unwrap(),
-            "no-store"
-        );
+    #[test]
+    fn challenge_window_rejects_expired_and_overlong_challenges() {
+        assert!(validate_challenge_window(100, 99, 100).is_err());
+        assert!(validate_challenge_window(100, 701, 100).is_err());
+        assert!(validate_challenge_window(0, 100, 100).is_err());
+        assert!(validate_challenge_window(100, 700, 700).is_err());
+        assert!(validate_challenge_window(100, 700, 200).is_ok());
+        assert!(validate_challenge_window(500, 700, 100).is_err());
     }
 
     #[test]
-    fn api_error_responses_are_not_cacheable() {
-        let response = ApiError::new(
-            StatusCode::UNAUTHORIZED,
-            "unauthorized",
-            "authentication failed",
-        )
-        .into_response();
-        assert_eq!(
-            response
-                .headers()
-                .get(axum::http::header::CACHE_CONTROL)
-                .unwrap(),
-            "no-store"
-        );
+    fn transition_validation_rejects_generation_skip() {
+        let previous = WitnessHead {
+            account_id: [1; 32],
+            generation: 1,
+            snapshot_sha256: [2; 32],
+            checkpoint_sequence: 1,
+            checkpoint_sha256: [3; 32],
+            active_root_fingerprint: [4; 32],
+            rotation_sequence: 0,
+            revocation_sequence: 0,
+            revoked_devices_sha256: [5; 32],
+            witness_policy_epoch: 1,
+            witness_policy_effective_checkpoint_sequence: 1,
+            witness_policy_sha256: [6; 32],
+        };
+        let mut next = previous.clone();
+        next.generation = 3;
+        next.snapshot_sha256 = [7; 32];
+        assert!(validate_transition(&previous, &next).is_err());
     }
 
     #[test]
-    fn attestation_schema_rejects_client_selected_trust_fields() {
-        let body = r#"{
-            "snapshot_cbor_base64":"AQ==",
-            "device_signature_der_base64":"AQ==",
-            "account_root_signature_der_base64":"AQ==",
-            "challenge_base64":"AQ==",
-            "challenge_issued_at_unix_seconds":1,
-            "challenge_expires_at_unix_seconds":2,
-            "account_id":"client-controlled"
-        }"#;
-        assert!(serde_json::from_str::<AttestationRequest>(body).is_err());
-    }
+    fn postgres_challenge_is_single_use_across_independent_connections() {
+        let Ok(connection_string) = std::env::var("LUO_WITNESS_TEST_DATABASE_URL") else {
+            // Local unit-test runs need not have PostgreSQL; CI supplies a
+            // dedicated TLS-enabled test database and exercises this path.
+            return;
+        };
 
-    #[test]
-    fn base64_decoder_enforces_decoded_size() {
-        assert_eq!(decode_bounded("AQID", 3).unwrap(), vec![1, 2, 3]);
-        assert!(decode_bounded("AQIDBA==", 3).is_err());
-        assert!(decode_bounded("not base64", 32).is_err());
-    }
+        let first =
+            std::sync::Arc::new(PostgresWitnessHeadStore::connect(&connection_string).unwrap());
+        let second =
+            std::sync::Arc::new(PostgresWitnessHeadStore::connect(&connection_string).unwrap());
+        first.apply_migrations().unwrap();
 
-    #[test]
-    fn principal_rate_limiter_isolated_and_bounded() {
-        let limiter = PrincipalRateLimiter::default();
-        for _ in 0..RATE_LIMIT_REQUESTS {
-            limiter.check("principal-a").unwrap();
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+            .to_be_bytes();
+        let mut account_id = [0u8; 32];
+        let mut challenge = [0u8; 32];
+        for index in 0..32 {
+            account_id[index] = seed[index % seed.len()] ^ (index as u8).wrapping_mul(17);
+            challenge[index] = account_id[index] ^ 0xA5;
         }
-        assert!(limiter.check("principal-a").is_err());
-        assert!(limiter.check("principal-b").is_ok());
+        let issued = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let expires = issued + 600;
+        let device_fingerprint = [0xD7; 32];
+        first
+            .issue_challenge(
+                &account_id,
+                &device_fingerprint,
+                &challenge,
+                issued,
+                expires,
+                issued,
+            )
+            .unwrap();
+
+        let wrong_device_fingerprint = [0xE8; 32];
+        assert!(
+            !first
+                .consume_challenge(
+                    &account_id,
+                    &wrong_device_fingerprint,
+                    &challenge,
+                    issued,
+                    expires,
+                    issued + 1,
+                )
+                .unwrap(),
+            "a challenge must not be consumable by another device in the same account"
+        );
+
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(3));
+        let first_barrier = std::sync::Arc::clone(&barrier);
+        let first_store = std::sync::Arc::clone(&first);
+        let first_thread = std::thread::spawn(move || {
+            first_barrier.wait();
+            first_store
+                .consume_challenge(
+                    &account_id,
+                    &device_fingerprint,
+                    &challenge,
+                    issued,
+                    expires,
+                    issued + 1,
+                )
+                .unwrap()
+        });
+
+        let second_barrier = std::sync::Arc::clone(&barrier);
+        let second_store = std::sync::Arc::clone(&second);
+        let second_thread = std::thread::spawn(move || {
+            second_barrier.wait();
+            second_store
+                .consume_challenge(
+                    &account_id,
+                    &device_fingerprint,
+                    &challenge,
+                    issued,
+                    expires,
+                    issued + 1,
+                )
+                .unwrap()
+        });
+
+        barrier.wait();
+        let winners =
+            first_thread.join().unwrap() as usize + second_thread.join().unwrap() as usize;
+        assert_eq!(winners, 1, "exactly one concurrent consumer must win");
+
+        // Simulate a service whose wall clock was sampled before a slow
+        // verification step: stale caller time must not authorize a challenge
+        // after the database's own clock has passed its expiry.
+        let mut expiring_challenge = challenge;
+        expiring_challenge[0] ^= 0x3C;
+        let short_expiry = issued + 2;
+        first
+            .issue_challenge(
+                &account_id,
+                &device_fingerprint,
+                &expiring_challenge,
+                issued,
+                short_expiry,
+                issued,
+            )
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        assert!(
+            !first
+                .consume_challenge(
+                    &account_id,
+                    &device_fingerprint,
+                    &expiring_challenge,
+                    issued,
+                    short_expiry,
+                    issued + 1,
+                )
+                .unwrap(),
+            "database time must reject a challenge after expiry even with stale caller time"
+        );
+    }
+
+    #[test]
+    fn transition_validation_rejects_revoked_set_change_without_sequence() {
+        let previous = WitnessHead {
+            account_id: [1; 32],
+            generation: 1,
+            snapshot_sha256: [2; 32],
+            checkpoint_sequence: 1,
+            checkpoint_sha256: [3; 32],
+            active_root_fingerprint: [4; 32],
+            rotation_sequence: 0,
+            revocation_sequence: 0,
+            revoked_devices_sha256: [5; 32],
+            witness_policy_epoch: 1,
+            witness_policy_effective_checkpoint_sequence: 1,
+            witness_policy_sha256: [6; 32],
+        };
+        let mut next = previous.clone();
+        next.generation = 2;
+        next.snapshot_sha256 = [7; 32];
+        next.revoked_devices_sha256 = [8; 32];
+        assert!(validate_transition(&previous, &next).is_err());
     }
 }
