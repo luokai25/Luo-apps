@@ -12,6 +12,7 @@ luo_mail_account_trust = { path = "../luo_mail_account_trust" }
 luo_mail_witness_postgres = { path = "../luo_mail_witness_postgres" }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.157"
+# The embedding host supplies the runtime; the service needs task, macro, and TCP primitives.
 tokio = { version = "=1.54.1", features = ["rt", "macros", "net"] }
 
 [lints]
