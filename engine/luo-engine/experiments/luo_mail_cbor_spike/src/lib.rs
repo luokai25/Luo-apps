@@ -174,7 +174,7 @@ mod tests {
         let bytes = cbor2::to_canonical_vec(&valid_identity_envelope(vec![0xa0])).unwrap();
         let parsed = decode_identity_envelope(&bytes).expect("valid envelope");
         assert_eq!(parsed.account_id, [0x11; 32]);
-        assert_eq!(parsed.device_id, [0x22; 32]);
+        assert_eq!(parsed.device_id, <[u8; 32]>::try_from(Sha256::digest(&parsed.device_auth_spki).as_slice()).unwrap());
         assert_eq!(parsed.enrollment_certificate, vec![0xa0]);
     }
 
@@ -574,7 +574,7 @@ mod certificate_payload_tests {
         let bytes = cbor2::to_canonical_vec(&valid_payload()).unwrap();
         let parsed = decode_enrollment_certificate_payload(&bytes).expect("valid payload");
         assert_eq!(parsed.account_id, [0x11; 32]);
-        assert_eq!(parsed.device_id, [0x22; 32]);
+        assert_eq!(parsed.device_id, <[u8; 32]>::try_from(Sha256::digest(&parsed.device_auth_spki).as_slice()).unwrap());
         assert!(validate_enrollment_device_key(&parsed).is_ok());
         assert_eq!(parsed.mls_signature_key_sec1.as_slice(), valid_mls_sec1().as_slice());
         assert_eq!(parsed.account_state_sequence, 7);
@@ -744,7 +744,8 @@ mod certificate_payload_tests {
     fn validates_device_id_against_caller_validated_spki_digest() {
         let bytes = cbor2::to_canonical_vec(&valid_payload()).unwrap();
         let parsed = decode_enrollment_certificate_payload(&bytes).unwrap();
-        assert!(validate_device_id_spki_digest(&parsed, &[0x22; 32]).is_ok());
+        let digest = validate_p256_spki_der(&parsed.device_auth_spki).unwrap();
+        assert!(validate_device_id_spki_digest(&parsed, &digest).is_ok());
         assert!(validate_device_id_spki_digest(&parsed, &[0x23; 32]).is_err());
     }
 
@@ -795,6 +796,13 @@ mod certificate_payload_tests {
         let parsed = decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&valid_payload()).unwrap()).unwrap();
         assert!(validate_issuer_root_fingerprint(&parsed, &[0x33; 32]).is_ok());
         assert!(validate_issuer_root_fingerprint(&parsed, &[0x34; 32]).is_err());
+    }
+
+    #[test]
+    fn rejects_uncompressed_but_invalid_mls_curve_point() {
+        let mut value = valid_payload();
+        value.as_map_mut().unwrap().iter_mut().find(|(k, _)| *k == Value::from(6u64)).unwrap().1 = Value::Bytes(vec![0x04; 65]);
+        assert!(decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&value).unwrap()).is_err());
     }
 
     #[test]
