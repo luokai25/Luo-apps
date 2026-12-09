@@ -367,3 +367,39 @@ fn decode_bounded(encoded: &str, max_decoded: usize) -> Result<Vec<u8>, ApiError
     }
     Ok(decoded)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn attestation_schema_rejects_client_selected_trust_fields() {
+        let body = r#"{
+            "snapshot_cbor_base64":"AQ==",
+            "device_signature_der_base64":"AQ==",
+            "account_root_signature_der_base64":"AQ==",
+            "challenge_base64":"AQ==",
+            "challenge_issued_at_unix_seconds":1,
+            "challenge_expires_at_unix_seconds":2,
+            "account_id":"client-controlled"
+        }"#;
+        assert!(serde_json::from_str::<AttestationRequest>(body).is_err());
+    }
+
+    #[test]
+    fn base64_decoder_enforces_decoded_size() {
+        assert_eq!(decode_bounded("AQID", 3).unwrap(), vec![1, 2, 3]);
+        assert!(decode_bounded("AQIDBA==", 3).is_err());
+        assert!(decode_bounded("not base64", 32).is_err());
+    }
+
+    #[test]
+    fn principal_rate_limiter_isolated_and_bounded() {
+        let limiter = PrincipalRateLimiter::default();
+        for _ in 0..RATE_LIMIT_REQUESTS {
+            limiter.check("principal-a").unwrap();
+        }
+        assert!(limiter.check("principal-a").is_err());
+        assert!(limiter.check("principal-b").is_ok());
+    }
+}
