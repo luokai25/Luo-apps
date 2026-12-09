@@ -342,3 +342,14 @@ The isolated Rust spike now includes `AccountTrustState`, a pure in-memory proje
 **Critical boundary:** this reducer is not durable storage, a cryptographic verifier, or anti-rollback protection. The caller must verify signatures before applying statements and persist the resulting state in authenticated, rollback-resistant storage (or use an independently witnessed transparency/checkpoint mechanism). Restoring an older snapshot can otherwise roll back counters and the revoked-device set. Recovery/un-revocation requires a separately specified and reviewed recovery protocol; it must not be implemented as ordinary enrollment.
 
 Tests cover applying a valid rotation once, replay rejection, predecessor/account mismatch, revocation replay rejection, and persistence of the revoked status across ordinary state operations. This remains an isolated experiment and is not production-ready.
+
+
+## 12. Signed durable trust snapshots (experimental)
+
+The Rust spike now encodes `AccountTrustState` as a versioned, deterministic-CBOR snapshot containing the account ID, active-root fingerprint, rotation and revocation sequence numbers, a monotonically increasing local generation, and the sorted set of revoked device IDs. The revoked-device list is bounded (256 entries) and the whole CBOR profile remains subject to the parser's existing input-size and canonical-encoding limits.
+
+The snapshot is authenticated over its exact encoded bytes using the domain-separated `LUO-TRUST-SNAPSHOT-v1` transcript and a device-local P-256 signing identity. The corresponding public key is supplied by the platform integration; private key material must remain in the platform keystore/secure hardware and is not part of the snapshot. Decoding rejects malformed or noncanonical CBOR, wrong account IDs, unsorted/duplicate device IDs, oversized lists, invalid signatures, and snapshots below a caller-supplied minimum generation.
+
+**Rollback boundary:** a valid signature proves that a snapshot was created by the device storage identity, but it does not prove that it is the newest snapshot. The minimum generation must be anchored outside the snapshot in rollback-resistant platform storage or an independently witnessed remote checkpoint. If that external floor is unavailable, the caller must fail closed or explicitly treat the restored state as untrusted and reconcile it before accepting enrollments. A plain file plus signature is not anti-rollback protection.
+
+This is still a protocol spike: platform keystore adapters, atomic durable writes, cross-device checkpoint witnessing, crash consistency, and recovery from loss of the local signing key are not integrated. No production security claim should be made until those layers are implemented and independently reviewed.

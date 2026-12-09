@@ -1891,6 +1891,8 @@ pub struct AccountTrustState {
     pub active_root_fingerprint: [u8; 32],
     pub rotation_sequence: u64,
     pub revocation_sequence: u64,
+    /// Increments for every accepted trust-state mutation.
+    pub generation: u64,
     revoked_devices: std::collections::BTreeSet<[u8; 32]>,
 }
 
@@ -1902,6 +1904,7 @@ impl AccountTrustState {
             active_root_fingerprint: genesis_root_fingerprint,
             rotation_sequence: 0,
             revocation_sequence: 0,
+            generation: 0,
             revoked_devices: std::collections::BTreeSet::new(),
         }
     }
@@ -1928,8 +1931,11 @@ impl AccountTrustState {
         if statement.new_root_fingerprint == self.active_root_fingerprint {
             return Err("rotation cannot retain the current root".into());
         }
+        let next_generation = self.generation.checked_add(1)
+            .ok_or_else(|| "trust-state generation overflow".to_string())?;
         self.active_root_fingerprint = statement.new_root_fingerprint;
         self.rotation_sequence = statement.rotation_sequence;
+        self.generation = next_generation;
         Ok(())
     }
 
@@ -1952,8 +1958,11 @@ impl AccountTrustState {
         {
             return Err("revocation is replayed or out of sequence".into());
         }
+        let next_generation = self.generation.checked_add(1)
+            .ok_or_else(|| "trust-state generation overflow".to_string())?;
         self.revoked_devices.insert(statement.device_id);
         self.revocation_sequence = statement.revocation_sequence;
+        self.generation = next_generation;
         Ok(())
     }
 
@@ -1965,6 +1974,112 @@ impl AccountTrustState {
 
     pub fn revoked_device_count(&self) -> usize {
         self.revoked_devices.len()
+    }
+
+    /// Exports a deterministic-CBOR snapshot. The caller must sign these exact
+    /// bytes with a device-local key held by the platform keystore.
+    pub fn encode_snapshot(&self) -> Result<Vec<u8>, String> {
+        if self.revoked_devices.len() > MAX_SNAPSHOT_REVOKED_DEVICES {
+            return Err("revoked-device set exceeds snapshot limit".into());
+        }
+        let revoked = self.revoked_devices.iter()
+            .map(|id| Value::Bytes(id.to_vec()))
+            .collect();
+        let value = Value::Map(vec![
+            (Value::from(1u64), Value::from(1u64)),
+            (Value::from(2u64), Value::Bytes(self.account_id.to_vec())),
+            (Value::from(3u64), Value::Bytes(self.active_root_fingerprint.to_vec())),
+            (Value::from(4u64), Value::from(self.rotation_sequence)),
+            (Value::from(5u64), Value::from(self.revocation_sequence)),
+            (Value::from(6u64), Value::from(self.generation)),
+            (Value::from(7u64), Value::Array(revoked)),
+        ]);
+        cbor2::to_canonical_vec(&value)
+            .map_err(|_| "trust snapshot canonical encoding failed".into())
+    }
+}
+
+const MAX_SNAPSHOT_REVOKED_DEVICES: usize = 256;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountTrustSnapshot {
+    pub account_id: [u8; 32],
+    pub active_root_fingerprint: [u8; 32],
+    pub rotation_sequence: u64,
+    pub revocation_sequence: u64,
+    pub generation: u64,
+    pub revoked_devices: std::collections::BTreeSet<[u8; 32]>,
+}
+
+/// Decodes and authenticates a snapshot signed by the device-local storage
+/// identity. `minimum_generation` MUST come from outside the snapshot (for
+/// example, hardware monotonic storage or a witnessed remote checkpoint).
+pub fn verify_trust_state_snapshot(
+    exact_snapshot: &[u8],
+    signature_der: &[u8],
+    storage_signer_spki_der: &[u8],
+    expected_account_id: &[u8; 32],
+    minimum_generation: u64,
+) -> Result<AccountTrustSnapshot, String> {
+    let mut fields = decode_fixed_profile_map::<7>(exact_snapshot, 7, "trust snapshot")?;
+    if take_unsigned(&mut fields, 1, "snapshot version")? != 1 {
+        return Err("unsupported trust snapshot version".into());
+    }
+    let account_id = take_fixed_bytes(&mut fields, 2, "snapshot account ID")?;
+    if &account_id != expected_account_id {
+        return Err("snapshot belongs to a different account".into());
+    }
+    let active_root_fingerprint = take_fixed_bytes(&mut fields, 3, "snapshot active-root fingerprint")?;
+    let rotation_sequence = take_unsigned(&mut fields, 4, "snapshot rotation sequence")?;
+    let revocation_sequence = take_unsigned(&mut fields, 5, "snapshot revocation sequence")?;
+    let generation = take_unsigned(&mut fields, 6, "snapshot generation")?;
+    if generation < minimum_generation {
+        return Err("trust snapshot is older than the externally trusted generation floor".into());
+    }
+    let values = fields.remove(&7).ok_or_else(|| "snapshot revoked-device list missing".to_string())?;
+    let items = match values {
+        Value::Array(items) => items,
+        _ => return Err("snapshot revoked-device list must be an array".into()),
+    };
+    if items.len() > MAX_SNAPSHOT_REVOKED_DEVICES {
+        return Err("snapshot revoked-device list exceeds limit".into());
+    }
+    let mut revoked_devices = std::collections::BTreeSet::new();
+    let mut previous: Option<[u8; 32]> = None;
+    for item in items {
+        let id: [u8; 32] = match item {
+            Value::Bytes(bytes) => bytes.try_into()
+                .map_err(|_| "snapshot device ID must contain exactly 32 bytes".to_string())?,
+            _ => return Err("snapshot device IDs must be byte strings".into()),
+        };
+        if previous.is_some_and(|last| last >= id) {
+            return Err("snapshot revoked-device IDs must be strictly sorted and unique".into());
+        }
+        previous = Some(id);
+        revoked_devices.insert(id);
+    }
+    let message = canonical_signed_profile_message(
+        b"LUO-TRUST-SNAPSHOT-v1", &account_id, exact_snapshot,
+    )?;
+    verify_canonical_low_s_signature(
+        storage_signer_spki_der, signature_der, &message, "trust-snapshot",
+    )?;
+    Ok(AccountTrustSnapshot {
+        account_id, active_root_fingerprint, rotation_sequence,
+        revocation_sequence, generation, revoked_devices,
+    })
+}
+
+impl AccountTrustSnapshot {
+    pub fn into_state(self) -> AccountTrustState {
+        AccountTrustState {
+            account_id: self.account_id,
+            active_root_fingerprint: self.active_root_fingerprint,
+            rotation_sequence: self.rotation_sequence,
+            revocation_sequence: self.revocation_sequence,
+            generation: self.generation,
+            revoked_devices: self.revoked_devices,
+        }
     }
 }
 
@@ -2307,4 +2422,46 @@ mod root_rotation_revocation_tests {
             })
             .is_err());
     }
+
+    #[test]
+    fn signed_trust_snapshot_round_trips_and_enforces_rollback_floor() {
+        let (storage_key, storage_spki) = key(61);
+        let account = [0x31; 32];
+        let mut state = AccountTrustState::from_verified_genesis(account, [0x42; 32]);
+        state.generation = 7;
+        state.rotation_sequence = 2;
+        state.revocation_sequence = 4;
+        state.revoked_devices.insert([0x11; 32]);
+        state.revoked_devices.insert([0x22; 32]);
+
+        let snapshot = state.encode_snapshot().unwrap();
+        let signature = sign(
+            &storage_key, b"LUO-TRUST-SNAPSHOT-v1", &account, &snapshot,
+        );
+        let verified = verify_trust_state_snapshot(
+            &snapshot, &signature, &storage_spki, &account, 7,
+        ).unwrap();
+        assert_eq!(verified.generation, 7);
+        assert_eq!(verified.rotation_sequence, 2);
+        assert_eq!(verified.revocation_sequence, 4);
+        assert_eq!(verified.revoked_devices.len(), 2);
+        assert!(verified.revoked_devices.contains(&[0x11; 32]));
+        assert!(verified.revoked_devices.contains(&[0x22; 32]));
+        assert_eq!(verified.into_state().encode_snapshot().unwrap(), snapshot);
+
+        assert!(verify_trust_state_snapshot(
+            &snapshot, &signature, &storage_spki, &account, 8,
+        ).is_err());
+        assert!(verify_trust_state_snapshot(
+            &snapshot, &signature, &storage_spki, &[0x99; 32], 0,
+        ).is_err());
+
+        let mut tampered = snapshot.clone();
+        let last = tampered.len() - 1;
+        tampered[last] ^= 1;
+        assert!(verify_trust_state_snapshot(
+            &tampered, &signature, &storage_spki, &account, 0,
+        ).is_err());
+    }
+
 }
