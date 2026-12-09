@@ -21,8 +21,6 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-
       - name: Resolve and validate release version
         id: release-version
         env:
@@ -39,6 +37,20 @@ jobs:
           fi
           echo "LUO_VERSION_NAME=$VERSION" >> "$GITHUB_ENV"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Verify version tag exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: v${{ steps.release-version.outputs.version }}
+        run: |
+          if ! gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${RELEASE_TAG}" >/dev/null; then
+            echo "::error::Tag ${RELEASE_TAG} must exist before publishing. Push refs/tags/${RELEASE_TAG} first."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/v${{ steps.release-version.outputs.version }}
 
       - uses: dtolnay/rust-toolchain@stable
         with:
