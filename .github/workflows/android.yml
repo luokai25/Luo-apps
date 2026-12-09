@@ -41,7 +41,7 @@ jobs:
         run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: Luo-Apps-PR-${{ github.event.pull_request.number }}
+          name: Luo-Apps-${{ github.run_number }}
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
