@@ -462,3 +462,10 @@ The `LuoTrustSnapshotFileStore` now reads legacy version-1 device-only envelopes
 
 **Remaining integration gap:** version-2 persistence does not authenticate the active-root history by itself. After root rotation, callers must still obtain the active root from a separately authenticated transition chain. A remote witness service, durable remote monotonic generation floor, root recovery and multi-device enrollment/approval lifecycle remain outstanding. The Android bridge is an integrated verification primitive, not yet a complete multi-device account-trust lifecycle.
 
+
+
+### Android root-history replay bridge
+
+The production Android JNI boundary now exposes the same dual-signature root-transition verifier as the Rust trust crate. LuoMailRootRotationHistory replays a bounded history (maximum 256 records) from the caller-supplied immutable genesis SPKI, checks each transition against the currently active root and exact next sequence, and advances the active key only after the native verifier returns the expected sequence. Payload bytes are passed through unchanged; this layer does not decode/re-encode signed CBOR. It rejects oversized records, malformed signature bounds, invalid trusted time, sequence overflow, and any failed native transition.
+
+This is a replay/verification adapter, not yet durable root-history storage or a rollback-resistant trust anchor. The genesis key and trusted time must come from independently authenticated state. The caller must persist and retrieve the exact transition records from a protected source and compare the resulting sequence/root against an external witness checkpoint before treating the returned root as current. Android CI run 48384667078 passed the Java/Kotlin debug unit-test task, Android API 35 instrumentation tests, native Android build, and debug APK packaging for the preceding JNI bridge commit. The new history adapter commit requires its own CI run before being considered validated.
