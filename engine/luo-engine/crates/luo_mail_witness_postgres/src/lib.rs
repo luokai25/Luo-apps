@@ -268,9 +268,9 @@ impl PostgresWitnessHeadStore {
         }
         let receipt = sign_witness_head_receipt_with_signer(
             &committed_head,
-            challenge,
-            issued_at_unix_seconds,
-            expires_at_unix_seconds,
+            challenge.challenge,
+            challenge.issued_at_unix_seconds,
+            challenge.expires_at_unix_seconds,
             witness_signer,
         )?;
         Ok(if already_current {
