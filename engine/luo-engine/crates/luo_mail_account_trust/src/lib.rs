@@ -818,14 +818,14 @@ mod tests {
         signature.to_der().as_bytes().to_vec()
     }
 
-    fn snapshot(account: [u8; 32], root_fingerprint: [u8; 32]) -> Vec<u8> {
+    fn snapshot(account: [u8; 32], root_fingerprint: [u8; 32], generation: u64) -> Vec<u8> {
         let value = Value::Map(vec![
             (Value::from(1u64), Value::from(2u64)),
             (Value::from(2u64), Value::Bytes(account.to_vec())),
             (Value::from(3u64), Value::Bytes(root_fingerprint.to_vec())),
             (Value::from(4u64), Value::from(0u64)),
             (Value::from(5u64), Value::from(0u64)),
-            (Value::from(6u64), Value::from(1u64)),
+            (Value::from(6u64), Value::from(generation)),
             (Value::from(7u64), Value::from(0u64)),
             (Value::from(8u64), Value::Bytes(vec![0u8; 32])),
             (Value::from(9u64), Value::from(0u64)),
@@ -836,6 +836,99 @@ mod tests {
         cbor2::to_canonical_vec(&value).expect("canonical snapshot")
     }
 
+    fn verified_candidate(generation: u64) -> RootAuthorizedTrustSnapshot {
+        let device = key(1);
+        let root = key(2);
+        let device_spki = device.verifying_key().to_public_key_der().unwrap();
+        let root_spki = root.verifying_key().to_public_key_der().unwrap();
+        let account = [0x44; 32];
+        let root_fingerprint: [u8; 32] = Sha256::digest(root_spki.as_bytes()).into();
+        let bytes = snapshot(account, root_fingerprint, generation);
+        let device_message =
+            canonical_signed_profile_message(b"LUO-TRUST-SNAPSHOT-v1", &account, &bytes)
+                .unwrap();
+        let root_message =
+            canonical_signed_profile_message(b"LUO-TRUST-SNAPSHOT-ROOT-AUTH-v1", &account, &bytes)
+                .unwrap();
+        let device_signature = low_s_signature(&device, &device_message);
+        let root_signature = low_s_signature(&root, &root_message);
+        let device_fingerprint: [u8; 32] = Sha256::digest(device_spki.as_bytes()).into();
+        let context = RootAuthorizedTrustSnapshotVerificationContext {
+            device_signer_spki_der: device_spki.as_bytes(),
+            active_root_spki_der: root_spki.as_bytes(),
+            expected_device_fingerprint: &device_fingerprint,
+            expected_account_id: &account,
+            minimum_generation: generation,
+        };
+        verify_root_authorized_trust_snapshot(
+            &bytes,
+            &device_signature,
+            &root_signature,
+            &context,
+        )
+        .unwrap()
+    }
+
+    #[derive(Default)]
+    struct MemoryWitnessStore(std::cell::RefCell<Option<WitnessHead>>);
+
+    impl WitnessHeadStore for MemoryWitnessStore {
+        fn load_head(&self, account_id: &[u8; 32]) -> Result<Option<WitnessHead>, String> {
+            let head = self.0.borrow().clone();
+            if head.as_ref().is_some_and(|value| &value.account_id != account_id) {
+                return Err("test store account mismatch".into());
+            }
+            Ok(head)
+        }
+
+        fn compare_and_swap(
+            &self,
+            account_id: &[u8; 32],
+            expected: Option<&WitnessHead>,
+            replacement: WitnessHead,
+        ) -> Result<bool, String> {
+            let mut current = self.0.borrow_mut();
+            if current.as_ref() != expected {
+                return Ok(false);
+            }
+            if &replacement.account_id != account_id {
+                return Err("test store replacement account mismatch".into());
+            }
+            *current = Some(replacement);
+            Ok(true)
+        }
+    }
+
+    #[test]
+    fn witness_head_advances_once_and_identical_retry_is_idempotent() {
+        let store = MemoryWitnessStore::default();
+        let first = verified_candidate(1);
+        assert_eq!(
+            advance_witness_head(&store, &first).unwrap(),
+            WitnessAdvanceResult::Advanced
+        );
+        assert_eq!(
+            advance_witness_head(&store, &first).unwrap(),
+            WitnessAdvanceResult::AlreadyCurrent
+        );
+        let second = verified_candidate(2);
+        assert_eq!(
+            advance_witness_head(&store, &second).unwrap(),
+            WitnessAdvanceResult::Advanced
+        );
+        assert_eq!(store.0.borrow().as_ref().unwrap().generation, 2);
+    }
+
+    #[test]
+    fn witness_head_rejects_skipped_generations() {
+        let store = MemoryWitnessStore::default();
+        let first = verified_candidate(1);
+        advance_witness_head(&store, &first).unwrap();
+        let skipped = verified_candidate(3);
+        assert!(advance_witness_head(&store, &skipped).is_err());
+        assert_eq!(store.0.borrow().as_ref().unwrap().generation, 1);
+    }
+
     #[test]
     fn requires_device_and_active_root_signatures_over_identical_bytes() {
         let device = key(1);
@@ -844,7 +937,7 @@ mod tests {
         let root_spki = root.verifying_key().to_public_key_der().unwrap();
         let account = [0x44; 32];
         let root_fingerprint: [u8; 32] = Sha256::digest(root_spki.as_bytes()).into();
-        let bytes = snapshot(account, root_fingerprint);
+        let bytes = snapshot(account, root_fingerprint, 1);
         let device_message =
             canonical_signed_profile_message(b"LUO-TRUST-SNAPSHOT-v1", &account, &bytes).unwrap();
         let root_message =
