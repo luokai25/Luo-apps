@@ -82,8 +82,13 @@ impl PostgresWitnessHeadStore {
         challenge: &[u8; 32],
         issued_at_unix_seconds: u64,
         expires_at_unix_seconds: u64,
+        trusted_now_unix_seconds: u64,
     ) -> Result<bool, String> {
-        validate_challenge_window(issued_at_unix_seconds, expires_at_unix_seconds)?;
+        validate_challenge_window(
+            issued_at_unix_seconds,
+            expires_at_unix_seconds,
+            trusted_now_unix_seconds,
+        )?;
         let mut client = self.lock_client()?;
         let inserted = client.execute(
             "INSERT INTO luo_mail_witness_challenges
@@ -111,6 +116,7 @@ impl PostgresWitnessHeadStore {
         challenge: [u8; 32],
         issued_at_unix_seconds: u64,
         expires_at_unix_seconds: u64,
+        trusted_now_unix_seconds: u64,
         witness_signing_key: &p256::ecdsa::SigningKey,
     ) -> Result<WitnessReceiptAdvance, String> {
         let account_id = &candidate.as_snapshot().account_id;
@@ -119,6 +125,7 @@ impl PostgresWitnessHeadStore {
             &challenge,
             issued_at_unix_seconds,
             expires_at_unix_seconds,
+            trusted_now_unix_seconds,
         )? {
             return Err("witness challenge has already been consumed".into());
         }
@@ -158,12 +165,22 @@ impl PostgresWitnessHeadStore {
     }
 }
 
-fn validate_challenge_window(issued_at: u64, expires_at: u64) -> Result<(), String> {
-    if issued_at == 0 || expires_at <= issued_at {
-        return Err("witness challenge expiry must follow a nonzero issue time".into());
+fn validate_challenge_window(
+    issued_at: u64,
+    expires_at: u64,
+    trusted_now: u64,
+) -> Result<(), String> {
+    if issued_at == 0 || expires_at <= issued_at || trusted_now == 0 {
+        return Err("witness challenge timestamps must be nonzero and ordered".into());
     }
     if expires_at - issued_at > 600 {
         return Err("witness challenge lifetime exceeds ten minutes".into());
+    }
+    if issued_at > trusted_now.saturating_add(300) {
+        return Err("witness challenge issue time is too far in the future".into());
+    }
+    if trusted_now >= expires_at {
+        return Err("witness challenge has expired".into());
     }
     Ok(())
 }
@@ -452,10 +469,12 @@ mod tests {
 
     #[test]
     fn challenge_window_rejects_expired_and_overlong_challenges() {
-        assert!(validate_challenge_window(100, 99).is_err());
-        assert!(validate_challenge_window(100, 701).is_err());
-        assert!(validate_challenge_window(0, 100).is_err());
-        assert!(validate_challenge_window(100, 700).is_ok());
+        assert!(validate_challenge_window(100, 99, 100).is_err());
+        assert!(validate_challenge_window(100, 701, 100).is_err());
+        assert!(validate_challenge_window(0, 100, 100).is_err());
+        assert!(validate_challenge_window(100, 700, 700).is_err());
+        assert!(validate_challenge_window(100, 700, 200).is_ok());
+        assert!(validate_challenge_window(500, 700, 100).is_err());
     }
 
     #[test]
