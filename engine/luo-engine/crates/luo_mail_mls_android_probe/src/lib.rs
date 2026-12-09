@@ -292,8 +292,13 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeVerifyT
         let signer_spki = unsafe { copy_java_bytes(env, signer_spki_array, 512) };
         let fingerprint = unsafe { copy_java_bytes(env, expected_fingerprint_array, 32) };
         let account_id = unsafe { copy_java_bytes(env, expected_account_array, 32) };
-        let (Some(snapshot), Some(signature), Some(signer_spki), Some(fingerprint), Some(account_id)) =
-            (snapshot, signature, signer_spki, fingerprint, account_id)
+        let (
+            Some(snapshot),
+            Some(signature),
+            Some(signer_spki),
+            Some(fingerprint),
+            Some(account_id),
+        ) = (snapshot, signature, signer_spki, fingerprint, account_id)
         else {
             return -1;
         };
