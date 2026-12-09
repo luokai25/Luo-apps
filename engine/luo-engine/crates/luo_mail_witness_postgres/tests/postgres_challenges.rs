@@ -34,7 +34,9 @@ fn postgres_challenge_is_account_bound_and_single_use() {
         return;
     };
     let store = PostgresWitnessHeadStore::connect(&url).expect("connect to test PostgreSQL");
-    store.apply_migrations().expect("apply versioned migrations");
+    store
+        .apply_migrations()
+        .expect("apply versioned migrations");
 
     let account = unique_bytes();
     let other_account = unique_bytes();
@@ -65,7 +67,9 @@ fn concurrent_postgres_challenge_consumption_has_one_winner() {
         return;
     };
     let setup = PostgresWitnessHeadStore::connect(&url).expect("connect to test PostgreSQL");
-    setup.apply_migrations().expect("apply versioned migrations");
+    setup
+        .apply_migrations()
+        .expect("apply versioned migrations");
 
     let account = unique_bytes();
     let challenge = unique_bytes();
@@ -80,8 +84,8 @@ fn concurrent_postgres_challenge_consumption_has_one_winner() {
         let url = url.clone();
         let barrier = Arc::clone(&barrier);
         workers.push(thread::spawn(move || {
-            let store = PostgresWitnessHeadStore::connect(&url)
-                .expect("connect concurrent witness client");
+            let store =
+                PostgresWitnessHeadStore::connect(&url).expect("connect concurrent witness client");
             barrier.wait();
             store
                 .consume_challenge(&account, &challenge, issued, expires, now)
