@@ -257,7 +257,6 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeVerifyK
     .unwrap_or(0)
 }
 
-
 /// Verify a device-signed trust snapshot using the single-sourced strict Rust
 /// CBOR and P-256 verifier. Returns the generation decoded by Rust, or -1 on
 /// any invalid input, signature, account binding, signer binding or generation
