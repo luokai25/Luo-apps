@@ -316,3 +316,15 @@ Tests cover valid genesis bootstrap, a valid second checkpoint linked to the fir
 Checkpoint v1 now has a composed verifier that requires a caller-supplied trusted current time in addition to the authenticated previous chain tip. It rejects a zero/missing trusted time and an issue timestamp more than five minutes ahead of trusted time. This five-minute skew is provisional. Checkpoint v1 deliberately has no expiry field, so the verifier does **not** reject an old but correctly signed checkpoint; a freshness/max-age policy would need a separately specified profile rule. Device wall-clock time alone is not sufficient.
 
 The strict CBOR workflow uses locked dependency resolution and `cargo fmt --check`; the latest checkpoint-chain CI run passed the formatter, Clippy, and adversarial tests before the trusted-time addition. The new trusted-time helper and tests are pending their own strict CI run.
+
+
+## Experimental root rotation and device revocation (2026-12-09)
+
+The isolated Rust spike now defines two signed statement profiles:
+
+- **Root rotation v1:** a six-field deterministic-CBOR payload binds the immutable genesis-derived Account ID, exact next rotation sequence, issue time, previous active-root SPKI fingerprint, and new-root SPKI fingerprint. The current active root signs the exact-byte, domain-separated `LUO-ROOT-ROTATION-v1` transcript to authorize the transition. The proposed new root signs the same transcript to prove possession of its private key. Both signatures must be canonical low-S DER ECDSA P-256. The verifier checks both SPKIs, both fingerprints, the genesis Account ID, exact next rotation sequence, and trusted-time future skew. Account ID is never recomputed from the new active root.
+- **Device revocation v1:** a five-field deterministic-CBOR payload binds the immutable Account ID, exact next revocation sequence, issue time and target Device ID. The currently active root signs the exact-byte, domain-separated `LUO-DEVICE-REVOCATION-v1` transcript. The verifier checks account, target device, active-root signature, sequence and trusted-time future skew.
+
+A revoked device must remain revoked in durable account state. A new enrollment certificate must not clear revocation implicitly. Root rotation and revocation sequence floors, current active-root SPKI, revoked-device set, and accepted transition history must be persisted in rollback-resistant or independently witnessed state. The caller must authenticate the current active root and supply the expected counters; passing arbitrary caller-controlled values is not a trust anchor.
+
+**Not yet implemented:** root-transition history persistence and replay across restarts; root recovery when the old key is lost; multi-device/account-owner approval policy; transparency log inclusion and equivocation detection; hardware-backed monotonic state; durable revocation distribution to offline devices; and recovery/appeal for mistaken revocation. The verifier is an experimental primitive, not a complete production trust system.

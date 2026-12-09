@@ -562,6 +562,155 @@ pub fn verify_enrollment_certificate_signature(
 }
 
 // Checkpoint-chain verifier implementation follows the account-root signature helpers.
+
+/// Version-1 root rotation payload. Account ID is always derived from the
+/// immutable genesis root; it is never re-derived from the active root.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RootRotationStatement {
+    pub account_id: [u8; 32],
+    pub rotation_sequence: u64,
+    pub issued_at_unix_seconds: u64,
+    pub previous_root_fingerprint: [u8; 32],
+    pub new_root_fingerprint: [u8; 32],
+}
+
+/// Version-1 device revocation statement signed by the current active root.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceRevocationStatement {
+    pub account_id: [u8; 32],
+    pub revocation_sequence: u64,
+    pub issued_at_unix_seconds: u64,
+    pub device_id: [u8; 32],
+    pub active_root_fingerprint: [u8; 32],
+}
+
+fn decode_fixed_profile_map<const N: usize>(
+    exact_bytes: &[u8],
+    expected_fields: u64,
+    domain_name: &str,
+) -> Result<std::collections::BTreeMap<u64, Value>, String> {
+    let value = decode_profile_value(exact_bytes)?;
+    let entries = value.into_map().map_err(|_| format!("{domain_name} must be a CBOR map"))?;
+    if entries.len() != N {
+        return Err(format!("{domain_name} must contain exactly {N} fields"));
+    }
+    let mut fields = std::collections::BTreeMap::new();
+    for (key, value) in entries {
+        let key = u64::try_from(key).map_err(|_| format!("{domain_name} keys must be unsigned"))?;
+        if !(1..=expected_fields).contains(&key) {
+            return Err(format!("unknown {domain_name} field"));
+        }
+        if fields.insert(key, value).is_some() {
+            return Err(format!("duplicate {domain_name} field"));
+        }
+    }
+    Ok(fields)
+}
+
+/// Decodes a six-field deterministic-CBOR root transition.
+pub fn decode_root_rotation_statement(exact_bytes: &[u8]) -> Result<RootRotationStatement, String> {
+    let mut fields = decode_fixed_profile_map::<6>(exact_bytes, 6, "root rotation")?;
+    if take_unsigned(&mut fields, 1, "rotation version")? != 1 {
+        return Err("unsupported root rotation version".into());
+    }
+    let account_id = take_fixed_bytes(&mut fields, 2, "rotation account ID")?;
+    let rotation_sequence = take_unsigned(&mut fields, 3, "rotation sequence")?;
+    if rotation_sequence == 0 { return Err("rotation sequence zero is reserved".into()); }
+    let issued_at_unix_seconds = take_unsigned(&mut fields, 4, "rotation issue time")?;
+    if issued_at_unix_seconds == 0 { return Err("rotation issue time must be nonzero".into()); }
+    let previous_root_fingerprint = take_fixed_bytes(&mut fields, 5, "previous root fingerprint")?;
+    let new_root_fingerprint = take_fixed_bytes(&mut fields, 6, "new root fingerprint")?;
+    if previous_root_fingerprint == new_root_fingerprint {
+        return Err("root rotation must install a different root key".into());
+    }
+    Ok(RootRotationStatement { account_id, rotation_sequence, issued_at_unix_seconds, previous_root_fingerprint, new_root_fingerprint })
+}
+
+fn canonical_signed_profile_message(domain: &[u8], account_digest: &[u8; 32], exact_payload: &[u8]) -> Result<Vec<u8>, String> {
+    if exact_payload.is_empty() || exact_payload.len() > MAX_INPUT_BYTES { return Err("signed payload length outside profile bounds".into()); }
+    let account_id = format_account_id(account_digest);
+    let account = account_id.as_bytes();
+    let account_len = u32::try_from(account.len()).map_err(|_| "account ID too long".to_string())?;
+    let payload_len = u32::try_from(exact_payload.len()).map_err(|_| "signed payload too long".to_string())?;
+    let mut out = Vec::with_capacity(domain.len() + 1 + 4 + account.len() + 4 + exact_payload.len());
+    out.extend_from_slice(domain); out.push(0); out.extend_from_slice(&account_len.to_be_bytes());
+    out.extend_from_slice(account); out.extend_from_slice(&payload_len.to_be_bytes()); out.extend_from_slice(exact_payload);
+    Ok(out)
+}
+
+fn verify_canonical_low_s_signature(spki_der: &[u8], signature_der: &[u8], message: &[u8], purpose: &str) -> Result<(), String> {
+    if signature_der.is_empty() || signature_der.len() > 72 { return Err(format!("{purpose} signature DER length outside P-256 bounds")); }
+    let key = VerifyingKey::from_public_key_der(spki_der).map_err(|_| format!("{purpose} SPKI is not valid P-256"))?;
+    let signature = Signature::from_der(signature_der).map_err(|_| format!("{purpose} signature is not DER ECDSA P-256"))?;
+    if signature.to_der().as_bytes() != signature_der || signature.normalize_s().is_some() {
+        return Err(format!("{purpose} signature is noncanonical or high-S"));
+    }
+    key.verify(message, &signature).map_err(|_| format!("{purpose} signature verification failed"))
+}
+
+/// Verifies a root transition using signatures from BOTH roots. The caller
+/// must supply the currently trusted active root and expected rotation index.
+pub fn verify_root_rotation(
+    exact_payload: &[u8], old_root_signature_der: &[u8], new_root_signature_der: &[u8],
+    genesis_root_spki_der: &[u8], current_active_root_spki_der: &[u8], new_root_spki_der: &[u8],
+    trusted_rotation_sequence: u64, trusted_now_unix_seconds: u64,
+) -> Result<RootRotationStatement, String> {
+    let statement = decode_root_rotation_statement(exact_payload)?;
+    let account_digest = derive_account_id_from_genesis_spki(genesis_root_spki_der)?;
+    if statement.account_id != account_digest { return Err("rotation Account ID does not match immutable genesis root".into()); }
+    let old_fingerprint = validate_p256_spki_der(current_active_root_spki_der)?;
+    if statement.previous_root_fingerprint != old_fingerprint { return Err("rotation does not name the currently trusted active root".into()); }
+    let new_fingerprint = validate_p256_spki_der(new_root_spki_der)?;
+    if statement.new_root_fingerprint != new_fingerprint { return Err("rotation new-root fingerprint mismatch".into()); }
+    if statement.rotation_sequence != trusted_rotation_sequence.checked_add(1).ok_or_else(|| "rotation sequence overflow".to_string())? {
+        return Err("rotation sequence is not the exact next value".into());
+    }
+    if trusted_now_unix_seconds == 0 || statement.issued_at_unix_seconds > trusted_now_unix_seconds.saturating_add(300) {
+        return Err("rotation issue time is missing or too far in the future".into());
+    }
+    let message = canonical_signed_profile_message(b"LUO-ROOT-ROTATION-v1", &account_digest, exact_payload)?;
+    verify_canonical_low_s_signature(current_active_root_spki_der, old_root_signature_der, &message, "old-root authorization")?;
+    verify_canonical_low_s_signature(new_root_spki_der, new_root_signature_der, &message, "new-root proof-of-possession")?;
+    Ok(statement)
+}
+
+/// Decodes a five-field deterministic-CBOR device revocation statement.
+pub fn decode_device_revocation_statement(exact_payload: &[u8]) -> Result<DeviceRevocationStatement, String> {
+    let mut fields = decode_fixed_profile_map::<5>(exact_payload, 5, "device revocation")?;
+    if take_unsigned(&mut fields, 1, "revocation version")? != 1 { return Err("unsupported revocation version".into()); }
+    let account_id = take_fixed_bytes(&mut fields, 2, "revocation account ID")?;
+    let revocation_sequence = take_unsigned(&mut fields, 3, "revocation sequence")?;
+    if revocation_sequence == 0 { return Err("revocation sequence zero is reserved".into()); }
+    let issued_at_unix_seconds = take_unsigned(&mut fields, 4, "revocation issue time")?;
+    if issued_at_unix_seconds == 0 { return Err("revocation issue time must be nonzero".into()); }
+    let device_id = take_fixed_bytes(&mut fields, 5, "revoked device ID")?;
+    Ok(DeviceRevocationStatement { account_id, revocation_sequence, issued_at_unix_seconds, device_id, active_root_fingerprint: [0u8; 32] })
+}
+
+/// Verifies a revocation under the current root and checks the monotonic
+/// revocation sequence. A revoked device remains revoked in caller state; a
+/// later enrollment certificate must not clear this state implicitly.
+pub fn verify_device_revocation(
+    exact_payload: &[u8], signature_der: &[u8], genesis_root_spki_der: &[u8], active_root_spki_der: &[u8],
+    expected_device_id: &[u8; 32], trusted_previous_revocation_sequence: u64, trusted_now_unix_seconds: u64,
+) -> Result<DeviceRevocationStatement, String> {
+    let mut statement = decode_device_revocation_statement(exact_payload)?;
+    let account_digest = derive_account_id_from_genesis_spki(genesis_root_spki_der)?;
+    if statement.account_id != account_digest { return Err("revocation Account ID does not match immutable genesis root".into()); }
+    if &statement.device_id != expected_device_id { return Err("revocation targets a different device".into()); }
+    if statement.revocation_sequence != trusted_previous_revocation_sequence.checked_add(1).ok_or_else(|| "revocation sequence overflow".to_string())? {
+        return Err("revocation sequence is not the exact next value".into());
+    }
+    if trusted_now_unix_seconds == 0 || statement.issued_at_unix_seconds > trusted_now_unix_seconds.saturating_add(300) {
+        return Err("revocation issue time is missing or too far in the future".into());
+    }
+    let active_fingerprint = validate_p256_spki_der(active_root_spki_der)?;
+    statement.active_root_fingerprint = active_fingerprint;
+    let message = canonical_signed_profile_message(b"LUO-DEVICE-REVOCATION-v1", &account_digest, exact_payload)?;
+    verify_canonical_low_s_signature(active_root_spki_der, signature_der, &message, "device-revocation")?;
+    Ok(statement)
+}
+
 /// Parsed version-1 account-state checkpoint. The exact deterministic-CBOR
 /// bytes are separately hashed and signed; this struct is never re-encoded for
 /// signature verification.
@@ -1618,5 +1767,120 @@ mod certificate_payload_tests {
         assert!(
             decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&key).unwrap()).is_err()
         );
+    }
+}
+
+
+#[cfg(test)]
+mod root_rotation_revocation_tests {
+    use super::*;
+    use p256::ecdsa::{signature::Signer, SigningKey};
+
+    fn key(seed: u8) -> (SigningKey, Vec<u8>) {
+        let signing = SigningKey::from_slice(&[seed; 32]).unwrap();
+        let spki = signing.verifying_key().to_public_key_der().unwrap().as_bytes().to_vec();
+        (signing, spki)
+    }
+
+    fn sign(signing: &SigningKey, domain: &[u8], account: &[u8; 32], payload: &[u8]) -> Vec<u8> {
+        let message = canonical_signed_profile_message(domain, account, payload).unwrap();
+        let sig: Signature = signing.sign(&message);
+        let sig = sig.normalize_s().unwrap_or(sig);
+        sig.to_der().as_bytes().to_vec()
+    }
+
+    fn rotation_fixture() -> (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>) {
+        let (genesis, genesis_spki) = key(31);
+        let (new_root, new_spki) = key(32);
+        let account = derive_account_id_from_genesis_spki(&genesis_spki).unwrap();
+        let old_fp: [u8; 32] = Sha256::digest(&genesis_spki).into();
+        let new_fp: [u8; 32] = Sha256::digest(&new_spki).into();
+        let value = Value::Map(vec![
+            (Value::from(1u64), Value::from(1u64)),
+            (Value::from(2u64), Value::Bytes(account.to_vec())),
+            (Value::from(3u64), Value::from(1u64)),
+            (Value::from(4u64), Value::from(1_800_000_000u64)),
+            (Value::from(5u64), Value::Bytes(old_fp.to_vec())),
+            (Value::from(6u64), Value::Bytes(new_fp.to_vec())),
+        ]);
+        let payload = cbor2::to_canonical_vec(&value).unwrap();
+        let old_sig = sign(&genesis, b"LUO-ROOT-ROTATION-v1", &account, &payload);
+        let new_sig = sign(&new_root, b"LUO-ROOT-ROTATION-v1", &account, &payload);
+        (payload, old_sig, new_sig, genesis_spki, new_spki)
+    }
+
+    #[test]
+    fn verifies_dual_signed_rotation_and_preserves_genesis_account_id() {
+        let (payload, old_sig, new_sig, genesis, new_root) = rotation_fixture();
+        let account_before = derive_account_id_from_genesis_spki(&genesis).unwrap();
+        let result = verify_root_rotation(&payload, &old_sig, &new_sig, &genesis, &genesis, &new_root, 0, 1_800_000_010).unwrap();
+        assert_eq!(result.rotation_sequence, 1);
+        assert_eq!(result.account_id, account_before);
+        assert_eq!(derive_account_id_from_genesis_spki(&genesis).unwrap(), account_before);
+    }
+
+    #[test]
+    fn rejects_rotation_without_new_root_proof_of_possession() {
+        let (payload, old_sig, _, genesis, new_root) = rotation_fixture();
+        let (_, impostor) = key(33);
+        let impostor_sig = { let (k, _) = key(33); sign(&k, b"LUO-ROOT-ROTATION-v1", &derive_account_id_from_genesis_spki(&genesis).unwrap(), &payload) };
+        assert!(verify_root_rotation(&payload, &old_sig, &impostor_sig, &genesis, &genesis, &new_root, 0, 1_800_000_010).is_err());
+        assert_ne!(impostor, new_root);
+    }
+
+    #[test]
+    fn rejects_rotation_wrong_active_root_or_sequence() {
+        let (payload, old_sig, new_sig, genesis, new_root) = rotation_fixture();
+        let (_, wrong_old) = key(34);
+        assert!(verify_root_rotation(&payload, &old_sig, &new_sig, &genesis, &wrong_old, &new_root, 0, 1_800_000_010).is_err());
+        assert!(verify_root_rotation(&payload, &old_sig, &new_sig, &genesis, &genesis, &new_root, 1, 1_800_000_010).is_err());
+    }
+
+    #[test]
+    fn rejects_rotation_payload_tampering_and_wrong_genesis() {
+        let (payload, old_sig, new_sig, genesis, new_root) = rotation_fixture();
+        let mut altered = decode_profile_value(&payload).unwrap();
+        altered.as_map_mut().unwrap().iter_mut().find(|(k, _)| *k == Value::from(4u64)).unwrap().1 = Value::from(1_800_000_001u64);
+        let altered = cbor2::to_canonical_vec(&altered).unwrap();
+        assert!(verify_root_rotation(&altered, &old_sig, &new_sig, &genesis, &genesis, &new_root, 0, 1_800_000_010).is_err());
+        let (_, other_genesis) = key(35);
+        assert!(verify_root_rotation(&payload, &old_sig, &new_sig, &other_genesis, &genesis, &new_root, 0, 1_800_000_010).is_err());
+    }
+
+    #[test]
+    fn verifies_active_root_signed_device_revocation() {
+        let (root, root_spki) = key(41);
+        let (_, genesis_spki) = key(41);
+        let account = derive_account_id_from_genesis_spki(&genesis_spki).unwrap();
+        let device = [0x77; 32];
+        let payload = cbor2::to_canonical_vec(&Value::Map(vec![
+            (Value::from(1u64), Value::from(1u64)),
+            (Value::from(2u64), Value::Bytes(account.to_vec())),
+            (Value::from(3u64), Value::from(1u64)),
+            (Value::from(4u64), Value::from(1_800_000_000u64)),
+            (Value::from(5u64), Value::Bytes(device.to_vec())),
+        ])).unwrap();
+        let signature = sign(&root, b"LUO-DEVICE-REVOCATION-v1", &account, &payload);
+        let result = verify_device_revocation(&payload, &signature, &genesis_spki, &root_spki, &device, 0, 1_800_000_010).unwrap();
+        assert_eq!(result.device_id, device);
+        assert_eq!(result.revocation_sequence, 1);
+    }
+
+    #[test]
+    fn rejects_revocation_wrong_device_sequence_or_signature() {
+        let (root, root_spki) = key(42);
+        let (_, genesis_spki) = key(42);
+        let account = derive_account_id_from_genesis_spki(&genesis_spki).unwrap();
+        let device = [0x78; 32];
+        let payload = cbor2::to_canonical_vec(&Value::Map(vec![
+            (Value::from(1u64), Value::from(1u64)), (Value::from(2u64), Value::Bytes(account.to_vec())),
+            (Value::from(3u64), Value::from(1u64)), (Value::from(4u64), Value::from(1_800_000_000u64)),
+            (Value::from(5u64), Value::Bytes(device.to_vec())),
+        ])).unwrap();
+        let signature = sign(&root, b"LUO-DEVICE-REVOCATION-v1", &account, &payload);
+        assert!(verify_device_revocation(&payload, &signature, &genesis_spki, &root_spki, &[0x79; 32], 0, 1_800_000_010).is_err());
+        assert!(verify_device_revocation(&payload, &signature, &genesis_spki, &root_spki, &device, 1, 1_800_000_010).is_err());
+        let mut bad = signature.clone(); bad[bad.len()-1] ^= 1;
+        assert!(verify_device_revocation(&payload, &bad, &genesis_spki, &root_spki, &device, 0, 1_800_000_010).is_err());
     }
 }
