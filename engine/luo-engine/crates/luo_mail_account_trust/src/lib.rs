@@ -629,6 +629,131 @@ impl RootAuthorizedTrustSnapshot {
     }
 }
 
+/// Monotonic state retained by one independently operated witness.
+/// This is a value contract; a production store must persist it transactionally.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WitnessHead {
+    pub account_id: [u8; 32],
+    pub generation: u64,
+    pub snapshot_sha256: [u8; 32],
+    pub checkpoint_sequence: u64,
+    pub checkpoint_sha256: [u8; 32],
+    pub active_root_fingerprint: [u8; 32],
+    pub rotation_sequence: u64,
+    pub revocation_sequence: u64,
+    pub witness_policy_epoch: u64,
+    pub witness_policy_effective_checkpoint_sequence: u64,
+    pub witness_policy_sha256: [u8; 32],
+}
+
+impl WitnessHead {
+    fn from_verified(snapshot: &RootAuthorizedTrustSnapshot) -> Self {
+        let value = snapshot.as_snapshot();
+        Self {
+            account_id: value.account_id,
+            generation: value.generation,
+            snapshot_sha256: *snapshot.exact_snapshot_sha256(),
+            checkpoint_sequence: value.checkpoint_sequence,
+            checkpoint_sha256: value.checkpoint_sha256,
+            active_root_fingerprint: value.active_root_fingerprint,
+            rotation_sequence: value.rotation_sequence,
+            revocation_sequence: value.revocation_sequence,
+            witness_policy_epoch: value.witness_policy_epoch,
+            witness_policy_effective_checkpoint_sequence:
+                value.witness_policy_effective_checkpoint_sequence,
+            witness_policy_sha256: value.witness_policy_sha256,
+        }
+    }
+}
+
+/// Storage contract for an independent witness operator.
+/// Implementations MUST perform compare-and-swap atomically and durably for
+/// each account ID. A process-local mutex or cache is not sufficient.
+pub trait WitnessHeadStore {
+    fn load_head(&self, account_id: &[u8; 32]) -> Result<Option<WitnessHead>, String>;
+
+    /// Atomically replace the expected head iff the stored head still matches.
+    /// None means the account has no head yet.
+    fn compare_and_swap(
+        &self,
+        account_id: &[u8; 32],
+        expected: Option<&WitnessHead>,
+        replacement: WitnessHead,
+    ) -> Result<bool, String>;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WitnessAdvanceResult {
+    Advanced,
+    AlreadyCurrent,
+    Conflict,
+}
+
+/// Advances one witness head using a root-authorized, already-verified snapshot.
+/// Signature verification and root-history/checkpoint authentication must be
+/// completed before this function is called.
+pub fn advance_witness_head(
+    store: &impl WitnessHeadStore,
+    candidate: &RootAuthorizedTrustSnapshot,
+) -> Result<WitnessAdvanceResult, String> {
+    let next = WitnessHead::from_verified(candidate);
+    let current = store.load_head(&next.account_id)?;
+
+    if let Some(previous) = current.as_ref() {
+        if previous.account_id != next.account_id {
+            return Err("witness head account binding mismatch".into());
+        }
+        if next.generation == previous.generation {
+            return if next.snapshot_sha256 == previous.snapshot_sha256 {
+                Ok(WitnessAdvanceResult::AlreadyCurrent)
+            } else {
+                Err("same-generation snapshot equivocation".into())
+            };
+        }
+        if next.generation != previous.generation.checked_add(1)
+            .ok_or_else(|| "witness generation overflow".to_string())?
+        {
+            return Err("witness generation must advance by exactly one".into());
+        }
+        if next.checkpoint_sequence < previous.checkpoint_sequence
+            || (next.checkpoint_sequence == previous.checkpoint_sequence
+                && next.checkpoint_sha256 != previous.checkpoint_sha256)
+        {
+            return Err("witness checkpoint rollback or equivocation".into());
+        }
+        if next.rotation_sequence < previous.rotation_sequence
+            || (next.rotation_sequence == previous.rotation_sequence
+                && next.active_root_fingerprint != previous.active_root_fingerprint)
+        {
+            return Err("active account root changed without a newer rotation".into());
+        }
+        if next.revocation_sequence < previous.revocation_sequence {
+            return Err("revocation sequence rollback".into());
+        }
+        if next.witness_policy_epoch < previous.witness_policy_epoch {
+            return Err("witness policy epoch rollback".into());
+        }
+        if next.witness_policy_epoch == previous.witness_policy_epoch
+            && (next.witness_policy_sha256 != previous.witness_policy_sha256
+                || next.witness_policy_effective_checkpoint_sequence
+                    != previous.witness_policy_effective_checkpoint_sequence)
+        {
+            return Err("witness policy changed without a new policy epoch".into());
+        }
+        if next.witness_policy_epoch > previous.witness_policy_epoch
+            && next.witness_policy_effective_checkpoint_sequence
+                <= previous.witness_policy_effective_checkpoint_sequence
+        {
+            return Err("new witness policy must take effect at a later checkpoint".into());
+        }
+    }
+
+    if !store.compare_and_swap(&next.account_id, current.as_ref(), next)? {
+        return Ok(WitnessAdvanceResult::Conflict);
+    }
+    Ok(WitnessAdvanceResult::Advanced)
+}
+
 /// Authenticated inputs for dual-signature trust snapshot verification.
 pub struct RootAuthorizedTrustSnapshotVerificationContext<'a> {
     pub device_signer_spki_der: &'a [u8],
