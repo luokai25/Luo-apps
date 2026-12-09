@@ -1,0 +1,124 @@
+# Luo Mail Independent Witness Service
+
+## Scope
+
+This document defines the HTTP boundary around the existing
+`luo_mail_account_trust` verifier and `luo_mail_witness_postgres` storage
+adapter. It is a service contract, not a claim that a production HTTP service
+or deployed witness operator already exists.
+
+Each witness is an independently operated service with its own database,
+signing identity, deployment credentials, monitoring, and failure domain.
+Three processes sharing one database or one signing key are one trust domain,
+not a three-witness quorum.
+
+## Trust boundary
+
+The request body is untrusted. In particular, the service MUST NOT accept an
+account ID, device public key, active root public key, device fingerprint,
+minimum generation, or witness policy as authoritative merely because the
+client supplied it.
+
+An authentication adapter resolves a credential to an authenticated
+principal. A separate server-side trust-context provider then loads the
+principal's account ID, currently authorized device SPKI and fingerprint,
+active account-root SPKI, and minimum accepted snapshot generation from
+authenticated server state. The service passes those values into
+`RootAuthorizedTrustSnapshotVerificationContext` and calls
+`verify_root_authorized_trust_snapshot` on the exact received CBOR bytes.
+
+A root-authorized snapshot proves that the device and active account root
+authorized those exact bytes. It does not, by itself, prove that the service's
+account/device registry is current or that the client's claimed account is
+authentic. Those facts come from the server-side trust-context provider.
+
+The witness head reducer enforces monotonic generation, checkpoint, root
+rotation, revocation, and policy-hash progression against this witness's
+durable prior head. A quorum is formed only from receipts from separately
+pinned witness identities and separately administered failure domains.
+
+## HTTP contract
+
+### `POST /v1/challenges`
+
+1. Authenticate the caller and resolve the account from the authenticated
+   principal; ignore any account identifier in request JSON.
+2. Apply per-principal, per-account, and per-IP rate limits.
+3. Generate 32 bytes using the operating system CSPRNG.
+4. Choose issue and expiry times from the trusted service clock; lifetime is
+   at most ten minutes and future skew at most five minutes.
+5. Persist the challenge with `issue_challenge()` before returning it.
+6. Return the opaque challenge and exact issue/expiry timestamps.
+
+A failed persistence operation MUST NOT return the challenge to the client.
+Challenge collisions cause a fresh random value to be generated.
+
+### `POST /v1/attestations`
+
+The request contains only:
+- exact deterministic-CBOR snapshot bytes;
+- device signature over those exact bytes;
+- active account-root signature over those exact bytes;
+- previously issued challenge and its exact issue/expiry timestamps.
+
+The request MUST NOT choose the account, active root, device identity,
+generation floor, witness key, or policy. The service authenticates the
+principal again, reloads current server-side trust context, verifies both
+signatures, and calls `advance_and_sign_receipt_with_signer()`.
+
+The adapter consumes the challenge once, advances the witness head with
+transactional compare-and-swap, commits, reads back the exact committed head,
+and only then asks the signer to sign. A conflict or process failure burns the
+challenge; clients request a new one. The signer is an HSM/KMS implementation
+of `WitnessReceiptSigner`; private key material never enters PostgreSQL or
+the HTTP handler.
+
+The response returns the exact receipt payload and DER signature. Clients
+verify both against a separately pinned witness SPKI and their expected
+account, generation, snapshot hash, checkpoint, challenge, and trusted time.
+
+## Operational controls
+
+- TLS 1.3 at the public edge; authenticated service-to-service transport for
+  registry and HSM/KMS calls.
+- PostgreSQL connections require `sslmode=verify-full`.
+- Separate migration credentials from runtime database credentials.
+- Runtime role receives only required table/function privileges; it cannot
+  alter schema or read secret material.
+- Request body size limits, strict base64 decoding, bounded CBOR parsing,
+  per-account/IP rate limits, and request timeouts.
+- No snapshot bytes, signatures, bearer credentials, or private key material
+  in ordinary logs. Log stable request IDs and redacted failure categories.
+- Challenge rows are retained beyond the maximum replay window and pruned only
+  by a controlled retention job.
+- Monitor database failover, clock skew, signing failures, head conflicts,
+  challenge abuse, and witness availability.
+- Backups are encrypted, access-controlled, and restore-tested. A restored
+  witness must not silently roll back its monotonic head; restoration requires
+  reconciliation with independently pinned witnesses before serving receipts.
+
+## Required verification before production
+
+1. PostgreSQL integration tests for migrations, initial head, CAS success,
+   conflicting generations, simultaneous updates, challenge account binding,
+   altered timestamps, expiry, simultaneous replay, and crash/retry behavior.
+2. Prove no receipt is returned when the transaction aborts or the read-back
+   head differs from the candidate.
+3. HSM/KMS conformance tests for SPKI pinning, P-256 SHA-256 signatures,
+   canonical low-S DER, key rotation, timeout, and unavailable signer.
+4. Authentication and trust-context tests for revoked devices, changed roots,
+   stale generation floors, account substitution, and registry outage.
+5. Independent deployment and operational evidence for each witness in the
+   configured quorum. Do not count replicas under one operator as independent
+   witnesses.
+6. Backup/restore and disaster-recovery exercises demonstrating that rollback
+   cannot cause a witness to sign an older head.
+
+## Current implementation status
+
+The Rust trust verifier, PostgreSQL monotonic-head adapter, versioned
+migrations, server-issued single-use challenge persistence, and abstract
+HSM/KMS signing interface are implemented in the repository. The Axum HTTP
+service, production authentication and trust-context providers, concrete
+HSM/KMS integration, independent witness deployments, and the complete
+production verification matrix remain future implementation work.
