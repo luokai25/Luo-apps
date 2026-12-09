@@ -346,7 +346,7 @@ Tests cover applying a valid rotation once, replay rejection, predecessor/accoun
 
 ## 12. Signed durable trust snapshots (experimental)
 
-The Rust spike now encodes `AccountTrustState` as a versioned, deterministic-CBOR snapshot containing the account ID, active-root fingerprint, rotation and revocation sequence numbers, a monotonically increasing local generation, and the sorted set of revoked device IDs. The revoked-device list is bounded (256 entries) and the whole CBOR profile remains subject to the parser's existing input-size and canonical-encoding limits.
+The Rust spike now encodes `AccountTrustState` as a versioned, deterministic-CBOR snapshot containing the account ID, active-root fingerprint, rotation and revocation sequence numbers, a monotonically increasing local generation, and the sorted set of revoked device IDs. The revoked-device list is bounded (256 entries), IDs must be strictly sorted and unique, the active-root fingerprint cannot be zero, and the generation must be at least the sum of the two accepted sequence counters. The whole CBOR profile remains subject to the parser's existing input-size and canonical-encoding limits.
 
 The snapshot is authenticated over its exact encoded bytes using the domain-separated `LUO-TRUST-SNAPSHOT-v1` transcript and a device-local P-256 signing identity. The corresponding public key is supplied by the platform integration; private key material must remain in the platform keystore/secure hardware and is not part of the snapshot. Decoding rejects malformed or noncanonical CBOR, wrong account IDs, unsorted/duplicate device IDs, oversized lists, invalid signatures, and snapshots below a caller-supplied minimum generation.
 
