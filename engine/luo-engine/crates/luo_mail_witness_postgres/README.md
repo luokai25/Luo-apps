@@ -24,21 +24,26 @@ Apply the checked-in migrations using a dedicated migration role:
 1. `migrations/0001_luo_mail_witness_heads.sql`
 2. `migrations/0002_luo_mail_witness_head_cas.sql`
 3. `migrations/0003_luo_mail_witness_challenges.sql`
+4. `migrations/0004_luo_mail_witness_issue_then_consume.sql`
 
 The adapter also exposes `PostgresWitnessHeadStore::apply_migrations()` for
 controlled setup. Do not run schema migrations automatically on every service
 startup. Give the runtime database role only the minimum permissions needed
 for head reads and conditional writes.
 
-Before head advancement, `advance_and_sign_receipt()` inserts the supplied
-32-byte challenge into `luo_mail_witness_challenges` with a unique primary
-key. The insert is the single-use gate: a replay returns an error and cannot
-produce a second receipt. Challenges must have a nonzero issue time and an
-expiry no more than ten minutes later. A challenge is consumed before the head
-CAS, so a CAS conflict or process crash burns that challenge; the caller must
-request a fresh challenge before retrying. Challenge issuance, authentication,
-rate limiting, and challenge delivery are responsibilities of the future
-HTTP service, not this storage crate.
+Challenge lifecycle is issue-then-consume. The future HTTP service must
+generate a 32-byte challenge with an operating-system CSPRNG, call
+`issue_challenge()` to persist it for the authenticated account, and only then
+return it to the client. `advance_and_sign_receipt()` atomically consumes that
+pre-existing row with a conditional update matching the account, exact issue
+and expiry times, and `consumed_at IS NULL`. A concurrent replay has one
+winner; an unknown challenge, wrong account, altered timestamps, or reused
+challenge cannot produce a receipt. Challenge windows must be nonzero, at most
+ten minutes, unexpired at trusted server time, and may be issued no more than
+five minutes in the future. A challenge is consumed before head CAS, so a CAS
+conflict or process crash burns it and the caller must request a fresh one.
+Authentication, CSPRNG generation, rate limiting, and challenge delivery remain
+responsibilities of the HTTP service.
 
 The connection string must explicitly include `sslmode=verify-full`. The
 adapter uses the platform TLS implementation to validate the database
