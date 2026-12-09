@@ -348,7 +348,7 @@ async fn issue_challenge(
     let store = Arc::clone(&state.store);
     let account_id = trust.account_id;
     task::spawn_blocking(move || {
-        store.issue_challenge(&account_id, &challenge, issued, expires, issued)
+        store.issue_challenge(&account_id, &trust.expected_device_fingerprint, &challenge, issued, expires, issued)
     })
     .await
     .map_err(|_| ApiError::internal("challenge persistence task failed"))?
@@ -434,12 +434,14 @@ async fn submit_attestation(
 
     let store = Arc::clone(&state.store);
     let signer = Arc::clone(&state.signer);
+    let device_fingerprint = trust.expected_device_fingerprint;
     let issued = request.challenge_issued_at_unix_seconds;
     let expires = request.challenge_expires_at_unix_seconds;
     let trusted_now = now;
     let result = task::spawn_blocking(move || {
         store.advance_and_sign_receipt_with_signer(
             &verified,
+            &device_fingerprint,
             challenge,
             issued,
             expires,
