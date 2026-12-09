@@ -613,6 +613,67 @@ mod tests {
     }
 
     #[test]
+    fn postgres_challenge_is_single_use_across_independent_connections() {
+        let Ok(connection_string) = std::env::var("LUO_WITNESS_TEST_DATABASE_URL") else {
+            // Local unit-test runs need not have PostgreSQL; CI supplies a
+            // dedicated TLS-enabled test database and exercises this path.
+            return;
+        };
+
+        let first = std::sync::Arc::new(
+            PostgresWitnessHeadStore::connect(&connection_string).unwrap(),
+        );
+        let second = std::sync::Arc::new(
+            PostgresWitnessHeadStore::connect(&connection_string).unwrap(),
+        );
+        first.apply_migrations().unwrap();
+
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+            .to_be_bytes();
+        let mut account_id = [0u8; 32];
+        let mut challenge = [0u8; 32];
+        for index in 0..32 {
+            account_id[index] = seed[index % seed.len()] ^ (index as u8).wrapping_mul(17);
+            challenge[index] = account_id[index] ^ 0xA5;
+        }
+        let issued = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let expires = issued + 600;
+        first
+            .issue_challenge(&account_id, &challenge, issued, expires, issued)
+            .unwrap();
+
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(3));
+        let first_barrier = std::sync::Arc::clone(&barrier);
+        let first_store = std::sync::Arc::clone(&first);
+        let first_thread = std::thread::spawn(move || {
+            first_barrier.wait();
+            first_store
+                .consume_challenge(&account_id, &challenge, issued, expires, issued + 1)
+                .unwrap()
+        });
+
+        let second_barrier = std::sync::Arc::clone(&barrier);
+        let second_store = std::sync::Arc::clone(&second);
+        let second_thread = std::thread::spawn(move || {
+            second_barrier.wait();
+            second_store
+                .consume_challenge(&account_id, &challenge, issued, expires, issued + 1)
+                .unwrap()
+        });
+
+        barrier.wait();
+        let winners = usize::from(first_thread.join().unwrap())
+            + usize::from(second_thread.join().unwrap());
+        assert_eq!(winners, 1, "exactly one concurrent consumer must win");
+    }
+
+    #[test]
     fn transition_validation_rejects_revoked_set_change_without_sequence() {
         let previous = WitnessHead {
             account_id: [1; 32],
