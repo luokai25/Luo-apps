@@ -978,6 +978,8 @@ mod tests {
         advance_witness_head(&store, &first).unwrap();
         let conflicting = verified_candidate(1, 1, [0x22; 32], &[]);
         assert!(advance_witness_head(&store, &conflicting).is_err());
+        let checkpoint_conflict = verified_candidate(2, 1, [0x22; 32], &[]);
+        assert!(advance_witness_head(&store, &checkpoint_conflict).is_err());
         assert_eq!(
             store.0.borrow().as_ref().unwrap().checkpoint_sha256,
             [0x11; 32]
