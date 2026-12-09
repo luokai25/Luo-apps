@@ -233,6 +233,12 @@ fn no_store(mut response: Response) -> Response {
     response
 }
 
+/// Apply cache protection after every route and extractor, including Axum's
+/// own malformed-JSON and body-limit rejection responses.
+fn no_store_response(response: Response) -> Response {
+    no_store(response)
+}
+
 /// Build the router for a single witness operator. TLS termination and
 /// authenticated service-to-service transport belong at the deployment edge.
 pub fn router(state: WitnessServiceState) -> Router {
@@ -241,6 +247,7 @@ pub fn router(state: WitnessServiceState) -> Router {
         .route("/v1/challenges", post(issue_challenge))
         .route("/v1/attestations", post(submit_attestation))
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
+        .layer(axum::middleware::map_response(no_store_response))
         .with_state(state)
 }
 
@@ -499,6 +506,18 @@ fn decode_bounded(encoded: &str, max_decoded: usize) -> Result<Vec<u8>, ApiError
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn middleware_response_wrapper_disables_caching() {
+        let response = no_store_response(Response::new(axum::body::Body::empty()));
+        assert_eq!(
+            response
+                .headers()
+                .get(axum::http::header::CACHE_CONTROL)
+                .unwrap(),
+            "no-store"
+        );
+    }
 
     #[test]
     fn api_error_responses_are_not_cacheable() {
