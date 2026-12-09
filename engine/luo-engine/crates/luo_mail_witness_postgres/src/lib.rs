@@ -21,6 +21,16 @@ pub enum WitnessReceiptAdvance {
     Conflict,
 }
 
+/// Server-issued challenge metadata bound to one authenticated device identity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WitnessChallengeBinding {
+    pub device_fingerprint: [u8; 32],
+    pub challenge: [u8; 32],
+    pub issued_at_unix_seconds: u64,
+    pub expires_at_unix_seconds: u64,
+    pub trusted_now_unix_seconds: u64,
+}
+
 /// A single witness operator's PostgreSQL-backed monotonic head store.
 pub struct PostgresWitnessHeadStore {
     client: Mutex<Client>,
@@ -213,22 +223,10 @@ impl PostgresWitnessHeadStore {
     pub fn advance_and_sign_receipt(
         &self,
         candidate: &RootAuthorizedTrustSnapshot,
-        device_fingerprint: &[u8; 32],
-        challenge: [u8; 32],
-        issued_at_unix_seconds: u64,
-        expires_at_unix_seconds: u64,
-        trusted_now_unix_seconds: u64,
+        challenge: &WitnessChallengeBinding,
         witness_signing_key: &p256::ecdsa::SigningKey,
     ) -> Result<WitnessReceiptAdvance, String> {
-        self.advance_and_sign_receipt_with_signer(
-            candidate,
-            device_fingerprint,
-            challenge,
-            issued_at_unix_seconds,
-            expires_at_unix_seconds,
-            trusted_now_unix_seconds,
-            witness_signing_key,
-        )
+        self.advance_and_sign_receipt_with_signer(candidate, challenge, witness_signing_key)
     }
 
     /// Commits a verified head transition and signs through an abstract signer.
@@ -239,21 +237,17 @@ impl PostgresWitnessHeadStore {
     pub fn advance_and_sign_receipt_with_signer(
         &self,
         candidate: &RootAuthorizedTrustSnapshot,
-        device_fingerprint: &[u8; 32],
-        challenge: [u8; 32],
-        issued_at_unix_seconds: u64,
-        expires_at_unix_seconds: u64,
-        trusted_now_unix_seconds: u64,
+        challenge: &WitnessChallengeBinding,
         witness_signer: &dyn WitnessReceiptSigner,
     ) -> Result<WitnessReceiptAdvance, String> {
         let account_id = &candidate.as_snapshot().account_id;
         if !self.consume_challenge(
             account_id,
-            device_fingerprint,
-            &challenge,
-            issued_at_unix_seconds,
-            expires_at_unix_seconds,
-            trusted_now_unix_seconds,
+            &challenge.device_fingerprint,
+            &challenge.challenge,
+            challenge.issued_at_unix_seconds,
+            challenge.expires_at_unix_seconds,
+            challenge.trusted_now_unix_seconds,
         )? {
             return Err("witness challenge has already been consumed".into());
         }
