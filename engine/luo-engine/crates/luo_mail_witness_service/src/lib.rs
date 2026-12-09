@@ -206,6 +206,17 @@ pub fn router(state: WitnessServiceState) -> Router {
         .with_state(state)
 }
 
+/// Serve the router on a listener supplied by the deployment host.
+///
+/// Bind only behind the deployment's TLS/authenticated edge; this function
+/// does not configure TLS or trust forwarded client-IP headers.
+pub async fn serve(
+    listener: tokio::net::TcpListener,
+    state: WitnessServiceState,
+) -> Result<(), std::io::Error> {
+    axum::serve(listener, router(state)).await
+}
+
 async fn liveness() -> impl IntoResponse {
     (StatusCode::OK, "ok")
 }
@@ -339,7 +350,11 @@ async fn submit_attestation(
     })
     .await
     .map_err(|_| ApiError::internal("witness persistence task failed"))?
-    .map_err(|_| ApiError::new(StatusCode::CONFLICT, "challenge_or_witness_conflict", "challenge rejected or witness state conflict"))?;
+    .map_err(|_| ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "witness_unavailable",
+        "witness could not process request; obtain a fresh challenge before retrying",
+    ))?;
 
     let (status, signed) = match result {
         WitnessReceiptAdvance::AdvancedWithReceipt(receipt) => ("advanced", receipt),
