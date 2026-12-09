@@ -52,7 +52,7 @@ jobs:
             sleep 1
           done
           docker exec luo-witness-postgres pg_isready -U luo_test -d luo_witness_test
-          echo "LUO_WITNESS_TEST_DATABASE_URL=postgres://luo_test:luo_test_password@localhost:5432/luo_witness_test?sslmode=verify-full" >> "$GITHUB_ENV"
+          echo "LUO_WITNESS_TEST_DATABASE_URL=postgres://luo_test:luo_test_password@localhost:5432/luo_witness_test?sslmode=require" >> "$GITHUB_ENV"
       - name: Tests
         run: cargo test --workspace --locked
       - name: Build Luo crawler and search binaries (release)
