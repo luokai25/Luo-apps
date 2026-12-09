@@ -178,7 +178,11 @@ impl ApiError {
     }
 
     fn internal(message: &'static str) -> Self {
-        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", message)
+        Self::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal_error",
+            message,
+        )
     }
 }
 
@@ -225,11 +229,23 @@ fn bearer_token(headers: &HeaderMap) -> Result<&str, ApiError> {
     let value = headers
         .get(AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
-        .ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized", "bearer token required"))?;
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::UNAUTHORIZED,
+                "unauthorized",
+                "bearer token required",
+            )
+        })?;
     let token = value
         .strip_prefix("Bearer ")
         .filter(|token| !token.is_empty() && token.len() <= 4096)
-        .ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized", "invalid authorization header"))?;
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::UNAUTHORIZED,
+                "unauthorized",
+                "invalid authorization header",
+            )
+        })?;
     Ok(token)
 }
 
@@ -241,15 +257,31 @@ fn authenticate(
     let principal = state
         .authenticator
         .authenticate_bearer(token)
-        .map_err(|_| ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized", "authentication failed"))?;
+        .map_err(|_| {
+            ApiError::new(
+                StatusCode::UNAUTHORIZED,
+                "unauthorized",
+                "authentication failed",
+            )
+        })?;
     if principal.id.is_empty() || principal.id.len() > 256 {
-        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized", "invalid principal"));
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "unauthorized",
+            "invalid principal",
+        ));
     }
     state.rate_limiter.check(&principal.id)?;
     let trust = state
         .trust_context
         .load_for_principal(&principal)
-        .map_err(|_| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "trust_context_unavailable", "account trust context unavailable"))?;
+        .map_err(|_| {
+            ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "trust_context_unavailable",
+                "account trust context unavailable",
+            )
+        })?;
     Ok((principal, trust))
 }
 
@@ -279,7 +311,13 @@ async fn issue_challenge(
     })
     .await
     .map_err(|_| ApiError::internal("challenge persistence task failed"))?
-    .map_err(|_| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "challenge_persistence_failed", "could not persist challenge"))?;
+    .map_err(|_| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "challenge_persistence_failed",
+            "could not persist challenge",
+        )
+    })?;
     Ok(Json(ChallengeResponse {
         challenge_base64: BASE64.encode(challenge),
         issued_at_unix_seconds: issued,
@@ -299,7 +337,13 @@ async fn submit_attestation(
     let challenge_bytes = decode_bounded(&request.challenge_base64, 32)?;
     let challenge: [u8; 32] = challenge_bytes
         .try_into()
-        .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "invalid_challenge", "challenge must be exactly 32 bytes"))?;
+        .map_err(|_| {
+            ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "invalid_challenge",
+                "challenge must be exactly 32 bytes",
+            )
+        })?;
 
     let now = unix_time_now()?;
     if request.challenge_issued_at_unix_seconds > now.saturating_add(MAX_CLOCK_FUTURE_SKEW_SECONDS)
@@ -307,7 +351,11 @@ async fn submit_attestation(
         || request.challenge_expires_at_unix_seconds <= request.challenge_issued_at_unix_seconds
         || request.challenge_expires_at_unix_seconds - request.challenge_issued_at_unix_seconds > CHALLENGE_LIFETIME_SECONDS
     {
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, "invalid_challenge_window", "challenge is expired or outside protocol time bounds"));
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_challenge_window",
+            "challenge is expired or outside protocol time bounds",
+        ));
     }
 
     let verified = verify_root_authorized_trust_snapshot(
@@ -322,16 +370,24 @@ async fn submit_attestation(
             minimum_generation: trust.minimum_generation,
         },
     )
-    .map_err(|_| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "snapshot_verification_failed", "snapshot authorization verification failed"))?;
+    .map_err(|_| {
+        ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "snapshot_verification_failed",
+            "snapshot authorization verification failed",
+        )
+    })?;
 
     state
         .policy_authorizer
         .authorize_snapshot_policy(verified.as_snapshot())
-        .map_err(|_| ApiError::new(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "witness_policy_rejected",
-            "snapshot witness policy is not authorized by this operator",
-        ))?;
+        .map_err(|_| {
+            ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "witness_policy_rejected",
+                "snapshot witness policy is not authorized by this operator",
+            )
+        })?;
 
     let store = Arc::clone(&state.store);
     let signer = Arc::clone(&state.signer);
@@ -350,17 +406,23 @@ async fn submit_attestation(
     })
     .await
     .map_err(|_| ApiError::internal("witness persistence task failed"))?
-    .map_err(|_| ApiError::new(
-        StatusCode::SERVICE_UNAVAILABLE,
-        "witness_unavailable",
-        "witness could not process request; obtain a fresh challenge before retrying",
-    ))?;
+    .map_err(|_| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "witness_unavailable",
+            "witness could not process request; obtain a fresh challenge before retrying",
+        )
+    })?;
 
     let (status, signed) = match result {
         WitnessReceiptAdvance::AdvancedWithReceipt(receipt) => ("advanced", receipt),
         WitnessReceiptAdvance::AlreadyCurrentWithReceipt(receipt) => ("already_current", receipt),
         WitnessReceiptAdvance::Conflict => {
-            return Err(ApiError::new(StatusCode::CONFLICT, "witness_conflict", "witness head has advanced; request a new challenge"));
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "witness_conflict",
+                "witness head has advanced; request a new challenge",
+            ));
         }
     };
     Ok(Json(AttestationResponse {
@@ -372,13 +434,27 @@ async fn submit_attestation(
 
 fn decode_bounded(encoded: &str, max_decoded: usize) -> Result<Vec<u8>, ApiError> {
     if encoded.is_empty() || encoded.len() > max_decoded.saturating_mul(4).div_ceil(3) + 4 {
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, "invalid_encoding", "encoded field is empty or too large"));
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_encoding",
+            "encoded field is empty or too large",
+        ));
     }
     let decoded = BASE64
         .decode(encoded)
-        .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "invalid_encoding", "invalid base64 field"))?;
+        .map_err(|_| {
+            ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "invalid_encoding",
+                "invalid base64 field",
+            )
+        })?;
     if decoded.is_empty() || decoded.len() > max_decoded {
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, "invalid_encoding", "decoded field is empty or too large"));
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_encoding",
+            "decoded field is empty or too large",
+        ));
     }
     Ok(decoded)
 }
