@@ -1177,6 +1177,50 @@ pub fn verify_account_state_witness_quorum(
     Ok(observed.len())
 }
 
+/// Authenticated external inputs required for a checkpoint plus witness quorum.
+/// Root SPKIs, prior chain tip, trusted time and witness policy must be obtained
+/// from authenticated sources, never from the checkpoint response itself.
+pub struct AccountStateWitnessTrustContext<'a> {
+    pub genesis_root_spki_der: &'a [u8],
+    pub issuer_root_spki_der: &'a [u8],
+    pub trusted_previous_sequence: u64,
+    pub trusted_previous_checkpoint_sha256: &'a [u8; 32],
+    pub trusted_now_unix_seconds: u64,
+    pub trusted_witness_spkis_der: &'a [&'a [u8]],
+    pub witness_threshold: usize,
+}
+
+/// Verifies the account-root checkpoint and its independent witness quorum as
+/// one operation. This avoids accidentally treating caller-supplied checkpoint
+/// fields as trusted inputs to the witness verifier.
+pub fn verify_account_state_checkpoint_with_witness_quorum(
+    exact_checkpoint_payload: &[u8],
+    account_signature_der: &[u8],
+    attestations: &[WitnessAttestation<'_>],
+    trust: &AccountStateWitnessTrustContext<'_>,
+) -> Result<AccountStateCheckpoint, String> {
+    let checkpoint = verify_account_state_checkpoint_at_trusted_time(
+        exact_checkpoint_payload,
+        account_signature_der,
+        trust.genesis_root_spki_der,
+        trust.issuer_root_spki_der,
+        trust.trusted_previous_sequence,
+        trust.trusted_previous_checkpoint_sha256,
+        trust.trusted_now_unix_seconds,
+    )?;
+    let checkpoint_hash = account_state_checkpoint_hash(exact_checkpoint_payload)?;
+    verify_account_state_witness_quorum(
+        attestations,
+        trust.trusted_witness_spkis_der,
+        trust.witness_threshold,
+        &checkpoint.account_id,
+        &checkpoint_hash,
+        checkpoint.sequence,
+        trust.trusted_now_unix_seconds,
+    )?;
+    Ok(checkpoint)
+}
+
 /// Maximum accepted future issue-time skew for this provisional profile.
 /// `trusted_now_unix_seconds` must come from a trusted time source, not the
 /// untrusted device wall clock.
@@ -2851,6 +2895,76 @@ mod witness_quorum_tests {
             signature.to_der().as_bytes().to_vec(),
             spki.as_bytes().to_vec(),
         )
+    }
+
+    fn signed_checkpoint() -> (Vec<u8>, Vec<u8>, Vec<u8>, [u8; 32]) {
+        let root = SigningKey::from_slice(&[17u8; 32]).unwrap();
+        let root_spki = root.verifying_key().to_public_key_der().unwrap();
+        let account = derive_account_id_from_genesis_spki(root_spki.as_bytes()).unwrap();
+        let issuer: [u8; 32] = Sha256::digest(root_spki.as_bytes()).into();
+        let value = Value::Map(vec![
+            (Value::from(1u64), Value::from(1u64)),
+            (Value::from(2u64), Value::Bytes(account.to_vec())),
+            (Value::from(3u64), Value::from(8u64)),
+            (Value::from(4u64), Value::from(1_800_000_000u64)),
+            (Value::from(5u64), Value::Bytes(vec![0x61; 32])),
+            (Value::from(6u64), Value::Bytes(issuer.to_vec())),
+        ]);
+        let payload = cbor2::to_canonical_vec(&value).unwrap();
+        let message = canonical_checkpoint_signature_message(&account, &payload).unwrap();
+        let signature: Signature = root.sign(&message);
+        let signature = signature.normalize_s().unwrap_or(signature);
+        (
+            payload,
+            signature.to_der().as_bytes().to_vec(),
+            root_spki.as_bytes().to_vec(),
+            account,
+        )
+    }
+
+    #[test]
+    fn composed_checkpoint_verifier_requires_both_root_signature_and_witness_quorum() {
+        let (checkpoint_payload, account_signature, root_spki, account) = signed_checkpoint();
+        let checkpoint_hash = account_state_checkpoint_hash(&checkpoint_payload).unwrap();
+        let first = signed_receipt(31, account, checkpoint_hash, 8);
+        let second = signed_receipt(32, account, checkpoint_hash, 8);
+        let policy = [first.2.as_slice(), second.2.as_slice()];
+        let attestations = [
+            WitnessAttestation {
+                exact_payload: &first.0,
+                signature_der: &first.1,
+                witness_spki_der: &first.2,
+            },
+            WitnessAttestation {
+                exact_payload: &second.0,
+                signature_der: &second.1,
+                witness_spki_der: &second.2,
+            },
+        ];
+        let trust = AccountStateWitnessTrustContext {
+            genesis_root_spki_der: &root_spki,
+            issuer_root_spki_der: &root_spki,
+            trusted_previous_sequence: 7,
+            trusted_previous_checkpoint_sha256: &[0x61; 32],
+            trusted_now_unix_seconds: 1_800_000_100,
+            trusted_witness_spkis_der: &policy,
+            witness_threshold: 2,
+        };
+        let verified = verify_account_state_checkpoint_with_witness_quorum(
+            &checkpoint_payload,
+            &account_signature,
+            &attestations,
+            &trust,
+        )
+        .unwrap();
+        assert_eq!(verified.sequence, 8);
+        assert!(verify_account_state_checkpoint_with_witness_quorum(
+            &checkpoint_payload,
+            &account_signature,
+            &attestations[..1],
+            &trust,
+        )
+        .is_err());
     }
 
     #[test]
