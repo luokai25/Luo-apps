@@ -10,6 +10,9 @@ import java.security.KeyStore
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
 import java.security.MessageDigest
+import java.math.BigInteger
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 /**
  * First Luo Mail device-identity milestone.
@@ -24,6 +27,11 @@ internal object LuoDeviceIdentityStore {
     private const val KEY_ALIAS = "luo.mail.device-signing.p256.v1"
     private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
     private const val ID_PREFIX = "luo1:"
+    private const val ACCOUNT_ID_PREFIX = "luo-account:v1:"
+    private const val TRUST_SNAPSHOT_DOMAIN = "LUO-TRUST-SNAPSHOT-v1"
+    private const val MAX_TRUST_SNAPSHOT_BYTES = 16 * 1024
+    private val P256_ORDER = BigInteger("FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551", 16)
+    private val P256_HALF_ORDER = P256_ORDER.shiftRight(1)
 
     data class DeviceIdentity(
         val identityId: String,
@@ -70,6 +78,83 @@ internal object LuoDeviceIdentityStore {
             update(challenge)
             sign()
         }
+    }
+
+    /**
+     * Signs exact deterministic-CBOR trust snapshot bytes using this device's
+     * non-exportable identity key. The transcript matches the Rust verifier.
+     */
+    @Synchronized
+    fun signTrustSnapshot(accountDigest: ByteArray, exactSnapshot: ByteArray): ByteArray {
+        require(accountDigest.size == 32) { "Account digest must contain exactly 32 bytes" }
+        require(exactSnapshot.isNotEmpty() && exactSnapshot.size <= MAX_TRUST_SNAPSHOT_BYTES) {
+            "Trust snapshot is outside the supported bounds"
+        }
+        val entry = loadKeyStore().getEntry(KEY_ALIAS, null) as? KeyStore.PrivateKeyEntry
+            ?: throw IllegalStateException("Luo device identity has not been created")
+        val transcript = canonicalTrustSnapshotMessage(accountDigest, exactSnapshot)
+        val der = Signature.getInstance("SHA256withECDSA").run {
+            initSign(entry.privateKey)
+            update(transcript)
+            sign()
+        }
+        return normalizeP256LowSDer(der)
+    }
+
+    private fun canonicalTrustSnapshotMessage(accountDigest: ByteArray, exactSnapshot: ByteArray): ByteArray {
+        val domain = TRUST_SNAPSHOT_DOMAIN.toByteArray(Charsets.US_ASCII)
+        val account = (ACCOUNT_ID_PREFIX + accountDigest.toHex()).toByteArray(Charsets.US_ASCII)
+        return ByteBuffer.allocate(domain.size + 1 + 4 + account.size + 4 + exactSnapshot.size)
+            .order(ByteOrder.BIG_ENDIAN)
+            .put(domain)
+            .put(0)
+            .putInt(account.size)
+            .put(account)
+            .putInt(exactSnapshot.size)
+            .put(exactSnapshot)
+            .array()
+    }
+
+    /** Strict DER parse + low-S normalization; malformed provider output fails closed. */
+    private fun normalizeP256LowSDer(encoded: ByteArray): ByteArray {
+        require(encoded.size in 8..72 && encoded[0] == 0x30.toByte()) {
+            "Android Keystore returned an invalid ECDSA DER sequence"
+        }
+        var offset = 1
+        val sequenceLength = encoded[offset++].toInt() and 0xff
+        require(sequenceLength < 0x80 && sequenceLength == encoded.size - offset) {
+            "ECDSA DER sequence length is not canonical"
+        }
+        fun readInteger(): BigInteger {
+            require(offset + 2 <= encoded.size && encoded[offset++].toInt() == 0x02) {
+                "ECDSA DER integer tag is invalid"
+            }
+            val length = encoded[offset++].toInt() and 0xff
+            require(length in 1..33 && offset + length <= encoded.size) {
+                "ECDSA DER integer length is invalid"
+            }
+            val bytes = encoded.copyOfRange(offset, offset + length)
+            offset += length
+            require((bytes[0].toInt() and 0x80) == 0) { "ECDSA DER integer must be positive" }
+            require(!(bytes.size > 1 && bytes[0] == 0.toByte() && (bytes[1].toInt() and 0x80) == 0)) {
+                "ECDSA DER integer has redundant leading zero"
+            }
+            return BigInteger(1, bytes)
+        }
+        val r = readInteger()
+        val parsedS = readInteger()
+        require(offset == encoded.size) { "ECDSA DER signature has trailing bytes" }
+        require(r.signum() > 0 && r < P256_ORDER && parsedS.signum() > 0 && parsedS < P256_ORDER) {
+            "ECDSA signature scalar is outside the P-256 range"
+        }
+        val s = if (parsedS > P256_HALF_ORDER) P256_ORDER.subtract(parsedS) else parsedS
+        fun derInteger(value: BigInteger): ByteArray {
+            val raw = value.toByteArray()
+            return byteArrayOf(0x02, raw.size.toByte()) + raw
+        }
+        val body = derInteger(r) + derInteger(s)
+        require(body.size < 0x80) { "ECDSA DER signature length is unsupported" }
+        return byteArrayOf(0x30, body.size.toByte()) + body
     }
 
     fun verifyChallenge(challenge: ByteArray, signatureBytes: ByteArray, publicKey: java.security.PublicKey): Boolean {
