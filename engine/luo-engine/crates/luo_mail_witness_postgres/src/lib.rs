@@ -1,0 +1,366 @@
+//! Durable PostgreSQL adapter for the Luo Mail witness-head CAS contract.
+//!
+//! The caller must cryptographically verify a root-authorized snapshot before
+//! advancing a head. This crate stores monotonic state; it does not verify
+//! account signatures, issue witness receipts, or establish independent
+//! witness quorum.
+
+use luo_mail_account_trust::{WitnessHead, WitnessHeadStore};
+use postgres::{Client, NoTls, Row, Transaction};
+use std::sync::{Mutex, MutexGuard};
+
+/// A single witness operator's PostgreSQL-backed monotonic head store.
+pub struct PostgresWitnessHeadStore {
+    client: Mutex<Client>,
+}
+
+impl PostgresWitnessHeadStore {
+    /// Connects to PostgreSQL using the supplied connection string.
+    ///
+    /// Configure TLS and database credentials in the deployment environment;
+    /// this convenience constructor deliberately does not disable verification
+    /// through a custom TLS connector.
+    pub fn connect(connection_string: &str) -> Result<Self, String> {
+        let client = Client::connect(connection_string, NoTls)
+            .map_err(|error| format!("connect to witness database: {error}"))?;
+        Ok(Self {
+            client: Mutex::new(client),
+        })
+    }
+
+    fn lock_client(&self) -> Result<MutexGuard<'_, Client>, String> {
+        self.client
+            .lock()
+            .map_err(|_| "witness database client mutex poisoned".to_string())
+    }
+}
+
+fn fixed_digest(value: Vec<u8>, field: &str) -> Result<[u8; 32], String> {
+    value
+        .try_into()
+        .map_err(|_| format!("database {field} must be exactly 32 bytes"))
+}
+
+fn parse_counter(value: String, field: &str) -> Result<u64, String> {
+    value
+        .parse::<u64>()
+        .map_err(|_| format!("database {field} is not a valid unsigned 64-bit counter"))
+}
+
+fn decode_head(row: &Row) -> Result<WitnessHead, String> {
+    Ok(WitnessHead {
+        account_id: fixed_digest(row.try_get("account_id").map_err(db_error)?, "account_id")?,
+        generation: parse_counter(row.try_get("generation").map_err(db_error)?, "generation")?,
+        snapshot_sha256: fixed_digest(
+            row.try_get("snapshot_sha256").map_err(db_error)?,
+            "snapshot_sha256",
+        )?,
+        checkpoint_sequence: parse_counter(
+            row.try_get("checkpoint_sequence").map_err(db_error)?,
+            "checkpoint_sequence",
+        )?,
+        checkpoint_sha256: fixed_digest(
+            row.try_get("checkpoint_sha256").map_err(db_error)?,
+            "checkpoint_sha256",
+        )?,
+        active_root_fingerprint: fixed_digest(
+            row.try_get("active_root_fingerprint").map_err(db_error)?,
+            "active_root_fingerprint",
+        )?,
+        rotation_sequence: parse_counter(
+            row.try_get("rotation_sequence").map_err(db_error)?,
+            "rotation_sequence",
+        )?,
+        revocation_sequence: parse_counter(
+            row.try_get("revocation_sequence").map_err(db_error)?,
+            "revocation_sequence",
+        )?,
+        revoked_devices_sha256: fixed_digest(
+            row.try_get("revoked_devices_sha256").map_err(db_error)?,
+            "revoked_devices_sha256",
+        )?,
+        witness_policy_epoch: parse_counter(
+            row.try_get("witness_policy_epoch").map_err(db_error)?,
+            "witness_policy_epoch",
+        )?,
+        witness_policy_effective_checkpoint_sequence: parse_counter(
+            row.try_get("witness_policy_effective_checkpoint_sequence")
+                .map_err(db_error)?,
+            "witness_policy_effective_checkpoint_sequence",
+        )?,
+        witness_policy_sha256: fixed_digest(
+            row.try_get("witness_policy_sha256").map_err(db_error)?,
+            "witness_policy_sha256",
+        )?,
+    })
+}
+
+fn db_error(error: postgres::Error) -> String {
+    format!("witness database operation failed: {error}")
+}
+
+const SELECT_HEAD: &str = "
+    SELECT account_id,
+           generation::text AS generation,
+           snapshot_sha256,
+           checkpoint_sequence::text AS checkpoint_sequence,
+           checkpoint_sha256,
+           active_root_fingerprint,
+           rotation_sequence::text AS rotation_sequence,
+           revocation_sequence::text AS revocation_sequence,
+           revoked_devices_sha256,
+           witness_policy_epoch::text AS witness_policy_epoch,
+           witness_policy_effective_checkpoint_sequence::text
+               AS witness_policy_effective_checkpoint_sequence,
+           witness_policy_sha256
+    FROM luo_mail_witness_heads
+    WHERE account_id = $1
+";
+
+fn validate_transition(previous: &WitnessHead, next: &WitnessHead) -> Result<(), String> {
+    if previous.account_id != next.account_id {
+        return Err("witness account ID cannot change".into());
+    }
+    if next.generation
+        != previous
+            .generation
+            .checked_add(1)
+            .ok_or_else(|| "witness generation overflow".to_string())?
+    {
+        return Err("witness generation must advance by exactly one".into());
+    }
+    if next.checkpoint_sequence < previous.checkpoint_sequence
+        || (next.checkpoint_sequence == previous.checkpoint_sequence
+            && next.checkpoint_sha256 != previous.checkpoint_sha256)
+    {
+        return Err("witness checkpoint rollback or equivocation".into());
+    }
+    if next.rotation_sequence < previous.rotation_sequence
+        || (next.rotation_sequence == previous.rotation_sequence
+            && next.active_root_fingerprint != previous.active_root_fingerprint)
+    {
+        return Err("account root changed without a newer rotation".into());
+    }
+    if next.revocation_sequence < previous.revocation_sequence
+        || (next.revocation_sequence == previous.revocation_sequence
+            && next.revoked_devices_sha256 != previous.revoked_devices_sha256)
+    {
+        return Err("revoked-device state changed without a newer sequence".into());
+    }
+    if next.witness_policy_epoch < previous.witness_policy_epoch {
+        return Err("witness policy epoch rollback".into());
+    }
+    if next.witness_policy_epoch == previous.witness_policy_epoch
+        && (next.witness_policy_sha256 != previous.witness_policy_sha256
+            || next.witness_policy_effective_checkpoint_sequence
+                != previous.witness_policy_effective_checkpoint_sequence)
+    {
+        return Err("witness policy changed without a new epoch".into());
+    }
+    if next.witness_policy_epoch > previous.witness_policy_epoch
+        && next.witness_policy_effective_checkpoint_sequence
+            <= previous.witness_policy_effective_checkpoint_sequence
+    {
+        return Err("new witness policy must take effect at a later checkpoint".into());
+    }
+    Ok(())
+}
+
+fn insert_initial(
+    transaction: &mut Transaction<'_>,
+    head: &WitnessHead,
+) -> Result<bool, String> {
+    let generation = head.generation.to_string();
+    let checkpoint_sequence = head.checkpoint_sequence.to_string();
+    let rotation_sequence = head.rotation_sequence.to_string();
+    let revocation_sequence = head.revocation_sequence.to_string();
+    let policy_epoch = head.witness_policy_epoch.to_string();
+    let policy_effective = head.witness_policy_effective_checkpoint_sequence.to_string();
+
+    let result = transaction
+        .execute(
+            "INSERT INTO luo_mail_witness_heads (
+                account_id, generation, snapshot_sha256,
+                checkpoint_sequence, checkpoint_sha256,
+                active_root_fingerprint, rotation_sequence,
+                revocation_sequence, revoked_devices_sha256,
+                witness_policy_epoch,
+                witness_policy_effective_checkpoint_sequence,
+                witness_policy_sha256
+             ) VALUES (
+                $1, $2::text::numeric, $3,
+                $4::text::numeric, $5,
+                $6, $7::text::numeric,
+                $8::text::numeric, $9,
+                $10::text::numeric, $11::text::numeric, $12
+             )
+             ON CONFLICT (account_id) DO NOTHING",
+            &[
+                &&head.account_id[..],
+                &generation,
+                &&head.snapshot_sha256[..],
+                &checkpoint_sequence,
+                &&head.checkpoint_sha256[..],
+                &&head.active_root_fingerprint[..],
+                &rotation_sequence,
+                &revocation_sequence,
+                &&head.revoked_devices_sha256[..],
+                &policy_epoch,
+                &policy_effective,
+                &&head.witness_policy_sha256[..],
+            ],
+        )
+        .map_err(db_error)?;
+    Ok(result == 1)
+}
+
+fn update_existing(
+    transaction: &mut Transaction<'_>,
+    expected: &WitnessHead,
+    next: &WitnessHead,
+) -> Result<bool, String> {
+    let generation = next.generation.to_string();
+    let checkpoint_sequence = next.checkpoint_sequence.to_string();
+    let rotation_sequence = next.rotation_sequence.to_string();
+    let revocation_sequence = next.revocation_sequence.to_string();
+    let policy_epoch = next.witness_policy_epoch.to_string();
+    let policy_effective = next.witness_policy_effective_checkpoint_sequence.to_string();
+    let expected_generation = expected.generation.to_string();
+
+    let result = transaction
+        .execute(
+            "UPDATE luo_mail_witness_heads
+             SET generation = $3::text::numeric,
+                 snapshot_sha256 = $4,
+                 checkpoint_sequence = $5::text::numeric,
+                 checkpoint_sha256 = $6,
+                 active_root_fingerprint = $7,
+                 rotation_sequence = $8::text::numeric,
+                 revocation_sequence = $9::text::numeric,
+                 revoked_devices_sha256 = $10,
+                 witness_policy_epoch = $11::text::numeric,
+                 witness_policy_effective_checkpoint_sequence = $12::text::numeric,
+                 witness_policy_sha256 = $13,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE account_id = $1
+               AND generation = $2::text::numeric
+               AND snapshot_sha256 = $14",
+            &[
+                &&expected.account_id[..],
+                &expected_generation,
+                &generation,
+                &&next.snapshot_sha256[..],
+                &checkpoint_sequence,
+                &&next.checkpoint_sha256[..],
+                &&next.active_root_fingerprint[..],
+                &rotation_sequence,
+                &revocation_sequence,
+                &&next.revoked_devices_sha256[..],
+                &policy_epoch,
+                &policy_effective,
+                &&next.witness_policy_sha256[..],
+                &&expected.snapshot_sha256[..],
+            ],
+        )
+        .map_err(db_error)?;
+    Ok(result == 1)
+}
+
+impl WitnessHeadStore for PostgresWitnessHeadStore {
+    fn load_head(&self, account_id: &[u8; 32]) -> Result<Option<WitnessHead>, String> {
+        let mut client = self.lock_client()?;
+        let row = client
+            .query_opt(SELECT_HEAD, &[&&account_id[..]])
+            .map_err(db_error)?;
+        row.as_ref().map(decode_head).transpose()
+    }
+
+    fn compare_and_swap(
+        &self,
+        account_id: &[u8; 32],
+        expected: Option<&WitnessHead>,
+        replacement: WitnessHead,
+    ) -> Result<bool, String> {
+        if replacement.account_id != *account_id {
+            return Err("replacement account ID does not match CAS key".into());
+        }
+
+        let mut client = self.lock_client()?;
+        let mut transaction = client.transaction().map_err(db_error)?;
+        let stored = transaction
+            .query_opt(
+                &format!("{SELECT_HEAD} FOR UPDATE"),
+                &[&&account_id[..]],
+            )
+            .map_err(db_error)?;
+        let current = stored.as_ref().map(decode_head).transpose()?;
+
+        let advanced = match (current.as_ref(), expected) {
+            (None, None) => {
+                if replacement.generation != 1 {
+                    false
+                } else {
+                    insert_initial(&mut transaction, &replacement)?
+                }
+            }
+            (Some(current), Some(expected)) if current == expected => {
+                validate_transition(current, &replacement)?;
+                update_existing(&mut transaction, expected, &replacement)?
+            }
+            _ => false,
+        };
+
+        transaction.commit().map_err(db_error)?;
+        Ok(advanced)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn transition_validation_rejects_generation_skip() {
+        let previous = WitnessHead {
+            account_id: [1; 32],
+            generation: 1,
+            snapshot_sha256: [2; 32],
+            checkpoint_sequence: 1,
+            checkpoint_sha256: [3; 32],
+            active_root_fingerprint: [4; 32],
+            rotation_sequence: 0,
+            revocation_sequence: 0,
+            revoked_devices_sha256: [5; 32],
+            witness_policy_epoch: 1,
+            witness_policy_effective_checkpoint_sequence: 1,
+            witness_policy_sha256: [6; 32],
+        };
+        let mut next = previous.clone();
+        next.generation = 3;
+        next.snapshot_sha256 = [7; 32];
+        assert!(validate_transition(&previous, &next).is_err());
+    }
+
+    #[test]
+    fn transition_validation_rejects_revoked_set_change_without_sequence() {
+        let previous = WitnessHead {
+            account_id: [1; 32],
+            generation: 1,
+            snapshot_sha256: [2; 32],
+            checkpoint_sequence: 1,
+            checkpoint_sha256: [3; 32],
+            active_root_fingerprint: [4; 32],
+            rotation_sequence: 0,
+            revocation_sequence: 0,
+            revoked_devices_sha256: [5; 32],
+            witness_policy_epoch: 1,
+            witness_policy_effective_checkpoint_sequence: 1,
+            witness_policy_sha256: [6; 32],
+        };
+        let mut next = previous.clone();
+        next.generation = 2;
+        next.snapshot_sha256 = [7; 32];
+        next.revoked_devices_sha256 = [8; 32];
+        assert!(validate_transition(&previous, &next).is_err());
+    }
+}
