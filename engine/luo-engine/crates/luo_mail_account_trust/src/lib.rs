@@ -464,7 +464,6 @@ pub fn verify_root_authorized_trust_snapshot(
     Ok(RootAuthorizedTrustSnapshot { device_snapshot })
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -512,12 +511,9 @@ mod tests {
         let bytes = snapshot(account, root_fingerprint);
         let device_message =
             canonical_signed_profile_message(b"LUO-TRUST-SNAPSHOT-v1", &account, &bytes).unwrap();
-        let root_message = canonical_signed_profile_message(
-            b"LUO-TRUST-SNAPSHOT-ROOT-AUTH-v1",
-            &account,
-            &bytes,
-        )
-        .unwrap();
+        let root_message =
+            canonical_signed_profile_message(b"LUO-TRUST-SNAPSHOT-ROOT-AUTH-v1", &account, &bytes)
+                .unwrap();
         let device_signature = low_s_signature(&device, &device_message);
         let root_signature = low_s_signature(&root, &root_message);
         let device_fingerprint: [u8; 32] = Sha256::digest(device_spki.as_bytes()).into();
@@ -550,12 +546,9 @@ mod tests {
         let bytes = snapshot(account, root_fingerprint);
         let device_message =
             canonical_signed_profile_message(b"LUO-TRUST-SNAPSHOT-v1", &account, &bytes).unwrap();
-        let root_message = canonical_signed_profile_message(
-            b"LUO-TRUST-SNAPSHOT-ROOT-AUTH-v1",
-            &account,
-            &bytes,
-        )
-        .unwrap();
+        let root_message =
+            canonical_signed_profile_message(b"LUO-TRUST-SNAPSHOT-ROOT-AUTH-v1", &account, &bytes)
+                .unwrap();
         let device_signature = low_s_signature(&device, &device_message);
         let substituted_root_signature = low_s_signature(&device, &root_message);
         let device_fingerprint: [u8; 32] = Sha256::digest(device_spki.as_bytes()).into();
@@ -586,12 +579,9 @@ mod tests {
         let mut bytes = snapshot(account, root_fingerprint);
         let device_message =
             canonical_signed_profile_message(b"LUO-TRUST-SNAPSHOT-v1", &account, &bytes).unwrap();
-        let root_message = canonical_signed_profile_message(
-            b"LUO-TRUST-SNAPSHOT-ROOT-AUTH-v1",
-            &account,
-            &bytes,
-        )
-        .unwrap();
+        let root_message =
+            canonical_signed_profile_message(b"LUO-TRUST-SNAPSHOT-ROOT-AUTH-v1", &account, &bytes)
+                .unwrap();
         let device_signature = low_s_signature(&device, &device_message);
         let root_signature = low_s_signature(&root, &root_message);
         bytes[bytes.len() - 1] ^= 1;
