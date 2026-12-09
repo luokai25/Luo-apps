@@ -4,6 +4,26 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val luoMailNativeOutput = layout.buildDirectory.dir("generated/luoMailJniLibs")
+val buildLuoMailNative by tasks.registering(Exec::class) {
+    workingDir(rootProject.file("engine/luo-engine"))
+    commandLine(
+        "cargo", "ndk",
+        "-t", "arm64-v8a",
+        "-t", "armeabi-v7a",
+        "-t", "x86_64",
+        "-o", luoMailNativeOutput.get().asFile.absolutePath,
+        "build", "--release", "-p", "luo_mail_account_trust_android"
+    )
+    inputs.files(
+        rootProject.file("engine/luo-engine/Cargo.toml"),
+        rootProject.file("engine/luo-engine/Cargo.lock"),
+        fileTree(rootProject.file("engine/luo-engine/crates/luo_mail_account_trust")),
+        fileTree(rootProject.file("engine/luo-engine/crates/luo_mail_account_trust_android"))
+    )
+    outputs.dir(luoMailNativeOutput)
+}
+
 val appVersionName = System.getenv("LUO_VERSION_NAME") ?: System.getenv("GITHUB_REF_NAME")?.removePrefix("v") ?: "1.0.0"
 val versionParts = appVersionName.split(".", "-", "+").take(3).map { it.toIntOrNull() ?: 0 }
 val appVersionCode = (versionParts.getOrElse(0) { 0 } * 1_000_000) + (versionParts.getOrElse(1) { 0 } * 1_000) + versionParts.getOrElse(2) { 0 }
@@ -31,6 +51,7 @@ android {
         applicationId = "com.luo.apps"
         minSdk = 26
         targetSdk = 35
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = appVersionCode.coerceAtLeast(1)
         versionName = appVersionName
@@ -38,6 +59,7 @@ android {
         val escapedSearchApiBaseUrl = searchApiBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")
         buildConfigField("String", "LUO_SEARCH_API_BASE_URL", "\"$escapedSearchApiBaseUrl\"")
     }
+    sourceSets.getByName("main").jniLibs.srcDir(luoMailNativeOutput)
     buildFeatures {
         compose = true
         buildConfig = true
@@ -57,6 +79,8 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 }
+
+tasks.named("preBuild").configure { dependsOn(buildLuoMailNative) }
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
