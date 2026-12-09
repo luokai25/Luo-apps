@@ -1891,6 +1891,8 @@ pub struct AccountTrustState {
     pub active_root_fingerprint: [u8; 32],
     pub rotation_sequence: u64,
     pub revocation_sequence: u64,
+    pub checkpoint_sequence: u64,
+    pub checkpoint_sha256: [u8; 32],
     /// Increments for every accepted trust-state mutation.
     pub generation: u64,
     revoked_devices: std::collections::BTreeSet<[u8; 32]>,
@@ -1904,6 +1906,8 @@ impl AccountTrustState {
             active_root_fingerprint: genesis_root_fingerprint,
             rotation_sequence: 0,
             revocation_sequence: 0,
+            checkpoint_sequence: 0,
+            checkpoint_sha256: ZERO_CHECKPOINT_HASH,
             generation: 0,
             revoked_devices: std::collections::BTreeSet::new(),
         }
@@ -1970,6 +1974,42 @@ impl AccountTrustState {
         Ok(())
     }
 
+    /// Applies a checkpoint only after the caller has verified its signature,
+    /// issuer chain, and trusted-time freshness with
+    /// `verify_account_state_checkpoint_at_trusted_time`. The exact bytes are
+    /// re-decoded here to bind the verified structure to the stored chain tip.
+    pub fn apply_verified_checkpoint(
+        &mut self,
+        checkpoint: &AccountStateCheckpoint,
+        exact_payload_bytes: &[u8],
+    ) -> Result<(), String> {
+        let decoded = decode_account_state_checkpoint(exact_payload_bytes)?;
+        if &decoded != checkpoint {
+            return Err("checkpoint structure does not match its exact payload".into());
+        }
+        if checkpoint.account_id != self.account_id {
+            return Err("checkpoint belongs to a different account".into());
+        }
+        if checkpoint.issuer_root_fingerprint != self.active_root_fingerprint {
+            return Err("checkpoint issuer is not the current active root".into());
+        }
+        let expected_sequence = self.checkpoint_sequence.checked_add(1)
+            .ok_or_else(|| "checkpoint sequence overflow".to_string())?;
+        if checkpoint.sequence != expected_sequence {
+            return Err("checkpoint is replayed or out of sequence".into());
+        }
+        if checkpoint.previous_checkpoint_sha256 != self.checkpoint_sha256 {
+            return Err("checkpoint does not extend the trusted hash-chain tip".into());
+        }
+        let next_generation = self.generation.checked_add(1)
+            .ok_or_else(|| "trust-state generation overflow".to_string())?;
+        let next_hash = account_state_checkpoint_hash(exact_payload_bytes)?;
+        self.checkpoint_sequence = checkpoint.sequence;
+        self.checkpoint_sha256 = next_hash;
+        self.generation = next_generation;
+        Ok(())
+    }
+
     /// Enrollment processing must consult this before accepting a device.
     /// There is intentionally no implicit un-revoke operation in this API.
     pub fn is_device_revoked(&self, device_id: &[u8; 32]) -> bool {
@@ -2001,7 +2041,9 @@ impl AccountTrustState {
             (Value::from(4u64), Value::from(self.rotation_sequence)),
             (Value::from(5u64), Value::from(self.revocation_sequence)),
             (Value::from(6u64), Value::from(self.generation)),
-            (Value::from(7u64), Value::Array(revoked)),
+            (Value::from(7u64), Value::from(self.checkpoint_sequence)),
+            (Value::from(8u64), Value::Bytes(self.checkpoint_sha256.to_vec())),
+            (Value::from(9u64), Value::Array(revoked)),
         ]);
         cbor2::to_canonical_vec(&value)
             .map_err(|_| "trust snapshot canonical encoding failed".into())
@@ -2017,6 +2059,8 @@ pub struct AccountTrustSnapshot {
     pub rotation_sequence: u64,
     pub revocation_sequence: u64,
     pub generation: u64,
+    pub checkpoint_sequence: u64,
+    pub checkpoint_sha256: [u8; 32],
     pub revoked_devices: std::collections::BTreeSet<[u8; 32]>,
 }
 
@@ -2030,7 +2074,7 @@ pub fn verify_trust_state_snapshot(
     expected_account_id: &[u8; 32],
     minimum_generation: u64,
 ) -> Result<AccountTrustSnapshot, String> {
-    let mut fields = decode_fixed_profile_map::<7>(exact_snapshot, 7, "trust snapshot")?;
+    let mut fields = decode_fixed_profile_map::<9>(exact_snapshot, 9, "trust snapshot")?;
     if take_unsigned(&mut fields, 1, "snapshot version")? != 1 {
         return Err("unsupported trust snapshot version".into());
     }
@@ -2046,8 +2090,14 @@ pub fn verify_trust_state_snapshot(
     let rotation_sequence = take_unsigned(&mut fields, 4, "snapshot rotation sequence")?;
     let revocation_sequence = take_unsigned(&mut fields, 5, "snapshot revocation sequence")?;
     let generation = take_unsigned(&mut fields, 6, "snapshot generation")?;
+    let checkpoint_sequence = take_unsigned(&mut fields, 7, "snapshot checkpoint sequence")?;
+    let checkpoint_sha256 = take_fixed_bytes(&mut fields, 8, "snapshot checkpoint hash")?;
+    if (checkpoint_sequence == 0) != (checkpoint_sha256 == ZERO_CHECKPOINT_HASH) {
+        return Err("snapshot checkpoint sequence and hash are inconsistent".into());
+    }
     let minimum_consistent_generation = rotation_sequence
         .checked_add(revocation_sequence)
+        .and_then(|value| value.checked_add(checkpoint_sequence))
         .ok_or_else(|| "snapshot sequence counters overflow".to_string())?;
     if generation < minimum_consistent_generation {
         return Err("snapshot generation is inconsistent with trust sequence counters".into());
@@ -2056,7 +2106,7 @@ pub fn verify_trust_state_snapshot(
         return Err("trust snapshot is older than the externally trusted generation floor".into());
     }
     let values = fields
-        .remove(&7)
+        .remove(&9)
         .ok_or_else(|| "snapshot revoked-device list missing".to_string())?;
     let items = match values {
         Value::Array(items) => items,
@@ -2094,6 +2144,8 @@ pub fn verify_trust_state_snapshot(
         rotation_sequence,
         revocation_sequence,
         generation,
+        checkpoint_sequence,
+        checkpoint_sha256,
         revoked_devices,
     })
 }
@@ -2105,6 +2157,8 @@ impl AccountTrustSnapshot {
             active_root_fingerprint: self.active_root_fingerprint,
             rotation_sequence: self.rotation_sequence,
             revocation_sequence: self.revocation_sequence,
+            checkpoint_sequence: self.checkpoint_sequence,
+            checkpoint_sha256: self.checkpoint_sha256,
             generation: self.generation,
             revoked_devices: self.revoked_devices,
         }
@@ -2491,4 +2545,43 @@ mod root_rotation_revocation_tests {
                 .is_err()
         );
     }
+
+    #[test]
+    fn trust_state_advances_only_on_verified_checkpoint_chain_extension() {
+        let (root, root_spki) = key(71);
+        let account = derive_account_id_from_genesis_spki(&root_spki).unwrap();
+        let root_fingerprint = validate_p256_spki_der(&root_spki).unwrap();
+        let mut state = AccountTrustState::from_verified_genesis(account, root_fingerprint);
+        let payload = cbor2::to_canonical_vec(&Value::Map(vec![
+            (Value::from(1u64), Value::from(1u64)),
+            (Value::from(2u64), Value::Bytes(account.to_vec())),
+            (Value::from(3u64), Value::from(1u64)),
+            (Value::from(4u64), Value::from(1_800_000_000u64)),
+            (Value::from(5u64), Value::Bytes(ZERO_CHECKPOINT_HASH.to_vec())),
+            (Value::from(6u64), Value::Bytes(root_fingerprint.to_vec())),
+        ])).unwrap();
+        let signature = sign(&root, b"LUO-ACCOUNT-STATE-CHECKPOINT-v1", &account, &payload);
+        let verified = verify_account_state_checkpoint_at_trusted_time(
+            &payload, &signature, &root_spki, &root_spki, 0, &ZERO_CHECKPOINT_HASH, 1_800_000_010,
+        ).unwrap();
+        state.apply_verified_checkpoint(&verified, &payload).unwrap();
+        assert_eq!(state.checkpoint_sequence, 1);
+        assert_eq!(state.checkpoint_sha256, account_state_checkpoint_hash(&payload).unwrap());
+        assert_eq!(state.generation, 1);
+        assert!(state.apply_verified_checkpoint(&verified, &payload).is_err());
+
+        let mut mismatched = verified.clone();
+        mismatched.issued_at_unix_seconds += 1;
+        assert!(state.apply_verified_checkpoint(&mismatched, &payload).is_err());
+        let snapshot = state.encode_snapshot().unwrap();
+        let snapshot_signature = sign(
+            &root, b"LUO-TRUST-SNAPSHOT-v1", &account, &snapshot,
+        );
+        let restored = verify_trust_state_snapshot(
+            &snapshot, &snapshot_signature, &root_spki, &account, 1,
+        ).unwrap();
+        assert_eq!(restored.checkpoint_sequence, 1);
+        assert_eq!(restored.checkpoint_sha256, state.checkpoint_sha256);
+    }
+
 }
