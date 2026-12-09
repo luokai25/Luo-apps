@@ -2,11 +2,12 @@ use cbor2::{de::Deserializer, Value};
 #[cfg(test)]
 use cbor_core::{DecodeOptions, Strictness};
 use p256::{
-    ecdsa::VerifyingKey,
+    ecdsa::{Signature, SigningKey, VerifyingKey},
     elliptic_curve::sec1::ToEncodedPoint,
     pkcs8::{DecodePublicKey, EncodePublicKey},
     PublicKey,
 };
+use p256::ecdsa::signature::{Signer, Verifier};
 use sha2::{Digest, Sha256};
 
 const MAX_INPUT_BYTES: usize = 16 * 1024;
@@ -477,6 +478,83 @@ pub fn derive_account_id_from_genesis_spki(
     Ok(hasher.finalize().into())
 }
 
+/// Converts the raw 32-byte account digest to its stable protocol identifier.
+pub fn format_account_id(account_digest: &[u8; 32]) -> String {
+    let hex = account_digest
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    format!("luo-account:v1:{hex}")
+}
+
+/// Builds the exact account-root signature transcript used by the Android
+/// Account Root prototype. The payload argument MUST be the original
+/// deterministic-CBOR bytes received from the transport, not re-encoded fields.
+pub fn canonical_enrollment_signature_message(
+    account_digest: &[u8; 32],
+    exact_payload_bytes: &[u8],
+) -> Result<Vec<u8>, String> {
+    if exact_payload_bytes.is_empty() || exact_payload_bytes.len() > MAX_INPUT_BYTES {
+        return Err("signed enrollment payload length is outside profile bounds".into());
+    }
+    let account_id = format_account_id(account_digest);
+    let account_id_bytes = account_id.as_bytes();
+    let account_len = u32::try_from(account_id_bytes.len())
+        .map_err(|_| "account identifier is too long".to_string())?;
+    let payload_len = u32::try_from(exact_payload_bytes.len())
+        .map_err(|_| "enrollment payload is too long".to_string())?;
+    let mut message = Vec::with_capacity(
+        b"LUO-ACCOUNT-ROOT-SIGNATURE-v1".len() + 1 + 4 + account_id_bytes.len() + 4 + exact_payload_bytes.len(),
+    );
+    message.extend_from_slice(b"LUO-ACCOUNT-ROOT-SIGNATURE-v1");
+    message.push(0);
+    message.extend_from_slice(&account_len.to_be_bytes());
+    message.extend_from_slice(account_id_bytes);
+    message.extend_from_slice(&payload_len.to_be_bytes());
+    message.extend_from_slice(exact_payload_bytes);
+    Ok(message)
+}
+
+/// Verifies an enrollment certificate against independently supplied trust
+/// anchors. `genesis_root_spki_der` anchors the immutable account ID.
+/// `issuer_root_spki_der` must already be trusted by the caller (genesis root
+/// or a root reached through a separately verified rotation chain).
+/// The ECDSA signature covers the exact canonical-CBOR payload bytes.
+pub fn verify_enrollment_certificate_signature(
+    exact_payload_bytes: &[u8],
+    signature_der: &[u8],
+    genesis_root_spki_der: &[u8],
+    issuer_root_spki_der: &[u8],
+) -> Result<EnrollmentCertificatePayload, String> {
+    if signature_der.is_empty() || signature_der.len() > 72 {
+        return Err("root signature DER length is outside P-256 bounds".into());
+    }
+    let payload = decode_enrollment_certificate_payload(exact_payload_bytes)?;
+    let genesis_account_digest = derive_account_id_from_genesis_spki(genesis_root_spki_der)?;
+    if payload.account_id != genesis_account_digest {
+        return Err("certificate account ID does not match the trusted genesis root".into());
+    }
+    let issuer_digest = validate_p256_spki_der(issuer_root_spki_der)?;
+    validate_issuer_root_fingerprint(&payload, &issuer_digest)?;
+    validate_enrollment_device_key(&payload)?;
+
+    let issuer_key = VerifyingKey::from_public_key_der(issuer_root_spki_der)
+        .map_err(|_| "issuer root SPKI is not a valid P-256 signing key".to_string())?;
+    let signature = Signature::from_der(signature_der)
+        .map_err(|_| "root signature is not valid DER ECDSA P-256".to_string())?;
+    if signature.to_der().as_bytes() != signature_der {
+        return Err("root signature DER is not canonical".into());
+    }
+    if signature.normalize_s().is_some() {
+        return Err("high-S ECDSA signatures are not accepted by this profile".into());
+    }
+    let message = canonical_enrollment_signature_message(&genesis_account_digest, exact_payload_bytes)?;
+    issuer_key
+        .verify(&message, &signature)
+        .map_err(|_| "enrollment certificate root signature verification failed".to_string())?;
+    Ok(payload)
+}
+
 /// Validates both the device key encoding and its device-ID digest binding.
 pub fn validate_enrollment_device_key(
     payload: &EnrollmentCertificatePayload,
@@ -864,6 +942,76 @@ mod certificate_payload_tests {
             decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&value).unwrap())
                 .is_err()
         );
+    }
+
+    fn signed_certificate_fixture() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+        let root_secret = SigningKey::from_slice(&[7u8; 32]).unwrap();
+        let root_spki = root_secret.verifying_key().to_public_key_der().unwrap();
+        let root_digest = derive_account_id_from_genesis_spki(root_spki.as_bytes()).unwrap();
+        let mut value = valid_payload();
+        let map = value.as_map_mut().unwrap();
+        map.iter_mut()
+            .find(|(key, _)| *key == Value::from(2u64))
+            .unwrap()
+            .1 = Value::Bytes(root_digest.to_vec());
+        let issuer_digest: [u8; 32] = Sha256::digest(root_spki.as_bytes()).into();
+        map.iter_mut()
+            .find(|(key, _)| *key == Value::from(11u64))
+            .unwrap()
+            .1 = Value::Bytes(issuer_digest.to_vec());
+        let payload = cbor2::to_canonical_vec(&value).unwrap();
+        let message = canonical_enrollment_signature_message(&root_digest, &payload).unwrap();
+        let signature: Signature = root_secret.sign(&message);
+        (payload, signature.to_der().as_bytes().to_vec(), root_spki.as_bytes().to_vec())
+    }
+
+    #[test]
+    fn verifies_certificate_signature_over_exact_cbor_payload_bytes() {
+        let (payload, signature, root) = signed_certificate_fixture();
+        let parsed = verify_enrollment_certificate_signature(&payload, &signature, &root, &root)
+            .expect("valid root-signed enrollment certificate");
+        assert_eq!(parsed.account_state_sequence, 7);
+    }
+
+    #[test]
+    fn rejects_modified_payload_even_when_fields_still_parse() {
+        let (mut payload, signature, root) = signed_certificate_fixture();
+        let mut value = decode_profile_value(&payload).unwrap();
+        value.as_map_mut().unwrap().iter_mut()
+            .find(|(key, _)| *key == Value::from(7u64)).unwrap().1 = Value::from(8u64);
+        payload = cbor2::to_canonical_vec(&value).unwrap();
+        assert!(verify_enrollment_certificate_signature(&payload, &signature, &root, &root).is_err());
+    }
+
+    #[test]
+    fn rejects_signature_from_different_root() {
+        let (payload, signature, _root) = signed_certificate_fixture();
+        let other = SigningKey::from_slice(&[8u8; 32]).unwrap().verifying_key().to_public_key_der().unwrap();
+        assert!(verify_enrollment_certificate_signature(&payload, &signature, other.as_bytes(), other.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn rejects_wrong_issuer_fingerprint_even_with_valid_genesis_signature() {
+        let (payload, signature, root) = signed_certificate_fixture();
+        let other = SigningKey::from_slice(&[9u8; 32]).unwrap().verifying_key().to_public_key_der().unwrap();
+        assert!(verify_enrollment_certificate_signature(&payload, &signature, &root, other.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn rejects_corrupted_or_noncanonical_signature_der() {
+        let (payload, mut signature, root) = signed_certificate_fixture();
+        signature[signature.len() - 1] ^= 1;
+        assert!(verify_enrollment_certificate_signature(&payload, &signature, &root, &root).is_err());
+        assert!(verify_enrollment_certificate_signature(&payload, &[0x30, 0x00], &root, &root).is_err());
+    }
+
+    #[test]
+    fn signature_transcript_is_domain_separated_and_length_delimited() {
+        let account = [0xabu8; 32];
+        let first = canonical_enrollment_signature_message(&account, b"ab").unwrap();
+        let second = canonical_enrollment_signature_message(&account, b"a").unwrap();
+        assert_ne!(first, second);
+        assert!(first.starts_with(b"LUO-ACCOUNT-ROOT-SIGNATURE-v1\0"));
     }
 
     #[test]
