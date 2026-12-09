@@ -18,4 +18,19 @@ public final class LuoMailTrustNative {
             byte[] expectedDeviceFingerprint,
             byte[] expectedAccountId,
             long minimumGeneration);
+
+    /**
+     * Verifies one old-root-authorized and new-root-proofed transition.
+     * Trust inputs must come from authenticated history, not an untrusted
+     * local snapshot. Returns the next rotation sequence or -1 on failure.
+     */
+    public static native long nativeVerifyRootRotation(
+            byte[] genesisRootSpkiDer,
+            byte[] activeRootSpkiDer,
+            byte[] newRootSpkiDer,
+            byte[] exactDeterministicCborPayload,
+            byte[] oldRootSignatureDer,
+            byte[] newRootSignatureDer,
+            long trustedRotationSequence,
+            long trustedNowUnixSeconds);
 }
