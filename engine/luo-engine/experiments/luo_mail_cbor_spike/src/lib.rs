@@ -1,13 +1,13 @@
 use cbor2::{de::Deserializer, Value};
 #[cfg(test)]
 use cbor_core::{DecodeOptions, Strictness};
+use p256::ecdsa::signature::Verifier;
 use p256::{
     ecdsa::{Signature, VerifyingKey},
     elliptic_curve::sec1::ToEncodedPoint,
     pkcs8::{DecodePublicKey, EncodePublicKey},
     PublicKey,
 };
-use p256::ecdsa::signature::Verifier;
 use sha2::{Digest, Sha256};
 
 const MAX_INPUT_BYTES: usize = 16 * 1024;
@@ -504,7 +504,12 @@ pub fn canonical_enrollment_signature_message(
     let payload_len = u32::try_from(exact_payload_bytes.len())
         .map_err(|_| "enrollment payload is too long".to_string())?;
     let mut message = Vec::with_capacity(
-        b"LUO-ACCOUNT-ROOT-SIGNATURE-v1".len() + 1 + 4 + account_id_bytes.len() + 4 + exact_payload_bytes.len(),
+        b"LUO-ACCOUNT-ROOT-SIGNATURE-v1".len()
+            + 1
+            + 4
+            + account_id_bytes.len()
+            + 4
+            + exact_payload_bytes.len(),
     );
     message.extend_from_slice(b"LUO-ACCOUNT-ROOT-SIGNATURE-v1");
     message.push(0);
@@ -548,7 +553,8 @@ pub fn verify_enrollment_certificate_signature(
     if signature.normalize_s().is_some() {
         return Err("high-S ECDSA signatures are not accepted by this profile".into());
     }
-    let message = canonical_enrollment_signature_message(&genesis_account_digest, exact_payload_bytes)?;
+    let message =
+        canonical_enrollment_signature_message(&genesis_account_digest, exact_payload_bytes)?;
     issuer_key
         .verify(&message, &signature)
         .map_err(|_| "enrollment certificate root signature verification failed".to_string())?;
@@ -1020,7 +1026,11 @@ mod certificate_payload_tests {
         let payload = cbor2::to_canonical_vec(&value).unwrap();
         let message = canonical_enrollment_signature_message(&root_digest, &payload).unwrap();
         let signature: Signature = root_secret.sign(&message);
-        (payload, signature.to_der().as_bytes().to_vec(), root_spki.as_bytes().to_vec())
+        (
+            payload,
+            signature.to_der().as_bytes().to_vec(),
+            root_spki.as_bytes().to_vec(),
+        )
     }
 
     #[test]
@@ -1035,24 +1045,51 @@ mod certificate_payload_tests {
     fn rejects_modified_payload_even_when_fields_still_parse() {
         let (mut payload, signature, root) = signed_certificate_fixture();
         let mut value = decode_profile_value(&payload).unwrap();
-        value.as_map_mut().unwrap().iter_mut()
-            .find(|(key, _)| *key == Value::from(7u64)).unwrap().1 = Value::from(8u64);
+        value
+            .as_map_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|(key, _)| *key == Value::from(7u64))
+            .unwrap()
+            .1 = Value::from(8u64);
         payload = cbor2::to_canonical_vec(&value).unwrap();
-        assert!(verify_enrollment_certificate_signature(&payload, &signature, &root, &root).is_err());
+        assert!(
+            verify_enrollment_certificate_signature(&payload, &signature, &root, &root).is_err()
+        );
     }
 
     #[test]
     fn rejects_signature_from_different_root() {
         let (payload, signature, _root) = signed_certificate_fixture();
-        let other = SigningKey::from_slice(&[8u8; 32]).unwrap().verifying_key().to_public_key_der().unwrap();
-        assert!(verify_enrollment_certificate_signature(&payload, &signature, other.as_bytes(), other.as_bytes()).is_err());
+        let other = SigningKey::from_slice(&[8u8; 32])
+            .unwrap()
+            .verifying_key()
+            .to_public_key_der()
+            .unwrap();
+        assert!(verify_enrollment_certificate_signature(
+            &payload,
+            &signature,
+            other.as_bytes(),
+            other.as_bytes()
+        )
+        .is_err());
     }
 
     #[test]
     fn rejects_wrong_issuer_fingerprint_even_with_valid_genesis_signature() {
         let (payload, signature, root) = signed_certificate_fixture();
-        let other = SigningKey::from_slice(&[9u8; 32]).unwrap().verifying_key().to_public_key_der().unwrap();
-        assert!(verify_enrollment_certificate_signature(&payload, &signature, &root, other.as_bytes()).is_err());
+        let other = SigningKey::from_slice(&[9u8; 32])
+            .unwrap()
+            .verifying_key()
+            .to_public_key_der()
+            .unwrap();
+        assert!(verify_enrollment_certificate_signature(
+            &payload,
+            &signature,
+            &root,
+            other.as_bytes()
+        )
+        .is_err());
     }
 
     #[test]
@@ -1060,8 +1097,12 @@ mod certificate_payload_tests {
         let (payload, mut signature, root) = signed_certificate_fixture();
         let last = signature.len() - 1;
         signature[last] ^= 1;
-        assert!(verify_enrollment_certificate_signature(&payload, &signature, &root, &root).is_err());
-        assert!(verify_enrollment_certificate_signature(&payload, &[0x30, 0x00], &root, &root).is_err());
+        assert!(
+            verify_enrollment_certificate_signature(&payload, &signature, &root, &root).is_err()
+        );
+        assert!(
+            verify_enrollment_certificate_signature(&payload, &[0x30, 0x00], &root, &root).is_err()
+        );
     }
 
     #[test]
@@ -1094,9 +1135,16 @@ mod certificate_payload_tests {
     #[test]
     fn rejects_certificate_issued_too_far_in_future() {
         let mut value = valid_payload();
-        value.as_map_mut().unwrap().iter_mut()
-            .find(|(key, _)| *key == Value::from(8u64)).unwrap().1 = Value::from(1_800_000_301u64);
-        let parsed = decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&value).unwrap()).unwrap();
+        value
+            .as_map_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|(key, _)| *key == Value::from(8u64))
+            .unwrap()
+            .1 = Value::from(1_800_000_301u64);
+        let parsed =
+            decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&value).unwrap())
+                .unwrap();
         assert!(validate_enrollment_freshness(&parsed, 1_800_000_000, 7).is_err());
     }
 
