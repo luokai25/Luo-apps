@@ -45,34 +45,64 @@ impl PostgresWitnessHeadStore {
         })
     }
 
-    /// Applies the checked-in idempotent witness-head schema and CAS function.
+    /// Applies ordered migrations once, under a PostgreSQL transaction-scoped lock.
     ///
-    /// Run this with a migration-capable database role before starting the
-    /// witness service. The runtime role should receive only the minimum
-    /// SELECT/INSERT/UPDATE permissions it needs after migration.
+    /// Use a dedicated migration-capable role before starting the service.
+    /// The runtime role should not have schema mutation privileges.
     pub fn apply_migrations(&self) -> Result<(), String> {
         let mut client = self.lock_client()?;
-        client
-            .batch_execute(include_str!(
-                "../../../migrations/0001_luo_mail_witness_heads.sql"
-            ))
+        let mut transaction = client.transaction().map_err(db_error)?;
+        transaction
+            .query_one("SELECT pg_advisory_xact_lock(1280268109, 1)", &[])
             .map_err(db_error)?;
-        client
-            .batch_execute(include_str!(
-                "../../../migrations/0002_luo_mail_witness_head_cas.sql"
-            ))
+        transaction
+            .batch_execute(
+                "CREATE TABLE IF NOT EXISTS luo_mail_witness_schema_migrations (
+                    version INTEGER PRIMARY KEY,
+                    applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )",
+            )
             .map_err(db_error)?;
-        client
-            .batch_execute(include_str!(
-                "../../../migrations/0003_luo_mail_witness_challenges.sql"
-            ))
-            .map_err(db_error)?;
-        client
-            .batch_execute(include_str!(
-                "../../../migrations/0004_luo_mail_witness_issue_then_consume.sql"
-            ))
-            .map_err(db_error)?;
-        Ok(())
+
+        let migrations: &[(i32, &str)] = &[
+            (
+                1,
+                include_str!("../../../migrations/0001_luo_mail_witness_heads.sql"),
+            ),
+            (
+                2,
+                include_str!("../../../migrations/0002_luo_mail_witness_head_cas.sql"),
+            ),
+            (
+                3,
+                include_str!("../../../migrations/0003_luo_mail_witness_challenges.sql"),
+            ),
+            (
+                4,
+                include_str!("../../../migrations/0004_luo_mail_witness_issue_then_consume.sql"),
+            ),
+        ];
+
+        for (version, sql) in migrations {
+            let already_applied = transaction
+                .query_opt(
+                    "SELECT version FROM luo_mail_witness_schema_migrations WHERE version = $1",
+                    &[version],
+                )
+                .map_err(db_error)?
+                .is_some();
+            if !already_applied {
+                transaction.batch_execute(sql).map_err(db_error)?;
+                transaction
+                    .execute(
+                        "INSERT INTO luo_mail_witness_schema_migrations (version) VALUES ($1)",
+                        &[version],
+                    )
+                    .map_err(db_error)?;
+            }
+        }
+
+        transaction.commit().map_err(db_error)
     }
 
     /// Persists a freshly generated challenge before it is sent to a client.
