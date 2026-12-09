@@ -222,18 +222,18 @@ fn insert_initial(transaction: &mut Transaction<'_>, head: &WitnessHead) -> Resu
              )
              ON CONFLICT (account_id) DO NOTHING",
             &[
-                &head.account_id[..],
+                &&head.account_id[..],
                 &generation,
-                &head.snapshot_sha256[..],
+                &&head.snapshot_sha256[..],
                 &checkpoint_sequence,
-                &head.checkpoint_sha256[..],
-                &head.active_root_fingerprint[..],
+                &&head.checkpoint_sha256[..],
+                &&head.active_root_fingerprint[..],
                 &rotation_sequence,
                 &revocation_sequence,
-                &head.revoked_devices_sha256[..],
+                &&head.revoked_devices_sha256[..],
                 &policy_epoch,
                 &policy_effective,
-                &head.witness_policy_sha256[..],
+                &&head.witness_policy_sha256[..],
             ],
         )
         .map_err(db_error)?;
@@ -274,20 +274,20 @@ fn update_existing(
                AND generation = $2::text::numeric
                AND snapshot_sha256 = $14",
             &[
-                &expected.account_id[..],
+                &&expected.account_id[..],
                 &expected_generation,
                 &generation,
-                &next.snapshot_sha256[..],
+                &&next.snapshot_sha256[..],
                 &checkpoint_sequence,
-                &next.checkpoint_sha256[..],
-                &next.active_root_fingerprint[..],
+                &&next.checkpoint_sha256[..],
+                &&next.active_root_fingerprint[..],
                 &rotation_sequence,
                 &revocation_sequence,
-                &next.revoked_devices_sha256[..],
+                &&next.revoked_devices_sha256[..],
                 &policy_epoch,
                 &policy_effective,
-                &next.witness_policy_sha256[..],
-                &expected.snapshot_sha256[..],
+                &&next.witness_policy_sha256[..],
+                &&expected.snapshot_sha256[..],
             ],
         )
         .map_err(db_error)?;
@@ -298,7 +298,7 @@ impl WitnessHeadStore for PostgresWitnessHeadStore {
     fn load_head(&self, account_id: &[u8; 32]) -> Result<Option<WitnessHead>, String> {
         let mut client = self.lock_client()?;
         let row = client
-            .query_opt(SELECT_HEAD, &[&account_id[..]])
+            .query_opt(SELECT_HEAD, &[&&account_id[..]])
             .map_err(db_error)?;
         row.as_ref().map(decode_head).transpose()
     }
@@ -316,7 +316,7 @@ impl WitnessHeadStore for PostgresWitnessHeadStore {
         let mut client = self.lock_client()?;
         let mut transaction = client.transaction().map_err(db_error)?;
         let stored = transaction
-            .query_opt(&format!("{SELECT_HEAD} FOR UPDATE"), &[&account_id[..]])
+            .query_opt(&format!("{SELECT_HEAD} FOR UPDATE"), &[&&account_id[..]])
             .map_err(db_error)?;
         let current = stored.as_ref().map(decode_head).transpose()?;
 
