@@ -179,7 +179,7 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailTrustNative_nativeVerifyR
             &new_signature,
             &context,
         ) {
-            Ok(statement) if statement.issued_at_unix_seconds >= previous_issued_at_unix_seconds as u64 => i64::try_from(statement.rotation_sequence).unwrap_or(-1),
+            Ok(statement) if statement.issued_at_unix_seconds >= previous_issued_at_unix_seconds as u64 => i64::try_from(statement.issued_at_unix_seconds).unwrap_or(-1),
             Ok(_) => -1,
             Err(_) => -1,
         }
