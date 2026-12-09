@@ -1414,7 +1414,12 @@ mod certificate_payload_tests {
     fn rejects_old_checkpoint_when_local_policy_requires_freshness() {
         let (payload, signature, root, _) = signed_checkpoint_fixture(1, ZERO_CHECKPOINT_HASH);
         let checkpoint = verify_account_state_checkpoint(
-            &payload, &signature, &root, &root, 0, &ZERO_CHECKPOINT_HASH,
+            &payload,
+            &signature,
+            &root,
+            &root,
+            0,
+            &ZERO_CHECKPOINT_HASH,
         )
         .unwrap();
         // V1 carries issue time but no expiry; this check intentionally only
