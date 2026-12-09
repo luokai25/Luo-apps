@@ -2548,28 +2548,24 @@ mod root_rotation_revocation_tests {
         assert!(verified.revoked_devices.contains(&[0x22; 32]));
         assert_eq!(verified.into_state().encode_snapshot().unwrap(), snapshot);
 
-        assert!(
-            verify_trust_state_snapshot(
-                &snapshot,
-                &signature,
-                &storage_spki,
-                &storage_fingerprint,
-                &account,
-                8,
-            )
-            .is_err()
-        );
-        assert!(
-            verify_trust_state_snapshot(
-                &snapshot,
-                &signature,
-                &storage_spki,
-                &storage_fingerprint,
-                &[0x99; 32],
-                0,
-            )
-            .is_err()
-        );
+        assert!(verify_trust_state_snapshot(
+            &snapshot,
+            &signature,
+            &storage_spki,
+            &storage_fingerprint,
+            &account,
+            8,
+        )
+        .is_err());
+        assert!(verify_trust_state_snapshot(
+            &snapshot,
+            &signature,
+            &storage_spki,
+            &storage_fingerprint,
+            &[0x99; 32],
+            0,
+        )
+        .is_err());
 
         assert!(verify_trust_state_snapshot(
             &snapshot,
@@ -2584,17 +2580,15 @@ mod root_rotation_revocation_tests {
         let mut tampered = snapshot.clone();
         let last = tampered.len() - 1;
         tampered[last] ^= 1;
-        assert!(
-            verify_trust_state_snapshot(
-                &tampered,
-                &signature,
-                &storage_spki,
-                &storage_fingerprint,
-                &account,
-                0,
-            )
-            .is_err()
-        );
+        assert!(verify_trust_state_snapshot(
+            &tampered,
+            &signature,
+            &storage_spki,
+            &storage_fingerprint,
+            &account,
+            0,
+        )
+        .is_err());
     }
 
     #[test]
