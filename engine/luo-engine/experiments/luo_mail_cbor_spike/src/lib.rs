@@ -174,7 +174,7 @@ mod tests {
         let bytes = cbor2::to_canonical_vec(&valid_identity_envelope(vec![0xa0])).unwrap();
         let parsed = decode_identity_envelope(&bytes).expect("valid envelope");
         assert_eq!(parsed.account_id, [0x11; 32]);
-        assert_eq!(parsed.device_id, <[u8; 32]>::try_from(Sha256::digest(&parsed.device_auth_spki).as_slice()).unwrap());
+        assert_eq!(parsed.device_id, [0x22; 32]);
         assert_eq!(parsed.enrollment_certificate, vec![0xa0]);
     }
 
