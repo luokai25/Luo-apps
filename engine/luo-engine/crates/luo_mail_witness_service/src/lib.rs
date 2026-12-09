@@ -174,15 +174,15 @@ struct ApiError {
 
 impl ApiError {
     fn new(status: StatusCode, code: &'static str, message: &'static str) -> Self {
-        Self { status, code, message }
+        Self {
+            status,
+            code,
+            message,
+        }
     }
 
     fn internal(message: &'static str) -> Self {
-        Self::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "internal_error",
-            message,
-        )
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", message)
     }
 }
 
@@ -335,21 +335,20 @@ async fn submit_attestation(
     let device_signature = decode_bounded(&request.device_signature_der_base64, 256)?;
     let root_signature = decode_bounded(&request.account_root_signature_der_base64, 256)?;
     let challenge_bytes = decode_bounded(&request.challenge_base64, 32)?;
-    let challenge: [u8; 32] = challenge_bytes
-        .try_into()
-        .map_err(|_| {
-            ApiError::new(
-                StatusCode::BAD_REQUEST,
-                "invalid_challenge",
-                "challenge must be exactly 32 bytes",
-            )
-        })?;
+    let challenge: [u8; 32] = challenge_bytes.try_into().map_err(|_| {
+        ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_challenge",
+            "challenge must be exactly 32 bytes",
+        )
+    })?;
 
     let now = unix_time_now()?;
     if request.challenge_issued_at_unix_seconds > now.saturating_add(MAX_CLOCK_FUTURE_SKEW_SECONDS)
         || now > request.challenge_expires_at_unix_seconds
         || request.challenge_expires_at_unix_seconds <= request.challenge_issued_at_unix_seconds
-        || request.challenge_expires_at_unix_seconds - request.challenge_issued_at_unix_seconds > CHALLENGE_LIFETIME_SECONDS
+        || request.challenge_expires_at_unix_seconds - request.challenge_issued_at_unix_seconds
+            > CHALLENGE_LIFETIME_SECONDS
     {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
@@ -440,15 +439,13 @@ fn decode_bounded(encoded: &str, max_decoded: usize) -> Result<Vec<u8>, ApiError
             "encoded field is empty or too large",
         ));
     }
-    let decoded = BASE64
-        .decode(encoded)
-        .map_err(|_| {
-            ApiError::new(
-                StatusCode::BAD_REQUEST,
-                "invalid_encoding",
-                "invalid base64 field",
-            )
-        })?;
+    let decoded = BASE64.decode(encoded).map_err(|_| {
+        ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_encoding",
+            "invalid base64 field",
+        )
+    })?;
     if decoded.is_empty() || decoded.len() > max_decoded {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
