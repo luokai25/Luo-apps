@@ -1582,6 +1582,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "luo_mail_account_trust_android"
+version = "0.1.0"
+dependencies = [
+ "luo_mail_account_trust",
+]
+
+[[package]]
 name = "luo_mail_cbor_spike"
 version = "0.1.0"
 dependencies = [
