@@ -180,6 +180,8 @@ impl PostgresWitnessHeadStore {
                    AND account_id = $2
                    AND issued_at_unix_seconds = $3::text::numeric
                    AND expires_at_unix_seconds = $4::text::numeric
+                   AND expires_at_unix_seconds >
+                       FLOOR(EXTRACT(EPOCH FROM clock_timestamp()))::numeric
                    AND consumed_at IS NULL",
                 &[
                     &&challenge[..],
