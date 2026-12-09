@@ -23,11 +23,22 @@ Apply the checked-in migrations using a dedicated migration role:
 
 1. `migrations/0001_luo_mail_witness_heads.sql`
 2. `migrations/0002_luo_mail_witness_head_cas.sql`
+3. `migrations/0003_luo_mail_witness_challenges.sql`
 
 The adapter also exposes `PostgresWitnessHeadStore::apply_migrations()` for
 controlled setup. Do not run schema migrations automatically on every service
 startup. Give the runtime database role only the minimum permissions needed
 for head reads and conditional writes.
+
+Before head advancement, `advance_and_sign_receipt()` inserts the supplied
+32-byte challenge into `luo_mail_witness_challenges` with a unique primary
+key. The insert is the single-use gate: a replay returns an error and cannot
+produce a second receipt. Challenges must have a nonzero issue time and an
+expiry no more than ten minutes later. A challenge is consumed before the head
+CAS, so a CAS conflict or process crash burns that challenge; the caller must
+request a fresh challenge before retrying. Challenge issuance, authentication,
+rate limiting, and challenge delivery are responsibilities of the future
+HTTP service, not this storage crate.
 
 The connection string must explicitly include `sslmode=verify-full`. The
 adapter uses the platform TLS implementation to validate the database
