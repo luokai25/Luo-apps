@@ -875,7 +875,10 @@ mod tests {
     impl WitnessHeadStore for MemoryWitnessStore {
         fn load_head(&self, account_id: &[u8; 32]) -> Result<Option<WitnessHead>, String> {
             let head = self.0.borrow().clone();
-            if head.as_ref().is_some_and(|value| &value.account_id != account_id) {
+            if head
+                .as_ref()
+                .is_some_and(|value| &value.account_id != account_id)
+            {
                 return Err("test store account mismatch".into());
             }
             Ok(head)
@@ -973,7 +976,7 @@ mod tests {
         let root_spki = root.verifying_key().to_public_key_der().unwrap();
         let account = [0x44; 32];
         let root_fingerprint: [u8; 32] = Sha256::digest(root_spki.as_bytes()).into();
-        let bytes = snapshot(account, root_fingerprint);
+        let bytes = snapshot(account, root_fingerprint, 1);
         let device_message =
             canonical_signed_profile_message(b"LUO-TRUST-SNAPSHOT-v1", &account, &bytes).unwrap();
         let root_message =
