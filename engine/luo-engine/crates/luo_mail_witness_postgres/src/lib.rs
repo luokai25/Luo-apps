@@ -6,7 +6,8 @@
 //! witness quorum.
 
 use luo_mail_account_trust::{WitnessHead, WitnessHeadStore};
-use postgres::{Client, NoTls, Row, Transaction};
+use postgres::{Client, Row, Transaction};
+use postgres_native_tls::MakeTlsConnector;
 use std::sync::{Mutex, MutexGuard};
 
 /// A single witness operator's PostgreSQL-backed monotonic head store.
@@ -21,8 +22,14 @@ impl PostgresWitnessHeadStore {
     /// this convenience constructor deliberately does not disable verification
     /// through a custom TLS connector.
     pub fn connect(connection_string: &str) -> Result<Self, String> {
-        let client = Client::connect(connection_string, NoTls)
-            .map_err(|error| format!("connect to witness database: {error}"))?;
+        if !connection_string.contains("sslmode=verify-full") {
+            return Err("PostgreSQL witness connections require sslmode=verify-full".into());
+        }
+        let native_tls = native_tls::TlsConnector::new()
+            .map_err(|error| format!("initialize PostgreSQL TLS: {error}"))?;
+        let tls = MakeTlsConnector::new(native_tls);
+        let client = Client::connect(connection_string, tls)
+            .map_err(|error| format!("connect to witness database with verified TLS: {error}"))?;
         Ok(Self {
             client: Mutex::new(client),
         })
@@ -196,18 +203,18 @@ fn insert_initial(
              )
              ON CONFLICT (account_id) DO NOTHING",
             &[
-                &&head.account_id[..],
+                &head.account_id[..],
                 &generation,
-                &&head.snapshot_sha256[..],
+                &head.snapshot_sha256[..],
                 &checkpoint_sequence,
-                &&head.checkpoint_sha256[..],
-                &&head.active_root_fingerprint[..],
+                &head.checkpoint_sha256[..],
+                &head.active_root_fingerprint[..],
                 &rotation_sequence,
                 &revocation_sequence,
-                &&head.revoked_devices_sha256[..],
+                &head.revoked_devices_sha256[..],
                 &policy_epoch,
                 &policy_effective,
-                &&head.witness_policy_sha256[..],
+                &head.witness_policy_sha256[..],
             ],
         )
         .map_err(db_error)?;
@@ -246,20 +253,20 @@ fn update_existing(
                AND generation = $2::text::numeric
                AND snapshot_sha256 = $14",
             &[
-                &&expected.account_id[..],
+                &expected.account_id[..],
                 &expected_generation,
                 &generation,
-                &&next.snapshot_sha256[..],
+                &next.snapshot_sha256[..],
                 &checkpoint_sequence,
-                &&next.checkpoint_sha256[..],
-                &&next.active_root_fingerprint[..],
+                &next.checkpoint_sha256[..],
+                &next.active_root_fingerprint[..],
                 &rotation_sequence,
                 &revocation_sequence,
-                &&next.revoked_devices_sha256[..],
+                &next.revoked_devices_sha256[..],
                 &policy_epoch,
                 &policy_effective,
-                &&next.witness_policy_sha256[..],
-                &&expected.snapshot_sha256[..],
+                &next.witness_policy_sha256[..],
+                &expected.snapshot_sha256[..],
             ],
         )
         .map_err(db_error)?;
@@ -270,7 +277,7 @@ impl WitnessHeadStore for PostgresWitnessHeadStore {
     fn load_head(&self, account_id: &[u8; 32]) -> Result<Option<WitnessHead>, String> {
         let mut client = self.lock_client()?;
         let row = client
-            .query_opt(SELECT_HEAD, &[&&account_id[..]])
+            .query_opt(SELECT_HEAD, &[&account_id[..]])
             .map_err(db_error)?;
         row.as_ref().map(decode_head).transpose()
     }
@@ -290,7 +297,7 @@ impl WitnessHeadStore for PostgresWitnessHeadStore {
         let stored = transaction
             .query_opt(
                 &format!("{SELECT_HEAD} FOR UPDATE"),
-                &[&&account_id[..]],
+                &[&account_id[..]],
             )
             .map_err(db_error)?;
         let current = stored.as_ref().map(decode_head).transpose()?;
