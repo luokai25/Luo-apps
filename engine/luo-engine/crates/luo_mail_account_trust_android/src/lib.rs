@@ -147,9 +147,10 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailTrustNative_nativeVerifyR
     new_root_signature_array: *mut std::ffi::c_void,
     trusted_rotation_sequence: i64,
     trusted_now_unix_seconds: i64,
+    previous_issued_at_unix_seconds: i64,
 ) -> i64 {
     std::panic::catch_unwind(|| {
-        if trusted_rotation_sequence < 0 || trusted_now_unix_seconds <= 0 {
+        if trusted_rotation_sequence < 0 || trusted_now_unix_seconds <= 0 || previous_issued_at_unix_seconds < 0 {
             return -1;
         }
         let env = env.cast::<*const std::ffi::c_void>();
@@ -178,7 +179,8 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailTrustNative_nativeVerifyR
             &new_signature,
             &context,
         ) {
-            Ok(statement) => i64::try_from(statement.rotation_sequence).unwrap_or(-1),
+            Ok(statement) if statement.issued_at_unix_seconds >= previous_issued_at_unix_seconds as u64 => i64::try_from(statement.rotation_sequence).unwrap_or(-1),
+            Ok(_) => -1,
             Err(_) => -1,
         }
     })
