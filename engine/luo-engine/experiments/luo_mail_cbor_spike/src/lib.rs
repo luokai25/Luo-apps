@@ -1700,11 +1700,12 @@ pub struct SnapshotWitnessBundleVerificationContext<'a> {
 pub fn verify_trust_state_snapshot_with_witness_bundle(
     exact_snapshot: &[u8],
     device_signature_der: &[u8],
+    account_root_signature_der: &[u8],
     exact_policy_payload: &[u8],
     policy_signature_der: &[u8],
     exact_witness_bundle: &[u8],
     trust: &SnapshotWitnessBundleVerificationContext<'_>,
-) -> Result<AccountTrustSnapshot, String> {
+) -> Result<RootAuthorizedTrustSnapshot, String> {
     let policy_context = AccountStateWitnessPolicyTrustContext {
         genesis_root_spki_der: trust.genesis_root_spki_der,
         active_root_spki_der: trust.active_root_spki_der,
@@ -1726,6 +1727,16 @@ pub fn verify_trust_state_snapshot_with_witness_bundle(
             witness_spki_der: &item.witness_spki_der,
         })
         .collect::<Vec<_>>();
+    let root_authorized_snapshot = verify_root_authorized_trust_snapshot(
+        exact_snapshot,
+        device_signature_der,
+        account_root_signature_der,
+        trust.device_signer_spki_der,
+        trust.active_root_spki_der,
+        trust.expected_device_fingerprint,
+        trust.expected_account_id,
+        trust.minimum_generation,
+    )?;
     let snapshot_context = TrustSnapshotWitnessVerificationContext {
         device_signer_spki_der: trust.device_signer_spki_der,
         expected_device_fingerprint: trust.expected_device_fingerprint,
@@ -1740,7 +1751,8 @@ pub fn verify_trust_state_snapshot_with_witness_bundle(
         device_signature_der,
         &attestations,
         &snapshot_context,
-    )
+    )?;
+    Ok(root_authorized_snapshot)
 }
 
 /// Maximum accepted future issue-time skew for this provisional profile.
@@ -3047,6 +3059,70 @@ pub fn verify_device_signed_trust_snapshot(
     })
 }
 
+/// A trust snapshot authenticated by both the local device identity and the
+/// currently trusted account root. The account-root signature authorizes the
+/// exact snapshot bytes, including the complete revoked-device set and all
+/// monotonic counters; a device signature alone is insufficient for witness
+/// bootstrap or witness-head advancement.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RootAuthorizedTrustSnapshot {
+    device_snapshot: DeviceSignedTrustSnapshot,
+}
+
+impl RootAuthorizedTrustSnapshot {
+    pub fn as_snapshot(&self) -> &AccountTrustSnapshot {
+        self.device_snapshot.as_snapshot()
+    }
+
+    pub fn exact_snapshot_sha256(&self) -> &[u8; 32] {
+        self.device_snapshot.exact_snapshot_sha256()
+    }
+
+    fn as_device_signed(&self) -> &DeviceSignedTrustSnapshot {
+        &self.device_snapshot
+    }
+}
+
+/// Verifies the device's local-storage signature and a separate account-root
+/// authorization over the exact same snapshot bytes. `active_root_spki_der`
+/// must come from the caller's authenticated root-rotation history, not from
+/// the snapshot or server response.
+pub fn verify_root_authorized_trust_snapshot(
+    exact_snapshot: &[u8],
+    device_signature_der: &[u8],
+    account_root_signature_der: &[u8],
+    device_signer_spki_der: &[u8],
+    active_root_spki_der: &[u8],
+    expected_device_fingerprint: &[u8; 32],
+    expected_account_id: &[u8; 32],
+    minimum_generation: u64,
+) -> Result<RootAuthorizedTrustSnapshot, String> {
+    let device_snapshot = verify_device_signed_trust_snapshot(
+        exact_snapshot,
+        device_signature_der,
+        device_signer_spki_der,
+        expected_device_fingerprint,
+        expected_account_id,
+        minimum_generation,
+    )?;
+    let active_root_fingerprint = validate_p256_spki_der(active_root_spki_der)?;
+    if device_snapshot.as_snapshot().active_root_fingerprint != active_root_fingerprint {
+        return Err("snapshot active-root fingerprint does not match authenticated account root".into());
+    }
+    let message = canonical_signed_profile_message(
+        b"LUO-TRUST-SNAPSHOT-ROOT-AUTH-v1",
+        expected_account_id,
+        exact_snapshot,
+    )?;
+    verify_canonical_low_s_signature(
+        active_root_spki_der,
+        account_root_signature_der,
+        &message,
+        "account-root-trust-snapshot-authorization",
+    )?;
+    Ok(RootAuthorizedTrustSnapshot { device_snapshot })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WitnessSnapshotObservationHead {
     pub account_id: [u8; 32],
@@ -3071,7 +3147,7 @@ pub enum WitnessSnapshotObservationOutcome {
 }
 
 impl WitnessSnapshotObservationHead {
-    fn from_verified(snapshot: &DeviceSignedTrustSnapshot) -> Self {
+    fn from_verified(snapshot: &RootAuthorizedTrustSnapshot) -> Self {
         let state = snapshot.as_snapshot();
         Self {
             account_id: state.account_id,
@@ -3096,7 +3172,7 @@ impl WitnessSnapshotObservationHead {
 /// closed so the service must catch up on the complete transition history.
 pub fn validate_witness_snapshot_progress(
     previous: Option<&WitnessSnapshotObservationHead>,
-    current: &DeviceSignedTrustSnapshot,
+    current: &RootAuthorizedTrustSnapshot,
 ) -> Result<WitnessSnapshotObservationOutcome, String> {
     let next = WitnessSnapshotObservationHead::from_verified(current);
     if next.generation == 0 || next.snapshot_sha256 == [0u8; 32] {
@@ -3265,7 +3341,7 @@ pub trait WitnessSnapshotHeadStore {
 /// acknowledge idempotently after loading the persisted head.
 pub fn persist_verified_witness_snapshot<S: WitnessSnapshotHeadStore>(
     store: &mut S,
-    current: &DeviceSignedTrustSnapshot,
+    current: &RootAuthorizedTrustSnapshot,
 ) -> Result<WitnessSnapshotObservationOutcome, String> {
     let account_id = &current.as_snapshot().account_id;
     let previous = store
@@ -4384,6 +4460,7 @@ mod snapshot_witness_quorum_tests {
         device_fingerprint: [u8; 32],
         account_id: [u8; 32],
         root_spki: Vec<u8>,
+        root_key: SigningKey,
         policy_payload: Vec<u8>,
         policy_signature: Vec<u8>,
         challenge: [u8; 32],
@@ -4492,6 +4569,7 @@ mod snapshot_witness_quorum_tests {
             device_fingerprint,
             account_id,
             root_spki,
+            root_key: root,
             policy_payload,
             policy_signature,
             challenge,
@@ -4500,11 +4578,19 @@ mod snapshot_witness_quorum_tests {
         }
     }
 
-    fn device_verified_fixture_snapshot(fixture: &Fixture) -> DeviceSignedTrustSnapshot {
-        verify_device_signed_trust_snapshot(
+    fn device_verified_fixture_snapshot(fixture: &Fixture) -> RootAuthorizedTrustSnapshot {
+        let root_signature = sign_domain(
+            &fixture.root_key,
+            b"LUO-TRUST-SNAPSHOT-ROOT-AUTH-v1",
+            &fixture.account_id,
+            &fixture.snapshot,
+        );
+        verify_root_authorized_trust_snapshot(
             &fixture.snapshot,
             &fixture.device_signature,
+            &root_signature,
             &fixture.device_spki,
+            &fixture.root_spki,
             &fixture.device_fingerprint,
             &fixture.account_id,
             2,
@@ -4559,7 +4645,7 @@ mod snapshot_witness_quorum_tests {
         }
     }
 
-    fn next_revocation_snapshot(fixture: &Fixture) -> DeviceSignedTrustSnapshot {
+    fn next_revocation_snapshot(fixture: &Fixture) -> RootAuthorizedTrustSnapshot {
         let current = device_verified_fixture_snapshot(fixture);
         let mut next_state = current.as_snapshot().clone().into_state();
         next_state.generation += 1;
@@ -4572,10 +4658,18 @@ mod snapshot_witness_quorum_tests {
             &fixture.account_id,
             &bytes,
         );
-        verify_device_signed_trust_snapshot(
+        let root_signature = sign_domain(
+            &fixture.root_key,
+            b"LUO-TRUST-SNAPSHOT-ROOT-AUTH-v1",
+            &fixture.account_id,
+            &bytes,
+        );
+        verify_root_authorized_trust_snapshot(
             &bytes,
             &signature,
+            &root_signature,
             &fixture.device_spki,
+            &fixture.root_spki,
             &fixture.device_fingerprint,
             &fixture.account_id,
             3,
@@ -4789,13 +4883,35 @@ mod snapshot_witness_quorum_tests {
         let verified = verify_trust_state_snapshot_with_witness_bundle(
             &fixture.snapshot,
             &fixture.device_signature,
+            &sign_domain(
+                &fixture.root_key,
+                b"LUO-TRUST-SNAPSHOT-ROOT-AUTH-v1",
+                &fixture.account_id,
+                &fixture.snapshot,
+            ),
             &fixture.policy_payload,
             &fixture.policy_signature,
             &bundle,
             &trust,
         )
         .unwrap();
-        assert_eq!(verified.generation, 2);
+        assert_eq!(verified.as_snapshot().generation, 2);
+        let device_key_as_root = sign_domain(
+            &fixture.device_key,
+            b"LUO-TRUST-SNAPSHOT-ROOT-AUTH-v1",
+            &fixture.account_id,
+            &fixture.snapshot,
+        );
+        assert!(verify_trust_state_snapshot_with_witness_bundle(
+            &fixture.snapshot,
+            &fixture.device_signature,
+            &device_key_as_root,
+            &fixture.policy_payload,
+            &fixture.policy_signature,
+            &bundle,
+            &trust,
+        )
+        .is_err());
         let mut wrong_challenge = fixture.challenge;
         wrong_challenge[0] ^= 1;
         let replayed = SnapshotWitnessBundleVerificationContext {
@@ -4813,6 +4929,12 @@ mod snapshot_witness_quorum_tests {
         assert!(verify_trust_state_snapshot_with_witness_bundle(
             &fixture.snapshot,
             &fixture.device_signature,
+            &sign_domain(
+                &fixture.root_key,
+                b"LUO-TRUST-SNAPSHOT-ROOT-AUTH-v1",
+                &fixture.account_id,
+                &fixture.snapshot,
+            ),
             &fixture.policy_payload,
             &fixture.policy_signature,
             &bundle,
@@ -4822,6 +4944,12 @@ mod snapshot_witness_quorum_tests {
         assert!(verify_trust_state_snapshot_with_witness_bundle(
             &fixture.snapshot,
             &fixture.device_signature,
+            &sign_domain(
+                &fixture.root_key,
+                b"LUO-TRUST-SNAPSHOT-ROOT-AUTH-v1",
+                &fixture.account_id,
+                &fixture.snapshot,
+            ),
             &fixture.policy_payload,
             &fixture.policy_signature,
             &[0x80],

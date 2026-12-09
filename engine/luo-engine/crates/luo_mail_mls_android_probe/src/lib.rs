@@ -317,7 +317,7 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeVerifyT
         ) else {
             return -1;
         };
-        i64::try_from(verified.generation).unwrap_or(-1)
+        i64::try_from(verified.as_snapshot().generation).unwrap_or(-1)
     })
     .unwrap_or(-1)
 }
@@ -408,6 +408,7 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeVerifyT
     _class: *mut std::ffi::c_void,
     snapshot_array: *mut std::ffi::c_void,
     device_signature_array: *mut std::ffi::c_void,
+    account_root_signature_array: *mut std::ffi::c_void,
     device_signer_spki_array: *mut std::ffi::c_void,
     expected_device_fingerprint_array: *mut std::ffi::c_void,
     expected_account_id_array: *mut std::ffi::c_void,
@@ -433,6 +434,8 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeVerifyT
         let env = env.cast::<*const std::ffi::c_void>();
         let snapshot = unsafe { copy_java_bytes(env, snapshot_array, 16 * 1024) };
         let device_signature = unsafe { copy_java_bytes(env, device_signature_array, 72) };
+        let account_root_signature =
+            unsafe { copy_java_bytes(env, account_root_signature_array, 72) };
         let device_spki = unsafe { copy_java_bytes(env, device_signer_spki_array, 512) };
         let device_fingerprint =
             unsafe { copy_java_bytes(env, expected_device_fingerprint_array, 32) };
@@ -446,6 +449,7 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeVerifyT
         let (
             Some(snapshot),
             Some(device_signature),
+            Some(account_root_signature),
             Some(device_spki),
             Some(device_fingerprint),
             Some(account_id),
@@ -458,6 +462,7 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeVerifyT
         ) = (
             snapshot,
             device_signature,
+            account_root_signature,
             device_spki,
             device_fingerprint,
             account_id,
@@ -495,6 +500,7 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeVerifyT
         let Ok(verified) = luo_mail_cbor_spike::verify_trust_state_snapshot_with_witness_bundle(
             &snapshot,
             &device_signature,
+            &account_root_signature,
             &policy_payload,
             &policy_signature,
             &witness_bundle,
@@ -502,7 +508,7 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeVerifyT
         ) else {
             return -1;
         };
-        i64::try_from(verified.generation).unwrap_or(-1)
+        i64::try_from(verified.as_snapshot().generation).unwrap_or(-1)
     })
     .unwrap_or(-1)
 }

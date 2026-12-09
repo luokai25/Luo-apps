@@ -469,6 +469,8 @@ public final class LuoMailNativeProbeTest {
             byte[] policyHash = sha256(policyPayload);
             byte[] snapshot = encodeSnapshotWithWitnessPolicy(accountId, rootFingerprint, policyHash);
             byte[] deviceSignature = signTrustSnapshot(device.getPrivate(), accountId, snapshot);
+            byte[] accountRootSignature = signProfile(root.getPrivate(),
+                    "LUO-TRUST-SNAPSHOT-ROOT-AUTH-v1", accountId, snapshot);
             byte[] challenge = new byte[32];
             new java.security.SecureRandom().nextBytes(challenge);
             byte[] snapshotHash = sha256(snapshot);
@@ -488,7 +490,8 @@ public final class LuoMailNativeProbeTest {
 
             assertEquals("Rust JNI verifies root policy, device snapshot and independent quorum",
                     2L, LuoMailNativeProbe.nativeVerifyTrustSnapshotWithWitnesses(
-                            snapshot, deviceSignature, deviceSpki, deviceFingerprint, accountId,
+                            snapshot, deviceSignature, accountRootSignature, deviceSpki,
+                            deviceFingerprint, accountId,
                             2L, challenge, trustedNow, rootSpki, rootSpki, 0L, 1L,
                             policyPayload, policySignature, bundle));
 
@@ -496,7 +499,8 @@ public final class LuoMailNativeProbeTest {
             wrongChallenge[0] ^= 1;
             assertEquals("Witness receipts cannot be replayed for a different challenge", -1L,
                     LuoMailNativeProbe.nativeVerifyTrustSnapshotWithWitnesses(
-                            snapshot, deviceSignature, deviceSpki, deviceFingerprint, accountId,
+                            snapshot, deviceSignature, accountRootSignature, deviceSpki,
+                            deviceFingerprint, accountId,
                             2L, wrongChallenge, trustedNow, rootSpki, rootSpki, 0L, 1L,
                             policyPayload, policySignature, bundle));
 
@@ -504,7 +508,8 @@ public final class LuoMailNativeProbeTest {
             tamperedPolicy[tamperedPolicy.length - 1] ^= 1;
             assertEquals("A modified root-authorized witness policy must fail closed", -1L,
                     LuoMailNativeProbe.nativeVerifyTrustSnapshotWithWitnesses(
-                            snapshot, deviceSignature, deviceSpki, deviceFingerprint, accountId,
+                            snapshot, deviceSignature, accountRootSignature, deviceSpki,
+                            deviceFingerprint, accountId,
                             2L, challenge, trustedNow, rootSpki, rootSpki, 0L, 1L,
                             tamperedPolicy, policySignature, bundle));
         } finally {
