@@ -260,3 +260,8 @@ The provisional local root signature profile is `ECDSA_SECP256R1_SHA256`, select
 ### Account Root Android CI verification
 
 Android CI run `48204163171` (run #52, commit `39bab3e0051afa2cb38b4d64ef8c497797fd7ae1`) completed successfully on 2026-12-09. The API 35 Android emulator instrumentation step, debug JVM unit tests, debug APK build, and artifact upload all passed. This validates the then-current local root-store behavior on that emulator; it does not validate biometric/user-presence gating, backup/recovery, enrollment, root rotation, or production E2EE. The follow-up test hardening now makes non-exportability and root/device key separation explicit assertions rather than relying on implementation intent.
+
+### Exact Account Root transcript interoperability probe
+
+The isolated Android OpenMLS probe now additionally constructs the same `LUO-ACCOUNT-ROOT-SIGNATURE-v1` transcript used by `LuoAccountRootKeyStore`: UTF-8 domain separator, `0x00`, unsigned big-endian 32-bit Account ID byte length, Account ID UTF-8 bytes, unsigned big-endian 32-bit statement length, and statement bytes. An Android Keystore P-256 key signs that exact transcript with `SHA256withECDSA`; the pinned OpenMLS RustCrypto verifier must accept it and reject the same signature when either the Account ID or statement is changed. This is a cross-provider regression for the local byte-format/signature compatibility only. It does not make the root profile a finalized wire protocol, parse CBOR, validate enrollment certificates, or establish account trust. The test remains in the isolated engine probe and does not package the probe into Luo Apps.
+

@@ -54,6 +54,35 @@ public final class LuoMailNativeProbeTest {
         return point;
     }
 
+    private static String genesisAccountId(byte[] canonicalRootSpki) throws Exception {
+        byte[] domain = "LUO-ACCOUNT-ROOT-v1".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+        digest.update(domain);
+        byte[] hash = digest.digest(canonicalRootSpki);
+        StringBuilder hex = new StringBuilder(hash.length * 2);
+        for (byte value : hash) {
+            hex.append(String.format(java.util.Locale.ROOT, "%02x", value & 0xff));
+        }
+        return "luo-account:v1:" + hex;
+    }
+
+    private static byte[] canonicalAccountRootMessage(String accountId, byte[] statement)
+            throws Exception {
+        byte[] domain = "LUO-ACCOUNT-ROOT-SIGNATURE-v1"
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] account = accountId.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        java.io.DataOutputStream output = new java.io.DataOutputStream(bytes);
+        output.write(domain);
+        output.writeByte(0);
+        output.writeInt(account.length);
+        output.write(account);
+        output.writeInt(statement.length);
+        output.write(statement);
+        output.flush();
+        return bytes.toByteArray();
+    }
+
     @Test
     public void androidKeystoreP256SignatureIsAcceptedByPinnedOpenMlsRustCrypto() throws Exception {
         String alias = "luo-mail-mls-probe-" + UUID.randomUUID();
@@ -107,6 +136,34 @@ public final class LuoMailNativeProbeTest {
             assertEquals("Pinned OpenMLS RustCrypto must accept the real Keystore signature",
                     1, LuoMailNativeProbe.nativeVerifyKeystoreSignature(
                             message, derSignature, sec1PublicKey));
+
+            // Verify the exact domain-separated and length-delimited message
+            // format implemented by LuoAccountRootKeyStore, not just a generic
+            // message, using the same Keystore signer and OpenMLS verifier.
+            String accountId = genesisAccountId(pair.getPublic().getEncoded());
+            byte[] rootStatement = "Luo Mail enrollment certificate v1 test statement"
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            byte[] canonicalRootMessage = canonicalAccountRootMessage(accountId, rootStatement);
+            Signature rootSigner = Signature.getInstance("SHA256withECDSA");
+            rootSigner.initSign(pair.getPrivate());
+            rootSigner.update(canonicalRootMessage);
+            byte[] rootSignature = rootSigner.sign();
+            assertEquals("OpenMLS must verify the exact Account Root signed transcript",
+                    1, LuoMailNativeProbe.nativeVerifyKeystoreSignature(
+                            canonicalRootMessage, rootSignature, sec1PublicKey));
+
+            String wrongAccountId = accountId.substring(0, accountId.length() - 1)
+                    + (accountId.endsWith("0") ? "1" : "0");
+            byte[] wrongAccountMessage = canonicalAccountRootMessage(wrongAccountId, rootStatement);
+            assertFalse("OpenMLS must reject an Account Root signature under another account ID",
+                    LuoMailNativeProbe.nativeVerifyKeystoreSignature(
+                            wrongAccountMessage, rootSignature, sec1PublicKey) == 1);
+            byte[] changedRootStatement = rootStatement.clone();
+            changedRootStatement[0] ^= 0x01;
+            byte[] changedRootMessage = canonicalAccountRootMessage(accountId, changedRootStatement);
+            assertFalse("OpenMLS must reject a modified Account Root statement",
+                    LuoMailNativeProbe.nativeVerifyKeystoreSignature(
+                            changedRootMessage, rootSignature, sec1PublicKey) == 1);
 
             byte[] tampered = derSignature.clone();
             tampered[tampered.length - 1] ^= 0x01;
