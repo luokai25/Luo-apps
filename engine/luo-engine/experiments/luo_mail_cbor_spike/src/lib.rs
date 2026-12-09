@@ -4583,27 +4583,41 @@ mod snapshot_witness_quorum_tests {
         }
     }
 
-    fn device_verified_fixture_snapshot(fixture: &Fixture) -> RootAuthorizedTrustSnapshot {
+    fn root_authorized_snapshot(
+        fixture: &Fixture,
+        exact_snapshot: &[u8],
+        minimum_generation: u64,
+    ) -> RootAuthorizedTrustSnapshot {
+        let device_signature = sign_domain(
+            &fixture.device_key,
+            b"LUO-TRUST-SNAPSHOT-v1",
+            &fixture.account_id,
+            exact_snapshot,
+        );
         let root_signature = sign_domain(
             &fixture.root_key,
             b"LUO-TRUST-SNAPSHOT-ROOT-AUTH-v1",
             &fixture.account_id,
-            &fixture.snapshot,
+            exact_snapshot,
         );
         let trust = RootAuthorizedTrustSnapshotVerificationContext {
             device_signer_spki_der: &fixture.device_spki,
             active_root_spki_der: &fixture.root_spki,
             expected_device_fingerprint: &fixture.device_fingerprint,
             expected_account_id: &fixture.account_id,
-            minimum_generation: 2,
+            minimum_generation,
         };
         verify_root_authorized_trust_snapshot(
-            &fixture.snapshot,
-            &fixture.device_signature,
+            exact_snapshot,
+            &device_signature,
             &root_signature,
             &trust,
         )
         .unwrap()
+    }
+
+    fn device_verified_fixture_snapshot(fixture: &Fixture) -> RootAuthorizedTrustSnapshot {
+        root_authorized_snapshot(fixture, &fixture.snapshot, 2)
     }
 
     #[derive(Default)]
@@ -4738,15 +4752,7 @@ mod snapshot_witness_quorum_tests {
             &fixture.account_id,
             &next_snapshot,
         );
-        let next = verify_device_signed_trust_snapshot(
-            &next_snapshot,
-            &next_signature,
-            &fixture.device_spki,
-            &fixture.device_fingerprint,
-            &fixture.account_id,
-            3,
-        )
-        .unwrap();
+        let next = root_authorized_snapshot(&fixture, &next_snapshot, 3);
         assert!(matches!(
             validate_witness_snapshot_progress(Some(&head), &next).unwrap(),
             WitnessSnapshotObservationOutcome::Advanced(_)
@@ -4771,15 +4777,7 @@ mod snapshot_witness_quorum_tests {
             &fixture.account_id,
             &stale_bytes,
         );
-        let stale = verify_device_signed_trust_snapshot(
-            &stale_bytes,
-            &stale_signature,
-            &fixture.device_spki,
-            &fixture.device_fingerprint,
-            &fixture.account_id,
-            1,
-        )
-        .unwrap();
+        let stale = root_authorized_snapshot(&fixture, &stale_bytes, 1);
         assert!(validate_witness_snapshot_progress(Some(&head), &stale).is_err());
 
         let mut equivocated_state = current.as_snapshot().clone().into_state();
@@ -4791,15 +4789,7 @@ mod snapshot_witness_quorum_tests {
             &fixture.account_id,
             &equivocated_bytes,
         );
-        let equivocated = verify_device_signed_trust_snapshot(
-            &equivocated_bytes,
-            &equivocated_signature,
-            &fixture.device_spki,
-            &fixture.device_fingerprint,
-            &fixture.account_id,
-            2,
-        )
-        .unwrap();
+        let equivocated = root_authorized_snapshot(&fixture, &equivocated_bytes, 2);
         assert!(validate_witness_snapshot_progress(Some(&head), &equivocated).is_err());
 
         let mut skipped_state = current.as_snapshot().clone().into_state();
@@ -4811,15 +4801,7 @@ mod snapshot_witness_quorum_tests {
             &fixture.account_id,
             &skipped_bytes,
         );
-        let skipped = verify_device_signed_trust_snapshot(
-            &skipped_bytes,
-            &skipped_signature,
-            &fixture.device_spki,
-            &fixture.device_fingerprint,
-            &fixture.account_id,
-            4,
-        )
-        .unwrap();
+        let skipped = root_authorized_snapshot(&fixture, &skipped_bytes, 4);
         assert!(validate_witness_snapshot_progress(Some(&head), &skipped).is_err());
     }
 
@@ -4844,15 +4826,7 @@ mod snapshot_witness_quorum_tests {
             &fixture.account_id,
             &invalid_bytes,
         );
-        let invalid = verify_device_signed_trust_snapshot(
-            &invalid_bytes,
-            &invalid_signature,
-            &fixture.device_spki,
-            &fixture.device_fingerprint,
-            &fixture.account_id,
-            3,
-        )
-        .unwrap();
+        let invalid = root_authorized_snapshot(&fixture, &invalid_bytes, 3);
         assert!(validate_witness_snapshot_progress(Some(&head), &invalid).is_err());
     }
 
