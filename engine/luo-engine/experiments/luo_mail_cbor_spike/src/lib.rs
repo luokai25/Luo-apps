@@ -2882,6 +2882,236 @@ impl AccountTrustSnapshot {
     }
 }
 
+/// A trust snapshot whose exact bytes and Android/device signature were verified.
+/// This does not by itself validate the account-root transition history; witness
+/// operators must validate those signed transitions before accepting progress.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceSignedTrustSnapshot {
+    snapshot: AccountTrustSnapshot,
+    exact_snapshot_sha256: [u8; 32],
+}
+
+impl DeviceSignedTrustSnapshot {
+    pub fn as_snapshot(&self) -> &AccountTrustSnapshot {
+        &self.snapshot
+    }
+
+    pub fn exact_snapshot_sha256(&self) -> &[u8; 32] {
+        &self.exact_snapshot_sha256
+    }
+}
+
+pub fn verify_device_signed_trust_snapshot(
+    exact_snapshot: &[u8],
+    signature_der: &[u8],
+    device_signer_spki_der: &[u8],
+    expected_device_fingerprint: &[u8; 32],
+    expected_account_id: &[u8; 32],
+    minimum_generation: u64,
+) -> Result<DeviceSignedTrustSnapshot, String> {
+    let snapshot = verify_trust_state_snapshot(
+        exact_snapshot,
+        signature_der,
+        device_signer_spki_der,
+        expected_device_fingerprint,
+        expected_account_id,
+        minimum_generation,
+    )?;
+    Ok(DeviceSignedTrustSnapshot {
+        snapshot,
+        exact_snapshot_sha256: Sha256::digest(exact_snapshot).into(),
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WitnessSnapshotObservationHead {
+    pub account_id: [u8; 32],
+    pub generation: u64,
+    pub snapshot_sha256: [u8; 32],
+    pub rotation_sequence: u64,
+    pub active_root_fingerprint: [u8; 32],
+    pub revocation_sequence: u64,
+    pub revoked_devices: std::collections::BTreeSet<[u8; 32]>,
+    pub checkpoint_sequence: u64,
+    pub checkpoint_sha256: [u8; 32],
+    pub witness_policy_epoch: u64,
+    pub witness_policy_effective_checkpoint_sequence: u64,
+    pub witness_policy_sha256: [u8; 32],
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WitnessSnapshotObservationOutcome {
+    FirstObservation(WitnessSnapshotObservationHead),
+    AlreadyObserved,
+    Advanced(WitnessSnapshotObservationHead),
+}
+
+impl WitnessSnapshotObservationHead {
+    fn from_verified(snapshot: &DeviceSignedTrustSnapshot) -> Self {
+        let state = snapshot.as_snapshot();
+        Self {
+            account_id: state.account_id,
+            generation: state.generation,
+            snapshot_sha256: *snapshot.exact_snapshot_sha256(),
+            rotation_sequence: state.rotation_sequence,
+            active_root_fingerprint: state.active_root_fingerprint,
+            revocation_sequence: state.revocation_sequence,
+            revoked_devices: state.revoked_devices.clone(),
+            checkpoint_sequence: state.checkpoint_sequence,
+            checkpoint_sha256: state.checkpoint_sha256,
+            witness_policy_epoch: state.witness_policy_epoch,
+            witness_policy_effective_checkpoint_sequence: state
+                .witness_policy_effective_checkpoint_sequence,
+            witness_policy_sha256: state.witness_policy_sha256,
+        }
+    }
+}
+
+/// Pure witness-side monotonic state machine. A service must durably persist the
+/// returned head atomically before signing a receipt. Missing generations fail
+/// closed so the service must catch up on the complete transition history.
+pub fn validate_witness_snapshot_progress(
+    previous: Option<&WitnessSnapshotObservationHead>,
+    current: &DeviceSignedTrustSnapshot,
+) -> Result<WitnessSnapshotObservationOutcome, String> {
+    let next = WitnessSnapshotObservationHead::from_verified(current);
+    if next.generation == 0 || next.snapshot_sha256 == [0u8; 32] {
+        return Err("witness cannot observe an empty trust snapshot".into());
+    }
+    let Some(previous) = previous else {
+        return Ok(WitnessSnapshotObservationOutcome::FirstObservation(next));
+    };
+    if next.account_id != previous.account_id {
+        return Err("witness observation account ID changed".into());
+    }
+    if next.generation < previous.generation {
+        return Err("witness observation would roll back trust-state generation".into());
+    }
+    if next.generation == previous.generation {
+        if next.snapshot_sha256 == previous.snapshot_sha256 {
+            return Ok(WitnessSnapshotObservationOutcome::AlreadyObserved);
+        }
+        return Err("witness detected equivocation at an existing generation".into());
+    }
+    if next.generation
+        != previous
+            .generation
+            .checked_add(1)
+            .ok_or_else(|| "witness generation overflow".to_string())?
+    {
+        return Err("witness is missing an intermediate trust-state generation".into());
+    }
+
+    let next_rotation_sequence = previous
+        .rotation_sequence
+        .checked_add(1)
+        .ok_or_else(|| "witness rotation sequence overflow".to_string())?;
+    let next_revocation_sequence = previous
+        .revocation_sequence
+        .checked_add(1)
+        .ok_or_else(|| "witness revocation sequence overflow".to_string())?;
+    let next_checkpoint_sequence = previous
+        .checkpoint_sequence
+        .checked_add(1)
+        .ok_or_else(|| "witness checkpoint sequence overflow".to_string())?;
+    let next_policy_epoch = previous
+        .witness_policy_epoch
+        .checked_add(1)
+        .ok_or_else(|| "witness policy epoch overflow".to_string())?;
+    let rotation_advanced = next.rotation_sequence == next_rotation_sequence;
+    let revocation_advanced = next.revocation_sequence == next_revocation_sequence;
+    let checkpoint_advanced = next.checkpoint_sequence == next_checkpoint_sequence;
+    let policy_advanced = next.witness_policy_epoch == next_policy_epoch;
+    if next.rotation_sequence < previous.rotation_sequence
+        || next.revocation_sequence < previous.revocation_sequence
+        || next.checkpoint_sequence < previous.checkpoint_sequence
+        || next.witness_policy_epoch < previous.witness_policy_epoch
+    {
+        return Err("witness observation contains a decreasing trust counter".into());
+    }
+    if [
+        rotation_advanced,
+        revocation_advanced,
+        checkpoint_advanced,
+        policy_advanced,
+    ]
+    .into_iter()
+    .filter(|advanced| *advanced)
+    .count()
+        != 1
+    {
+        return Err("one generation must represent exactly one trust-state transition".into());
+    }
+    if next.rotation_sequence > next_rotation_sequence
+        || next.revocation_sequence > next_revocation_sequence
+        || next.checkpoint_sequence > next_checkpoint_sequence
+        || next.witness_policy_epoch > next_policy_epoch
+    {
+        return Err("witness observation skipped a trust-state transition".into());
+    }
+
+    if rotation_advanced {
+        if next.active_root_fingerprint == previous.active_root_fingerprint
+            || next.revoked_devices != previous.revoked_devices
+            || next.checkpoint_sequence != previous.checkpoint_sequence
+            || next.checkpoint_sha256 != previous.checkpoint_sha256
+            || next.witness_policy_epoch != previous.witness_policy_epoch
+            || next.witness_policy_sha256 != previous.witness_policy_sha256
+        {
+            return Err("root-rotation snapshot contains unrelated or inconsistent changes".into());
+        }
+    } else if next.active_root_fingerprint != previous.active_root_fingerprint {
+        return Err("active root changed without advancing rotation sequence".into());
+    }
+
+    if revocation_advanced {
+        if !next.revoked_devices.is_superset(&previous.revoked_devices)
+            || next.revoked_devices.len() != previous.revoked_devices.len() + 1
+            || next.checkpoint_sequence != previous.checkpoint_sequence
+            || next.checkpoint_sha256 != previous.checkpoint_sha256
+            || next.witness_policy_epoch != previous.witness_policy_epoch
+            || next.witness_policy_sha256 != previous.witness_policy_sha256
+        {
+            return Err("revocation snapshot is not a single monotonic device revocation".into());
+        }
+    } else if next.revoked_devices != previous.revoked_devices {
+        return Err("revoked-device set changed without advancing revocation sequence".into());
+    }
+
+    if checkpoint_advanced {
+        if next.checkpoint_sha256 == ZERO_CHECKPOINT_HASH
+            || next.checkpoint_sha256 == previous.checkpoint_sha256
+            || next.revoked_devices != previous.revoked_devices
+            || next.witness_policy_epoch != previous.witness_policy_epoch
+            || next.witness_policy_sha256 != previous.witness_policy_sha256
+        {
+            return Err("checkpoint snapshot contains unrelated or inconsistent changes".into());
+        }
+    } else if next.checkpoint_sha256 != previous.checkpoint_sha256 {
+        return Err("checkpoint hash changed without advancing checkpoint sequence".into());
+    }
+
+    if policy_advanced {
+        if next.witness_policy_sha256 == [0u8; 32]
+            || next.witness_policy_sha256 == previous.witness_policy_sha256
+            || next.witness_policy_effective_checkpoint_sequence != previous.checkpoint_sequence + 1
+            || next.checkpoint_sequence != previous.checkpoint_sequence
+            || next.revoked_devices != previous.revoked_devices
+        {
+            return Err(
+                "witness-policy snapshot is not a single next-checkpoint policy change".into(),
+            );
+        }
+    } else if next.witness_policy_sha256 != previous.witness_policy_sha256
+        || next.witness_policy_effective_checkpoint_sequence
+            != previous.witness_policy_effective_checkpoint_sequence
+    {
+        return Err("witness policy changed without advancing policy epoch".into());
+    }
+
+    Ok(WitnessSnapshotObservationOutcome::Advanced(next))
+}
+
 #[cfg(test)]
 mod root_rotation_revocation_tests {
     use super::*;
@@ -4085,6 +4315,161 @@ mod snapshot_witness_quorum_tests {
             policy,
             attestations,
         }
+    }
+
+    fn device_verified_fixture_snapshot(fixture: &Fixture) -> DeviceSignedTrustSnapshot {
+        verify_device_signed_trust_snapshot(
+            &fixture.snapshot,
+            &fixture.device_signature,
+            &fixture.device_spki,
+            &fixture.device_fingerprint,
+            &fixture.account_id,
+            2,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn witness_observation_log_accepts_first_seen_idempotence_and_one_step_revocation() {
+        let fixture = fixture();
+        let current = device_verified_fixture_snapshot(&fixture);
+        let first = validate_witness_snapshot_progress(None, &current).unwrap();
+        let head = match first {
+            WitnessSnapshotObservationOutcome::FirstObservation(head) => head,
+            other => panic!("unexpected first observation result: {other:?}"),
+        };
+        assert_eq!(
+            validate_witness_snapshot_progress(Some(&head), &current).unwrap(),
+            WitnessSnapshotObservationOutcome::AlreadyObserved
+        );
+
+        let mut next_state = current.as_snapshot().clone().into_state();
+        next_state.generation += 1;
+        next_state.revocation_sequence += 1;
+        next_state.revoked_devices.insert([0x99; 32]);
+        let next_snapshot = next_state.encode_snapshot().unwrap();
+        let next_signature = sign_domain(
+            &fixture.device_key,
+            b"LUO-TRUST-SNAPSHOT-v1",
+            &fixture.account_id,
+            &next_snapshot,
+        );
+        let next = verify_device_signed_trust_snapshot(
+            &next_snapshot,
+            &next_signature,
+            &fixture.device_spki,
+            &fixture.device_fingerprint,
+            &fixture.account_id,
+            3,
+        )
+        .unwrap();
+        assert!(matches!(
+            validate_witness_snapshot_progress(Some(&head), &next).unwrap(),
+            WitnessSnapshotObservationOutcome::Advanced(_)
+        ));
+    }
+
+    #[test]
+    fn witness_observation_log_rejects_rollback_equivocation_and_generation_gaps() {
+        let fixture = fixture();
+        let current = device_verified_fixture_snapshot(&fixture);
+        let head = match validate_witness_snapshot_progress(None, &current).unwrap() {
+            WitnessSnapshotObservationOutcome::FirstObservation(head) => head,
+            _ => unreachable!(),
+        };
+
+        let mut stale_state = current.as_snapshot().clone().into_state();
+        stale_state.generation = 1;
+        let stale_bytes = stale_state.encode_snapshot().unwrap();
+        let stale_signature = sign_domain(
+            &fixture.device_key,
+            b"LUO-TRUST-SNAPSHOT-v1",
+            &fixture.account_id,
+            &stale_bytes,
+        );
+        let stale = verify_device_signed_trust_snapshot(
+            &stale_bytes,
+            &stale_signature,
+            &fixture.device_spki,
+            &fixture.device_fingerprint,
+            &fixture.account_id,
+            1,
+        )
+        .unwrap();
+        assert!(validate_witness_snapshot_progress(Some(&head), &stale).is_err());
+
+        let mut equivocated_state = current.as_snapshot().clone().into_state();
+        equivocated_state.active_root_fingerprint = [0x98; 32];
+        let equivocated_bytes = equivocated_state.encode_snapshot().unwrap();
+        let equivocated_signature = sign_domain(
+            &fixture.device_key,
+            b"LUO-TRUST-SNAPSHOT-v1",
+            &fixture.account_id,
+            &equivocated_bytes,
+        );
+        let equivocated = verify_device_signed_trust_snapshot(
+            &equivocated_bytes,
+            &equivocated_signature,
+            &fixture.device_spki,
+            &fixture.device_fingerprint,
+            &fixture.account_id,
+            2,
+        )
+        .unwrap();
+        assert!(validate_witness_snapshot_progress(Some(&head), &equivocated).is_err());
+
+        let mut skipped_state = current.as_snapshot().clone().into_state();
+        skipped_state.generation = 4;
+        let skipped_bytes = skipped_state.encode_snapshot().unwrap();
+        let skipped_signature = sign_domain(
+            &fixture.device_key,
+            b"LUO-TRUST-SNAPSHOT-v1",
+            &fixture.account_id,
+            &skipped_bytes,
+        );
+        let skipped = verify_device_signed_trust_snapshot(
+            &skipped_bytes,
+            &skipped_signature,
+            &fixture.device_spki,
+            &fixture.device_fingerprint,
+            &fixture.account_id,
+            4,
+        )
+        .unwrap();
+        assert!(validate_witness_snapshot_progress(Some(&head), &skipped).is_err());
+    }
+
+    #[test]
+    fn witness_observation_log_rejects_multiple_transitions_in_one_generation() {
+        let fixture = fixture();
+        let current = device_verified_fixture_snapshot(&fixture);
+        let head = match validate_witness_snapshot_progress(None, &current).unwrap() {
+            WitnessSnapshotObservationOutcome::FirstObservation(head) => head,
+            _ => unreachable!(),
+        };
+        let mut invalid_state = current.as_snapshot().clone().into_state();
+        invalid_state.generation += 1;
+        invalid_state.revocation_sequence += 1;
+        invalid_state.revoked_devices.insert([0x97; 32]);
+        invalid_state.checkpoint_sequence += 1;
+        invalid_state.checkpoint_sha256 = [0x96; 32];
+        let invalid_bytes = invalid_state.encode_snapshot().unwrap();
+        let invalid_signature = sign_domain(
+            &fixture.device_key,
+            b"LUO-TRUST-SNAPSHOT-v1",
+            &fixture.account_id,
+            &invalid_bytes,
+        );
+        let invalid = verify_device_signed_trust_snapshot(
+            &invalid_bytes,
+            &invalid_signature,
+            &fixture.device_spki,
+            &fixture.device_fingerprint,
+            &fixture.account_id,
+            3,
+        )
+        .unwrap();
+        assert!(validate_witness_snapshot_progress(Some(&head), &invalid).is_err());
     }
 
     #[test]
