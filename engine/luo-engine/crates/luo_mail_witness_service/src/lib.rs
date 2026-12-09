@@ -235,7 +235,7 @@ fn no_store(mut response: Response) -> Response {
 
 /// Apply cache protection after every route and extractor, including Axum's
 /// own malformed-JSON and body-limit rejection responses.
-fn no_store_response(response: Response) -> Response {
+async fn no_store_response(response: Response) -> Response {
     no_store(response)
 }
 
