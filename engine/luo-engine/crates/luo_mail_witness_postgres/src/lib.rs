@@ -29,12 +29,15 @@ pub struct PostgresWitnessHeadStore {
 impl PostgresWitnessHeadStore {
     /// Connects to PostgreSQL using the supplied connection string.
     ///
-    /// Configure TLS and database credentials in the deployment environment;
-    /// this convenience constructor deliberately does not disable verification
-    /// through a custom TLS connector.
+    /// Configure TLS and database credentials in the deployment environment.
+    ///
+    /// rust-postgres accepts `sslmode=require` (not libpq's
+    /// `verify-full` spelling). Certificate-chain and hostname verification
+    /// are enforced by the default native-tls connector; invalid certificates
+    /// are never accepted.
     pub fn connect(connection_string: &str) -> Result<Self, String> {
-        if !connection_string.contains("sslmode=verify-full") {
-            return Err("PostgreSQL witness connections require sslmode=verify-full".into());
+        if !connection_string.contains("sslmode=require") {
+            return Err("PostgreSQL witness connections require sslmode=require with native TLS verification".into());
         }
         let native_tls = native_tls::TlsConnector::new()
             .map_err(|error| format!("initialize PostgreSQL TLS: {error}"))?;
