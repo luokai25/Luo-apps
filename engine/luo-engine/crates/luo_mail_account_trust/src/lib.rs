@@ -2,8 +2,9 @@
 //!
 //! This crate intentionally contains only strict snapshot decoding, canonical
 //! P-256 key/signature validation, and dual device/account-root authorization.
-//! Witness policy parsing, root-transition history, persistence and anti-rollback
-//! remain separate layers and must be authenticated by their respective callers.
+//! A typed monotonic witness-head CAS contract is also exposed, but durable
+//! storage adapters, witness-policy parsing, root-history persistence, and
+//! external anti-rollback checkpoints remain separate authenticated layers.
 
 use cbor2::{de::Deserializer, Value};
 use p256::ecdsa::signature::Verifier;
