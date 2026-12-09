@@ -72,6 +72,18 @@ class LuoSignedDeviceIdentityRecordTest {
     }
 
     @Test
+    fun rejectsCanonicalBase64ContainingMalformedSpki() {
+        val record = signedRecord()
+        val malformedSpki = Base64.getEncoder().encodeToString(byteArrayOf(0x30, 0x01, 0x00))
+        assertFalse(
+            LuoSignedDeviceIdentityRecord.verify(
+                record.copy(publicKeyBase64 = malformedSpki),
+                1_500L
+            )
+        )
+    }
+
+    @Test
     fun rejectsNonCanonicalAndMalformedBase64() {
         val record = signedRecord()
         assertFalse(LuoSignedDeviceIdentityRecord.verify(
