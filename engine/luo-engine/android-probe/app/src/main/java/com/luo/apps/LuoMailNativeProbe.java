@@ -21,6 +21,17 @@ public final class LuoMailNativeProbe {
             byte[] expectedAccountId,
             long minimumGeneration);
 
+    /** Verifies both device storage integrity and active account-root authorization. */
+    public static native long nativeVerifyRootAuthorizedTrustSnapshot(
+            byte[] exactSnapshot,
+            byte[] deviceSignatureDer,
+            byte[] accountRootSignatureDer,
+            byte[] deviceSignerSpkiDer,
+            byte[] activeAccountRootSpkiDer,
+            byte[] expectedDeviceFingerprint,
+            byte[] expectedAccountId,
+            long minimumGeneration);
+
     /** Returns the verified generation, or -1 if any trust binding fails. */
     public static native long nativeVerifyTrustSnapshotWithWitnesses(
             byte[] exactSnapshot, byte[] deviceSignatureDer, byte[] accountRootSignatureDer,
