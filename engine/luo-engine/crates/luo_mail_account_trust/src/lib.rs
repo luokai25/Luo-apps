@@ -1206,7 +1206,8 @@ mod tests {
             1_100,
         )
         .unwrap();
-        assert_eq!(verified.witness_fingerprint, Sha256::digest(witness_spki.as_bytes()).as_slice());
+        let expected_fingerprint: [u8; 32] = Sha256::digest(witness_spki.as_bytes()).into();
+        assert_eq!(verified.witness_fingerprint, expected_fingerprint);
         let wrong_challenge = [8; 32];
         assert!(verify_witness_head_receipt(
             &signed.exact_payload,
