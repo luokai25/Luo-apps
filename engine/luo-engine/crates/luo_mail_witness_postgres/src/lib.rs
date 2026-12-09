@@ -67,6 +67,11 @@ impl PostgresWitnessHeadStore {
                 "../../../migrations/0003_luo_mail_witness_challenges.sql"
             ))
             .map_err(db_error)?;
+        client
+            .batch_execute(include_str!(
+                "../../../migrations/0004_luo_mail_witness_issue_then_consume.sql"
+            ))
+            .map_err(db_error)?;
         Ok(())
     }
 
