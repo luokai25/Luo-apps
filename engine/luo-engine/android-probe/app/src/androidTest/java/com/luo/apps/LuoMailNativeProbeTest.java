@@ -427,6 +427,64 @@ public final class LuoMailNativeProbeTest {
 
 
     @Test
+    public void standaloneTrustCrateRequiresDeviceAndActiveRootAuthorization() throws Exception {
+        String alias = "luo-standalone-trust-" + UUID.randomUUID();
+        KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
+        keyStore.load(null);
+        try {
+            KeyPairGenerator generator = KeyPairGenerator.getInstance(
+                    KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore");
+            generator.initialize(new KeyGenParameterSpec.Builder(
+                    alias, KeyProperties.PURPOSE_SIGN | KeyProperties.PURPOSE_VERIFY)
+                    .setAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1"))
+                    .setKeySize(256)
+                    .setDigests(KeyProperties.DIGEST_SHA256)
+                    .setUserAuthenticationRequired(false)
+                    .build());
+            KeyPair device = generator.generateKeyPair();
+            byte[] deviceSpki = device.getPublic().getEncoded();
+            byte[] deviceFingerprint = sha256(deviceSpki);
+
+            KeyPair accountRoot = softwareP256();
+            byte[] accountRootSpki = accountRoot.getPublic().getEncoded();
+            byte[] accountId = accountDigest(accountRootSpki);
+            byte[] rootFingerprint = sha256(accountRootSpki);
+            byte[] snapshot = trustSnapshotV2(accountId, rootFingerprint);
+            byte[] deviceSignature = signTrustSnapshot(device.getPrivate(), accountId, snapshot);
+            byte[] rootSignature = signProfile(accountRoot.getPrivate(),
+                    "LUO-TRUST-SNAPSHOT-ROOT-AUTH-v1", accountId, snapshot);
+
+            assertEquals("Standalone crate must verify both authorized signatures",
+                    1L, LuoMailNativeProbe.nativeVerifyRootAuthorizedTrustSnapshot(
+                            snapshot, deviceSignature, rootSignature, deviceSpki,
+                            accountRootSpki, deviceFingerprint, accountId, 1L));
+
+            byte[] deviceKeyAsRootSignature = signProfile(device.getPrivate(),
+                    "LUO-TRUST-SNAPSHOT-ROOT-AUTH-v1", accountId, snapshot);
+            assertEquals("A device key cannot impersonate the account root",
+                    -1L, LuoMailNativeProbe.nativeVerifyRootAuthorizedTrustSnapshot(
+                            snapshot, deviceSignature, deviceKeyAsRootSignature, deviceSpki,
+                            accountRootSpki, deviceFingerprint, accountId, 1L));
+
+            KeyPair differentRoot = softwareP256();
+            assertEquals("The snapshot active-root fingerprint must match authenticated root",
+                    -1L, LuoMailNativeProbe.nativeVerifyRootAuthorizedTrustSnapshot(
+                            snapshot, deviceSignature, rootSignature, deviceSpki,
+                            differentRoot.getPublic().getEncoded(), deviceFingerprint, accountId, 1L));
+
+            byte[] changedSnapshot = snapshot.clone();
+            changedSnapshot[changedSnapshot.length - 1] ^= 1;
+            assertEquals("Changing exact snapshot bytes invalidates both signatures",
+                    -1L, LuoMailNativeProbe.nativeVerifyRootAuthorizedTrustSnapshot(
+                            changedSnapshot, deviceSignature, rootSignature, deviceSpki,
+                            accountRootSpki, deviceFingerprint, accountId, 1L));
+        } finally {
+            keyStore.load(null);
+            keyStore.deleteEntry(alias);
+        }
+    }
+
+    @Test
     public void rustJniVerifiesRootPolicyAndFreshTwoOfThreeSnapshotWitnesses() throws Exception {
         String alias = "luo-witness-snapshot-probe-" + UUID.randomUUID();
         KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
