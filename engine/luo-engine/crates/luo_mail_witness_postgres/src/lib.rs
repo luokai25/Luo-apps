@@ -668,8 +668,8 @@ mod tests {
         });
 
         barrier.wait();
-        let winners = usize::from(first_thread.join().unwrap())
-            + usize::from(second_thread.join().unwrap());
+        let winners = first_thread.join().unwrap() as usize
+            + second_thread.join().unwrap() as usize;
         assert_eq!(winners, 1, "exactly one concurrent consumer must win");
     }
 
