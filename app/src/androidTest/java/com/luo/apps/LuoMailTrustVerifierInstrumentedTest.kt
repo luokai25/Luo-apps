@@ -1,6 +1,9 @@
 package com.luo.apps
 
+import android.content.Context
 import android.util.Base64
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -64,6 +67,12 @@ class LuoMailTrustVerifierInstrumentedTest {
         }
     }
 
+    private fun differentRootSpki(): ByteArray {
+        val generator = KeyPairGenerator.getInstance("EC")
+        generator.initialize(ECGenParameterSpec("secp256r1"))
+        return generator.generateKeyPair().public.encoded
+    }
+
     @Test
     fun appNativeVerifierRequiresBothSignaturesAndAuthenticatedBindings() {
         val root = LuoAccountRootKeyStore.loadGenesisRoot()
@@ -77,33 +86,70 @@ class LuoMailTrustVerifierInstrumentedTest {
         val deviceSpki = Base64.decode(device.publicKeyBase64, Base64.NO_WRAP)
         val deviceFingerprint = sha256(deviceSpki)
 
-        val snapshot = trustSnapshot(account, rootFingerprint)
-        val deviceSignature = LuoDeviceIdentityStore.signTrustSnapshot(account, snapshot)
-        val rootSignature = LuoAccountRootKeyStore.signGenesisRootTrustSnapshotAuthorization(
-            accountId,
-            snapshot
-        )
-        val stored = LuoTrustSnapshotFileStore.StoredSnapshot(
-            generation = 1L,
-            signerFingerprint = deviceFingerprint,
-            exactSnapshot = snapshot,
-            signatureDer = deviceSignature
-        )
-
-        assertEquals(
-            "The production app bridge must verify the device and genesis-root signatures",
-            1L,
-            LuoMailTrustVerifier.verifyStoredSnapshot(
-                stored, rootSignature, rootSpki, accountId, 1L
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val storageDirectory = File(context.noBackupFilesDir, "luo-mail")
+        storageDirectory.deleteRecursively()
+        try {
+            val snapshot = trustSnapshot(account, rootFingerprint)
+            val stored = LuoTrustSnapshotFileStore.writeGenesisRootAuthorized(
+                context,
+                accountId,
+                1L,
+                snapshot
             )
-        )
-        assertEquals(
-            "A device signature cannot substitute for account-root authorization",
-            -1L,
-            LuoMailTrustVerifier.verifyStoredSnapshot(
-                stored, deviceSignature, rootSpki, accountId, 1L
+            val restored = LuoTrustSnapshotFileStore.readUnverified(context)
+                ?: throw AssertionError("Root-authorized snapshot was not restored")
+            assertEquals(
+                "The version-2 envelope must preserve the root authorization signature",
+                true,
+                restored.accountRootSignatureDer?.contentEquals(stored.accountRootSignatureDer ?: byteArrayOf())
             )
-        )
+            assertEquals(
+                "The production app bridge must verify persisted device and genesis-root signatures",
+                1L,
+                LuoMailTrustVerifier.verifyStoredSnapshot(restored, rootSpki, accountId, 1L)
+            )
+            assertEquals(
+                "A device signature cannot substitute for account-root authorization",
+                -1L,
+                LuoMailTrustVerifier.verifyStoredSnapshot(
+                    restored.copy(accountRootSignatureDer = restored.signatureDer),
+                    rootSpki,
+                    accountId,
+                    1L
+                )
+            )
+            assertEquals(
+                "An untrusted replacement root key must be rejected",
+                -1L,
+                LuoMailTrustVerifier.verifyStoredSnapshot(
+                    restored, differentRootSpki(), accountId, 1L
+                )
+            )
+            assertEquals(
+                "The external generation floor must reject rollback",
+                -1L,
+                LuoMailTrustVerifier.verifyStoredSnapshot(restored, rootSpki, accountId, 2L)
+            )
+            assertEquals(
+                "The envelope generation must match the generation decoded from signed CBOR",
+                -1L,
+                LuoMailTrustVerifier.verifyStoredSnapshot(
+                    restored.copy(generation = 2L), rootSpki, accountId, 1L
+                )
+            )
+            val changedBytes = restored.exactSnapshot.clone()
+            changedBytes[changedBytes.lastIndex] = 0x01
+            assertEquals(
+                "Modified snapshot bytes must fail closed",
+                -1L,
+                LuoMailTrustVerifier.verifyStoredSnapshot(
+                    restored.copy(exactSnapshot = changedBytes), rootSpki, accountId, 1L
+                )
+            )
+        } finally {
+            storageDirectory.deleteRecursively()
+        }
 
         val differentRootGenerator = KeyPairGenerator.getInstance("EC")
         differentRootGenerator.initialize(ECGenParameterSpec("secp256r1"))
