@@ -4680,8 +4680,7 @@ mod snapshot_witness_quorum_tests {
             expected_account_id: &fixture.account_id,
             minimum_generation: 3,
         };
-        verify_root_authorized_trust_snapshot(&bytes, &signature, &root_signature, &trust)
-            .unwrap()
+        verify_root_authorized_trust_snapshot(&bytes, &signature, &root_signature, &trust).unwrap()
     }
 
     #[test]
