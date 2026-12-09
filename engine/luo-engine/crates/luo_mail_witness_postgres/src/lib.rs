@@ -65,10 +65,41 @@ impl PostgresWitnessHeadStore {
         Ok(())
     }
 
+    /// Atomically marks a server-issued challenge as consumed.
+    ///
+    /// A challenge is single-use per witness database. It is consumed before
+    /// attempting the head CAS; therefore a failed CAS or process crash burns
+    /// the challenge rather than allowing it to be replayed. The client must
+    /// request a fresh challenge before retrying.
+    pub fn consume_challenge(
+        &self,
+        account_id: &[u8; 32],
+        challenge: &[u8; 32],
+        issued_at_unix_seconds: u64,
+        expires_at_unix_seconds: u64,
+    ) -> Result<bool, String> {
+        validate_challenge_window(issued_at_unix_seconds, expires_at_unix_seconds)?;
+        let mut client = self.lock_client()?;
+        let inserted = client.execute(
+            "INSERT INTO luo_mail_witness_challenges
+                (challenge, account_id, issued_at_unix_seconds, expires_at_unix_seconds)
+             VALUES ($1, $2, $3::text::numeric, $4::text::numeric)
+             ON CONFLICT (challenge) DO NOTHING",
+            &[
+                &&challenge[..],
+                &&account_id[..],
+                &issued_at_unix_seconds.to_string(),
+                &expires_at_unix_seconds.to_string(),
+            ],
+        ).map_err(db_error)?;
+        Ok(inserted == 1)
+    }
+
     /// Commits a verified head transition and signs its receipt only afterward.
     ///
-    /// The receipt is created only after the store's transaction has committed
-    /// and a read-back confirms the exact candidate generation and snapshot hash.
+    /// The challenge is durably consumed first. A failed CAS burns it safely;
+    /// callers must obtain a new challenge before retrying. The receipt is
+    /// created only after the head transaction commits and read-back matches.
     pub fn advance_and_sign_receipt(
         &self,
         candidate: &RootAuthorizedTrustSnapshot,
@@ -77,6 +108,15 @@ impl PostgresWitnessHeadStore {
         expires_at_unix_seconds: u64,
         witness_signing_key: &p256::ecdsa::SigningKey,
     ) -> Result<WitnessReceiptAdvance, String> {
+        let account_id = &candidate.as_snapshot().account_id;
+        if !self.consume_challenge(
+            account_id,
+            &challenge,
+            issued_at_unix_seconds,
+            expires_at_unix_seconds,
+        )? {
+            return Err("witness challenge has already been consumed".into());
+        }
         let outcome = advance_witness_head(self, candidate)?;
         let already_current = match outcome {
             WitnessAdvanceResult::Conflict => return Ok(WitnessReceiptAdvance::Conflict),
@@ -111,6 +151,16 @@ impl PostgresWitnessHeadStore {
             .lock()
             .map_err(|_| "witness database client mutex poisoned".to_string())
     }
+}
+
+fn validate_challenge_window(issued_at: u64, expires_at: u64) -> Result<(), String> {
+    if issued_at == 0 || expires_at <= issued_at {
+        return Err("witness challenge expiry must follow a nonzero issue time".into());
+    }
+    if expires_at - issued_at > 600 {
+        return Err("witness challenge lifetime exceeds ten minutes".into());
+    }
+    Ok(())
 }
 
 fn fixed_digest(value: Vec<u8>, field: &str) -> Result<[u8; 32], String> {
@@ -394,6 +444,14 @@ impl WitnessHeadStore for PostgresWitnessHeadStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn challenge_window_rejects_expired_and_overlong_challenges() {
+        assert!(validate_challenge_window(100, 99).is_err());
+        assert!(validate_challenge_window(100, 701).is_err());
+        assert!(validate_challenge_window(0, 100).is_err());
+        assert!(validate_challenge_window(100, 700).is_ok());
+    }
 
     #[test]
     fn transition_validation_rejects_generation_skip() {
