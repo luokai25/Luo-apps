@@ -347,8 +347,16 @@ async fn issue_challenge(
         .map_err(|_| ApiError::internal("secure random generator unavailable"))?;
     let store = Arc::clone(&state.store);
     let account_id = trust.account_id;
+    let device_fingerprint = trust.expected_device_fingerprint;
     task::spawn_blocking(move || {
-        store.issue_challenge(&account_id, &trust.expected_device_fingerprint, &challenge, issued, expires, issued)
+        store.issue_challenge(
+            &account_id,
+            &device_fingerprint,
+            &challenge,
+            issued,
+            expires,
+            issued,
+        )
     })
     .await
     .map_err(|_| ApiError::internal("challenge persistence task failed"))?
