@@ -5,11 +5,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.security.KeyPairGenerator
+import java.security.spec.ECGenParameterSpec
 
 @RunWith(AndroidJUnit4::class)
 class LuoAccountRootKeyStoreInstrumentedTest {
@@ -46,6 +47,12 @@ class LuoAccountRootKeyStoreInstrumentedTest {
         )
         assertFalse(
             LuoAccountRootKeyStore.verifyRootStatement(publicKeySpki, statement, signature + byteArrayOf(0x00))
+        )
+        val otherRootPublicKey = KeyPairGenerator.getInstance("EC").apply {
+            initialize(ECGenParameterSpec("secp256r1"))
+        }.generateKeyPair().public.encoded
+        assertFalse(
+            LuoAccountRootKeyStore.verifyRootStatement(otherRootPublicKey, statement, signature)
         )
         assertThrows(IllegalArgumentException::class.java) {
             LuoAccountRootKeyStore.signRootStatement("luo-account:v1:" + "0".repeat(64), statement)

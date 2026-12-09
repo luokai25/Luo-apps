@@ -4,6 +4,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import java.nio.ByteBuffer
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.KeyStore
@@ -22,6 +23,7 @@ internal object LuoAccountRootKeyStore {
 
     private const val KEY_ALIAS = "luo.mail.account-root.p256.v1"
     private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
+    private const val SIGNING_DOMAIN = "LUO-ACCOUNT-ROOT-SIGNATURE-v1"
     private const val MAX_STATEMENT_BYTES = 16 * 1024
     private const val MIN_SIGNATURE_BYTES = 8
     private const val MAX_SIGNATURE_BYTES = 72
@@ -72,6 +74,7 @@ internal object LuoAccountRootKeyStore {
         val encodedPublicKey = entry.certificate.publicKey.encoded
             ?: throw IllegalStateException("Genesis Account Root public key is unavailable")
         val validated = LuoDevicePublicKeyBinding.parseP256Spki(encodedPublicKey)
+        check(validated.publicKey.algorithm == KeyProperties.KEY_ALGORITHM_EC)
         return AccountRootIdentity(
             accountId = LuoAccountIdentity.deriveAccountId(encodedPublicKey),
             fingerprint = LuoAccountIdentity.fingerprint(encodedPublicKey),
@@ -83,11 +86,7 @@ internal object LuoAccountRootKeyStore {
             } catch (_: Exception) {
                 null
             }
-        ).also {
-            // Keep the parsed key validation in this load boundary, even though
-            // the public key itself is represented by the encoded SPKI above.
-            check(validated.publicKey.algorithm == KeyProperties.KEY_ALGORITHM_EC)
-        }
+        )
     }
 
     /** Signs only when the caller's expected account ID matches the stored root. */
@@ -105,7 +104,7 @@ internal object LuoAccountRootKeyStore {
             ?: throw IllegalStateException("Genesis Account Root private key is unavailable")
         return Signature.getInstance("SHA256withECDSA").run {
             initSign(entry.privateKey)
-            update(statement)
+            update(canonicalSignedMessage(identity.accountId, statement))
             sign()
         }
     }
@@ -120,14 +119,28 @@ internal object LuoAccountRootKeyStore {
         ) return false
         return try {
             val publicKey = LuoDevicePublicKeyBinding.parseP256Spki(genesisRootPublicKeySpki).publicKey
+            val accountId = LuoAccountIdentity.deriveAccountId(genesisRootPublicKeySpki)
             Signature.getInstance("SHA256withECDSA").run {
                 initVerify(publicKey)
-                update(statement)
+                update(canonicalSignedMessage(accountId, statement))
                 verify(signatureBytes)
             }
         } catch (_: Exception) {
             false
         }
+    }
+
+    private fun canonicalSignedMessage(accountId: String, statement: ByteArray): ByteArray {
+        val domain = SIGNING_DOMAIN.toByteArray(Charsets.UTF_8)
+        val account = accountId.toByteArray(Charsets.UTF_8)
+        return ByteBuffer.allocate(domain.size + 1 + 4 + account.size + 4 + statement.size)
+            .put(domain)
+            .put(0)
+            .putInt(account.size)
+            .put(account)
+            .putInt(statement.size)
+            .put(statement)
+            .array()
     }
 
     private fun loadKeyStore(): KeyStore =
