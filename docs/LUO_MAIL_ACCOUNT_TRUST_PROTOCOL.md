@@ -216,4 +216,4 @@ The experiment currently enforces:
 
 **This is not production certificate verification.** The payload parser does not validate the SPKI DER structure, prove that the device ID is the hash of that SPKI, validate the SEC1 point, verify an Account Root signature, validate a root-rotation chain, confirm the latest account-state checkpoint, or enforce revocation. The MLS signature-profile identifier remains provisional. No application send path or trust decision may rely on this experiment.
 
-CI run #23 passed formatting, Clippy, and the current adversarial test suite for commit `7f24bef9c1a2dc5135e48abbc9235ebbb2121b70`. Additional parser-boundary tests have since been added and require their own CI result before being treated as validated.
+CI run #24 passed formatting, Clippy, and the expanded adversarial test suite (including empty/oversized SPKI, empty/excessive purpose lists, and invalid field-key types) for commit `ee5576a5e86904e3bbbc0ad76f7d8f2bcc265bf7`.
