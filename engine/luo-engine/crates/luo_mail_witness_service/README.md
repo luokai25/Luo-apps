@@ -31,7 +31,7 @@ Construct `WitnessServiceState` with:
 3. `WitnessPolicyAuthorizer` backed by this operator's own pinned policy
    authority and accepted policy epochs.
 4. `PostgresWitnessHeadStore` connected with
-   `sslmode=verify-full`.
+   `sslmode=require` with native TLS certificate-chain and hostname verification.
 5. `WitnessReceiptSigner` backed by a managed HSM/KMS key.
 
 Then bind a Tokio listener and call `serve(listener, state)`. TLS termination,
