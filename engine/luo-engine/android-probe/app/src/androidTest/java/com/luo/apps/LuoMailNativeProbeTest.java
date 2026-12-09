@@ -24,9 +24,108 @@ import java.security.interfaces.ECPublicKey;
 import java.math.BigInteger;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.UUID;
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.security.MessageDigest;
 
 @RunWith(AndroidJUnit4.class)
 public final class LuoMailNativeProbeTest {
+    private static byte[] trustSnapshot(byte[] accountId, byte[] activeRootFingerprint)
+            throws Exception {
+        if (accountId.length != 32 || activeRootFingerprint.length != 32) {
+            throw new IllegalArgumentException("Snapshot identifiers must be 32 bytes");
+        }
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        out.writeByte(0xa9); // map(9), keys are deterministic ascending integers
+        out.writeByte(0x01); out.writeByte(0x01); // version = 1
+        out.writeByte(0x02); out.writeByte(0x58); out.writeByte(0x20); out.write(accountId);
+        out.writeByte(0x03); out.writeByte(0x58); out.writeByte(0x20); out.write(activeRootFingerprint);
+        out.writeByte(0x04); out.writeByte(0x00); // rotation sequence
+        out.writeByte(0x05); out.writeByte(0x00); // revocation sequence
+        out.writeByte(0x06); out.writeByte(0x00); // generation
+        out.writeByte(0x07); out.writeByte(0x00); // checkpoint sequence
+        out.writeByte(0x08); out.writeByte(0x58); out.writeByte(0x20); out.write(new byte[32]);
+        out.writeByte(0x09); out.writeByte(0x80); // empty revoked-device array
+        out.flush();
+        return bytes.toByteArray();
+    }
+
+    private static byte[] canonicalTrustSnapshotMessage(byte[] accountId, byte[] snapshot)
+            throws Exception {
+        StringBuilder hex = new StringBuilder(accountId.length * 2);
+        for (byte value : accountId) {
+            hex.append(String.format(java.util.Locale.ROOT, "%02x", value & 0xff));
+        }
+        byte[] domain = "LUO-TRUST-SNAPSHOT-v1".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        byte[] account = ("luo-account:v1:" + hex)
+                .getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        out.write(domain);
+        out.writeByte(0);
+        out.writeInt(account.length);
+        out.write(account);
+        out.writeInt(snapshot.length);
+        out.write(snapshot);
+        out.flush();
+        return bytes.toByteArray();
+    }
+
+    private static byte[] encodeDerInteger(BigInteger value) {
+        byte[] encoded = value.toByteArray();
+        byte[] result = new byte[2 + encoded.length];
+        result[0] = 0x02;
+        result[1] = (byte) encoded.length;
+        System.arraycopy(encoded, 0, result, 2, encoded.length);
+        return result;
+    }
+
+    private static byte[] normalizeLowSDer(byte[] der) {
+        if (der.length < 8 || der.length > 72 || der[0] != 0x30) {
+            throw new IllegalArgumentException("Invalid ECDSA DER sequence");
+        }
+        int offset = 2;
+        if ((der[1] & 0xff) != der.length - 2 || der[offset++] != 0x02) {
+            throw new IllegalArgumentException("Invalid ECDSA DER sequence or missing r integer");
+        }
+        int rLength = der[offset++] & 0xff;
+        if (rLength == 0 || offset + rLength + 2 > der.length) {
+            throw new IllegalArgumentException("Invalid r integer length");
+        }
+        BigInteger r = new BigInteger(1, java.util.Arrays.copyOfRange(der, offset, offset + rLength));
+        offset += rLength;
+        if (der[offset++] != 0x02) throw new IllegalArgumentException("Missing s integer");
+        int sLength = der[offset++] & 0xff;
+        if (sLength == 0 || offset + sLength != der.length) {
+            throw new IllegalArgumentException("Invalid s length");
+        }
+        BigInteger s = new BigInteger(1, java.util.Arrays.copyOfRange(der, offset, offset + sLength));
+        BigInteger order = new BigInteger(
+                "FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551", 16);
+        if (r.signum() <= 0 || r.compareTo(order) >= 0 || s.signum() <= 0 || s.compareTo(order) >= 0) {
+            throw new IllegalArgumentException("ECDSA scalar is outside P-256 order");
+        }
+        if (s.compareTo(order.shiftRight(1)) > 0) s = order.subtract(s);
+        byte[] encodedR = encodeDerInteger(r);
+        byte[] encodedS = encodeDerInteger(s);
+        int contentLength = encodedR.length + encodedS.length;
+        byte[] canonical = new byte[2 + contentLength];
+        canonical[0] = 0x30;
+        canonical[1] = (byte) contentLength;
+        System.arraycopy(encodedR, 0, canonical, 2, encodedR.length);
+        System.arraycopy(encodedS, 0, canonical, 2 + encodedR.length, encodedS.length);
+        return canonical;
+    }
+
+    private static byte[] signTrustSnapshot(java.security.PrivateKey privateKey,
+            byte[] accountId, byte[] snapshot) throws Exception {
+        Signature signer = Signature.getInstance("SHA256withECDSA");
+        signer.initSign(privateKey);
+        signer.update(canonicalTrustSnapshotMessage(accountId, snapshot));
+        return normalizeLowSDer(signer.sign());
+    }
+
     @Test
     public void loadsNativeLibraryAndCreatesMlsGroup() {
         assertEquals(1, LuoMailNativeProbe.nativeProbe());
@@ -81,6 +180,73 @@ public final class LuoMailNativeProbeTest {
         output.write(statement);
         output.flush();
         return bytes.toByteArray();
+    }
+
+    @Test
+    public void rustVerifierAuthenticatesKeystoreSignedSnapshotAndRejectsRollbackAndSubstitution()
+            throws Exception {
+        String alias = "luo-trust-snapshot-probe-" + UUID.randomUUID();
+        KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
+        keyStore.load(null);
+        try {
+            KeyPairGenerator generator = KeyPairGenerator.getInstance(
+                    KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore");
+            generator.initialize(new KeyGenParameterSpec.Builder(
+                    alias, KeyProperties.PURPOSE_SIGN | KeyProperties.PURPOSE_VERIFY)
+                    .setAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1"))
+                    .setKeySize(256)
+                    .setDigests(KeyProperties.DIGEST_SHA256)
+                    .setUserAuthenticationRequired(false)
+                    .build());
+            KeyPair pair = generator.generateKeyPair();
+            byte[] signerSpki = pair.getPublic().getEncoded();
+            byte[] accountId = new byte[32];
+            byte[] activeRootFingerprint = new byte[32];
+            for (int i = 0; i < 32; i++) {
+                accountId[i] = (byte) (i + 1);
+                activeRootFingerprint[i] = (byte) (0xa0 + i);
+            }
+            byte[] snapshot = trustSnapshot(accountId, activeRootFingerprint);
+            byte[] signerFingerprint = MessageDigest.getInstance("SHA-256").digest(signerSpki);
+            byte[] signature = signTrustSnapshot(pair.getPrivate(), accountId, snapshot);
+
+            assertEquals("Rust must return the decoded generation for a valid signed snapshot",
+                    0L, LuoMailNativeProbe.nativeVerifyTrustSnapshot(
+                            snapshot, signature, signerSpki, signerFingerprint, accountId, 0L));
+
+            byte[] tamperedSnapshot = snapshot.clone();
+            tamperedSnapshot[tamperedSnapshot.length - 1] ^= 0x01;
+            assertEquals("Modified snapshot bytes must fail closed", -1L,
+                    LuoMailNativeProbe.nativeVerifyTrustSnapshot(
+                            tamperedSnapshot, signature, signerSpki,
+                            signerFingerprint, accountId, 0L));
+
+            byte[] wrongFingerprint = signerFingerprint.clone();
+            wrongFingerprint[0] ^= 0x01;
+            assertEquals("A different pinned signer fingerprint must be rejected", -1L,
+                    LuoMailNativeProbe.nativeVerifyTrustSnapshot(
+                            snapshot, signature, signerSpki, wrongFingerprint, accountId, 0L));
+
+            byte[] wrongAccount = accountId.clone();
+            wrongAccount[0] ^= 0x01;
+            assertEquals("A snapshot bound to another account must be rejected", -1L,
+                    LuoMailNativeProbe.nativeVerifyTrustSnapshot(
+                            snapshot, signature, signerSpki, signerFingerprint, wrongAccount, 0L));
+
+            assertEquals("A valid old snapshot must be rejected below an external generation floor",
+                    -1L, LuoMailNativeProbe.nativeVerifyTrustSnapshot(
+                            snapshot, signature, signerSpki, signerFingerprint, accountId, 1L));
+            assertEquals("Negative generation floors must be rejected", -1L,
+                    LuoMailNativeProbe.nativeVerifyTrustSnapshot(
+                            snapshot, signature, signerSpki, signerFingerprint, accountId, -1L));
+            assertEquals("Truncated signature must fail closed", -1L,
+                    LuoMailNativeProbe.nativeVerifyTrustSnapshot(
+                            snapshot, new byte[] {0x30, 0x00}, signerSpki,
+                            signerFingerprint, accountId, 0L));
+        } finally {
+            keyStore.load(null);
+            keyStore.deleteEntry(alias);
+        }
     }
 
     @Test

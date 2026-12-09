@@ -257,6 +257,67 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeVerifyK
     .unwrap_or(0)
 }
 
+
+/// Verify a device-signed trust snapshot using the single-sourced strict Rust
+/// CBOR and P-256 verifier. Returns the generation decoded by Rust, or -1 on
+/// any invalid input, signature, account binding, signer binding or generation
+/// floor failure. The generation in the Android file envelope is not trusted.
+///
+/// Java signature: native long nativeVerifyTrustSnapshot(byte[] snapshot,
+/// byte[] signatureDer, byte[] signerSpkiDer, byte[] expectedSignerFingerprint,
+/// byte[] expectedAccountId, long minimumGeneration).
+///
+/// # Safety
+/// The VM must supply the active JNI environment and live byte arrays for this
+/// synchronous call. No Java reference or input buffer is retained.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeVerifyTrustSnapshot(
+    env: *mut std::ffi::c_void,
+    _class: *mut std::ffi::c_void,
+    snapshot_array: *mut std::ffi::c_void,
+    signature_array: *mut std::ffi::c_void,
+    signer_spki_array: *mut std::ffi::c_void,
+    expected_fingerprint_array: *mut std::ffi::c_void,
+    expected_account_array: *mut std::ffi::c_void,
+    minimum_generation: i64,
+) -> i64 {
+    std::panic::catch_unwind(|| {
+        if minimum_generation < 0 {
+            return -1;
+        }
+        let env = env.cast::<*const std::ffi::c_void>();
+        let snapshot = unsafe { copy_java_bytes(env, snapshot_array, 16 * 1024) };
+        let signature = unsafe { copy_java_bytes(env, signature_array, 72) };
+        let signer_spki = unsafe { copy_java_bytes(env, signer_spki_array, 512) };
+        let fingerprint = unsafe { copy_java_bytes(env, expected_fingerprint_array, 32) };
+        let account_id = unsafe { copy_java_bytes(env, expected_account_array, 32) };
+        let (Some(snapshot), Some(signature), Some(signer_spki), Some(fingerprint), Some(account_id)) =
+            (snapshot, signature, signer_spki, fingerprint, account_id)
+        else {
+            return -1;
+        };
+        let Ok(expected_fingerprint): Result<[u8; 32], _> = fingerprint.try_into() else {
+            return -1;
+        };
+        let Ok(expected_account_id): Result<[u8; 32], _> = account_id.try_into() else {
+            return -1;
+        };
+        let Ok(verified) = luo_mail_cbor_spike::verify_trust_state_snapshot(
+            &snapshot,
+            &signature,
+            &signer_spki,
+            &expected_fingerprint,
+            &expected_account_id,
+            minimum_generation as u64,
+        ) else {
+            return -1;
+        };
+        i64::try_from(verified.generation).unwrap_or(-1)
+    })
+    .unwrap_or(-1)
+}
+
 /// JNI entry point used only by the isolated Android instrumentation probe.
 ///
 /// Returns 1 after a successful two-client MLS exchange and negative checks,
