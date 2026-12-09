@@ -152,6 +152,147 @@ public final class LuoMailNativeProbeTest {
         return normalizeLowSDer(signer.sign());
     }
 
+
+    private static byte[] sha256(byte[] value) throws Exception {
+        return MessageDigest.getInstance("SHA-256").digest(value);
+    }
+
+    private static byte[] accountDigest(byte[] genesisRootSpki) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        digest.update("LUO-ACCOUNT-ROOT-v1".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        return digest.digest(genesisRootSpki);
+    }
+
+    private static void cborHead(DataOutputStream out, int major, long value) throws Exception {
+        if (value < 0) throw new IllegalArgumentException("negative CBOR unsigned value");
+        int prefix = major << 5;
+        if (value < 24) out.writeByte(prefix | (int) value);
+        else if (value <= 0xffL) { out.writeByte(prefix | 24); out.writeByte((int) value); }
+        else if (value <= 0xffffL) { out.writeByte(prefix | 25); out.writeShort((int) value); }
+        else if (value <= 0xffffffffL) { out.writeByte(prefix | 26); out.writeInt((int) value); }
+        else { out.writeByte(prefix | 27); out.writeLong(value); }
+    }
+
+    private static void cborUInt(DataOutputStream out, long value) throws Exception {
+        cborHead(out, 0, value);
+    }
+
+    private static void cborBytes(DataOutputStream out, byte[] value) throws Exception {
+        cborHead(out, 2, value.length); out.write(value);
+    }
+
+    private static void cborArray(DataOutputStream out, int count) throws Exception {
+        cborHead(out, 4, count);
+    }
+
+    private static void cborMap(DataOutputStream out, int count) throws Exception {
+        cborHead(out, 5, count);
+    }
+
+    private static byte[] profileMessage(String domain, byte[] accountId, byte[] payload)
+            throws Exception {
+        StringBuilder hex = new StringBuilder(accountId.length * 2);
+        for (byte value : accountId) hex.append(String.format(java.util.Locale.ROOT, "%02x", value & 0xff));
+        byte[] account = ("luo-account:v1:" + hex).getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        out.write(domain.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        out.writeByte(0); out.writeInt(account.length); out.write(account);
+        out.writeInt(payload.length); out.write(payload); out.flush();
+        return bytes.toByteArray();
+    }
+
+    private static byte[] signProfile(java.security.PrivateKey key, String domain,
+            byte[] accountId, byte[] payload) throws Exception {
+        Signature signer = Signature.getInstance("SHA256withECDSA");
+        signer.initSign(key); signer.update(profileMessage(domain, accountId, payload));
+        return normalizeLowSDer(signer.sign());
+    }
+
+    private static KeyPair softwareP256() throws Exception {
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
+        generator.initialize(new ECGenParameterSpec("secp256r1"));
+        return generator.generateKeyPair();
+    }
+
+    private static int compareUnsignedBytes(byte[] a, byte[] b) {
+        for (int i = 0; i < Math.min(a.length, b.length); i++) {
+            int left = a[i] & 0xff, right = b[i] & 0xff;
+            if (left != right) return Integer.compare(left, right);
+        }
+        return Integer.compare(a.length, b.length);
+    }
+
+    private static byte[] encodeWitnessPolicy(byte[] accountId, byte[] rootFingerprint,
+            java.util.List<KeyPair> witnesses, long issuedAt) throws Exception {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        cborMap(out, 8);
+        cborUInt(out, 1); cborUInt(out, 1);
+        cborUInt(out, 2); cborBytes(out, accountId);
+        cborUInt(out, 3); cborUInt(out, 1);
+        cborUInt(out, 4); cborUInt(out, 1);
+        cborUInt(out, 5); cborUInt(out, issuedAt);
+        cborUInt(out, 6); cborUInt(out, 2);
+        cborUInt(out, 7); cborArray(out, witnesses.size());
+        for (KeyPair witness : witnesses) cborBytes(out, witness.getPublic().getEncoded());
+        cborUInt(out, 8); cborBytes(out, rootFingerprint);
+        out.flush(); return bytes.toByteArray();
+    }
+
+    private static byte[] encodeSnapshotWithWitnessPolicy(byte[] accountId,
+            byte[] rootFingerprint, byte[] policyHash) throws Exception {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        cborMap(out, 12);
+        cborUInt(out, 1); cborUInt(out, 2);
+        cborUInt(out, 2); cborBytes(out, accountId);
+        cborUInt(out, 3); cborBytes(out, rootFingerprint);
+        cborUInt(out, 4); cborUInt(out, 0);
+        cborUInt(out, 5); cborUInt(out, 0);
+        cborUInt(out, 6); cborUInt(out, 2);
+        cborUInt(out, 7); cborUInt(out, 0);
+        cborUInt(out, 8); cborBytes(out, new byte[32]);
+        cborUInt(out, 9); cborUInt(out, 1);
+        cborUInt(out, 10); cborUInt(out, 1);
+        cborUInt(out, 11); cborBytes(out, policyHash);
+        cborUInt(out, 12); cborArray(out, 0);
+        out.flush(); return bytes.toByteArray();
+    }
+
+    private static byte[] encodeSnapshotWitnessReceipt(byte[] accountId, byte[] challenge,
+            byte[] snapshotHash, byte[] policyHash, byte[] witnessFingerprint,
+            long issuedAt) throws Exception {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        cborMap(out, 12);
+        cborUInt(out, 1); cborUInt(out, 1);
+        cborUInt(out, 2); cborBytes(out, accountId);
+        cborUInt(out, 3); cborBytes(out, challenge);
+        cborUInt(out, 4); cborBytes(out, snapshotHash);
+        cborUInt(out, 5); cborUInt(out, 2);
+        cborUInt(out, 6); cborUInt(out, 0);
+        cborUInt(out, 7); cborBytes(out, new byte[32]);
+        cborUInt(out, 8); cborUInt(out, 1);
+        cborUInt(out, 9); cborBytes(out, policyHash);
+        cborUInt(out, 10); cborBytes(out, witnessFingerprint);
+        cborUInt(out, 11); cborUInt(out, issuedAt);
+        cborUInt(out, 12); cborUInt(out, issuedAt + 300);
+        out.flush(); return bytes.toByteArray();
+    }
+
+    private static byte[] encodeWitnessBundle(java.util.List<byte[][]> receipts) throws Exception {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        cborArray(out, receipts.size());
+        for (byte[][] receipt : receipts) {
+            cborArray(out, 3);
+            cborBytes(out, receipt[0]); cborBytes(out, receipt[1]); cborBytes(out, receipt[2]);
+        }
+        out.flush(); return bytes.toByteArray();
+    }
+
+
     @Test
     public void loadsNativeLibraryAndCreatesMlsGroup() {
         assertEquals(1, LuoMailNativeProbe.nativeProbe());
@@ -281,6 +422,94 @@ public final class LuoMailNativeProbeTest {
         } finally {
             keyStore.load(null);
             keyStore.deleteEntry(alias);
+        }
+    }
+
+
+    @Test
+    public void rustJniVerifiesRootPolicyAndFreshTwoOfThreeSnapshotWitnesses() throws Exception {
+        String alias = "luo-witness-snapshot-probe-" + UUID.randomUUID();
+        KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
+        keyStore.load(null);
+        try {
+            KeyPairGenerator androidGenerator = KeyPairGenerator.getInstance(
+                    KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore");
+            androidGenerator.initialize(new KeyGenParameterSpec.Builder(
+                    alias, KeyProperties.PURPOSE_SIGN | KeyProperties.PURPOSE_VERIFY)
+                    .setAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1"))
+                    .setKeySize(256).setDigests(KeyProperties.DIGEST_SHA256)
+                    .setUserAuthenticationRequired(false).build());
+            KeyPair device = androidGenerator.generateKeyPair();
+            byte[] deviceSpki = device.getPublic().getEncoded();
+            byte[] deviceFingerprint = sha256(deviceSpki);
+
+            KeyPair root = softwareP256();
+            byte[] rootSpki = root.getPublic().getEncoded();
+            byte[] accountId = accountDigest(rootSpki);
+            byte[] rootFingerprint = sha256(rootSpki);
+
+            java.util.List<java.util.AbstractMap.SimpleEntry<byte[], KeyPair>> sorted =
+                    new java.util.ArrayList<>();
+            for (int i = 0; i < 3; i++) {
+                KeyPair witness = softwareP256();
+                sorted.add(new java.util.AbstractMap.SimpleEntry<>(
+                        sha256(witness.getPublic().getEncoded()), witness));
+            }
+            sorted.sort((a, b) -> compareUnsignedBytes(a.getKey(), b.getKey()));
+            java.util.List<KeyPair> witnesses = new java.util.ArrayList<>();
+            for (java.util.AbstractMap.SimpleEntry<byte[], KeyPair> item : sorted) {
+                witnesses.add(item.getValue());
+            }
+
+            long issuedAt = 1_800_000_100L;
+            long trustedNow = 1_800_000_150L;
+            byte[] policyPayload = encodeWitnessPolicy(accountId, rootFingerprint, witnesses, issuedAt);
+            byte[] policySignature = signProfile(root.getPrivate(),
+                    "LUO-ACCOUNT-STATE-WITNESS-POLICY-v1", accountId, policyPayload);
+            byte[] policyHash = sha256(policyPayload);
+            byte[] snapshot = encodeSnapshotWithWitnessPolicy(accountId, rootFingerprint, policyHash);
+            byte[] deviceSignature = signTrustSnapshot(device.getPrivate(), accountId, snapshot);
+            byte[] challenge = new byte[32];
+            new java.security.SecureRandom().nextBytes(challenge);
+            byte[] snapshotHash = sha256(snapshot);
+
+            java.util.List<byte[][]> receipts = new java.util.ArrayList<>();
+            for (int i = 0; i < 2; i++) {
+                KeyPair witness = witnesses.get(i);
+                byte[] witnessSpki = witness.getPublic().getEncoded();
+                byte[] witnessFingerprint = sha256(witnessSpki);
+                byte[] receiptPayload = encodeSnapshotWitnessReceipt(
+                        accountId, challenge, snapshotHash, policyHash, witnessFingerprint, issuedAt);
+                byte[] receiptSignature = signProfile(witness.getPrivate(),
+                        "LUO-TRUST-SNAPSHOT-WITNESS-v1", accountId, receiptPayload);
+                receipts.add(new byte[][] {receiptPayload, receiptSignature, witnessSpki});
+            }
+            byte[] bundle = encodeWitnessBundle(receipts);
+
+            assertEquals("Rust JNI verifies root policy, device snapshot and independent quorum",
+                    2L, LuoMailNativeProbe.nativeVerifyTrustSnapshotWithWitnesses(
+                            snapshot, deviceSignature, deviceSpki, deviceFingerprint, accountId,
+                            2L, challenge, trustedNow, rootSpki, rootSpki, 0L, 1L,
+                            policyPayload, policySignature, bundle));
+
+            byte[] wrongChallenge = challenge.clone();
+            wrongChallenge[0] ^= 1;
+            assertEquals("Witness receipts cannot be replayed for a different challenge", -1L,
+                    LuoMailNativeProbe.nativeVerifyTrustSnapshotWithWitnesses(
+                            snapshot, deviceSignature, deviceSpki, deviceFingerprint, accountId,
+                            2L, wrongChallenge, trustedNow, rootSpki, rootSpki, 0L, 1L,
+                            policyPayload, policySignature, bundle));
+
+            byte[] tamperedPolicy = policyPayload.clone();
+            tamperedPolicy[tamperedPolicy.length - 1] ^= 1;
+            assertEquals("A modified root-authorized witness policy must fail closed", -1L,
+                    LuoMailNativeProbe.nativeVerifyTrustSnapshotWithWitnesses(
+                            snapshot, deviceSignature, deviceSpki, deviceFingerprint, accountId,
+                            2L, challenge, trustedNow, rootSpki, rootSpki, 0L, 1L,
+                            tamperedPolicy, policySignature, bundle));
+        } finally {
+            keyStore.load(null);
+            if (keyStore.containsAlias(alias)) keyStore.deleteEntry(alias);
         }
     }
 
