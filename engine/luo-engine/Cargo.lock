@@ -1593,9 +1593,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "luo_mail_account_trust"
+version = "0.1.0"
+dependencies = [
+ "cbor2",
+ "p256",
+ "serde",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "luo_mail_mls_android_probe"
 version = "0.1.0"
 dependencies = [
+ "luo_mail_account_trust",
  "luo_mail_cbor_spike",
  "openmls",
  "openmls_basic_credential",
