@@ -3107,7 +3107,9 @@ pub fn verify_root_authorized_trust_snapshot(
     )?;
     let active_root_fingerprint = validate_p256_spki_der(active_root_spki_der)?;
     if device_snapshot.as_snapshot().active_root_fingerprint != active_root_fingerprint {
-        return Err("snapshot active-root fingerprint does not match authenticated account root".into());
+        return Err(
+            "snapshot active-root fingerprint does not match authenticated account root".into(),
+        );
     }
     let message = canonical_signed_profile_message(
         b"LUO-TRUST-SNAPSHOT-ROOT-AUTH-v1",
