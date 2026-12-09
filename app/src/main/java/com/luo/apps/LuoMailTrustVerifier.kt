@@ -11,6 +11,23 @@ import java.security.MessageDigest
  * authority, and its generation is compared only after Rust decodes signed bytes.
  */
 internal object LuoMailTrustVerifier {
+    /** Verifies the root authorization persisted in a version-2 envelope. */
+    fun verifyStoredSnapshot(
+        stored: LuoTrustSnapshotFileStore.StoredSnapshot,
+        authenticatedActiveRootSpkiDer: ByteArray,
+        expectedAccountId: String,
+        minimumGeneration: Long
+    ): Long {
+        val rootSignature = stored.accountRootSignatureDer ?: return -1L
+        return verifyStoredSnapshot(
+            stored,
+            rootSignature,
+            authenticatedActiveRootSpkiDer,
+            expectedAccountId,
+            minimumGeneration
+        )
+    }
+
     fun verifyStoredSnapshot(
         stored: LuoTrustSnapshotFileStore.StoredSnapshot,
         accountRootSignatureDer: ByteArray,
