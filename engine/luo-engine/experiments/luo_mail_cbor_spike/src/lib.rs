@@ -1000,7 +1000,8 @@ mod certificate_payload_tests {
     #[test]
     fn rejects_corrupted_or_noncanonical_signature_der() {
         let (payload, mut signature, root) = signed_certificate_fixture();
-        signature[signature.len() - 1] ^= 1;
+        let last = signature.len() - 1;
+        signature[last] ^= 1;
         assert!(verify_enrollment_certificate_signature(&payload, &signature, &root, &root).is_err());
         assert!(verify_enrollment_certificate_signature(&payload, &[0x30, 0x00], &root, &root).is_err());
     }
