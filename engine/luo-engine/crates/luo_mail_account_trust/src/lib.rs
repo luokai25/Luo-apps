@@ -941,8 +941,7 @@ pub fn verify_witness_head_receipt(
         return Err("witness receipt does not match the requested checkpoint challenge".into());
     }
     if expected.trusted_now_unix_seconds == 0
-        || receipt.issued_at_unix_seconds
-            > expected.trusted_now_unix_seconds.saturating_add(300)
+        || receipt.issued_at_unix_seconds > expected.trusted_now_unix_seconds.saturating_add(300)
         || expected.trusted_now_unix_seconds > receipt.expires_at_unix_seconds
     {
         return Err("witness receipt is expired or has an untrusted issue time".into());
