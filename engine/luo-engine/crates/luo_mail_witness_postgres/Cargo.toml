@@ -1,0 +1,12 @@
+[package]
+name = "luo_mail_witness_postgres"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+luo_mail_account_trust = { path = "../luo_mail_account_trust" }
+postgres = "=0.19.10"
+
+[lints]
+workspace = true
