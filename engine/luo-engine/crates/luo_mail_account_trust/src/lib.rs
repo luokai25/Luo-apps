@@ -856,19 +856,11 @@ mod tests {
         let first_fingerprint: [u8; 32] = Sha256::digest(first_spki.as_bytes()).into();
         let second_fingerprint: [u8; 32] = Sha256::digest(second_spki.as_bytes()).into();
 
-        let first_payload = root_rotation_payload(
-            account,
-            genesis_fingerprint,
-            first_fingerprint,
-            1,
-            1_000,
-        );
-        let first_message = canonical_signed_profile_message(
-            b"LUO-ROOT-ROTATION-v1",
-            &account,
-            &first_payload,
-        )
-        .unwrap();
+        let first_payload =
+            root_rotation_payload(account, genesis_fingerprint, first_fingerprint, 1, 1_000);
+        let first_message =
+            canonical_signed_profile_message(b"LUO-ROOT-ROTATION-v1", &account, &first_payload)
+                .unwrap();
         let first_record = RootRotationRecord {
             exact_payload: first_payload,
             old_root_signature_der: low_s_signature(&genesis, &first_message),
@@ -876,19 +868,11 @@ mod tests {
             new_root_spki_der: first_spki.as_bytes().to_vec(),
         };
 
-        let second_payload = root_rotation_payload(
-            account,
-            first_fingerprint,
-            second_fingerprint,
-            2,
-            1_100,
-        );
-        let second_message = canonical_signed_profile_message(
-            b"LUO-ROOT-ROTATION-v1",
-            &account,
-            &second_payload,
-        )
-        .unwrap();
+        let second_payload =
+            root_rotation_payload(account, first_fingerprint, second_fingerprint, 2, 1_100);
+        let second_message =
+            canonical_signed_profile_message(b"LUO-ROOT-ROTATION-v1", &account, &second_payload)
+                .unwrap();
         let second_record = RootRotationRecord {
             exact_payload: second_payload,
             old_root_signature_der: low_s_signature(&first, &second_message),
