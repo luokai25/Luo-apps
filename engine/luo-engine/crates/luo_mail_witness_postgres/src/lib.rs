@@ -681,7 +681,14 @@ mod tests {
         let first_thread = std::thread::spawn(move || {
             first_barrier.wait();
             first_store
-                .consume_challenge(&account_id, &device_fingerprint, &challenge, issued, expires, issued + 1)
+                .consume_challenge(
+                &account_id,
+                &device_fingerprint,
+                &challenge,
+                issued,
+                expires,
+                issued + 1,
+            )
                 .unwrap()
         });
 
