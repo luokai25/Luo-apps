@@ -27,9 +27,13 @@ Apply the checked-in migrations using a dedicated migration role:
 4. `migrations/0004_luo_mail_witness_issue_then_consume.sql`
 
 The adapter also exposes `PostgresWitnessHeadStore::apply_migrations()` for
-controlled setup. Do not run schema migrations automatically on every service
-startup. Give the runtime database role only the minimum permissions needed
-for head reads and conditional writes.
+controlled setup. It serializes migration runners with a PostgreSQL advisory
+transaction lock, records applied versions in
+`luo_mail_witness_schema_migrations`, and applies each migration in order in
+one transaction. Run it with a dedicated migration role before service
+startup; do not run schema migrations automatically on every service startup.
+Give the runtime database role only the minimum permissions needed for head
+reads, conditional writes, and challenge issuance/consumption.
 
 Challenge lifecycle is issue-then-consume. The future HTTP service must
 generate a 32-byte challenge with an operating-system CSPRNG, call
