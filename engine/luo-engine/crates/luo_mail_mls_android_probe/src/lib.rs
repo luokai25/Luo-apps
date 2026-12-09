@@ -259,6 +259,10 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeVerifyK
 
 /// Verify a trust snapshot using the standalone account-trust crate.
 /// Both the enrolled device and active account root must authorize identical bytes.
+///
+/// # Safety
+/// The VM must provide the active JNI environment and live byte arrays matching
+/// this native method's Java declaration for the duration of this synchronous call.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeVerifyRootAuthorizedTrustSnapshot(
