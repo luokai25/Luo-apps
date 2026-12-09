@@ -713,6 +713,7 @@ pub fn verify_account_state_checkpoint(
     Ok(checkpoint)
 }
 
+// Trusted-clock validation for checkpoint issue timestamps.
 /// Provisional maximum future issue-time skew for account-state checkpoints.
 const MAX_CHECKPOINT_FUTURE_SKEW_SECONDS: u64 = 300;
 
