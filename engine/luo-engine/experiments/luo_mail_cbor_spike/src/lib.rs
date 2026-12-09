@@ -553,6 +553,76 @@ mod certificate_payload_tests {
     }
 
     #[test]
+    fn rejects_empty_and_oversized_device_auth_spki() {
+        for spki in [Vec::new(), vec![0x30; MAX_DEVICE_AUTH_SPKI_BYTES + 1]] {
+            let mut value = valid_payload();
+            value
+                .as_map_mut()
+                .unwrap()
+                .iter_mut()
+                .find(|(key, _)| *key == Value::from(4u64))
+                .unwrap()
+                .1 = Value::Bytes(spki);
+            assert!(decode_enrollment_certificate_payload(
+                &cbor2::to_canonical_vec(&value).unwrap()
+            )
+            .is_err());
+        }
+    }
+
+    #[test]
+    fn rejects_empty_and_excessive_key_purpose_lists() {
+        for purposes in [
+            Vec::new(),
+            (1..=MAX_KEY_PURPOSES + 1)
+                .map(|purpose| Value::from(purpose as u64))
+                .collect(),
+        ] {
+            let mut value = valid_payload();
+            value
+                .as_map_mut()
+                .unwrap()
+                .iter_mut()
+                .find(|(key, _)| *key == Value::from(10u64))
+                .unwrap()
+                .1 = Value::Array(purposes);
+            assert!(decode_enrollment_certificate_payload(
+                &cbor2::to_canonical_vec(&value).unwrap()
+            )
+            .is_err());
+        }
+    }
+
+    #[test]
+    fn rejects_negative_or_non_integer_certificate_field_keys() {
+        let mut negative = valid_payload();
+        negative
+            .as_map_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|(key, _)| *key == Value::from(1u64))
+            .unwrap()
+            .0 = Value::from(-1i64);
+        assert!(decode_enrollment_certificate_payload(
+            &cbor2::to_canonical_vec(&negative).unwrap()
+        )
+        .is_err());
+
+        let mut text_key = valid_payload();
+        text_key
+            .as_map_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|(key, _)| *key == Value::from(1u64))
+            .unwrap()
+            .0 = Value::Text("version".into());
+        assert!(decode_enrollment_certificate_payload(
+            &cbor2::to_canonical_vec(&text_key).unwrap()
+        )
+        .is_err());
+    }
+
+    #[test]
     fn rejects_unknown_profile_and_wrong_mls_key_length() {
         let mut profile = valid_payload();
         profile
