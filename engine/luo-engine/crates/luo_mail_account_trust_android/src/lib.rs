@@ -114,8 +114,7 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailTrustNative_nativeVerifyR
             &device_signature,
             &root_signature,
             &context,
-        )
-        else {
+        ) else {
             return -1;
         };
         i64::try_from(verified.as_snapshot().generation).unwrap_or(-1)
