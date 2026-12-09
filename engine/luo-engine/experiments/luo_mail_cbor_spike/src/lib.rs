@@ -561,6 +561,165 @@ pub fn verify_enrollment_certificate_signature(
     Ok(payload)
 }
 
+/// Parsed version-1 account-state checkpoint. The exact deterministic-CBOR
+/// bytes are separately hashed and signed; this struct is never re-encoded for
+/// signature verification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountStateCheckpoint {
+    pub account_id: [u8; 32],
+    pub sequence: u64,
+    pub issued_at_unix_seconds: u64,
+    pub previous_checkpoint_sha256: [u8; 32],
+    pub issuer_root_fingerprint: [u8; 32],
+}
+
+const ZERO_CHECKPOINT_HASH: [u8; 32] = [0u8; 32];
+
+/// Strictly decodes a six-field version-1 deterministic-CBOR checkpoint.
+/// Keys: 1 version, 2 account ID, 3 sequence, 4 issued-at, 5 previous hash,
+/// 6 issuer-root fingerprint. Signature is detached from this payload.
+pub fn decode_account_state_checkpoint(
+    exact_payload_bytes: &[u8],
+) -> Result<AccountStateCheckpoint, String> {
+    let value = decode_profile_value(exact_payload_bytes)?;
+    let entries = value
+        .into_map()
+        .map_err(|_| "account-state checkpoint must be a CBOR map".to_string())?;
+    if entries.len() != 6 {
+        return Err("account-state checkpoint must contain exactly six fields".into());
+    }
+    let mut fields = std::collections::BTreeMap::<u64, Value>::new();
+    for (key, value) in entries {
+        let key = u64::try_from(key)
+            .map_err(|_| "checkpoint keys must be unsigned integers".to_string())?;
+        if !(1..=6).contains(&key) {
+            return Err("unknown account-state checkpoint field".into());
+        }
+        if fields.insert(key, value).is_some() {
+            return Err("duplicate account-state checkpoint field".into());
+        }
+    }
+    if take_unsigned(&mut fields, 1, "checkpoint version")? != 1 {
+        return Err("unsupported account-state checkpoint version".into());
+    }
+    let account_id = take_fixed_bytes(&mut fields, 2, "checkpoint account ID")?;
+    let sequence = take_unsigned(&mut fields, 3, "checkpoint sequence")?;
+    if sequence == 0 {
+        return Err("checkpoint sequence zero is reserved".into());
+    }
+    let issued_at_unix_seconds = take_unsigned(&mut fields, 4, "checkpoint issue time")?;
+    if issued_at_unix_seconds == 0 {
+        return Err("checkpoint issue time must be nonzero".into());
+    }
+    let previous_checkpoint_sha256 =
+        take_fixed_bytes(&mut fields, 5, "previous checkpoint hash")?;
+    let issuer_root_fingerprint =
+        take_fixed_bytes(&mut fields, 6, "checkpoint issuer fingerprint")?;
+    if sequence == 1 && previous_checkpoint_sha256 != ZERO_CHECKPOINT_HASH {
+        return Err("genesis checkpoint must use the zero previous-hash value".into());
+    }
+    if sequence > 1 && previous_checkpoint_sha256 == ZERO_CHECKPOINT_HASH {
+        return Err("non-genesis checkpoint must reference a previous checkpoint".into());
+    }
+    Ok(AccountStateCheckpoint {
+        account_id,
+        sequence,
+        issued_at_unix_seconds,
+        previous_checkpoint_sha256,
+        issuer_root_fingerprint,
+    })
+}
+
+/// Checkpoint transcript is domain-separated and binds the immutable account
+/// identifier plus the exact original deterministic-CBOR checkpoint bytes.
+pub fn canonical_checkpoint_signature_message(
+    account_digest: &[u8; 32],
+    exact_payload_bytes: &[u8],
+) -> Result<Vec<u8>, String> {
+    if exact_payload_bytes.is_empty() || exact_payload_bytes.len() > MAX_INPUT_BYTES {
+        return Err("checkpoint payload length is outside profile bounds".into());
+    }
+    let account_id = format_account_id(account_digest);
+    let account_id_bytes = account_id.as_bytes();
+    let account_len = u32::try_from(account_id_bytes.len())
+        .map_err(|_| "account identifier is too long".to_string())?;
+    let payload_len = u32::try_from(exact_payload_bytes.len())
+        .map_err(|_| "checkpoint payload is too long".to_string())?;
+    let mut message = Vec::with_capacity(
+        b"LUO-ACCOUNT-STATE-CHECKPOINT-v1".len()
+            + 1
+            + 4
+            + account_id_bytes.len()
+            + 4
+            + exact_payload_bytes.len(),
+    );
+    message.extend_from_slice(b"LUO-ACCOUNT-STATE-CHECKPOINT-v1");
+    message.push(0);
+    message.extend_from_slice(&account_len.to_be_bytes());
+    message.extend_from_slice(account_id_bytes);
+    message.extend_from_slice(&payload_len.to_be_bytes());
+    message.extend_from_slice(exact_payload_bytes);
+    Ok(message)
+}
+
+/// Verifies a checkpoint against a previously authenticated chain tip.
+/// For bootstrap, supply sequence 0 and the all-zero hash. For subsequent
+/// checkpoints, supply the sequence and SHA-256 hash of the exact prior
+/// checkpoint payload already authenticated by the caller.
+pub fn verify_account_state_checkpoint(
+    exact_payload_bytes: &[u8],
+    signature_der: &[u8],
+    genesis_root_spki_der: &[u8],
+    issuer_root_spki_der: &[u8],
+    trusted_previous_sequence: u64,
+    trusted_previous_checkpoint_sha256: &[u8; 32],
+) -> Result<AccountStateCheckpoint, String> {
+    if signature_der.is_empty() || signature_der.len() > 72 {
+        return Err("checkpoint signature DER length is outside P-256 bounds".into());
+    }
+    let checkpoint = decode_account_state_checkpoint(exact_payload_bytes)?;
+    let account_digest = derive_account_id_from_genesis_spki(genesis_root_spki_der)?;
+    if checkpoint.account_id != account_digest {
+        return Err("checkpoint account ID does not match trusted genesis root".into());
+    }
+    let issuer_digest = validate_p256_spki_der(issuer_root_spki_der)?;
+    if checkpoint.issuer_root_fingerprint != issuer_digest {
+        return Err("checkpoint issuer fingerprint does not match validated issuer SPKI".into());
+    }
+    let expected_sequence = trusted_previous_sequence
+        .checked_add(1)
+        .ok_or_else(|| "trusted checkpoint sequence overflow".to_string())?;
+    if checkpoint.sequence != expected_sequence {
+        return Err("checkpoint sequence is not the exact next sequence".into());
+    }
+    if checkpoint.previous_checkpoint_sha256 != *trusted_previous_checkpoint_sha256 {
+        return Err("checkpoint previous-hash link does not match trusted chain tip".into());
+    }
+    if trusted_previous_sequence == 0
+        && *trusted_previous_checkpoint_sha256 != ZERO_CHECKPOINT_HASH
+    {
+        return Err("genesis trust anchor must start with the zero checkpoint hash".into());
+    }
+    let issuer_key = VerifyingKey::from_public_key_der(issuer_root_spki_der)
+        .map_err(|_| "checkpoint issuer SPKI is not a valid P-256 key".to_string())?;
+    let signature = Signature::from_der(signature_der)
+        .map_err(|_| "checkpoint signature is not valid DER ECDSA P-256".to_string())?;
+    if signature.to_der().as_bytes() != signature_der || signature.normalize_s().is_some() {
+        return Err("checkpoint signature DER is noncanonical or high-S".into());
+    }
+    let message = canonical_checkpoint_signature_message(&account_digest, exact_payload_bytes)?;
+    issuer_key
+        .verify(&message, &signature)
+        .map_err(|_| "account-state checkpoint signature verification failed".to_string())?;
+    Ok(checkpoint)
+}
+
+/// SHA-256 identifier for a checkpoint's exact canonical-CBOR payload bytes.
+pub fn account_state_checkpoint_hash(exact_payload_bytes: &[u8]) -> Result<[u8; 32], String> {
+    decode_account_state_checkpoint(exact_payload_bytes)?;
+    Ok(Sha256::digest(exact_payload_bytes).into())
+}
+
 /// Maximum accepted future issue-time skew for this provisional profile.
 /// `trusted_now_unix_seconds` must come from a trusted time source, not the
 /// untrusted device wall clock.
@@ -1112,6 +1271,108 @@ mod certificate_payload_tests {
         let second = canonical_enrollment_signature_message(&account, b"a").unwrap();
         assert_ne!(first, second);
         assert!(first.starts_with(b"LUO-ACCOUNT-ROOT-SIGNATURE-v1\0"));
+    }
+
+    fn signed_checkpoint_fixture(
+        sequence: u64,
+        previous_hash: [u8; 32],
+    ) -> (Vec<u8>, Vec<u8>, Vec<u8>, [u8; 32]) {
+        let root_secret = SigningKey::from_slice(&[17u8; 32]).unwrap();
+        let root_spki = root_secret.verifying_key().to_public_key_der().unwrap();
+        let account_id = derive_account_id_from_genesis_spki(root_spki.as_bytes()).unwrap();
+        let issuer_hash: [u8; 32] = Sha256::digest(root_spki.as_bytes()).into();
+        let value = Value::Map(vec![
+            (Value::from(1u64), Value::from(1u64)),
+            (Value::from(2u64), Value::Bytes(account_id.to_vec())),
+            (Value::from(3u64), Value::from(sequence)),
+            (Value::from(4u64), Value::from(1_800_000_000u64)),
+            (Value::from(5u64), Value::Bytes(previous_hash.to_vec())),
+            (Value::from(6u64), Value::Bytes(issuer_hash.to_vec())),
+        ]);
+        let payload = cbor2::to_canonical_vec(&value).unwrap();
+        let message = canonical_checkpoint_signature_message(&account_id, &payload).unwrap();
+        let signature: Signature = root_secret.sign(&message);
+        (
+            payload,
+            signature.to_der().as_bytes().to_vec(),
+            root_spki.as_bytes().to_vec(),
+            account_id,
+        )
+    }
+
+    #[test]
+    fn verifies_genesis_checkpoint_and_next_hash_linked_checkpoint() {
+        let (first, first_sig, root, _) = signed_checkpoint_fixture(1, ZERO_CHECKPOINT_HASH);
+        let first_checkpoint = verify_account_state_checkpoint(
+            &first, &first_sig, &root, &root, 0, &ZERO_CHECKPOINT_HASH,
+        ).unwrap();
+        assert_eq!(first_checkpoint.sequence, 1);
+        let first_hash = account_state_checkpoint_hash(&first).unwrap();
+        let (second, second_sig, _, _) = signed_checkpoint_fixture(2, first_hash);
+        let second_checkpoint = verify_account_state_checkpoint(
+            &second, &second_sig, &root, &root, 1, &first_hash,
+        ).unwrap();
+        assert_eq!(second_checkpoint.sequence, 2);
+    }
+
+    #[test]
+    fn rejects_checkpoint_sequence_gap_and_rollback() {
+        let (payload, signature, root, _) = signed_checkpoint_fixture(2, [0x44; 32]);
+        assert!(verify_account_state_checkpoint(
+            &payload, &signature, &root, &root, 0, &ZERO_CHECKPOINT_HASH,
+        ).is_err());
+        assert!(verify_account_state_checkpoint(
+            &payload, &signature, &root, &root, 2, &[0x44; 32],
+        ).is_err());
+    }
+
+    #[test]
+    fn rejects_checkpoint_with_wrong_previous_hash() {
+        let (payload, signature, root, _) = signed_checkpoint_fixture(2, [0x44; 32]);
+        assert!(verify_account_state_checkpoint(
+            &payload, &signature, &root, &root, 1, &[0x45; 32],
+        ).is_err());
+    }
+
+    #[test]
+    fn rejects_checkpoint_tampering_and_wrong_root() {
+        let (payload, signature, root, _) = signed_checkpoint_fixture(1, ZERO_CHECKPOINT_HASH);
+        let mut altered = decode_profile_value(&payload).unwrap();
+        altered.as_map_mut().unwrap().iter_mut()
+            .find(|(key, _)| *key == Value::from(4u64)).unwrap().1 = Value::from(1_800_000_001u64);
+        let altered = cbor2::to_canonical_vec(&altered).unwrap();
+        assert!(verify_account_state_checkpoint(
+            &altered, &signature, &root, &root, 0, &ZERO_CHECKPOINT_HASH,
+        ).is_err());
+        let other = SigningKey::from_slice(&[18u8; 32]).unwrap()
+            .verifying_key().to_public_key_der().unwrap();
+        assert!(verify_account_state_checkpoint(
+            &payload, &signature, other.as_bytes(), other.as_bytes(), 0, &ZERO_CHECKPOINT_HASH,
+        ).is_err());
+    }
+
+    #[test]
+    fn rejects_checkpoint_wrong_issuer_fingerprint_and_signature() {
+        let (payload, signature, root, _) = signed_checkpoint_fixture(1, ZERO_CHECKPOINT_HASH);
+        let other = SigningKey::from_slice(&[19u8; 32]).unwrap()
+            .verifying_key().to_public_key_der().unwrap();
+        assert!(verify_account_state_checkpoint(
+            &payload, &signature, &root, other.as_bytes(), 0, &ZERO_CHECKPOINT_HASH,
+        ).is_err());
+        let mut damaged = signature.clone();
+        let last = damaged.len() - 1;
+        damaged[last] ^= 1;
+        assert!(verify_account_state_checkpoint(
+            &payload, &damaged, &root, &root, 0, &ZERO_CHECKPOINT_HASH,
+        ).is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_checkpoint_genesis_previous_hash() {
+        let (payload, _, _, _) = signed_checkpoint_fixture(1, [0x55; 32]);
+        assert!(decode_account_state_checkpoint(&payload).is_err());
+        let (payload, _, _, _) = signed_checkpoint_fixture(2, ZERO_CHECKPOINT_HASH);
+        assert!(decode_account_state_checkpoint(&payload).is_err());
     }
 
     #[test]

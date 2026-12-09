@@ -298,3 +298,14 @@ A separate freshness guard now requires two inputs that are not taken from the c
 The trusted-time source and checkpoint persistence/verification are deliberately external to this pure helper. A device wall clock alone is not a trusted time source, and a caller must not supply a checkpoint sequence that was not authenticated through the account's signed state/transparency process. The five-minute future tolerance is a provisional experiment parameter, not a final interoperable protocol constant.
 
 Tests now cover valid time/checkpoint, expiry, excessive future issue time, stale sequence rollback, and missing trusted inputs. The isolated CBOR workflow has been restored to `cargo metadata --locked` and `cargo fmt --check`; its generated lockfile artifact remains review-only.
+
+
+## Signed account-state checkpoint chain spike (2026-12-09)
+
+The isolated Rust experiment now defines a version-1 six-field deterministic-CBOR account-state checkpoint: version, immutable Account ID, sequence, issue time, previous checkpoint SHA-256, and issuer-root fingerprint. The signature is detached and covers the exact original CBOR bytes using a separate domain-separated `LUO-ACCOUNT-STATE-CHECKPOINT-v1` transcript with the same Account ID and 32-bit big-endian length framing used by the local root-signature family. Checkpoint hashes are SHA-256 over the exact validated canonical-CBOR payload bytes.
+
+The verifier requires the caller to supply an already authenticated chain tip (previous sequence and exact previous checkpoint hash). It accepts only the exact next sequence, checks the previous-hash link, derives the immutable Account ID from the validated genesis P-256 SPKI, checks the issuer fingerprint against a separately validated P-256 issuer SPKI, and verifies canonical low-S DER ECDSA. Bootstrap is sequence 1 with an all-zero previous hash; later checkpoints must reference a nonzero prior hash. The genesis/root-transition trust chain remains an explicit caller responsibility.
+
+Tests cover valid genesis bootstrap, a valid second checkpoint linked to the first, sequence gaps, rollback, mismatched previous hashes, payload tampering, wrong genesis root, wrong issuer fingerprint, invalid signature, and invalid genesis/non-genesis previous-hash conventions. These additions require the next strict CI run before they are considered validated.
+
+**Important limitation:** this verifier does not itself persist the latest checkpoint, protect it against local storage rollback/rooted-device attacks, obtain trusted time, publish transparency proofs, detect equivocation across peers, or authorize a non-genesis issuer through a root-transition chain. A caller-supplied sequence/hash is not trustworthy merely because it is well-formed. Production anti-rollback needs independently authenticated checkpoint acquisition plus durable monotonic/transparent state and recovery behavior. This remains an isolated protocol spike, not production Luo Mail.
