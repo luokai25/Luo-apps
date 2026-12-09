@@ -532,10 +532,8 @@ mod tests {
         )
         .expect("both authorized signatures should verify");
         assert_eq!(verified.as_snapshot().generation, 1);
-        assert_eq!(
-            verified.exact_snapshot_sha256(),
-            &Sha256::digest(&bytes).into()
-        );
+        let expected_snapshot_hash: [u8; 32] = Sha256::digest(&bytes).into();
+        assert_eq!(verified.exact_snapshot_sha256(), &expected_snapshot_hash);
     }
 
     #[test]
@@ -587,7 +585,8 @@ mod tests {
                 .unwrap();
         let device_signature = low_s_signature(&device, &device_message);
         let root_signature = low_s_signature(&root, &root_message);
-        bytes[bytes.len() - 1] ^= 1;
+        let last_index = bytes.len() - 1;
+        bytes[last_index] ^= 1;
         let device_fingerprint: [u8; 32] = Sha256::digest(device_spki.as_bytes()).into();
         let context = RootAuthorizedTrustSnapshotVerificationContext {
             device_signer_spki_der: device_spki.as_bytes(),
