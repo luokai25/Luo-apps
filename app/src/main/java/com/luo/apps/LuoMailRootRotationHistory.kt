@@ -45,6 +45,14 @@ internal object LuoMailRootRotationHistory {
             trustedNowUnixSeconds <= 0L
         ) return null
 
+        // Validate the anchor even when there are no rotations; otherwise an
+        // empty history could incorrectly bless arbitrary caller-supplied bytes.
+        try {
+            LuoDevicePublicKeyBinding.parseP256Spki(genesisRootSpkiDer)
+        } catch (_: Exception) {
+            return null
+        }
+
         var activeRoot = genesisRootSpkiDer.clone()
         var sequence = 0L
         for (record in records) {
@@ -56,6 +64,12 @@ internal object LuoMailRootRotationHistory {
                 record.newRootSpkiDer.size > MAX_SPKI_BYTES ||
                 sequence == Long.MAX_VALUE
             ) return null
+
+            try {
+                LuoDevicePublicKeyBinding.parseP256Spki(record.newRootSpkiDer)
+            } catch (_: Exception) {
+                return null
+            }
 
             val verifiedSequence = try {
                 LuoMailTrustNative.nativeVerifyRootRotation(
