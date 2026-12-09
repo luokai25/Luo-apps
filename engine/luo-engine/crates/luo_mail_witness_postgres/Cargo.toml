@@ -7,6 +7,8 @@ license.workspace = true
 [dependencies]
 luo_mail_account_trust = { path = "../luo_mail_account_trust" }
 postgres = "=0.19.10"
+postgres-native-tls = "=0.5.0"
+native-tls = "=0.2.14"
 
 [lints]
 workspace = true
