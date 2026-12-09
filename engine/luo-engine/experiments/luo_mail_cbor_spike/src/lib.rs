@@ -1023,6 +1023,170 @@ pub fn account_state_checkpoint_hash(exact_payload_bytes: &[u8]) -> Result<[u8; 
     Ok(Sha256::digest(exact_payload_bytes).into())
 }
 
+/// Account-root-authorized policy for independently operated checkpoint witnesses.
+/// Policy SPKIs are embedded so clients can authenticate the exact keys that
+/// may contribute to a quorum; the server cannot supply or replace this list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountStateWitnessPolicy {
+    pub account_id: [u8; 32],
+    pub policy_epoch: u64,
+    pub effective_checkpoint_sequence: u64,
+    pub issued_at_unix_seconds: u64,
+    pub threshold: usize,
+    pub witness_spkis_der: Vec<Vec<u8>>,
+    pub issuer_root_fingerprint: [u8; 32],
+}
+
+/// A policy that has passed account-root, epoch, time and key-list validation.
+/// Its fields are private so callers cannot manufacture a verified policy from
+/// server-provided keys without running `verify_account_state_witness_policy`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedAccountStateWitnessPolicy {
+    policy: AccountStateWitnessPolicy,
+}
+
+impl VerifiedAccountStateWitnessPolicy {
+    pub fn as_policy(&self) -> &AccountStateWitnessPolicy {
+        &self.policy
+    }
+}
+
+/// Strictly decodes an eight-field deterministic-CBOR witness policy.
+/// Keys: 1 version, 2 account ID, 3 policy epoch, 4 effective checkpoint
+/// sequence, 5 issue time, 6 threshold, 7 sorted witness SPKIs, 8 issuer root.
+pub fn decode_account_state_witness_policy(
+    exact_payload: &[u8],
+) -> Result<AccountStateWitnessPolicy, String> {
+    let value = decode_profile_value(exact_payload)?;
+    let entries = value
+        .into_map()
+        .map_err(|_| "witness policy must be a CBOR map".to_string())?;
+    if entries.len() != 8 {
+        return Err("witness policy must contain exactly eight fields".into());
+    }
+    let mut fields = std::collections::BTreeMap::<u64, Value>::new();
+    for (key, value) in entries {
+        let key = u64::try_from(key)
+            .map_err(|_| "witness policy keys must be unsigned integers".to_string())?;
+        if !(1..=8).contains(&key) {
+            return Err("unknown witness policy field".into());
+        }
+        if fields.insert(key, value).is_some() {
+            return Err("duplicate witness policy field".into());
+        }
+    }
+    if take_unsigned(&mut fields, 1, "witness policy version")? != 1 {
+        return Err("unsupported witness policy version".into());
+    }
+    let account_id = take_fixed_bytes(&mut fields, 2, "witness policy account ID")?;
+    let policy_epoch = take_unsigned(&mut fields, 3, "witness policy epoch")?;
+    let effective_checkpoint_sequence =
+        take_unsigned(&mut fields, 4, "witness policy effective sequence")?;
+    let issued_at_unix_seconds = take_unsigned(&mut fields, 5, "witness policy issue time")?;
+    let threshold = usize::try_from(take_unsigned(&mut fields, 6, "witness policy threshold")?)
+        .map_err(|_| "witness policy threshold is too large".to_string())?;
+    if policy_epoch == 0 || effective_checkpoint_sequence == 0 || issued_at_unix_seconds == 0 {
+        return Err(
+            "witness policy epoch, effective sequence and issue time must be nonzero".into(),
+        );
+    }
+    let spkis = fields
+        .remove(&7)
+        .ok_or_else(|| "missing witness public-key list".to_string())?
+        .into_array()
+        .map_err(|_| "witness public-key list must be a CBOR array".to_string())?;
+    if spkis.is_empty() || spkis.len() > MAX_WITNESS_POLICY_SIZE {
+        return Err("witness public-key count is outside policy bounds".into());
+    }
+    if threshold == 0 || threshold > spkis.len() {
+        return Err("witness policy threshold is outside key-count bounds".into());
+    }
+    let mut witness_spkis_der = Vec::with_capacity(spkis.len());
+    let mut previous_fingerprint: Option<[u8; 32]> = None;
+    for value in spkis {
+        let spki = value
+            .into_bytes()
+            .map_err(|_| "witness public keys must be CBOR byte strings".to_string())?;
+        let fingerprint = validate_p256_spki_der(&spki)?;
+        if previous_fingerprint.is_some_and(|previous| previous >= fingerprint) {
+            return Err("witness policy keys must be sorted by unique SPKI fingerprint".into());
+        }
+        previous_fingerprint = Some(fingerprint);
+        witness_spkis_der.push(spki);
+    }
+    let issuer_root_fingerprint = take_fixed_bytes(&mut fields, 8, "witness policy issuer root")?;
+    if !fields.is_empty() {
+        return Err("unconsumed witness policy fields".into());
+    }
+    Ok(AccountStateWitnessPolicy {
+        account_id,
+        policy_epoch,
+        effective_checkpoint_sequence,
+        issued_at_unix_seconds,
+        threshold,
+        witness_spkis_der,
+        issuer_root_fingerprint,
+    })
+}
+
+pub struct AccountStateWitnessPolicyTrustContext<'a> {
+    pub genesis_root_spki_der: &'a [u8],
+    pub active_root_spki_der: &'a [u8],
+    pub trusted_previous_policy_epoch: u64,
+    pub minimum_effective_checkpoint_sequence: u64,
+    pub trusted_now_unix_seconds: u64,
+}
+
+/// Verifies a witness policy signed by the currently authenticated account
+/// root. The caller must persist the returned policy epoch independently so
+/// an older signed policy cannot be replayed after local state rollback.
+pub fn verify_account_state_witness_policy(
+    exact_payload: &[u8],
+    signature_der: &[u8],
+    trust: &AccountStateWitnessPolicyTrustContext<'_>,
+) -> Result<VerifiedAccountStateWitnessPolicy, String> {
+    let policy = decode_account_state_witness_policy(exact_payload)?;
+    let account_id = derive_account_id_from_genesis_spki(trust.genesis_root_spki_der)?;
+    if policy.account_id != account_id {
+        return Err("witness policy Account ID does not match immutable genesis root".into());
+    }
+    let active_fingerprint = validate_p256_spki_der(trust.active_root_spki_der)?;
+    if policy.issuer_root_fingerprint != active_fingerprint {
+        return Err("witness policy issuer is not the currently trusted active root".into());
+    }
+    if policy.policy_epoch
+        != trust
+            .trusted_previous_policy_epoch
+            .checked_add(1)
+            .ok_or_else(|| "witness policy epoch overflow".to_string())?
+    {
+        return Err("witness policy epoch is not the exact next value".into());
+    }
+    if policy.effective_checkpoint_sequence < trust.minimum_effective_checkpoint_sequence {
+        return Err("witness policy becomes effective before the trusted minimum sequence".into());
+    }
+    if trust.trusted_now_unix_seconds == 0
+        || trust.minimum_effective_checkpoint_sequence == 0
+        || policy.issued_at_unix_seconds > trust.trusted_now_unix_seconds.saturating_add(300)
+    {
+        return Err(
+            "witness policy trusted time is missing or issue time is too far in the future".into(),
+        );
+    }
+    let message = canonical_signed_profile_message(
+        b"LUO-ACCOUNT-STATE-WITNESS-POLICY-v1",
+        &account_id,
+        exact_payload,
+    )?;
+    verify_canonical_low_s_signature(
+        trust.active_root_spki_der,
+        signature_der,
+        &message,
+        "account-state-witness-policy",
+    )?;
+    Ok(VerifiedAccountStateWitnessPolicy { policy })
+}
+
 /// Independently signed receipt that a witness observed one exact account checkpoint.
 /// The witness key is pinned by client policy; this receipt is not an account-root signature.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1186,8 +1350,7 @@ pub struct AccountStateWitnessTrustContext<'a> {
     pub trusted_previous_sequence: u64,
     pub trusted_previous_checkpoint_sha256: &'a [u8; 32],
     pub trusted_now_unix_seconds: u64,
-    pub trusted_witness_spkis_der: &'a [&'a [u8]],
-    pub witness_threshold: usize,
+    pub witness_policy: &'a VerifiedAccountStateWitnessPolicy,
 }
 
 /// Verifies the account-root checkpoint and its independent witness quorum as
@@ -1208,11 +1371,22 @@ pub fn verify_account_state_checkpoint_with_witness_quorum(
         trust.trusted_previous_checkpoint_sha256,
         trust.trusted_now_unix_seconds,
     )?;
+    let policy = &trust.witness_policy.policy;
+    if policy.account_id != checkpoint.account_id
+        || checkpoint.sequence < policy.effective_checkpoint_sequence
+    {
+        return Err("verified witness policy does not apply to this account checkpoint".into());
+    }
+    let witness_keys = policy
+        .witness_spkis_der
+        .iter()
+        .map(Vec::as_slice)
+        .collect::<Vec<_>>();
     let checkpoint_hash = account_state_checkpoint_hash(exact_checkpoint_payload)?;
     verify_account_state_witness_quorum(
         attestations,
-        trust.trusted_witness_spkis_der,
-        trust.witness_threshold,
+        &witness_keys,
+        policy.threshold,
         &checkpoint.account_id,
         &checkpoint_hash,
         checkpoint.sequence,
@@ -2897,6 +3071,152 @@ mod witness_quorum_tests {
         )
     }
 
+    fn signed_policy() -> (Vec<u8>, Vec<u8>, Vec<u8>, [u8; 32]) {
+        let root = SigningKey::from_slice(&[17u8; 32]).unwrap();
+        let root_spki = root.verifying_key().to_public_key_der().unwrap();
+        let account = derive_account_id_from_genesis_spki(root_spki.as_bytes()).unwrap();
+        let issuer: [u8; 32] = Sha256::digest(root_spki.as_bytes()).into();
+        let mut witness_keys = [31u8, 32, 33]
+            .into_iter()
+            .map(|seed| {
+                let key = SigningKey::from_slice(&[seed; 32]).unwrap();
+                let spki = key.verifying_key().to_public_key_der().unwrap();
+                let fingerprint: [u8; 32] = Sha256::digest(spki.as_bytes()).into();
+                (fingerprint, spki.as_bytes().to_vec())
+            })
+            .collect::<Vec<_>>();
+        witness_keys.sort_by_key(|(fingerprint, _)| *fingerprint);
+        let value = Value::Map(vec![
+            (Value::from(1u64), Value::from(1u64)),
+            (Value::from(2u64), Value::Bytes(account.to_vec())),
+            (Value::from(3u64), Value::from(1u64)),
+            (Value::from(4u64), Value::from(9u64)),
+            (Value::from(5u64), Value::from(1_800_000_000u64)),
+            (Value::from(6u64), Value::from(2u64)),
+            (
+                Value::from(7u64),
+                Value::Array(
+                    witness_keys
+                        .iter()
+                        .map(|(_, spki)| Value::Bytes(spki.clone()))
+                        .collect(),
+                ),
+            ),
+            (Value::from(8u64), Value::Bytes(issuer.to_vec())),
+        ]);
+        let payload = cbor2::to_canonical_vec(&value).unwrap();
+        let message = canonical_signed_profile_message(
+            b"LUO-ACCOUNT-STATE-WITNESS-POLICY-v1",
+            &account,
+            &payload,
+        )
+        .unwrap();
+        let signature: Signature = root.sign(&message);
+        let signature = signature.normalize_s().unwrap_or(signature);
+        (
+            payload,
+            signature.to_der().as_bytes().to_vec(),
+            root_spki.as_bytes().to_vec(),
+            account,
+        )
+    }
+
+    #[test]
+    fn verifies_account_root_authorized_witness_policy_and_exact_epoch() {
+        let (payload, signature, root_spki, account) = signed_policy();
+        let trust = AccountStateWitnessPolicyTrustContext {
+            genesis_root_spki_der: &root_spki,
+            active_root_spki_der: &root_spki,
+            trusted_previous_policy_epoch: 0,
+            minimum_effective_checkpoint_sequence: 9,
+            trusted_now_unix_seconds: 1_800_000_100,
+        };
+        let policy = verify_account_state_witness_policy(&payload, &signature, &trust).unwrap();
+        assert_eq!(policy.as_policy().account_id, account);
+        assert_eq!(policy.as_policy().policy_epoch, 1);
+        assert_eq!(policy.as_policy().threshold, 2);
+        assert_eq!(policy.as_policy().witness_spkis_der.len(), 3);
+
+        let stale_trust = AccountStateWitnessPolicyTrustContext {
+            trusted_previous_policy_epoch: 1,
+            ..trust
+        };
+        assert!(verify_account_state_witness_policy(&payload, &signature, &stale_trust).is_err());
+    }
+
+    #[test]
+    fn rejects_witness_policy_with_unsorted_keys_invalid_threshold_or_old_effective_sequence() {
+        let (payload, _, root_spki, _) = signed_policy();
+        let mut unsorted = decode_profile_value(&payload).unwrap();
+        let keys = unsorted
+            .as_map_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|(key, _)| *key == Value::from(7u64))
+            .unwrap();
+        if let Value::Array(values) = &mut keys.1 {
+            values.reverse();
+        }
+        assert!(
+            decode_account_state_witness_policy(&cbor2::to_canonical_vec(&unsorted).unwrap())
+                .is_err()
+        );
+
+        let mut bad_threshold = decode_profile_value(&payload).unwrap();
+        bad_threshold
+            .as_map_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|(key, _)| *key == Value::from(6u64))
+            .unwrap()
+            .1 = Value::from(4u64);
+        assert!(decode_account_state_witness_policy(
+            &cbor2::to_canonical_vec(&bad_threshold).unwrap()
+        )
+        .is_err());
+
+        let trust = AccountStateWitnessPolicyTrustContext {
+            genesis_root_spki_der: &root_spki,
+            active_root_spki_der: &root_spki,
+            trusted_previous_policy_epoch: 0,
+            minimum_effective_checkpoint_sequence: 10,
+            trusted_now_unix_seconds: 1_800_000_100,
+        };
+        let (_, signature, _, _) = signed_policy();
+        assert!(verify_account_state_witness_policy(&payload, &signature, &trust).is_err());
+    }
+
+    #[test]
+    fn rejects_policy_from_wrong_active_root_and_policy_tampering() {
+        let (payload, signature, root_spki, _) = signed_policy();
+        let other_root = SigningKey::from_slice(&[18u8; 32])
+            .unwrap()
+            .verifying_key()
+            .to_public_key_der()
+            .unwrap();
+        let wrong_root_trust = AccountStateWitnessPolicyTrustContext {
+            genesis_root_spki_der: &root_spki,
+            active_root_spki_der: other_root.as_bytes(),
+            trusted_previous_policy_epoch: 0,
+            minimum_effective_checkpoint_sequence: 9,
+            trusted_now_unix_seconds: 1_800_000_100,
+        };
+        assert!(
+            verify_account_state_witness_policy(&payload, &signature, &wrong_root_trust).is_err()
+        );
+        let mut damaged = payload.clone();
+        let last = damaged.len() - 1;
+        damaged[last] ^= 1;
+        let trust = AccountStateWitnessPolicyTrustContext {
+            genesis_root_spki_der: &root_spki,
+            active_root_spki_der: &root_spki,
+            trusted_previous_policy_epoch: 0,
+            minimum_effective_checkpoint_sequence: 9,
+            trusted_now_unix_seconds: 1_800_000_100,
+        };
+        assert!(verify_account_state_witness_policy(&damaged, &signature, &trust).is_err());
+    }
+
     fn signed_checkpoint() -> (Vec<u8>, Vec<u8>, Vec<u8>, [u8; 32]) {
         let root = SigningKey::from_slice(&[17u8; 32]).unwrap();
         let root_spki = root.verifying_key().to_public_key_der().unwrap();
@@ -2905,7 +3225,7 @@ mod witness_quorum_tests {
         let value = Value::Map(vec![
             (Value::from(1u64), Value::from(1u64)),
             (Value::from(2u64), Value::Bytes(account.to_vec())),
-            (Value::from(3u64), Value::from(8u64)),
+            (Value::from(3u64), Value::from(9u64)),
             (Value::from(4u64), Value::from(1_800_000_000u64)),
             (Value::from(5u64), Value::Bytes(vec![0x61; 32])),
             (Value::from(6u64), Value::Bytes(issuer.to_vec())),
@@ -2923,12 +3243,23 @@ mod witness_quorum_tests {
     }
 
     #[test]
-    fn composed_checkpoint_verifier_requires_both_root_signature_and_witness_quorum() {
+    fn composed_checkpoint_verifier_requires_root_policy_and_witness_quorum() {
         let (checkpoint_payload, account_signature, root_spki, account) = signed_checkpoint();
+        let (policy_payload, policy_signature, _, _) = signed_policy();
+        let policy_trust = AccountStateWitnessPolicyTrustContext {
+            genesis_root_spki_der: &root_spki,
+            active_root_spki_der: &root_spki,
+            trusted_previous_policy_epoch: 0,
+            minimum_effective_checkpoint_sequence: 8,
+            trusted_now_unix_seconds: 1_800_000_100,
+        };
+        let verified_policy =
+            verify_account_state_witness_policy(&policy_payload, &policy_signature, &policy_trust)
+                .unwrap();
         let checkpoint_hash = account_state_checkpoint_hash(&checkpoint_payload).unwrap();
-        let first = signed_receipt(31, account, checkpoint_hash, 8);
-        let second = signed_receipt(32, account, checkpoint_hash, 8);
-        let policy = [first.2.as_slice(), second.2.as_slice()];
+        let first = signed_receipt(31, account, checkpoint_hash, 9);
+        let second = signed_receipt(32, account, checkpoint_hash, 9);
+        let third = signed_receipt(33, account, checkpoint_hash, 9);
         let attestations = [
             WitnessAttestation {
                 exact_payload: &first.0,
@@ -2940,15 +3271,19 @@ mod witness_quorum_tests {
                 signature_der: &second.1,
                 witness_spki_der: &second.2,
             },
+            WitnessAttestation {
+                exact_payload: &third.0,
+                signature_der: &third.1,
+                witness_spki_der: &third.2,
+            },
         ];
         let trust = AccountStateWitnessTrustContext {
             genesis_root_spki_der: &root_spki,
             issuer_root_spki_der: &root_spki,
-            trusted_previous_sequence: 7,
+            trusted_previous_sequence: 8,
             trusted_previous_checkpoint_sha256: &[0x61; 32],
             trusted_now_unix_seconds: 1_800_000_100,
-            trusted_witness_spkis_der: &policy,
-            witness_threshold: 2,
+            witness_policy: &verified_policy,
         };
         let verified = verify_account_state_checkpoint_with_witness_quorum(
             &checkpoint_payload,
@@ -2957,7 +3292,7 @@ mod witness_quorum_tests {
             &trust,
         )
         .unwrap();
-        assert_eq!(verified.sequence, 8);
+        assert_eq!(verified.sequence, 9);
         assert!(verify_account_state_checkpoint_with_witness_quorum(
             &checkpoint_payload,
             &account_signature,
