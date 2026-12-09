@@ -1,0 +1,347 @@
+//! HTTP boundary for one independently operated Luo Mail witness.
+//!
+//! Authentication and account/device trust data are deliberately injected as
+//! server-side providers. This crate does not accept client-selected account
+//! IDs, device keys, root keys, or generation floors as authoritative.
+
+use axum::{
+    extract::{DefaultBodyLimit, State},
+    http::{header::AUTHORIZATION, HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+    Json, Router,
+};
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
+use luo_mail_account_trust::{
+    verify_root_authorized_trust_snapshot, RootAuthorizedTrustSnapshotVerificationContext,
+    WitnessReceiptSigner,
+};
+use luo_mail_witness_postgres::{PostgresWitnessHeadStore, WitnessReceiptAdvance};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+use tokio::task;
+
+const MAX_REQUEST_BYTES: usize = 256 * 1024;
+const CHALLENGE_LIFETIME_SECONDS: u64 = 600;
+const MAX_CLOCK_FUTURE_SKEW_SECONDS: u64 = 300;
+const RATE_LIMIT_WINDOW: Duration = Duration::from_secs(60);
+const RATE_LIMIT_REQUESTS: usize = 12;
+
+#[derive(Clone, Debug)]
+pub struct AuthenticatedPrincipal {
+    /// Opaque stable server-side principal identifier; never a bearer token.
+    pub id: String,
+}
+
+/// Implement with the production identity/session system.
+pub trait PrincipalAuthenticator: Send + Sync + 'static {
+    fn authenticate_bearer(&self, token: &str) -> Result<AuthenticatedPrincipal, String>;
+}
+
+/// All fields must come from authenticated server-side account/device state.
+#[derive(Clone, Debug)]
+pub struct AuthenticatedTrustContext {
+    pub account_id: [u8; 32],
+    pub device_signer_spki_der: Vec<u8>,
+    pub active_root_spki_der: Vec<u8>,
+    pub expected_device_fingerprint: [u8; 32],
+    pub minimum_generation: u64,
+}
+
+/// Implement using the account registry, not request-body fields.
+pub trait TrustContextProvider: Send + Sync + 'static {
+    fn load_for_principal(
+        &self,
+        principal: &AuthenticatedPrincipal,
+    ) -> Result<AuthenticatedTrustContext, String>;
+}
+
+#[derive(Clone)]
+pub struct WitnessServiceState {
+    pub store: Arc<PostgresWitnessHeadStore>,
+    pub authenticator: Arc<dyn PrincipalAuthenticator>,
+    pub trust_context: Arc<dyn TrustContextProvider>,
+    pub signer: Arc<dyn WitnessReceiptSigner>,
+    rate_limiter: Arc<PrincipalRateLimiter>,
+}
+
+impl WitnessServiceState {
+    pub fn new(
+        store: Arc<PostgresWitnessHeadStore>,
+        authenticator: Arc<dyn PrincipalAuthenticator>,
+        trust_context: Arc<dyn TrustContextProvider>,
+        signer: Arc<dyn WitnessReceiptSigner>,
+    ) -> Self {
+        Self {
+            store,
+            authenticator,
+            trust_context,
+            signer,
+            rate_limiter: Arc::new(PrincipalRateLimiter::default()),
+        }
+    }
+}
+
+#[derive(Default)]
+struct PrincipalRateLimiter {
+    requests: Mutex<HashMap<String, VecDeque<Instant>>>,
+}
+
+impl PrincipalRateLimiter {
+    fn check(&self, principal: &str) -> Result<(), ApiError> {
+        let now = Instant::now();
+        let mut map = self
+            .requests
+            .lock()
+            .map_err(|_| ApiError::internal("rate limiter unavailable"))?;
+        let queue = map.entry(principal.to_owned()).or_default();
+        while queue
+            .front()
+            .is_some_and(|at| now.duration_since(*at) >= RATE_LIMIT_WINDOW)
+        {
+            queue.pop_front();
+        }
+        if queue.len() >= RATE_LIMIT_REQUESTS {
+            return Err(ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "rate_limited",
+                "request rate limit exceeded",
+            ));
+        }
+        queue.push_back(now);
+        if map.len() > 10_000 {
+            map.retain(|_, entries| !entries.is_empty());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AttestationRequest {
+    /// Base64-encoded exact deterministic-CBOR snapshot bytes.
+    pub snapshot_cbor_base64: String,
+    pub device_signature_der_base64: String,
+    pub account_root_signature_der_base64: String,
+    pub challenge_base64: String,
+    pub challenge_issued_at_unix_seconds: u64,
+    pub challenge_expires_at_unix_seconds: u64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ChallengeResponse {
+    pub challenge_base64: String,
+    pub issued_at_unix_seconds: u64,
+    pub expires_at_unix_seconds: u64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AttestationResponse {
+    pub status: &'static str,
+    pub receipt_payload_base64: String,
+    pub receipt_signature_der_base64: String,
+}
+
+#[derive(Debug, Serialize)]
+struct ErrorBody {
+    code: &'static str,
+    message: &'static str,
+}
+
+#[derive(Debug)]
+struct ApiError {
+    status: StatusCode,
+    code: &'static str,
+    message: &'static str,
+}
+
+impl ApiError {
+    fn new(status: StatusCode, code: &'static str, message: &'static str) -> Self {
+        Self { status, code, message }
+    }
+
+    fn internal(message: &'static str) -> Self {
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", message)
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (
+            self.status,
+            Json(ErrorBody {
+                code: self.code,
+                message: self.message,
+            }),
+        )
+            .into_response()
+    }
+}
+
+/// Build the router for a single witness operator. TLS termination and
+/// authenticated service-to-service transport belong at the deployment edge.
+pub fn router(state: WitnessServiceState) -> Router {
+    Router::new()
+        .route("/health/live", get(liveness))
+        .route("/v1/challenges", post(issue_challenge))
+        .route("/v1/attestations", post(submit_attestation))
+        .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
+        .with_state(state)
+}
+
+async fn liveness() -> impl IntoResponse {
+    (StatusCode::OK, "ok")
+}
+
+fn bearer_token(headers: &HeaderMap) -> Result<&str, ApiError> {
+    let value = headers
+        .get(AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized", "bearer token required"))?;
+    let token = value
+        .strip_prefix("Bearer ")
+        .filter(|token| !token.is_empty() && token.len() <= 4096)
+        .ok_or_else(|| ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized", "invalid authorization header"))?;
+    Ok(token)
+}
+
+fn authenticate(
+    state: &WitnessServiceState,
+    headers: &HeaderMap,
+) -> Result<(AuthenticatedPrincipal, AuthenticatedTrustContext), ApiError> {
+    let token = bearer_token(headers)?;
+    let principal = state
+        .authenticator
+        .authenticate_bearer(token)
+        .map_err(|_| ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized", "authentication failed"))?;
+    if principal.id.is_empty() || principal.id.len() > 256 {
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized", "invalid principal"));
+    }
+    state.rate_limiter.check(&principal.id)?;
+    let trust = state
+        .trust_context
+        .load_for_principal(&principal)
+        .map_err(|_| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "trust_context_unavailable", "account trust context unavailable"))?;
+    Ok((principal, trust))
+}
+
+fn unix_time_now() -> Result<u64, ApiError> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .map_err(|_| ApiError::internal("system clock is before Unix epoch"))
+}
+
+async fn issue_challenge(
+    State(state): State<WitnessServiceState>,
+    headers: HeaderMap,
+) -> Result<Json<ChallengeResponse>, ApiError> {
+    let (_principal, trust) = authenticate(&state, &headers)?;
+    let issued = unix_time_now()?;
+    let expires = issued
+        .checked_add(CHALLENGE_LIFETIME_SECONDS)
+        .ok_or_else(|| ApiError::internal("challenge expiry overflow"))?;
+    let mut challenge = [0u8; 32];
+    getrandom::getrandom(&mut challenge)
+        .map_err(|_| ApiError::internal("secure random generator unavailable"))?;
+    let store = Arc::clone(&state.store);
+    let account_id = trust.account_id;
+    task::spawn_blocking(move || {
+        store.issue_challenge(&account_id, &challenge, issued, expires, issued)
+    })
+    .await
+    .map_err(|_| ApiError::internal("challenge persistence task failed"))?
+    .map_err(|_| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "challenge_persistence_failed", "could not persist challenge"))?;
+    Ok(Json(ChallengeResponse {
+        challenge_base64: BASE64.encode(challenge),
+        issued_at_unix_seconds: issued,
+        expires_at_unix_seconds: expires,
+    }))
+}
+
+async fn submit_attestation(
+    State(state): State<WitnessServiceState>,
+    headers: HeaderMap,
+    Json(request): Json<AttestationRequest>,
+) -> Result<Json<AttestationResponse>, ApiError> {
+    let (_principal, trust) = authenticate(&state, &headers)?;
+    let snapshot = decode_bounded(&request.snapshot_cbor_base64, 128 * 1024)?;
+    let device_signature = decode_bounded(&request.device_signature_der_base64, 256)?;
+    let root_signature = decode_bounded(&request.account_root_signature_der_base64, 256)?;
+    let challenge_bytes = decode_bounded(&request.challenge_base64, 32)?;
+    let challenge: [u8; 32] = challenge_bytes
+        .try_into()
+        .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "invalid_challenge", "challenge must be exactly 32 bytes"))?;
+
+    let now = unix_time_now()?;
+    if request.challenge_issued_at_unix_seconds > now.saturating_add(MAX_CLOCK_FUTURE_SKEW_SECONDS)
+        || now > request.challenge_expires_at_unix_seconds
+        || request.challenge_expires_at_unix_seconds <= request.challenge_issued_at_unix_seconds
+        || request.challenge_expires_at_unix_seconds - request.challenge_issued_at_unix_seconds > CHALLENGE_LIFETIME_SECONDS
+    {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "invalid_challenge_window", "challenge is expired or outside protocol time bounds"));
+    }
+
+    let verified = verify_root_authorized_trust_snapshot(
+        &snapshot,
+        &device_signature,
+        &root_signature,
+        &RootAuthorizedTrustSnapshotVerificationContext {
+            device_signer_spki_der: &trust.device_signer_spki_der,
+            active_root_spki_der: &trust.active_root_spki_der,
+            expected_device_fingerprint: &trust.expected_device_fingerprint,
+            expected_account_id: &trust.account_id,
+            minimum_generation: trust.minimum_generation,
+        },
+    )
+    .map_err(|_| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "snapshot_verification_failed", "snapshot authorization verification failed"))?;
+
+    let store = Arc::clone(&state.store);
+    let signer = Arc::clone(&state.signer);
+    let issued = request.challenge_issued_at_unix_seconds;
+    let expires = request.challenge_expires_at_unix_seconds;
+    let trusted_now = now;
+    let result = task::spawn_blocking(move || {
+        store.advance_and_sign_receipt_with_signer(
+            &verified,
+            challenge,
+            issued,
+            expires,
+            trusted_now,
+            signer.as_ref(),
+        )
+    })
+    .await
+    .map_err(|_| ApiError::internal("witness persistence task failed"))?
+    .map_err(|_| ApiError::new(StatusCode::CONFLICT, "challenge_or_witness_conflict", "challenge rejected or witness state conflict"))?;
+
+    let (status, signed) = match result {
+        WitnessReceiptAdvance::AdvancedWithReceipt(receipt) => ("advanced", receipt),
+        WitnessReceiptAdvance::AlreadyCurrentWithReceipt(receipt) => ("already_current", receipt),
+        WitnessReceiptAdvance::Conflict => {
+            return Err(ApiError::new(StatusCode::CONFLICT, "witness_conflict", "witness head has advanced; request a new challenge"));
+        }
+    };
+    Ok(Json(AttestationResponse {
+        status,
+        receipt_payload_base64: BASE64.encode(signed.exact_payload),
+        receipt_signature_der_base64: BASE64.encode(signed.signature_der),
+    }))
+}
+
+fn decode_bounded(encoded: &str, max_decoded: usize) -> Result<Vec<u8>, ApiError> {
+    if encoded.is_empty() || encoded.len() > max_decoded.saturating_mul(4).div_ceil(3) + 4 {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "invalid_encoding", "encoded field is empty or too large"));
+    }
+    let decoded = BASE64
+        .decode(encoded)
+        .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "invalid_encoding", "invalid base64 field"))?;
+    if decoded.is_empty() || decoded.len() > max_decoded {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "invalid_encoding", "decoded field is empty or too large"));
+    }
+    Ok(decoded)
+}
