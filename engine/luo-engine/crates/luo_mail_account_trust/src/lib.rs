@@ -898,7 +898,7 @@ mod tests {
         assert!(verify_root_rotation_chain(
             genesis_spki.as_bytes(),
             &[first_record, second_record],
-            900,
+            700,
         )
         .is_err());
     }
