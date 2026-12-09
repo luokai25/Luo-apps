@@ -507,9 +507,9 @@ fn decode_bounded(encoded: &str, max_decoded: usize) -> Result<Vec<u8>, ApiError
 mod tests {
     use super::*;
 
-    #[test]
-    fn middleware_response_wrapper_disables_caching() {
-        let response = no_store_response(Response::new(axum::body::Body::empty()));
+    #[tokio::test]
+    async fn middleware_response_wrapper_disables_caching() {
+        let response = no_store_response(Response::new(axum::body::Body::empty())).await;
         assert_eq!(
             response
                 .headers()
