@@ -121,3 +121,66 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailTrustNative_nativeVerifyR
     })
     .unwrap_or(-1)
 }
+
+
+/// Verifies one dual-authorized root transition against an independently
+/// authenticated genesis anchor and current active-root state.
+///
+/// Returns the newly authenticated rotation sequence, or -1 on failure.
+/// The caller must obtain the genesis key, active key, sequence and trusted
+/// time from authenticated state; values read only from this local file are
+/// not sufficient anti-rollback protection.
+///
+/// # Safety
+/// The VM must supply a live JNI environment and valid byte arrays matching
+/// the Java declaration for the duration of this synchronous call.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_luo_apps_LuoMailTrustNative_nativeVerifyRootRotation(
+    env: *mut std::ffi::c_void,
+    _class: *mut std::ffi::c_void,
+    genesis_root_spki_array: *mut std::ffi::c_void,
+    active_root_spki_array: *mut std::ffi::c_void,
+    new_root_spki_array: *mut std::ffi::c_void,
+    exact_payload_array: *mut std::ffi::c_void,
+    old_root_signature_array: *mut std::ffi::c_void,
+    new_root_signature_array: *mut std::ffi::c_void,
+    trusted_rotation_sequence: i64,
+    trusted_now_unix_seconds: i64,
+) -> i64 {
+    std::panic::catch_unwind(|| {
+        if trusted_rotation_sequence < 0 || trusted_now_unix_seconds <= 0 {
+            return -1;
+        }
+        let env = env.cast::<*const std::ffi::c_void>();
+        let genesis = unsafe { copy_java_bytes(env, genesis_root_spki_array, 512) };
+        let active = unsafe { copy_java_bytes(env, active_root_spki_array, 512) };
+        let new_root = unsafe { copy_java_bytes(env, new_root_spki_array, 512) };
+        let payload = unsafe { copy_java_bytes(env, exact_payload_array, 16 * 1024) };
+        let old_signature = unsafe { copy_java_bytes(env, old_root_signature_array, 72) };
+        let new_signature = unsafe { copy_java_bytes(env, new_root_signature_array, 72) };
+        let (Some(genesis), Some(active), Some(new_root), Some(payload),
+            Some(old_signature), Some(new_signature)) =
+            (genesis, active, new_root, payload, old_signature, new_signature)
+        else {
+            return -1;
+        };
+        let context = luo_mail_account_trust::RootRotationTrustContext {
+            genesis_root_spki_der: &genesis,
+            current_active_root_spki_der: &active,
+            new_root_spki_der: &new_root,
+            trusted_rotation_sequence: trusted_rotation_sequence as u64,
+            trusted_now_unix_seconds: trusted_now_unix_seconds as u64,
+        };
+        match luo_mail_account_trust::verify_root_rotation(
+            &payload,
+            &old_signature,
+            &new_signature,
+            &context,
+        ) {
+            Ok(statement) => i64::try_from(statement.rotation_sequence).unwrap_or(-1),
+            Err(_) => -1,
+        }
+    })
+    .unwrap_or(-1)
+}
