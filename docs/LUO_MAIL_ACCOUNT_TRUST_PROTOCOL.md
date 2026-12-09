@@ -328,3 +328,17 @@ The isolated Rust spike now defines two signed statement profiles:
 A revoked device must remain revoked in durable account state. A new enrollment certificate must not clear revocation implicitly. Root rotation and revocation sequence floors, current active-root SPKI, revoked-device set, and accepted transition history must be persisted in rollback-resistant or independently witnessed state. The caller must authenticate the current active root and supply the expected counters; passing arbitrary caller-controlled values is not a trust anchor.
 
 **Not yet implemented:** root-transition history persistence and replay across restarts; root recovery when the old key is lost; multi-device/account-owner approval policy; transparency log inclusion and equivocation detection; hardware-backed monotonic state; durable revocation distribution to offline devices; and recovery/appeal for mistaken revocation. The verifier is an experimental primitive, not a complete production trust system.
+
+
+## 11. Verified trust-state reducer (experimental)
+
+The isolated Rust spike now includes `AccountTrustState`, a pure in-memory projection that accepts only statements which have already passed the corresponding cryptographic verifier. It tracks the immutable Account ID, active-root fingerprint, root-rotation sequence, revocation sequence, and a set of revoked device IDs.
+
+- A root transition is applied only at the exact next rotation sequence and only when its predecessor fingerprint equals the currently active root.
+- A revocation is applied only for the same account, under the current active-root fingerprint, and at the exact next revocation sequence.
+- Duplicate, skipped, foreign-account, and wrong-predecessor transitions are rejected.
+- The reducer exposes a revocation query for enrollment policy. There is deliberately no implicit un-revoke operation; a later enrollment certificate cannot resurrect a revoked device.
+
+**Critical boundary:** this reducer is not durable storage, a cryptographic verifier, or anti-rollback protection. The caller must verify signatures before applying statements and persist the resulting state in authenticated, rollback-resistant storage (or use an independently witnessed transparency/checkpoint mechanism). Restoring an older snapshot can otherwise roll back counters and the revoked-device set. Recovery/un-revocation requires a separately specified and reviewed recovery protocol; it must not be implemented as ordinary enrollment.
+
+Tests cover applying a valid rotation once, replay rejection, predecessor/account mismatch, revocation replay rejection, and persistence of the revoked status across ordinary state operations. This remains an isolated experiment and is not production-ready.

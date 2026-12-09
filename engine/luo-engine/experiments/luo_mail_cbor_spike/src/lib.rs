@@ -1881,6 +1881,91 @@ mod certificate_payload_tests {
     }
 }
 
+
+/// Local trust-state projection. Inputs MUST already have passed signature and
+/// certificate verification. This type is a reducer, not a persistence or
+/// anti-rollback mechanism; its backing store must be authenticated and
+/// rollback-resistant (or independently witnessed) before production use.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountTrustState {
+    pub account_id: [u8; 32],
+    pub active_root_fingerprint: [u8; 32],
+    pub rotation_sequence: u64,
+    pub revocation_sequence: u64,
+    revoked_devices: std::collections::BTreeSet<[u8; 32]>,
+}
+
+impl AccountTrustState {
+    /// Creates the initial projection from a verified genesis account root.
+    pub fn from_verified_genesis(
+        account_id: [u8; 32],
+        genesis_root_fingerprint: [u8; 32],
+    ) -> Self {
+        Self {
+            account_id,
+            active_root_fingerprint: genesis_root_fingerprint,
+            rotation_sequence: 0,
+            revocation_sequence: 0,
+            revoked_devices: std::collections::BTreeSet::new(),
+        }
+    }
+
+    /// Applies a root rotation only after `verify_root_rotation` succeeds.
+    pub fn apply_verified_rotation(
+        &mut self,
+        statement: &RootRotationStatement,
+    ) -> Result<(), String> {
+        if statement.account_id != self.account_id {
+            return Err("rotation belongs to a different account".into());
+        }
+        if statement.rotation_sequence != self.rotation_sequence.checked_add(1)
+            .ok_or_else(|| "rotation sequence overflow".to_string())?
+        {
+            return Err("rotation is replayed or out of sequence".into());
+        }
+        if statement.previous_root_fingerprint != self.active_root_fingerprint {
+            return Err("rotation predecessor does not match active root".into());
+        }
+        if statement.new_root_fingerprint == self.active_root_fingerprint {
+            return Err("rotation cannot retain the current root".into());
+        }
+        self.active_root_fingerprint = statement.new_root_fingerprint;
+        self.rotation_sequence = statement.rotation_sequence;
+        Ok(())
+    }
+
+    /// Applies a root-signed revocation only after cryptographic verification.
+    pub fn apply_verified_revocation(
+        &mut self,
+        statement: &DeviceRevocationStatement,
+    ) -> Result<(), String> {
+        if statement.account_id != self.account_id {
+            return Err("revocation belongs to a different account".into());
+        }
+        if statement.active_root_fingerprint != self.active_root_fingerprint {
+            return Err("revocation was not issued under the current active root".into());
+        }
+        if statement.revocation_sequence != self.revocation_sequence.checked_add(1)
+            .ok_or_else(|| "revocation sequence overflow".to_string())?
+        {
+            return Err("revocation is replayed or out of sequence".into());
+        }
+        self.revoked_devices.insert(statement.device_id);
+        self.revocation_sequence = statement.revocation_sequence;
+        Ok(())
+    }
+
+    /// Enrollment processing must consult this before accepting a device.
+    /// There is intentionally no implicit un-revoke operation in this API.
+    pub fn is_device_revoked(&self, device_id: &[u8; 32]) -> bool {
+        self.revoked_devices.contains(device_id)
+    }
+
+    pub fn revoked_device_count(&self) -> usize {
+        self.revoked_devices.len()
+    }
+}
+
 #[cfg(test)]
 mod root_rotation_revocation_tests {
     use super::*;
@@ -2144,4 +2229,60 @@ mod root_rotation_revocation_tests {
         )
         .is_err());
     }
+
+    #[test]
+    fn trust_state_applies_rotation_once_and_rejects_replay_or_wrong_predecessor() {
+        let (payload, old_sig, new_sig, genesis, new_root) = rotation_fixture();
+        let statement = verify_rotation(
+            &payload, &old_sig, &new_sig, &genesis, &genesis, &new_root, 0, 1_800_000_010,
+        ).unwrap();
+        let account = derive_account_id_from_genesis_spki(&genesis).unwrap();
+        let genesis_fp = validate_p256_spki_der(&genesis).unwrap();
+        let mut state = AccountTrustState::from_verified_genesis(account, genesis_fp);
+        state.apply_verified_rotation(&statement).unwrap();
+        assert_eq!(state.rotation_sequence, 1);
+        assert_eq!(state.active_root_fingerprint, statement.new_root_fingerprint);
+        assert!(state.apply_verified_rotation(&statement).is_err());
+
+        let mut wrong = AccountTrustState::from_verified_genesis(account, [0x55; 32]);
+        assert!(wrong.apply_verified_rotation(&statement).is_err());
+        let mut foreign = statement.clone();
+        foreign.account_id = [0xee; 32];
+        assert!(state.apply_verified_rotation(&foreign).is_err());
+    }
+
+    #[test]
+    fn trust_state_revocation_is_monotonic_and_cannot_be_cleared_by_enrollment() {
+        let (root, root_spki) = key(51);
+        let account = derive_account_id_from_genesis_spki(&root_spki).unwrap();
+        let device = [0x91; 32];
+        let payload = cbor2::to_canonical_vec(&Value::Map(vec![
+            (Value::from(1u64), Value::from(1u64)),
+            (Value::from(2u64), Value::Bytes(account.to_vec())),
+            (Value::from(3u64), Value::from(1u64)),
+            (Value::from(4u64), Value::from(1_800_000_000u64)),
+            (Value::from(5u64), Value::Bytes(device.to_vec())),
+        ])).unwrap();
+        let signature = sign(&root, b"LUO-DEVICE-REVOCATION-v1", &account, &payload);
+        let verified = verify_device_revocation(
+            &payload, &signature, &root_spki, &root_spki, &device, 0, 1_800_000_010,
+        ).unwrap();
+        let fingerprint = validate_p256_spki_der(&root_spki).unwrap();
+        let mut state = AccountTrustState::from_verified_genesis(account, fingerprint);
+        state.apply_verified_revocation(&verified).unwrap();
+        assert!(state.is_device_revoked(&device));
+        assert_eq!(state.revoked_device_count(), 1);
+        assert!(state.apply_verified_revocation(&verified).is_err());
+        // A later enrollment certificate is not an input to this reducer and
+        // cannot clear the durable revoked set.
+        assert!(state.is_device_revoked(&device));
+        assert!(state.apply_verified_revocation(&DeviceRevocationStatement {
+            account_id: [0x44; 32],
+            revocation_sequence: 2,
+            issued_at_unix_seconds: 1_800_000_001,
+            device_id: [0x92; 32],
+            active_root_fingerprint: fingerprint,
+        }).is_err());
+    }
+
 }
