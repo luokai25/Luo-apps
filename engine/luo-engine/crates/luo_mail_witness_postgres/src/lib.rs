@@ -126,18 +126,20 @@ impl PostgresWitnessHeadStore {
             trusted_now_unix_seconds,
         )?;
         let mut client = self.lock_client()?;
-        let inserted = client.execute(
-            "INSERT INTO luo_mail_witness_challenges
-                (challenge, account_id, issued_at_unix_seconds, expires_at_unix_seconds)
-             VALUES ($1, $2, $3::text::numeric, $4::text::numeric)
-             ON CONFLICT (challenge) DO NOTHING",
-            &[
-                &&challenge[..],
-                &&account_id[..],
-                &issued_at_unix_seconds.to_string(),
-                &expires_at_unix_seconds.to_string(),
-            ],
-        ).map_err(db_error)?;
+        let inserted = client
+            .execute(
+                "INSERT INTO luo_mail_witness_challenges
+                    (challenge, account_id, issued_at_unix_seconds, expires_at_unix_seconds)
+                 VALUES ($1, $2, $3::text::numeric, $4::text::numeric)
+                 ON CONFLICT (challenge) DO NOTHING",
+                &[
+                    &&challenge[..],
+                    &&account_id[..],
+                    &issued_at_unix_seconds.to_string(),
+                    &expires_at_unix_seconds.to_string(),
+                ],
+            )
+            .map_err(db_error)?;
         if inserted != 1 {
             return Err("witness challenge collision; generate a fresh challenge".into());
         }
@@ -166,21 +168,23 @@ impl PostgresWitnessHeadStore {
             trusted_now_unix_seconds,
         )?;
         let mut client = self.lock_client()?;
-        let consumed = client.execute(
-            "UPDATE luo_mail_witness_challenges
-             SET consumed_at = CURRENT_TIMESTAMP
-             WHERE challenge = $1
-               AND account_id = $2
-               AND issued_at_unix_seconds = $3::text::numeric
-               AND expires_at_unix_seconds = $4::text::numeric
-               AND consumed_at IS NULL",
-            &[
-                &&challenge[..],
-                &&account_id[..],
-                &issued_at_unix_seconds.to_string(),
-                &expires_at_unix_seconds.to_string(),
-            ],
-        ).map_err(db_error)?;
+        let consumed = client
+            .execute(
+                "UPDATE luo_mail_witness_challenges
+                 SET consumed_at = CURRENT_TIMESTAMP
+                 WHERE challenge = $1
+                   AND account_id = $2
+                   AND issued_at_unix_seconds = $3::text::numeric
+                   AND expires_at_unix_seconds = $4::text::numeric
+                   AND consumed_at IS NULL",
+                &[
+                    &&challenge[..],
+                    &&account_id[..],
+                    &issued_at_unix_seconds.to_string(),
+                    &expires_at_unix_seconds.to_string(),
+                ],
+            )
+            .map_err(db_error)?;
         Ok(consumed == 1)
     }
 
