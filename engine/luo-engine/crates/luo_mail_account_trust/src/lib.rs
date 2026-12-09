@@ -94,7 +94,9 @@ pub fn validate_p256_spki_der(spki_der: &[u8]) -> Result<[u8; 32], String> {
 }
 
 /// Derives the immutable account ID from the canonical genesis-root SPKI.
-pub fn derive_account_id_from_genesis_spki(genesis_root_spki_der: &[u8]) -> Result<[u8; 32], String> {
+pub fn derive_account_id_from_genesis_spki(
+    genesis_root_spki_der: &[u8],
+) -> Result<[u8; 32], String> {
     validate_p256_spki_der(genesis_root_spki_der)?;
     let mut hasher = Sha256::new();
     hasher.update(b"LUO-ACCOUNT-ROOT-v1");
