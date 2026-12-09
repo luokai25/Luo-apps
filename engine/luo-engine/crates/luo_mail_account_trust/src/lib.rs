@@ -315,6 +315,18 @@ pub fn verify_root_rotation(
     Ok(statement)
 }
 
+/// A serialized, detached dual-signature root transition in a replayable history.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RootRotationRecord {
+    pub exact_payload: Vec<u8>,
+    pub old_root_signature_der: Vec<u8>,
+    pub new_root_signature_der: Vec<u8>,
+    pub new_root_spki_der: Vec<u8>,
+}
+
+/// Maximum number of root rotations accepted in one replay operation.
+pub const MAX_ROOT_ROTATION_HISTORY: usize = 256;
+
 /// Opaque, replayable root history anchored to the immutable genesis SPKI.
 /// Each transition returns a new value only after both root signatures verify.
 #[derive(Debug, Clone)]
@@ -323,6 +335,28 @@ pub struct AuthenticatedAccountRoot {
     account_id: [u8; 32],
     active_root_spki_der: Vec<u8>,
     rotation_sequence: u64,
+}
+
+/// Replays a bounded root-transition history from the immutable genesis anchor.
+pub fn verify_root_rotation_chain(
+    genesis_root_spki_der: &[u8],
+    records: &[RootRotationRecord],
+    trusted_now_unix_seconds: u64,
+) -> Result<AuthenticatedAccountRoot, String> {
+    if records.len() > MAX_ROOT_ROTATION_HISTORY {
+        return Err("root rotation history exceeds the configured limit".into());
+    }
+    let mut history = AuthenticatedAccountRoot::from_genesis(genesis_root_spki_der)?;
+    for record in records {
+        history = history.apply_rotation(
+            &record.exact_payload,
+            &record.old_root_signature_der,
+            &record.new_root_signature_der,
+            &record.new_root_spki_der,
+            trusted_now_unix_seconds,
+        )?;
+    }
+    Ok(history)
 }
 
 impl AuthenticatedAccountRoot {
@@ -806,6 +840,83 @@ mod tests {
                 1_000,
             )
             .is_err());
+    }
+
+    #[test]
+    fn root_rotation_history_replays_from_genesis_and_rejects_truncation_or_reordering() {
+        let genesis = key(6);
+        let first = key(7);
+        let second = key(8);
+        let genesis_spki = genesis.verifying_key().to_public_key_der().unwrap();
+        let first_spki = first.verifying_key().to_public_key_der().unwrap();
+        let second_spki = second.verifying_key().to_public_key_der().unwrap();
+        let account = derive_account_id_from_genesis_spki(genesis_spki.as_bytes()).unwrap();
+
+        let genesis_fingerprint: [u8; 32] = Sha256::digest(genesis_spki.as_bytes()).into();
+        let first_fingerprint: [u8; 32] = Sha256::digest(first_spki.as_bytes()).into();
+        let second_fingerprint: [u8; 32] = Sha256::digest(second_spki.as_bytes()).into();
+
+        let first_payload = root_rotation_payload(
+            account,
+            genesis_fingerprint,
+            first_fingerprint,
+            1,
+            1_000,
+        );
+        let first_message = canonical_signed_profile_message(
+            b"LUO-ROOT-ROTATION-v1",
+            &account,
+            &first_payload,
+        )
+        .unwrap();
+        let first_record = RootRotationRecord {
+            exact_payload: first_payload,
+            old_root_signature_der: low_s_signature(&genesis, &first_message),
+            new_root_signature_der: low_s_signature(&first, &first_message),
+            new_root_spki_der: first_spki.as_bytes().to_vec(),
+        };
+
+        let second_payload = root_rotation_payload(
+            account,
+            first_fingerprint,
+            second_fingerprint,
+            2,
+            1_100,
+        );
+        let second_message = canonical_signed_profile_message(
+            b"LUO-ROOT-ROTATION-v1",
+            &account,
+            &second_payload,
+        )
+        .unwrap();
+        let second_record = RootRotationRecord {
+            exact_payload: second_payload,
+            old_root_signature_der: low_s_signature(&first, &second_message),
+            new_root_signature_der: low_s_signature(&second, &second_message),
+            new_root_spki_der: second_spki.as_bytes().to_vec(),
+        };
+
+        let verified = verify_root_rotation_chain(
+            genesis_spki.as_bytes(),
+            &[first_record.clone(), second_record.clone()],
+            1_100,
+        )
+        .unwrap();
+        assert_eq!(verified.rotation_sequence(), 2);
+        assert_eq!(verified.active_root_spki_der(), second_spki.as_bytes());
+
+        assert!(verify_root_rotation_chain(
+            genesis_spki.as_bytes(),
+            &[second_record.clone()],
+            1_100,
+        )
+        .is_err());
+        assert!(verify_root_rotation_chain(
+            genesis_spki.as_bytes(),
+            &[first_record, second_record],
+            900,
+        )
+        .is_err());
     }
 
     #[test]
