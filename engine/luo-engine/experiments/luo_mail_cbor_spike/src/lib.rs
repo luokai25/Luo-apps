@@ -1993,7 +1993,9 @@ impl AccountTrustState {
         if checkpoint.issuer_root_fingerprint != self.active_root_fingerprint {
             return Err("checkpoint issuer is not the current active root".into());
         }
-        let expected_sequence = self.checkpoint_sequence.checked_add(1)
+        let expected_sequence = self
+            .checkpoint_sequence
+            .checked_add(1)
             .ok_or_else(|| "checkpoint sequence overflow".to_string())?;
         if checkpoint.sequence != expected_sequence {
             return Err("checkpoint is replayed or out of sequence".into());
@@ -2001,7 +2003,9 @@ impl AccountTrustState {
         if checkpoint.previous_checkpoint_sha256 != self.checkpoint_sha256 {
             return Err("checkpoint does not extend the trusted hash-chain tip".into());
         }
-        let next_generation = self.generation.checked_add(1)
+        let next_generation = self
+            .generation
+            .checked_add(1)
             .ok_or_else(|| "trust-state generation overflow".to_string())?;
         let next_hash = account_state_checkpoint_hash(exact_payload_bytes)?;
         self.checkpoint_sequence = checkpoint.sequence;
@@ -2042,7 +2046,10 @@ impl AccountTrustState {
             (Value::from(5u64), Value::from(self.revocation_sequence)),
             (Value::from(6u64), Value::from(self.generation)),
             (Value::from(7u64), Value::from(self.checkpoint_sequence)),
-            (Value::from(8u64), Value::Bytes(self.checkpoint_sha256.to_vec())),
+            (
+                Value::from(8u64),
+                Value::Bytes(self.checkpoint_sha256.to_vec()),
+            ),
             (Value::from(9u64), Value::Array(revoked)),
         ]);
         cbor2::to_canonical_vec(&value)
@@ -2557,31 +2564,53 @@ mod root_rotation_revocation_tests {
             (Value::from(2u64), Value::Bytes(account.to_vec())),
             (Value::from(3u64), Value::from(1u64)),
             (Value::from(4u64), Value::from(1_800_000_000u64)),
-            (Value::from(5u64), Value::Bytes(ZERO_CHECKPOINT_HASH.to_vec())),
+            (
+                Value::from(5u64),
+                Value::Bytes(ZERO_CHECKPOINT_HASH.to_vec()),
+            ),
             (Value::from(6u64), Value::Bytes(root_fingerprint.to_vec())),
-        ])).unwrap();
-        let signature = sign(&root, b"LUO-ACCOUNT-STATE-CHECKPOINT-v1", &account, &payload);
+        ]))
+        .unwrap();
+        let signature = sign(
+            &root,
+            b"LUO-ACCOUNT-STATE-CHECKPOINT-v1",
+            &account,
+            &payload,
+        );
         let verified = verify_account_state_checkpoint_at_trusted_time(
-            &payload, &signature, &root_spki, &root_spki, 0, &ZERO_CHECKPOINT_HASH, 1_800_000_010,
-        ).unwrap();
-        state.apply_verified_checkpoint(&verified, &payload).unwrap();
+            &payload,
+            &signature,
+            &root_spki,
+            &root_spki,
+            0,
+            &ZERO_CHECKPOINT_HASH,
+            1_800_000_010,
+        )
+        .unwrap();
+        state
+            .apply_verified_checkpoint(&verified, &payload)
+            .unwrap();
         assert_eq!(state.checkpoint_sequence, 1);
-        assert_eq!(state.checkpoint_sha256, account_state_checkpoint_hash(&payload).unwrap());
+        assert_eq!(
+            state.checkpoint_sha256,
+            account_state_checkpoint_hash(&payload).unwrap()
+        );
         assert_eq!(state.generation, 1);
-        assert!(state.apply_verified_checkpoint(&verified, &payload).is_err());
+        assert!(state
+            .apply_verified_checkpoint(&verified, &payload)
+            .is_err());
 
         let mut mismatched = verified.clone();
         mismatched.issued_at_unix_seconds += 1;
-        assert!(state.apply_verified_checkpoint(&mismatched, &payload).is_err());
+        assert!(state
+            .apply_verified_checkpoint(&mismatched, &payload)
+            .is_err());
         let snapshot = state.encode_snapshot().unwrap();
-        let snapshot_signature = sign(
-            &root, b"LUO-TRUST-SNAPSHOT-v1", &account, &snapshot,
-        );
-        let restored = verify_trust_state_snapshot(
-            &snapshot, &snapshot_signature, &root_spki, &account, 1,
-        ).unwrap();
+        let snapshot_signature = sign(&root, b"LUO-TRUST-SNAPSHOT-v1", &account, &snapshot);
+        let restored =
+            verify_trust_state_snapshot(&snapshot, &snapshot_signature, &root_spki, &account, 1)
+                .unwrap();
         assert_eq!(restored.checkpoint_sequence, 1);
         assert_eq!(restored.checkpoint_sha256, state.checkpoint_sha256);
     }
-
 }
