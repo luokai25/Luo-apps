@@ -460,7 +460,6 @@ fn take_fixed_bytes<const N: usize>(
         .map_err(|_| format!("{name} must contain exactly {N} bytes"))
 }
 
-
 #[cfg(test)]
 mod certificate_payload_tests {
     use super::*;
@@ -546,10 +545,10 @@ mod certificate_payload_tests {
                 .find(|(key, _)| *key == Value::from(10u64))
                 .unwrap()
                 .1 = Value::Array(purposes);
-            assert!(
-                decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&value).unwrap())
-                    .is_err()
-            );
+            assert!(decode_enrollment_certificate_payload(
+                &cbor2::to_canonical_vec(&value).unwrap()
+            )
+            .is_err());
         }
     }
 
