@@ -1881,7 +1881,9 @@ mod root_rotation_revocation_tests {
         let signature = sign(&root, b"LUO-DEVICE-REVOCATION-v1", &account, &payload);
         assert!(verify_device_revocation(&payload, &signature, &genesis_spki, &root_spki, &[0x79; 32], 0, 1_800_000_010).is_err());
         assert!(verify_device_revocation(&payload, &signature, &genesis_spki, &root_spki, &device, 1, 1_800_000_010).is_err());
-        let mut bad = signature.clone(); bad[bad.len()-1] ^= 1;
+        let mut bad = signature.clone();
+        let last = bad.len() - 1;
+        bad[last] ^= 1;
         assert!(verify_device_revocation(&payload, &bad, &genesis_spki, &root_spki, &device, 0, 1_800_000_010).is_err());
     }
 }
