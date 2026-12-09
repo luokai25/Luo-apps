@@ -649,29 +649,50 @@ fn verify_canonical_low_s_signature(spki_der: &[u8], signature_der: &[u8], messa
     key.verify(message, &signature).map_err(|_| format!("{purpose} signature verification failed"))
 }
 
+/// Trusted inputs needed to validate a root transition. These values must
+/// come from authenticated account state, not from the untrusted statement.
+pub struct RootRotationTrustContext<'a> {
+    pub genesis_root_spki_der: &'a [u8],
+    pub current_active_root_spki_der: &'a [u8],
+    pub new_root_spki_der: &'a [u8],
+    pub trusted_rotation_sequence: u64,
+    pub trusted_now_unix_seconds: u64,
+}
+
 /// Verifies a root transition using signatures from BOTH roots. The caller
 /// must supply the currently trusted active root and expected rotation index.
 pub fn verify_root_rotation(
-    exact_payload: &[u8], old_root_signature_der: &[u8], new_root_signature_der: &[u8],
-    genesis_root_spki_der: &[u8], current_active_root_spki_der: &[u8], new_root_spki_der: &[u8],
-    trusted_rotation_sequence: u64, trusted_now_unix_seconds: u64,
+    exact_payload: &[u8],
+    old_root_signature_der: &[u8],
+    new_root_signature_der: &[u8],
+    trust: &RootRotationTrustContext<'_>,
 ) -> Result<RootRotationStatement, String> {
     let statement = decode_root_rotation_statement(exact_payload)?;
-    let account_digest = derive_account_id_from_genesis_spki(genesis_root_spki_der)?;
-    if statement.account_id != account_digest { return Err("rotation Account ID does not match immutable genesis root".into()); }
-    let old_fingerprint = validate_p256_spki_der(current_active_root_spki_der)?;
-    if statement.previous_root_fingerprint != old_fingerprint { return Err("rotation does not name the currently trusted active root".into()); }
-    let new_fingerprint = validate_p256_spki_der(new_root_spki_der)?;
-    if statement.new_root_fingerprint != new_fingerprint { return Err("rotation new-root fingerprint mismatch".into()); }
-    if statement.rotation_sequence != trusted_rotation_sequence.checked_add(1).ok_or_else(|| "rotation sequence overflow".to_string())? {
+    let account_digest = derive_account_id_from_genesis_spki(trust.genesis_root_spki_der)?;
+    if statement.account_id != account_digest {
+        return Err("rotation Account ID does not match immutable genesis root".into());
+    }
+    let old_fingerprint = validate_p256_spki_der(trust.current_active_root_spki_der)?;
+    if statement.previous_root_fingerprint != old_fingerprint {
+        return Err("rotation does not name the currently trusted active root".into());
+    }
+    let new_fingerprint = validate_p256_spki_der(trust.new_root_spki_der)?;
+    if statement.new_root_fingerprint != new_fingerprint {
+        return Err("rotation new-root fingerprint mismatch".into());
+    }
+    if statement.rotation_sequence
+        != trust.trusted_rotation_sequence.checked_add(1).ok_or_else(|| "rotation sequence overflow".to_string())?
+    {
         return Err("rotation sequence is not the exact next value".into());
     }
-    if trusted_now_unix_seconds == 0 || statement.issued_at_unix_seconds > trusted_now_unix_seconds.saturating_add(300) {
+    if trust.trusted_now_unix_seconds == 0
+        || statement.issued_at_unix_seconds > trust.trusted_now_unix_seconds.saturating_add(300)
+    {
         return Err("rotation issue time is missing or too far in the future".into());
     }
     let message = canonical_signed_profile_message(b"LUO-ROOT-ROTATION-v1", &account_digest, exact_payload)?;
-    verify_canonical_low_s_signature(current_active_root_spki_der, old_root_signature_der, &message, "old-root authorization")?;
-    verify_canonical_low_s_signature(new_root_spki_der, new_root_signature_der, &message, "new-root proof-of-possession")?;
+    verify_canonical_low_s_signature(trust.current_active_root_spki_der, old_root_signature_der, &message, "old-root authorization")?;
+    verify_canonical_low_s_signature(trust.new_root_spki_der, new_root_signature_der, &message, "new-root proof-of-possession")?;
     Ok(statement)
 }
 
@@ -1790,7 +1811,9 @@ mod root_rotation_revocation_tests {
         sig.to_der().as_bytes().to_vec()
     }
 
-    fn rotation_fixture() -> (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>) {
+    type RotationFixture = (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>);
+
+    fn rotation_fixture() -> RotationFixture {
         let (genesis, genesis_spki) = key(31);
         let (new_root, new_spki) = key(32);
         let account = derive_account_id_from_genesis_spki(&genesis_spki).unwrap();
@@ -1810,11 +1833,27 @@ mod root_rotation_revocation_tests {
         (payload, old_sig, new_sig, genesis_spki, new_spki)
     }
 
+
+    #[allow(clippy::too_many_arguments)]
+    fn verify_rotation(
+        payload: &[u8], old_sig: &[u8], new_sig: &[u8], genesis: &[u8], active: &[u8],
+        new_root: &[u8], expected_sequence: u64, now: u64,
+    ) -> Result<RootRotationStatement, String> {
+        verify_root_rotation(
+            payload, old_sig, new_sig,
+            &RootRotationTrustContext {
+                genesis_root_spki_der: genesis, current_active_root_spki_der: active,
+                new_root_spki_der: new_root, trusted_rotation_sequence: expected_sequence,
+                trusted_now_unix_seconds: now,
+            },
+        )
+    }
+
     #[test]
     fn verifies_dual_signed_rotation_and_preserves_genesis_account_id() {
         let (payload, old_sig, new_sig, genesis, new_root) = rotation_fixture();
         let account_before = derive_account_id_from_genesis_spki(&genesis).unwrap();
-        let result = verify_root_rotation(&payload, &old_sig, &new_sig, &genesis, &genesis, &new_root, 0, 1_800_000_010).unwrap();
+        let result = verify_rotation(&payload, &old_sig, &new_sig, &genesis, &genesis, &new_root, 0, 1_800_000_010).unwrap();
         assert_eq!(result.rotation_sequence, 1);
         assert_eq!(result.account_id, account_before);
         assert_eq!(derive_account_id_from_genesis_spki(&genesis).unwrap(), account_before);
@@ -1825,7 +1864,7 @@ mod root_rotation_revocation_tests {
         let (payload, old_sig, _, genesis, new_root) = rotation_fixture();
         let (_, impostor) = key(33);
         let impostor_sig = { let (k, _) = key(33); sign(&k, b"LUO-ROOT-ROTATION-v1", &derive_account_id_from_genesis_spki(&genesis).unwrap(), &payload) };
-        assert!(verify_root_rotation(&payload, &old_sig, &impostor_sig, &genesis, &genesis, &new_root, 0, 1_800_000_010).is_err());
+        assert!(verify_rotation(&payload, &old_sig, &impostor_sig, &genesis, &genesis, &new_root, 0, 1_800_000_010).is_err());
         assert_ne!(impostor, new_root);
     }
 
@@ -1833,8 +1872,8 @@ mod root_rotation_revocation_tests {
     fn rejects_rotation_wrong_active_root_or_sequence() {
         let (payload, old_sig, new_sig, genesis, new_root) = rotation_fixture();
         let (_, wrong_old) = key(34);
-        assert!(verify_root_rotation(&payload, &old_sig, &new_sig, &genesis, &wrong_old, &new_root, 0, 1_800_000_010).is_err());
-        assert!(verify_root_rotation(&payload, &old_sig, &new_sig, &genesis, &genesis, &new_root, 1, 1_800_000_010).is_err());
+        assert!(verify_rotation(&payload, &old_sig, &new_sig, &genesis, &wrong_old, &new_root, 0, 1_800_000_010).is_err());
+        assert!(verify_rotation(&payload, &old_sig, &new_sig, &genesis, &genesis, &new_root, 1, 1_800_000_010).is_err());
     }
 
     #[test]
@@ -1843,9 +1882,9 @@ mod root_rotation_revocation_tests {
         let mut altered = decode_profile_value(&payload).unwrap();
         altered.as_map_mut().unwrap().iter_mut().find(|(k, _)| *k == Value::from(4u64)).unwrap().1 = Value::from(1_800_000_001u64);
         let altered = cbor2::to_canonical_vec(&altered).unwrap();
-        assert!(verify_root_rotation(&altered, &old_sig, &new_sig, &genesis, &genesis, &new_root, 0, 1_800_000_010).is_err());
+        assert!(verify_rotation(&altered, &old_sig, &new_sig, &genesis, &genesis, &new_root, 0, 1_800_000_010).is_err());
         let (_, other_genesis) = key(35);
-        assert!(verify_root_rotation(&payload, &old_sig, &new_sig, &other_genesis, &genesis, &new_root, 0, 1_800_000_010).is_err());
+        assert!(verify_rotation(&payload, &old_sig, &new_sig, &other_genesis, &genesis, &new_root, 0, 1_800_000_010).is_err());
     }
 
     #[test]
