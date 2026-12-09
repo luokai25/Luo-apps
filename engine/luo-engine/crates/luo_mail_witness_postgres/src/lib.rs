@@ -84,6 +84,9 @@ impl PostgresWitnessHeadStore {
         expires_at_unix_seconds: u64,
         trusted_now_unix_seconds: u64,
     ) -> Result<bool, String> {
+        if challenge.iter().all(|byte| *byte == 0) {
+            return Err("witness challenge must not be all zeroes".into());
+        }
         validate_challenge_window(
             issued_at_unix_seconds,
             expires_at_unix_seconds,
