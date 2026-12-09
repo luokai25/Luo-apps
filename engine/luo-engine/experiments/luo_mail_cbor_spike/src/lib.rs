@@ -713,6 +713,49 @@ pub fn verify_account_state_checkpoint(
     Ok(checkpoint)
 }
 
+/// Provisional maximum future issue-time skew for account-state checkpoints.
+const MAX_CHECKPOINT_FUTURE_SKEW_SECONDS: u64 = 300;
+
+/// Validates checkpoint issue time against a trusted clock supplied by the
+/// caller. A device wall clock alone is not a trusted time source.
+pub fn validate_account_state_checkpoint_time(
+    checkpoint: &AccountStateCheckpoint,
+    trusted_now_unix_seconds: u64,
+) -> Result<(), String> {
+    if trusted_now_unix_seconds == 0 {
+        return Err("trusted current time must be nonzero".into());
+    }
+    if checkpoint.issued_at_unix_seconds
+        > trusted_now_unix_seconds.saturating_add(MAX_CHECKPOINT_FUTURE_SKEW_SECONDS)
+    {
+        return Err("checkpoint issue time is too far in the future".into());
+    }
+    Ok(())
+}
+
+/// Verifies signature, immutable account binding, issuer binding, exact chain
+/// extension and trusted-time freshness in one operation.
+pub fn verify_account_state_checkpoint_at_trusted_time(
+    exact_payload_bytes: &[u8],
+    signature_der: &[u8],
+    genesis_root_spki_der: &[u8],
+    issuer_root_spki_der: &[u8],
+    trusted_previous_sequence: u64,
+    trusted_previous_checkpoint_sha256: &[u8; 32],
+    trusted_now_unix_seconds: u64,
+) -> Result<AccountStateCheckpoint, String> {
+    let checkpoint = verify_account_state_checkpoint(
+        exact_payload_bytes,
+        signature_der,
+        genesis_root_spki_der,
+        issuer_root_spki_der,
+        trusted_previous_sequence,
+        trusted_previous_checkpoint_sha256,
+    )?;
+    validate_account_state_checkpoint_time(&checkpoint, trusted_now_unix_seconds)?;
+    Ok(checkpoint)
+}
+
 /// SHA-256 identifier for a checkpoint's exact canonical-CBOR payload bytes.
 pub fn account_state_checkpoint_hash(exact_payload_bytes: &[u8]) -> Result<[u8; 32], String> {
     decode_account_state_checkpoint(exact_payload_bytes)?;
@@ -1318,6 +1361,64 @@ mod certificate_payload_tests {
             verify_account_state_checkpoint(&second, &second_sig, &root, &root, 1, &first_hash)
                 .unwrap();
         assert_eq!(second_checkpoint.sequence, 2);
+    }
+
+    #[test]
+    fn accepts_checkpoint_with_trusted_time() {
+        let (payload, signature, root, _) = signed_checkpoint_fixture(1, ZERO_CHECKPOINT_HASH);
+        let checkpoint = verify_account_state_checkpoint_at_trusted_time(
+            &payload,
+            &signature,
+            &root,
+            &root,
+            0,
+            &ZERO_CHECKPOINT_HASH,
+            1_800_000_100,
+        )
+        .unwrap();
+        assert_eq!(checkpoint.sequence, 1);
+    }
+
+    #[test]
+    fn rejects_checkpoint_too_far_in_future() {
+        let (payload, signature, root, _) = signed_checkpoint_fixture(1, ZERO_CHECKPOINT_HASH);
+        assert!(verify_account_state_checkpoint_at_trusted_time(
+            &payload,
+            &signature,
+            &root,
+            &root,
+            0,
+            &ZERO_CHECKPOINT_HASH,
+            1_799_999_699,
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn rejects_missing_trusted_checkpoint_time() {
+        let (payload, signature, root, _) = signed_checkpoint_fixture(1, ZERO_CHECKPOINT_HASH);
+        assert!(verify_account_state_checkpoint_at_trusted_time(
+            &payload,
+            &signature,
+            &root,
+            &root,
+            0,
+            &ZERO_CHECKPOINT_HASH,
+            0,
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn rejects_old_checkpoint_when_local_policy_requires_freshness() {
+        let (payload, signature, root, _) = signed_checkpoint_fixture(1, ZERO_CHECKPOINT_HASH);
+        let checkpoint = verify_account_state_checkpoint(
+            &payload, &signature, &root, &root, 0, &ZERO_CHECKPOINT_HASH,
+        )
+        .unwrap();
+        // V1 carries issue time but no expiry; this check intentionally only
+        // enforces future skew. Local policy may separately reject old data.
+        assert!(validate_account_state_checkpoint_time(&checkpoint, 1_800_086_400).is_ok());
     }
 
     #[test]

@@ -309,3 +309,10 @@ The verifier requires the caller to supply an already authenticated chain tip (p
 Tests cover valid genesis bootstrap, a valid second checkpoint linked to the first, sequence gaps, rollback, mismatched previous hashes, payload tampering, wrong genesis root, wrong issuer fingerprint, invalid signature, and invalid genesis/non-genesis previous-hash conventions. These additions require the next strict CI run before they are considered validated.
 
 **Important limitation:** this verifier does not itself persist the latest checkpoint, protect it against local storage rollback/rooted-device attacks, obtain trusted time, publish transparency proofs, detect equivocation across peers, or authorize a non-genesis issuer through a root-transition chain. A caller-supplied sequence/hash is not trustworthy merely because it is well-formed. Production anti-rollback needs independently authenticated checkpoint acquisition plus durable monotonic/transparent state and recovery behavior. This remains an isolated protocol spike, not production Luo Mail.
+
+
+### Trusted-time policy for account-state checkpoints
+
+Checkpoint v1 now has a composed verifier that requires a caller-supplied trusted current time in addition to the authenticated previous chain tip. It rejects a zero/missing trusted time and an issue timestamp more than five minutes ahead of trusted time. This five-minute skew is provisional. Checkpoint v1 deliberately has no expiry field, so the verifier does **not** reject an old but correctly signed checkpoint; a freshness/max-age policy would need a separately specified profile rule. Device wall-clock time alone is not sufficient.
+
+The strict CBOR workflow uses locked dependency resolution and `cargo fmt --check`; the latest checkpoint-chain CI run passed the formatter, Clippy, and adversarial tests before the trusted-time addition. The new trusted-time helper and tests are pending their own strict CI run.
