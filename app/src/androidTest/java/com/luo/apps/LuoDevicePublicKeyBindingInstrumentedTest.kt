@@ -42,6 +42,21 @@ class LuoDevicePublicKeyBindingInstrumentedTest {
     }
 
     @Test
+    fun rejectsOffCurveP256PointOnAndroidProvider() {
+        val pair = KeyPairGenerator.getInstance("EC").apply {
+            initialize(ECGenParameterSpec("secp256r1"))
+        }.generateKeyPair()
+        val malformedSpki = pair.public.encoded.copyOf()
+        for (index in malformedSpki.size - 64 until malformedSpki.size) {
+            malformedSpki[index] = 0
+        }
+
+        assertThrows(IllegalArgumentException::class.java) {
+            LuoDevicePublicKeyBinding.parseP256Spki(malformedSpki)
+        }
+    }
+
+    @Test
     fun rejectsAndroidProviderP384PublicKey() {
         val pair = KeyPairGenerator.getInstance("EC").apply {
             initialize(ECGenParameterSpec("secp384r1"))

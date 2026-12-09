@@ -3,6 +3,9 @@ package com.luo.apps
 import java.security.AlgorithmParameters
 import java.security.KeyFactory
 import java.security.MessageDigest
+import java.math.BigInteger
+import java.security.spec.ECFieldFp
+import java.security.spec.ECPoint
 import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.ECParameterSpec
@@ -45,6 +48,9 @@ internal object LuoDevicePublicKeyBinding {
         require(publicKey.params.matchesP256(expectedParameters)) {
             "Device public key must use NIST P-256"
         }
+        require(publicKey.isValidP256Point(expectedParameters)) {
+            "Device public key point is not on the NIST P-256 curve"
+        }
         require(publicKey.encoded.contentEquals(encodedSpki)) {
             "Device SPKI must use canonical DER encoding"
         }
@@ -62,6 +68,24 @@ internal object LuoDevicePublicKeyBinding {
             "Device ID does not match the SHA-256 digest of its SPKI"
         }
         return validated
+    }
+
+
+    private fun ECPublicKey.isValidP256Point(expected: ECParameterSpec): Boolean {
+        val field = params.curve.field as? ECFieldFp ?: return false
+        val prime = field.p
+        val point = w
+        if (point == ECPoint.POINT_INFINITY) return false
+        val x = point.affineX ?: return false
+        val y = point.affineY ?: return false
+        if (x.signum() < 0 || y.signum() < 0 || x >= prime || y >= prime) return false
+
+        val left = y.modPow(BigInteger.valueOf(2L), prime)
+        val right = x.modPow(BigInteger.valueOf(3L), prime)
+            .add(expected.curve.a.multiply(x))
+            .add(expected.curve.b)
+            .mod(prime)
+        return left == right
     }
 
     private fun java.security.spec.ECParameterSpec.matchesP256(expected: ECParameterSpec): Boolean {

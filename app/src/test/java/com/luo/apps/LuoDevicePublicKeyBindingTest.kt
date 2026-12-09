@@ -38,6 +38,17 @@ class LuoDevicePublicKeyBindingTest {
     }
 
     @Test
+    fun rejectsOffCurveP256Point() {
+        val malformedSpki = keyPair().public.encoded.copyOf()
+        for (index in malformedSpki.size - 64 until malformedSpki.size) {
+            malformedSpki[index] = 0
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            LuoDevicePublicKeyBinding.parseP256Spki(malformedSpki)
+        }
+    }
+
+    @Test
     fun rejectsP384Key() {
         val spki = keyPair("secp384r1").public.encoded
         assertThrows(IllegalArgumentException::class.java) {
