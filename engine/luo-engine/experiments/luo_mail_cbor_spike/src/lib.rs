@@ -1023,6 +1023,160 @@ pub fn account_state_checkpoint_hash(exact_payload_bytes: &[u8]) -> Result<[u8; 
     Ok(Sha256::digest(exact_payload_bytes).into())
 }
 
+/// Independently signed receipt that a witness observed one exact account checkpoint.
+/// The witness key is pinned by client policy; this receipt is not an account-root signature.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountStateWitnessReceipt {
+    pub account_id: [u8; 32],
+    pub checkpoint_sha256: [u8; 32],
+    pub checkpoint_sequence: u64,
+    pub witness_fingerprint: [u8; 32],
+    pub issued_at_unix_seconds: u64,
+    pub expires_at_unix_seconds: u64,
+}
+
+pub struct WitnessAttestation<'a> {
+    pub exact_payload: &'a [u8],
+    pub signature_der: &'a [u8],
+    pub witness_spki_der: &'a [u8],
+}
+
+const MAX_WITNESS_POLICY_SIZE: usize = 16;
+const MAX_WITNESS_RECEIPT_LIFETIME_SECONDS: u64 = 24 * 60 * 60;
+
+/// Strictly decodes a seven-field deterministic-CBOR witness receipt.
+/// Keys: 1 version, 2 account ID, 3 checkpoint hash, 4 checkpoint sequence,
+/// 5 witness SPKI fingerprint, 6 issued-at, 7 expires-at.
+pub fn decode_account_state_witness_receipt(
+    exact_payload: &[u8],
+) -> Result<AccountStateWitnessReceipt, String> {
+    let value = decode_profile_value(exact_payload)?;
+    let entries = value
+        .into_map()
+        .map_err(|_| "witness receipt must be a CBOR map".to_string())?;
+    if entries.len() != 7 {
+        return Err("witness receipt must contain exactly seven fields".into());
+    }
+    let mut fields = std::collections::BTreeMap::<u64, Value>::new();
+    for (key, value) in entries {
+        let key = u64::try_from(key)
+            .map_err(|_| "witness receipt keys must be unsigned integers".to_string())?;
+        if !(1..=7).contains(&key) {
+            return Err("unknown witness receipt field".into());
+        }
+        if fields.insert(key, value).is_some() {
+            return Err("duplicate witness receipt field".into());
+        }
+    }
+    if take_unsigned(&mut fields, 1, "witness receipt version")? != 1 {
+        return Err("unsupported witness receipt version".into());
+    }
+    let account_id = take_fixed_bytes(&mut fields, 2, "witness account ID")?;
+    let checkpoint_sha256 = take_fixed_bytes(&mut fields, 3, "witness checkpoint hash")?;
+    let checkpoint_sequence = take_unsigned(&mut fields, 4, "witness checkpoint sequence")?;
+    if checkpoint_sequence == 0 || checkpoint_sha256 == ZERO_CHECKPOINT_HASH {
+        return Err("witness receipt checkpoint reference is invalid".into());
+    }
+    let witness_fingerprint = take_fixed_bytes(&mut fields, 5, "witness key fingerprint")?;
+    let issued_at_unix_seconds = take_unsigned(&mut fields, 6, "witness issue time")?;
+    let expires_at_unix_seconds = take_unsigned(&mut fields, 7, "witness expiry")?;
+    if issued_at_unix_seconds == 0
+        || expires_at_unix_seconds <= issued_at_unix_seconds
+        || expires_at_unix_seconds - issued_at_unix_seconds > MAX_WITNESS_RECEIPT_LIFETIME_SECONDS
+    {
+        return Err("witness receipt validity interval is outside policy bounds".into());
+    }
+    if !fields.is_empty() {
+        return Err("unconsumed witness receipt fields".into());
+    }
+    Ok(AccountStateWitnessReceipt {
+        account_id,
+        checkpoint_sha256,
+        checkpoint_sequence,
+        witness_fingerprint,
+        issued_at_unix_seconds,
+        expires_at_unix_seconds,
+    })
+}
+
+/// Verifies a threshold of independent witnesses for one exact checkpoint.
+/// `trusted_witness_spkis_der` must be obtained from an authenticated client policy,
+/// not from the server response carrying the receipts. Every supplied receipt
+/// must be valid; duplicate, unknown, or conflicting witnesses fail closed.
+pub fn verify_account_state_witness_quorum(
+    attestations: &[WitnessAttestation<'_>],
+    trusted_witness_spkis_der: &[&[u8]],
+    threshold: usize,
+    expected_account_id: &[u8; 32],
+    expected_checkpoint_sha256: &[u8; 32],
+    expected_checkpoint_sequence: u64,
+    trusted_now_unix_seconds: u64,
+) -> Result<usize, String> {
+    if trusted_now_unix_seconds == 0 || expected_checkpoint_sequence == 0 {
+        return Err("trusted time and checkpoint sequence must be nonzero".into());
+    }
+    if trusted_witness_spkis_der.is_empty()
+        || trusted_witness_spkis_der.len() > MAX_WITNESS_POLICY_SIZE
+        || threshold == 0
+        || threshold > trusted_witness_spkis_der.len()
+    {
+        return Err("witness policy size or threshold is invalid".into());
+    }
+    if attestations.len() < threshold || attestations.len() > trusted_witness_spkis_der.len() {
+        return Err("witness receipt count does not satisfy policy bounds".into());
+    }
+
+    let mut trusted = std::collections::BTreeMap::<[u8; 32], &[u8]>::new();
+    for spki in trusted_witness_spkis_der {
+        let fingerprint = validate_p256_spki_der(spki)?;
+        if trusted.insert(fingerprint, *spki).is_some() {
+            return Err("witness policy contains duplicate public keys".into());
+        }
+    }
+
+    let mut observed = std::collections::BTreeSet::<[u8; 32]>::new();
+    for attestation in attestations {
+        let receipt = decode_account_state_witness_receipt(attestation.exact_payload)?;
+        if &receipt.account_id != expected_account_id
+            || &receipt.checkpoint_sha256 != expected_checkpoint_sha256
+            || receipt.checkpoint_sequence != expected_checkpoint_sequence
+        {
+            return Err("witness receipt refers to a different account checkpoint".into());
+        }
+        if receipt.issued_at_unix_seconds > trusted_now_unix_seconds.saturating_add(300)
+            || receipt.expires_at_unix_seconds <= trusted_now_unix_seconds
+        {
+            return Err("witness receipt is not currently valid at trusted time".into());
+        }
+        let fingerprint = validate_p256_spki_der(attestation.witness_spki_der)?;
+        if fingerprint != receipt.witness_fingerprint {
+            return Err("witness receipt fingerprint does not match supplied key".into());
+        }
+        if !trusted.contains_key(&fingerprint) {
+            return Err("witness key is not in authenticated client policy".into());
+        }
+        if !observed.insert(fingerprint) {
+            return Err("duplicate witness receipt".into());
+        }
+        let message = canonical_signed_profile_message(
+            b"LUO-ACCOUNT-STATE-WITNESS-v1",
+            expected_account_id,
+            attestation.exact_payload,
+        )?;
+        verify_canonical_low_s_signature(
+            attestation.witness_spki_der,
+            attestation.signature_der,
+            &message,
+            "account-state-witness",
+        )?;
+    }
+
+    if observed.len() < threshold {
+        return Err("independent witness threshold was not met".into());
+    }
+    Ok(observed.len())
+}
+
 /// Maximum accepted future issue-time skew for this provisional profile.
 /// `trusted_now_unix_seconds` must come from a trusted time source, not the
 /// untrusted device wall clock.
@@ -2656,5 +2810,199 @@ mod root_rotation_revocation_tests {
         .unwrap();
         assert_eq!(restored.checkpoint_sequence, 1);
         assert_eq!(restored.checkpoint_sha256, state.checkpoint_sha256);
+    }
+}
+
+#[cfg(test)]
+mod witness_quorum_tests {
+    use super::*;
+    use p256::ecdsa::signature::Signer;
+    use p256::ecdsa::SigningKey;
+
+    fn signed_receipt(
+        secret_byte: u8,
+        account_id: [u8; 32],
+        checkpoint_hash: [u8; 32],
+        sequence: u64,
+    ) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+        let secret = SigningKey::from_slice(&[secret_byte; 32]).unwrap();
+        let spki = secret.verifying_key().to_public_key_der().unwrap();
+        let fingerprint: [u8; 32] = Sha256::digest(spki.as_bytes()).into();
+        let value = Value::Map(vec![
+            (Value::from(1u64), Value::from(1u64)),
+            (Value::from(2u64), Value::Bytes(account_id.to_vec())),
+            (Value::from(3u64), Value::Bytes(checkpoint_hash.to_vec())),
+            (Value::from(4u64), Value::from(sequence)),
+            (Value::from(5u64), Value::Bytes(fingerprint.to_vec())),
+            (Value::from(6u64), Value::from(1_800_000_000u64)),
+            (Value::from(7u64), Value::from(1_800_000_600u64)),
+        ]);
+        let payload = cbor2::to_canonical_vec(&value).unwrap();
+        let message = canonical_signed_profile_message(
+            b"LUO-ACCOUNT-STATE-WITNESS-v1",
+            &account_id,
+            &payload,
+        )
+        .unwrap();
+        let signature: Signature = secret.sign(&message);
+        let signature = signature.normalize_s().unwrap_or(signature);
+        (
+            payload,
+            signature.to_der().as_bytes().to_vec(),
+            spki.as_bytes().to_vec(),
+        )
+    }
+
+    #[test]
+    fn accepts_two_of_three_independent_checkpoint_witnesses() {
+        let account = [0x41; 32];
+        let checkpoint = [0x52; 32];
+        let first = signed_receipt(21, account, checkpoint, 8);
+        let second = signed_receipt(22, account, checkpoint, 8);
+        let third = signed_receipt(23, account, checkpoint, 8);
+        let policy = [first.2.as_slice(), second.2.as_slice(), third.2.as_slice()];
+        let attestations = [
+            WitnessAttestation {
+                exact_payload: &first.0,
+                signature_der: &first.1,
+                witness_spki_der: &first.2,
+            },
+            WitnessAttestation {
+                exact_payload: &second.0,
+                signature_der: &second.1,
+                witness_spki_der: &second.2,
+            },
+        ];
+        assert_eq!(
+            verify_account_state_witness_quorum(
+                &attestations,
+                &policy,
+                2,
+                &account,
+                &checkpoint,
+                8,
+                1_800_000_100,
+            )
+            .unwrap(),
+            2
+        );
+    }
+
+    #[test]
+    fn rejects_duplicate_witness_and_wrong_checkpoint() {
+        let account = [0x41; 32];
+        let checkpoint = [0x52; 32];
+        let first = signed_receipt(24, account, checkpoint, 8);
+        let other = signed_receipt(25, account, [0x53; 32], 8);
+        let policy = [first.2.as_slice(), other.2.as_slice()];
+        let duplicate = [
+            WitnessAttestation {
+                exact_payload: &first.0,
+                signature_der: &first.1,
+                witness_spki_der: &first.2,
+            },
+            WitnessAttestation {
+                exact_payload: &first.0,
+                signature_der: &first.1,
+                witness_spki_der: &first.2,
+            },
+        ];
+        assert!(verify_account_state_witness_quorum(
+            &duplicate,
+            &policy,
+            2,
+            &account,
+            &checkpoint,
+            8,
+            1_800_000_100,
+        )
+        .is_err());
+        let wrong_checkpoint = [
+            WitnessAttestation {
+                exact_payload: &first.0,
+                signature_der: &first.1,
+                witness_spki_der: &first.2,
+            },
+            WitnessAttestation {
+                exact_payload: &other.0,
+                signature_der: &other.1,
+                witness_spki_der: &other.2,
+            },
+        ];
+        assert!(verify_account_state_witness_quorum(
+            &wrong_checkpoint,
+            &policy,
+            2,
+            &account,
+            &checkpoint,
+            8,
+            1_800_000_100,
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn rejects_untrusted_witness_and_expired_receipt() {
+        let account = [0x41; 32];
+        let checkpoint = [0x52; 32];
+        let trusted = signed_receipt(26, account, checkpoint, 8);
+        let untrusted = signed_receipt(27, account, checkpoint, 8);
+        let attestation = [WitnessAttestation {
+            exact_payload: &untrusted.0,
+            signature_der: &untrusted.1,
+            witness_spki_der: &untrusted.2,
+        }];
+        assert!(verify_account_state_witness_quorum(
+            &attestation,
+            &[trusted.2.as_slice()],
+            1,
+            &account,
+            &checkpoint,
+            8,
+            1_800_000_100,
+        )
+        .is_err());
+        assert!(verify_account_state_witness_quorum(
+            &attestation,
+            &[untrusted.2.as_slice()],
+            1,
+            &account,
+            &checkpoint,
+            8,
+            1_800_000_700,
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_threshold_and_duplicate_policy_keys() {
+        let account = [0x41; 32];
+        let checkpoint = [0x52; 32];
+        let first = signed_receipt(28, account, checkpoint, 8);
+        let attestation = [WitnessAttestation {
+            exact_payload: &first.0,
+            signature_der: &first.1,
+            witness_spki_der: &first.2,
+        }];
+        assert!(verify_account_state_witness_quorum(
+            &attestation,
+            &[first.2.as_slice()],
+            2,
+            &account,
+            &checkpoint,
+            8,
+            1_800_000_100,
+        )
+        .is_err());
+        assert!(verify_account_state_witness_quorum(
+            &attestation,
+            &[first.2.as_slice(), first.2.as_slice()],
+            1,
+            &account,
+            &checkpoint,
+            8,
+            1_800_000_100,
+        )
+        .is_err());
     }
 }
