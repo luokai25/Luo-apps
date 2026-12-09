@@ -21,6 +21,15 @@ public final class LuoMailNativeProbe {
             byte[] expectedAccountId,
             long minimumGeneration);
 
+    /** Returns the verified generation, or -1 if any trust binding fails. */
+    public static native long nativeVerifyTrustSnapshotWithWitnesses(
+            byte[] exactSnapshot, byte[] deviceSignatureDer, byte[] deviceSignerSpkiDer,
+            byte[] expectedDeviceFingerprint, byte[] expectedAccountId, long minimumGeneration,
+            byte[] challengeNonce, long trustedNowUnixSeconds, byte[] genesisRootSpkiDer,
+            byte[] activeRootSpkiDer, long trustedPreviousPolicyEpoch,
+            long minimumEffectiveCheckpointSequence, byte[] exactWitnessPolicyPayload,
+            byte[] policySignatureDer, byte[] exactWitnessBundle);
+
     public static native int nativeBuildKeystoreBackedKeyPackage(
             LuoMailKeystoreSigner signer, byte[] sec1PublicKey);
 }

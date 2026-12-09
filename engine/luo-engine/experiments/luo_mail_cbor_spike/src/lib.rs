@@ -1619,6 +1619,100 @@ pub fn verify_trust_state_snapshot_with_witness_quorum(
     Ok(snapshot)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnedTrustSnapshotWitnessAttestation {
+    pub exact_payload: Vec<u8>,
+    pub signature_der: Vec<u8>,
+    pub witness_spki_der: Vec<u8>,
+}
+
+/// Decodes a bounded deterministic-CBOR array of witness attestations.
+/// Each entry is exactly [receipt payload, signature DER, witness SPKI DER].
+pub fn decode_trust_snapshot_witness_attestation_bundle(
+    exact_bundle: &[u8],
+) -> Result<Vec<OwnedTrustSnapshotWitnessAttestation>, String> {
+    let value = decode_profile_value(exact_bundle)?;
+    let entries = value.into_array()
+        .map_err(|_| "snapshot witness bundle must be a CBOR array".to_string())?;
+    if entries.is_empty() || entries.len() > MAX_WITNESS_POLICY_SIZE {
+        return Err("snapshot witness bundle count is outside policy bounds".into());
+    }
+    let mut result = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let mut fields = entry.into_array()
+            .map_err(|_| "each snapshot witness entry must be an array".to_string())?;
+        if fields.len() != 3 {
+            return Err("each snapshot witness entry must contain exactly three byte strings".into());
+        }
+        let witness_spki_der = fields.pop().ok_or("witness SPKI missing")?
+            .into_bytes().map_err(|_| "witness SPKI must be a byte string".to_string())?;
+        let signature_der = fields.pop().ok_or("witness signature missing")?
+            .into_bytes().map_err(|_| "witness signature must be a byte string".to_string())?;
+        let exact_payload = fields.pop().ok_or("witness payload missing")?
+            .into_bytes().map_err(|_| "witness payload must be a byte string".to_string())?;
+        if exact_payload.is_empty() || exact_payload.len() > 2048
+            || signature_der.is_empty() || signature_der.len() > 72
+            || witness_spki_der.is_empty() || witness_spki_der.len() > 512 {
+            return Err("snapshot witness bundle entry exceeds byte bounds".into());
+        }
+        validate_p256_spki_der(&witness_spki_der)?;
+        result.push(OwnedTrustSnapshotWitnessAttestation {
+            exact_payload, signature_der, witness_spki_der,
+        });
+    }
+    Ok(result)
+}
+
+pub struct SnapshotWitnessBundleVerificationContext<'a> {
+    pub device_signer_spki_der: &'a [u8],
+    pub expected_device_fingerprint: &'a [u8; 32],
+    pub expected_account_id: &'a [u8; 32],
+    pub minimum_generation: u64,
+    pub challenge_nonce: &'a [u8; 32],
+    pub trusted_now_unix_seconds: u64,
+    pub genesis_root_spki_der: &'a [u8],
+    pub active_root_spki_der: &'a [u8],
+    pub trusted_previous_policy_epoch: u64,
+    pub minimum_effective_checkpoint_sequence: u64,
+}
+
+/// Verifies the root-authorized witness policy, exact device-signed snapshot,
+/// and independent challenge-bound witness quorum as one fail-closed operation.
+pub fn verify_trust_state_snapshot_with_witness_bundle(
+    exact_snapshot: &[u8], device_signature_der: &[u8],
+    exact_policy_payload: &[u8], policy_signature_der: &[u8],
+    exact_witness_bundle: &[u8], trust: &SnapshotWitnessBundleVerificationContext<'_>,
+) -> Result<AccountTrustSnapshot, String> {
+    let policy_context = AccountStateWitnessPolicyTrustContext {
+        genesis_root_spki_der: trust.genesis_root_spki_der,
+        active_root_spki_der: trust.active_root_spki_der,
+        trusted_previous_policy_epoch: trust.trusted_previous_policy_epoch,
+        minimum_effective_checkpoint_sequence: trust.minimum_effective_checkpoint_sequence,
+        trusted_now_unix_seconds: trust.trusted_now_unix_seconds,
+    };
+    let verified_policy = verify_account_state_witness_policy(
+        exact_policy_payload, policy_signature_der, &policy_context,
+    )?;
+    let owned = decode_trust_snapshot_witness_attestation_bundle(exact_witness_bundle)?;
+    let attestations = owned.iter().map(|item| TrustSnapshotWitnessAttestation {
+        exact_payload: &item.exact_payload,
+        signature_der: &item.signature_der,
+        witness_spki_der: &item.witness_spki_der,
+    }).collect::<Vec<_>>();
+    let snapshot_context = TrustSnapshotWitnessVerificationContext {
+        device_signer_spki_der: trust.device_signer_spki_der,
+        expected_device_fingerprint: trust.expected_device_fingerprint,
+        expected_account_id: trust.expected_account_id,
+        minimum_generation: trust.minimum_generation,
+        challenge_nonce: trust.challenge_nonce,
+        trusted_now_unix_seconds: trust.trusted_now_unix_seconds,
+        witness_policy: &verified_policy,
+    };
+    verify_trust_state_snapshot_with_witness_quorum(
+        exact_snapshot, device_signature_der, &attestations, &snapshot_context,
+    )
+}
+
 /// Maximum accepted future issue-time skew for this provisional profile.
 /// `trusted_now_unix_seconds` must come from a trusted time source, not the
 /// untrusted device wall clock.
@@ -4206,6 +4300,9 @@ mod snapshot_witness_quorum_tests {
         device_spki: Vec<u8>,
         device_fingerprint: [u8; 32],
         account_id: [u8; 32],
+        root_spki: Vec<u8>,
+        policy_payload: Vec<u8>,
+        policy_signature: Vec<u8>,
         challenge: [u8; 32],
         policy: VerifiedAccountStateWitnessPolicy,
         attestations: Vec<(Vec<u8>, Vec<u8>, Vec<u8>)>,
@@ -4311,6 +4408,9 @@ mod snapshot_witness_quorum_tests {
             device_spki,
             device_fingerprint,
             account_id,
+            root_spki,
+            policy_payload,
+            policy_signature,
             challenge,
             policy,
             attestations,
@@ -4470,6 +4570,56 @@ mod snapshot_witness_quorum_tests {
         )
         .unwrap();
         assert!(validate_witness_snapshot_progress(Some(&head), &invalid).is_err());
+    }
+
+    #[test]
+    fn composed_bundle_verifier_authenticates_policy_snapshot_and_quorum() {
+        let fixture = fixture();
+        let bundle = cbor2::to_canonical_vec(&Value::Array(
+            fixture.attestations.iter().map(|(payload, signature, spki)| {
+                Value::Array(vec![Value::Bytes(payload.clone()),
+                    Value::Bytes(signature.clone()), Value::Bytes(spki.clone())])
+            }).collect(),
+        )).unwrap();
+        let trust = SnapshotWitnessBundleVerificationContext {
+            device_signer_spki_der: &fixture.device_spki,
+            expected_device_fingerprint: &fixture.device_fingerprint,
+            expected_account_id: &fixture.account_id,
+            minimum_generation: 2,
+            challenge_nonce: &fixture.challenge,
+            trusted_now_unix_seconds: 1_800_000_150,
+            genesis_root_spki_der: &fixture.root_spki,
+            active_root_spki_der: &fixture.root_spki,
+            trusted_previous_policy_epoch: 0,
+            minimum_effective_checkpoint_sequence: 1,
+        };
+        let verified = verify_trust_state_snapshot_with_witness_bundle(
+            &fixture.snapshot, &fixture.device_signature,
+            &fixture.policy_payload, &fixture.policy_signature, &bundle, &trust,
+        ).unwrap();
+        assert_eq!(verified.generation, 2);
+        let mut wrong_challenge = fixture.challenge;
+        wrong_challenge[0] ^= 1;
+        let replayed = SnapshotWitnessBundleVerificationContext {
+            device_signer_spki_der: &fixture.device_spki,
+            expected_device_fingerprint: &fixture.device_fingerprint,
+            expected_account_id: &fixture.account_id,
+            minimum_generation: 2,
+            challenge_nonce: &wrong_challenge,
+            trusted_now_unix_seconds: 1_800_000_150,
+            genesis_root_spki_der: &fixture.root_spki,
+            active_root_spki_der: &fixture.root_spki,
+            trusted_previous_policy_epoch: 0,
+            minimum_effective_checkpoint_sequence: 1,
+        };
+        assert!(verify_trust_state_snapshot_with_witness_bundle(
+            &fixture.snapshot, &fixture.device_signature,
+            &fixture.policy_payload, &fixture.policy_signature, &bundle, &replayed,
+        ).is_err());
+        assert!(verify_trust_state_snapshot_with_witness_bundle(
+            &fixture.snapshot, &fixture.device_signature,
+            &fixture.policy_payload, &fixture.policy_signature, &[0x80], &trust,
+        ).is_err());
     }
 
     #[test]

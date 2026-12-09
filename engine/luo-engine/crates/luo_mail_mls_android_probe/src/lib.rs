@@ -416,3 +416,78 @@ mod tests {
         );
     }
 }
+
+
+/// JNI verifier for a root-authorized witness policy and challenge-bound quorum.
+/// Returns the Rust-verified snapshot generation, or -1 on every failure.
+///
+/// # Safety
+/// All JNI references must be valid for the duration of this synchronous call.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeVerifyTrustSnapshotWithWitnesses(
+    env: *mut std::ffi::c_void,
+    _class: *mut std::ffi::c_void,
+    snapshot_array: *mut std::ffi::c_void,
+    device_signature_array: *mut std::ffi::c_void,
+    device_signer_spki_array: *mut std::ffi::c_void,
+    expected_device_fingerprint_array: *mut std::ffi::c_void,
+    expected_account_id_array: *mut std::ffi::c_void,
+    minimum_generation: i64,
+    challenge_nonce_array: *mut std::ffi::c_void,
+    trusted_now_unix_seconds: i64,
+    genesis_root_spki_array: *mut std::ffi::c_void,
+    active_root_spki_array: *mut std::ffi::c_void,
+    trusted_previous_policy_epoch: i64,
+    minimum_effective_checkpoint_sequence: i64,
+    witness_policy_payload_array: *mut std::ffi::c_void,
+    policy_signature_array: *mut std::ffi::c_void,
+    witness_bundle_array: *mut std::ffi::c_void,
+) -> i64 {
+    std::panic::catch_unwind(|| {
+        if minimum_generation < 0 || trusted_now_unix_seconds <= 0
+            || trusted_previous_policy_epoch < 0 || minimum_effective_checkpoint_sequence <= 0 {
+            return -1;
+        }
+        let env = env.cast::<*const std::ffi::c_void>();
+        let snapshot = unsafe { copy_java_bytes(env, snapshot_array, 16 * 1024) };
+        let device_signature = unsafe { copy_java_bytes(env, device_signature_array, 72) };
+        let device_spki = unsafe { copy_java_bytes(env, device_signer_spki_array, 512) };
+        let device_fingerprint = unsafe { copy_java_bytes(env, expected_device_fingerprint_array, 32) };
+        let account_id = unsafe { copy_java_bytes(env, expected_account_id_array, 32) };
+        let challenge = unsafe { copy_java_bytes(env, challenge_nonce_array, 32) };
+        let genesis_spki = unsafe { copy_java_bytes(env, genesis_root_spki_array, 512) };
+        let active_spki = unsafe { copy_java_bytes(env, active_root_spki_array, 512) };
+        let policy_payload = unsafe { copy_java_bytes(env, witness_policy_payload_array, 4096) };
+        let policy_signature = unsafe { copy_java_bytes(env, policy_signature_array, 72) };
+        let witness_bundle = unsafe { copy_java_bytes(env, witness_bundle_array, 16 * 1024) };
+        let (Some(snapshot), Some(device_signature), Some(device_spki),
+            Some(device_fingerprint), Some(account_id), Some(challenge),
+            Some(genesis_spki), Some(active_spki), Some(policy_payload),
+            Some(policy_signature), Some(witness_bundle)) = (
+            snapshot, device_signature, device_spki, device_fingerprint, account_id,
+            challenge, genesis_spki, active_spki, policy_payload, policy_signature,
+            witness_bundle,
+        ) else { return -1; };
+        let Ok(device_fingerprint): Result<[u8; 32], _> = device_fingerprint.try_into() else { return -1; };
+        let Ok(account_id): Result<[u8; 32], _> = account_id.try_into() else { return -1; };
+        let Ok(challenge): Result<[u8; 32], _> = challenge.try_into() else { return -1; };
+        let context = luo_mail_cbor_spike::SnapshotWitnessBundleVerificationContext {
+            device_signer_spki_der: &device_spki,
+            expected_device_fingerprint: &device_fingerprint,
+            expected_account_id: &account_id,
+            minimum_generation: minimum_generation as u64,
+            challenge_nonce: &challenge,
+            trusted_now_unix_seconds: trusted_now_unix_seconds as u64,
+            genesis_root_spki_der: &genesis_spki,
+            active_root_spki_der: &active_spki,
+            trusted_previous_policy_epoch: trusted_previous_policy_epoch as u64,
+            minimum_effective_checkpoint_sequence: minimum_effective_checkpoint_sequence as u64,
+        };
+        let Ok(verified) = luo_mail_cbor_spike::verify_trust_state_snapshot_with_witness_bundle(
+            &snapshot, &device_signature, &policy_payload, &policy_signature,
+            &witness_bundle, &context,
+        ) else { return -1; };
+        i64::try_from(verified.generation).unwrap_or(-1)
+    }).unwrap_or(-1)
+}
