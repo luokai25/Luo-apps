@@ -78,10 +78,10 @@ impl PostgresWitnessHeadStore {
         witness_signing_key: &p256::ecdsa::SigningKey,
     ) -> Result<WitnessReceiptAdvance, String> {
         let outcome = advance_witness_head(self, candidate)?;
-        let committed = match outcome {
+        let already_current = match outcome {
             WitnessAdvanceResult::Conflict => return Ok(WitnessReceiptAdvance::Conflict),
-            WitnessAdvanceResult::Advanced => WitnessReceiptAdvance::Advanced,
-            WitnessAdvanceResult::AlreadyCurrent => WitnessReceiptAdvance::AlreadyCurrent,
+            WitnessAdvanceResult::Advanced => false,
+            WitnessAdvanceResult::AlreadyCurrent => true,
         };
         let expected_snapshot_hash = candidate.exact_snapshot_sha256();
         let committed_head = self
@@ -99,12 +99,10 @@ impl PostgresWitnessHeadStore {
             expires_at_unix_seconds,
             witness_signing_key,
         )?;
-        Ok(match committed {
-            WitnessReceiptAdvance::Advanced => WitnessReceiptAdvance::AdvancedWithReceipt(receipt),
-            WitnessReceiptAdvance::AlreadyCurrent => {
-                WitnessReceiptAdvance::AlreadyCurrentWithReceipt(receipt)
-            }
-            _ => unreachable!(),
+        Ok(if already_current {
+            WitnessReceiptAdvance::AlreadyCurrentWithReceipt(receipt)
+        } else {
+            WitnessReceiptAdvance::AdvancedWithReceipt(receipt)
         })
     }
 
