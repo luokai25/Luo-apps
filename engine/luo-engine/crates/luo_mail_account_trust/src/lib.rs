@@ -818,7 +818,13 @@ mod tests {
         signature.to_der().as_bytes().to_vec()
     }
 
-    fn snapshot(account: [u8; 32], root_fingerprint: [u8; 32], generation: u64) -> Vec<u8> {
+    fn snapshot(
+        account: [u8; 32],
+        root_fingerprint: [u8; 32],
+        generation: u64,
+        checkpoint_sequence: u64,
+        checkpoint_hash: [u8; 32],
+    ) -> Vec<u8> {
         let value = Value::Map(vec![
             (Value::from(1u64), Value::from(2u64)),
             (Value::from(2u64), Value::Bytes(account.to_vec())),
@@ -826,8 +832,8 @@ mod tests {
             (Value::from(4u64), Value::from(0u64)),
             (Value::from(5u64), Value::from(0u64)),
             (Value::from(6u64), Value::from(generation)),
-            (Value::from(7u64), Value::from(0u64)),
-            (Value::from(8u64), Value::Bytes(vec![0u8; 32])),
+            (Value::from(7u64), Value::from(checkpoint_sequence)),
+            (Value::from(8u64), Value::Bytes(checkpoint_hash.to_vec())),
             (Value::from(9u64), Value::from(0u64)),
             (Value::from(10u64), Value::from(0u64)),
             (Value::from(11u64), Value::Bytes(vec![0u8; 32])),
@@ -836,14 +842,18 @@ mod tests {
         cbor2::to_canonical_vec(&value).expect("canonical snapshot")
     }
 
-    fn verified_candidate(generation: u64) -> RootAuthorizedTrustSnapshot {
+    fn verified_candidate(
+        generation: u64,
+        checkpoint_sequence: u64,
+        checkpoint_hash: [u8; 32],
+    ) -> RootAuthorizedTrustSnapshot {
         let device = key(1);
         let root = key(2);
         let device_spki = device.verifying_key().to_public_key_der().unwrap();
         let root_spki = root.verifying_key().to_public_key_der().unwrap();
         let account = [0x44; 32];
         let root_fingerprint: [u8; 32] = Sha256::digest(root_spki.as_bytes()).into();
-        let bytes = snapshot(account, root_fingerprint, generation);
+        let bytes = snapshot(account, root_fingerprint, generation, checkpoint_sequence, checkpoint_hash);
         let device_message =
             canonical_signed_profile_message(b"LUO-TRUST-SNAPSHOT-v1", &account, &bytes)
                 .unwrap();
@@ -905,7 +915,7 @@ mod tests {
     #[test]
     fn witness_head_advances_once_and_identical_retry_is_idempotent() {
         let store = MemoryWitnessStore::default();
-        let first = verified_candidate(1);
+        let first = verified_candidate(1, 0, [0; 32]);
         assert_eq!(
             advance_witness_head(&store, &first).unwrap(),
             WitnessAdvanceResult::Advanced
@@ -914,7 +924,7 @@ mod tests {
             advance_witness_head(&store, &first).unwrap(),
             WitnessAdvanceResult::AlreadyCurrent
         );
-        let second = verified_candidate(2);
+        let second = verified_candidate(2, 0, [0; 32]);
         assert_eq!(
             advance_witness_head(&store, &second).unwrap(),
             WitnessAdvanceResult::Advanced
@@ -927,9 +937,22 @@ mod tests {
         let store = MemoryWitnessStore::default();
         let first = verified_candidate(1);
         advance_witness_head(&store, &first).unwrap();
-        let skipped = verified_candidate(3);
+        let skipped = verified_candidate(3, 0, [0; 32]);
         assert!(advance_witness_head(&store, &skipped).is_err());
         assert_eq!(store.0.borrow().as_ref().unwrap().generation, 1);
+    }
+
+    #[test]
+    fn witness_head_rejects_same_generation_checkpoint_equivocation() {
+        let store = MemoryWitnessStore::default();
+        let first = verified_candidate(1, 1, [0x11; 32]);
+        advance_witness_head(&store, &first).unwrap();
+        let conflicting = verified_candidate(1, 1, [0x22; 32]);
+        assert!(advance_witness_head(&store, &conflicting).is_err());
+        assert_eq!(
+            store.0.borrow().as_ref().unwrap().checkpoint_sha256,
+            [0x11; 32]
+        );
     }
 
     #[test]
@@ -940,7 +963,7 @@ mod tests {
         let root_spki = root.verifying_key().to_public_key_der().unwrap();
         let account = [0x44; 32];
         let root_fingerprint: [u8; 32] = Sha256::digest(root_spki.as_bytes()).into();
-        let bytes = snapshot(account, root_fingerprint, 1);
+        let bytes = snapshot(account, root_fingerprint, 1, 0, [0; 32]);
         let device_message =
             canonical_signed_profile_message(b"LUO-TRUST-SNAPSHOT-v1", &account, &bytes).unwrap();
         let root_message =
@@ -1179,7 +1202,7 @@ mod tests {
         let root_spki = root.verifying_key().to_public_key_der().unwrap();
         let account = [0x44; 32];
         let root_fingerprint: [u8; 32] = Sha256::digest(root_spki.as_bytes()).into();
-        let mut bytes = snapshot(account, root_fingerprint);
+        let mut bytes = snapshot(account, root_fingerprint, 1, 0, [0; 32]);
         let device_message =
             canonical_signed_profile_message(b"LUO-TRUST-SNAPSHOT-v1", &account, &bytes).unwrap();
         let root_message =
