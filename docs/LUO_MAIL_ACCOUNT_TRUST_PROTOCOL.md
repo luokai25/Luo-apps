@@ -220,3 +220,10 @@ CI run #24 passed formatting, Clippy, and the expanded adversarial test suite (i
 
 
 The latest parser experiment adds two narrow checks: it rejects MLS SEC1 key encodings without the uncompressed-point prefix, and it exposes a comparison helper for a caller-validated SHA-256 digest of the exact device-auth SPKI DER. These are structural/binding checks only; neither proves that the SPKI or SEC1 point is cryptographically valid. The caller/provider boundary must be reviewed and tested before production integration.
+
+
+## Android device SPKI validation helper
+
+A JVM-compatible Android-side helper now exists at `app/src/main/java/com/luo/apps/LuoDevicePublicKeyBinding.kt`. It parses X.509 SubjectPublicKeyInfo with the platform EC `KeyFactory`, requires the NIST P-256 parameter set, requires byte-for-byte provider re-encoding equality, computes SHA-256 over the exact DER SPKI bytes, and compares that digest with a 32-byte device ID using constant-time digest comparison.
+
+Its tests generate real P-256 and P-384 keypairs and cover valid P-256 parsing, exact digest derivation, ID mismatch, wrong curve, malformed/oversized SPKI, and wrong ID length. This is a local validation primitive only. It does not create or enroll a device, authenticate an Account Root, or prove a peer currently possesses the corresponding private key. Android-provider behavior across API 26–35 still needs device/emulator verification.
