@@ -1,0 +1,57 @@
+package com.luo.apps
+
+import android.util.Base64
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class LuoAccountRootKeyStoreInstrumentedTest {
+    @Test
+    fun genesisRootIsStableNonExportableAndSignsOnlyItsAccount() {
+        val root = LuoAccountRootKeyStore.loadGenesisRoot()
+            ?: LuoAccountRootKeyStore.createGenesisRoot()
+        val loaded = LuoAccountRootKeyStore.loadGenesisRoot()
+        assertNotNull(loaded)
+        loaded ?: throw AssertionError("Account Root did not load")
+
+        assertEquals(root.accountId, loaded.accountId)
+        assertEquals(root.fingerprint, loaded.fingerprint)
+        assertEquals(LuoAccountRootKeyStore.SIGNATURE_PROFILE, "ECDSA_SECP256R1_SHA256")
+
+        val publicKeySpki = Base64.decode(loaded.publicKeyBase64, Base64.NO_WRAP)
+        assertEquals(
+            loaded.accountId,
+            LuoAccountIdentity.deriveAccountId(publicKeySpki)
+        )
+        assertTrue(LuoDevicePublicKeyBinding.parseP256Spki(publicKeySpki).publicKey.algorithm == "EC")
+
+        val statement = "luo-account-root-v1 enrollment authorization probe".toByteArray()
+        val signature = LuoAccountRootKeyStore.signRootStatement(loaded.accountId, statement)
+        assertTrue(
+            LuoAccountRootKeyStore.verifyRootStatement(publicKeySpki, statement, signature)
+        )
+        assertFalse(
+            LuoAccountRootKeyStore.verifyRootStatement(
+                publicKeySpki,
+                statement + byteArrayOf(0x01),
+                signature
+            )
+        )
+        assertFalse(
+            LuoAccountRootKeyStore.verifyRootStatement(publicKeySpki, statement, signature + byteArrayOf(0x00))
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            LuoAccountRootKeyStore.signRootStatement("luo-account:v1:" + "0".repeat(64), statement)
+        }
+        assertThrows(IllegalStateException::class.java) {
+            LuoAccountRootKeyStore.createGenesisRoot()
+        }
+    }
+}
