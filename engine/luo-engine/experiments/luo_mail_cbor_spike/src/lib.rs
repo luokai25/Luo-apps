@@ -1,8 +1,13 @@
 use cbor2::{de::Deserializer, Value};
-use p256::{ecdsa::VerifyingKey, elliptic_curve::sec1::ToEncodedPoint, pkcs8::{DecodePublicKey, EncodePublicKey}, PublicKey};
-use sha2::{Digest, Sha256};
 #[cfg(test)]
 use cbor_core::{DecodeOptions, Strictness};
+use p256::{
+    ecdsa::VerifyingKey,
+    elliptic_curve::sec1::ToEncodedPoint,
+    pkcs8::{DecodePublicKey, EncodePublicKey},
+    PublicKey,
+};
+use sha2::{Digest, Sha256};
 
 const MAX_INPUT_BYTES: usize = 16 * 1024;
 const MAX_NESTING_DEPTH: usize = 16;
@@ -451,7 +456,8 @@ pub fn validate_p256_spki_der(spki_der: &[u8]) -> Result<[u8; 32], String> {
     }
     let key = VerifyingKey::from_public_key_der(spki_der)
         .map_err(|_| "SPKI is not a valid P-256 SubjectPublicKeyInfo".to_string())?;
-    let canonical = key.to_public_key_der()
+    let canonical = key
+        .to_public_key_der()
         .map_err(|_| "P-256 SPKI canonical re-encoding failed".to_string())?;
     if canonical.as_bytes() != spki_der {
         return Err("P-256 SPKI is valid but not canonical DER".into());
@@ -461,7 +467,9 @@ pub fn validate_p256_spki_der(spki_der: &[u8]) -> Result<[u8; 32], String> {
 
 /// Derives the immutable account identifier from the validated genesis root.
 /// The returned 32 bytes are the digest portion of luo-account:v1:<hex>.
-pub fn derive_account_id_from_genesis_spki(genesis_root_spki_der: &[u8]) -> Result<[u8; 32], String> {
+pub fn derive_account_id_from_genesis_spki(
+    genesis_root_spki_der: &[u8],
+) -> Result<[u8; 32], String> {
     validate_p256_spki_der(genesis_root_spki_der)?;
     let mut hasher = Sha256::new();
     hasher.update(b"LUO-ACCOUNT-ROOT-v1");
@@ -470,7 +478,9 @@ pub fn derive_account_id_from_genesis_spki(genesis_root_spki_der: &[u8]) -> Resu
 }
 
 /// Validates both the device key encoding and its device-ID digest binding.
-pub fn validate_enrollment_device_key(payload: &EnrollmentCertificatePayload) -> Result<[u8; 32], String> {
+pub fn validate_enrollment_device_key(
+    payload: &EnrollmentCertificatePayload,
+) -> Result<[u8; 32], String> {
     let digest = validate_p256_spki_der(&payload.device_auth_spki)?;
     validate_device_id_spki_digest(payload, &digest)?;
     Ok(digest)
@@ -540,11 +550,22 @@ mod certificate_payload_tests {
     use super::*;
 
     fn valid_device_spki() -> Vec<u8> {
-        p256::SecretKey::from_slice(&[1u8; 32]).unwrap().public_key().to_public_key_der().unwrap().as_bytes().to_vec()
+        p256::SecretKey::from_slice(&[1u8; 32])
+            .unwrap()
+            .public_key()
+            .to_public_key_der()
+            .unwrap()
+            .as_bytes()
+            .to_vec()
     }
 
     fn valid_mls_sec1() -> Vec<u8> {
-        p256::SecretKey::from_slice(&[2u8; 32]).unwrap().public_key().to_encoded_point(false).as_bytes().to_vec()
+        p256::SecretKey::from_slice(&[2u8; 32])
+            .unwrap()
+            .public_key()
+            .to_encoded_point(false)
+            .as_bytes()
+            .to_vec()
     }
 
     fn valid_payload() -> Value {
@@ -573,9 +594,15 @@ mod certificate_payload_tests {
         let bytes = cbor2::to_canonical_vec(&valid_payload()).unwrap();
         let parsed = decode_enrollment_certificate_payload(&bytes).expect("valid payload");
         assert_eq!(parsed.account_id, [0x11; 32]);
-        assert_eq!(parsed.device_id, <[u8; 32]>::try_from(Sha256::digest(&parsed.device_auth_spki).as_slice()).unwrap());
+        assert_eq!(
+            parsed.device_id,
+            <[u8; 32]>::try_from(Sha256::digest(&parsed.device_auth_spki).as_slice()).unwrap()
+        );
         assert!(validate_enrollment_device_key(&parsed).is_ok());
-        assert_eq!(parsed.mls_signature_key_sec1.as_slice(), valid_mls_sec1().as_slice());
+        assert_eq!(
+            parsed.mls_signature_key_sec1.as_slice(),
+            valid_mls_sec1().as_slice()
+        );
         assert_eq!(parsed.account_state_sequence, 7);
         assert_eq!(parsed.key_purposes, vec![1, 2]);
     }
@@ -768,16 +795,32 @@ mod certificate_payload_tests {
     fn rejects_malformed_or_non_p256_device_spki() {
         assert!(validate_p256_spki_der(&[0x30, 0x00]).is_err());
         let mut payload = valid_payload();
-        payload.as_map_mut().unwrap().iter_mut().find(|(k, _)| *k == Value::from(4u64)).unwrap().1 = Value::Bytes(vec![0x30; 91]);
-        let parsed = decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&payload).unwrap()).unwrap();
+        payload
+            .as_map_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|(k, _)| *k == Value::from(4u64))
+            .unwrap()
+            .1 = Value::Bytes(vec![0x30; 91]);
+        let parsed =
+            decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&payload).unwrap())
+                .unwrap();
         assert!(validate_enrollment_device_key(&parsed).is_err());
     }
 
     #[test]
     fn device_id_must_bind_to_the_exact_validated_spki() {
         let mut value = valid_payload();
-        value.as_map_mut().unwrap().iter_mut().find(|(k, _)| *k == Value::from(3u64)).unwrap().1 = Value::Bytes(vec![0x99; 32]);
-        let parsed = decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&value).unwrap()).unwrap();
+        value
+            .as_map_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|(k, _)| *k == Value::from(3u64))
+            .unwrap()
+            .1 = Value::Bytes(vec![0x99; 32]);
+        let parsed =
+            decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&value).unwrap())
+                .unwrap();
         assert!(validate_enrollment_device_key(&parsed).is_err());
     }
 
@@ -786,13 +829,23 @@ mod certificate_payload_tests {
         let root = valid_device_spki();
         let id = derive_account_id_from_genesis_spki(&root).unwrap();
         assert_eq!(id, derive_account_id_from_genesis_spki(&root).unwrap());
-        let other_root = p256::SecretKey::from_slice(&[3u8; 32]).unwrap().public_key().to_public_key_der().unwrap();
-        assert_ne!(id, derive_account_id_from_genesis_spki(other_root.as_bytes()).unwrap());
+        let other_root = p256::SecretKey::from_slice(&[3u8; 32])
+            .unwrap()
+            .public_key()
+            .to_public_key_der()
+            .unwrap();
+        assert_ne!(
+            id,
+            derive_account_id_from_genesis_spki(other_root.as_bytes()).unwrap()
+        );
     }
 
     #[test]
     fn issuer_fingerprint_must_match_validated_root_spki_digest() {
-        let parsed = decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&valid_payload()).unwrap()).unwrap();
+        let parsed = decode_enrollment_certificate_payload(
+            &cbor2::to_canonical_vec(&valid_payload()).unwrap(),
+        )
+        .unwrap();
         assert!(validate_issuer_root_fingerprint(&parsed, &[0x33; 32]).is_ok());
         assert!(validate_issuer_root_fingerprint(&parsed, &[0x34; 32]).is_err());
     }
@@ -800,8 +853,17 @@ mod certificate_payload_tests {
     #[test]
     fn rejects_uncompressed_but_invalid_mls_curve_point() {
         let mut value = valid_payload();
-        value.as_map_mut().unwrap().iter_mut().find(|(k, _)| *k == Value::from(6u64)).unwrap().1 = Value::Bytes(vec![0x04; 65]);
-        assert!(decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&value).unwrap()).is_err());
+        value
+            .as_map_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|(k, _)| *k == Value::from(6u64))
+            .unwrap()
+            .1 = Value::Bytes(vec![0x04; 65]);
+        assert!(
+            decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&value).unwrap())
+                .is_err()
+        );
     }
 
     #[test]
