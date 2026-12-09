@@ -561,6 +561,7 @@ pub fn verify_enrollment_certificate_signature(
     Ok(payload)
 }
 
+// Checkpoint-chain verifier implementation follows the account-root signature helpers.
 /// Parsed version-1 account-state checkpoint. The exact deterministic-CBOR
 /// bytes are separately hashed and signed; this struct is never re-encoded for
 /// signature verification.
