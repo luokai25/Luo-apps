@@ -1,0 +1,614 @@
+//! Production-scope Luo Mail account trust snapshot verifier.
+//!
+//! This crate intentionally contains only strict snapshot decoding, canonical
+//! P-256 key/signature validation, and dual device/account-root authorization.
+//! Witness policy parsing, root-transition history, persistence and anti-rollback
+//! remain separate layers and must be authenticated by their respective callers.
+
+use cbor2::{de::Deserializer, Value};
+use p256::ecdsa::signature::Verifier;
+use p256::{
+    ecdsa::{Signature, VerifyingKey},
+    pkcs8::{DecodePublicKey, EncodePublicKey},
+};
+use sha2::{Digest, Sha256};
+
+const MAX_INPUT_BYTES: usize = 16 * 1024;
+const MAX_NESTING_DEPTH: usize = 16;
+const MAX_DEVICE_AUTH_SPKI_BYTES: usize = 512;
+const ZERO_CHECKPOINT_HASH: [u8; 32] = [0u8; 32];
+
+pub fn decode_profile_value(input: &[u8]) -> Result<Value, String> {
+    if input.is_empty() {
+        return Err("empty CBOR input".into());
+    }
+    if input.len() > MAX_INPUT_BYTES {
+        return Err("CBOR input exceeds the profile byte limit".into());
+    }
+
+    cbor2::validate_slice(input).map_err(|_| "malformed CBOR or trailing data".to_string())?;
+
+    let mut deserializer = Deserializer::from_slice_with_recursion_limit(input, MAX_NESTING_DEPTH);
+    let mut value = <Value as serde::Deserialize>::deserialize(&mut deserializer)
+        .map_err(|_| "CBOR decoding failed or nesting limit exceeded".to_string())?;
+
+    validate_profile_shape(&value, 0)?;
+
+    value
+        .canonicalize()
+        .map_err(|_| "duplicate or non-canonicalizable CBOR map key".to_string())?;
+
+    let canonical = cbor2::to_canonical_vec(&value)
+        .map_err(|_| "canonical CBOR encoding failed".to_string())?;
+    if canonical.as_slice() != input {
+        return Err("CBOR is valid but not RFC 8949 core deterministic encoding".into());
+    }
+
+    Ok(value)
+}
+
+fn validate_profile_shape(value: &Value, depth: usize) -> Result<(), String> {
+    if depth > MAX_NESTING_DEPTH {
+        return Err("CBOR nesting exceeds the profile limit".into());
+    }
+
+    match value {
+        Value::Map(entries) => {
+            for (key, child) in entries {
+                if !matches!(key, Value::Integer(_)) {
+                    return Err("profile maps require integer keys".into());
+                }
+                validate_profile_shape(child, depth + 1)?;
+            }
+        }
+        Value::Array(items) => {
+            for child in items {
+                validate_profile_shape(child, depth + 1)?;
+            }
+        }
+        Value::Tag(_, _) => return Err("CBOR tags are not allowed in this profile".into()),
+        Value::Float(_) | Value::Simple(_) => {
+            return Err("CBOR floats and simple values are not allowed in this profile".into())
+        }
+        Value::Integer(_) | Value::Bytes(_) | Value::Text(_) | Value::Bool(_) | Value::Null => {}
+        #[allow(unreachable_patterns)]
+        _ => return Err("unsupported CBOR value".into()),
+    }
+
+    Ok(())
+}
+
+pub fn validate_p256_spki_der(spki_der: &[u8]) -> Result<[u8; 32], String> {
+    if spki_der.is_empty() || spki_der.len() > MAX_DEVICE_AUTH_SPKI_BYTES {
+        return Err("P-256 SPKI length is outside profile bounds".into());
+    }
+    let key = VerifyingKey::from_public_key_der(spki_der)
+        .map_err(|_| "SPKI is not a valid P-256 SubjectPublicKeyInfo".to_string())?;
+    let canonical = key
+        .to_public_key_der()
+        .map_err(|_| "P-256 SPKI canonical re-encoding failed".to_string())?;
+    if canonical.as_bytes() != spki_der {
+        return Err("P-256 SPKI is valid but not canonical DER".into());
+    }
+    Ok(Sha256::digest(spki_der).into())
+}
+
+pub fn format_account_id(account_digest: &[u8; 32]) -> String {
+    let hex = account_digest
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    format!("luo-account:v1:{hex}")
+}
+
+fn decode_fixed_profile_map<const N: usize>(
+    exact_bytes: &[u8],
+    expected_fields: u64,
+    domain_name: &str,
+) -> Result<std::collections::BTreeMap<u64, Value>, String> {
+    let value = decode_profile_value(exact_bytes)?;
+    let entries = value
+        .into_map()
+        .map_err(|_| format!("{domain_name} must be a CBOR map"))?;
+    if entries.len() != N {
+        return Err(format!("{domain_name} must contain exactly {N} fields"));
+    }
+    let mut fields = std::collections::BTreeMap::new();
+    for (key, value) in entries {
+        let key = u64::try_from(key).map_err(|_| format!("{domain_name} keys must be unsigned"))?;
+        if !(1..=expected_fields).contains(&key) {
+            return Err(format!("unknown {domain_name} field"));
+        }
+        if fields.insert(key, value).is_some() {
+            return Err(format!("duplicate {domain_name} field"));
+        }
+    }
+    Ok(fields)
+}
+
+fn canonical_signed_profile_message(
+    domain: &[u8],
+    account_digest: &[u8; 32],
+    exact_payload: &[u8],
+) -> Result<Vec<u8>, String> {
+    if exact_payload.is_empty() || exact_payload.len() > MAX_INPUT_BYTES {
+        return Err("signed payload length outside profile bounds".into());
+    }
+    let account_id = format_account_id(account_digest);
+    let account = account_id.as_bytes();
+    let account_len =
+        u32::try_from(account.len()).map_err(|_| "account ID too long".to_string())?;
+    let payload_len =
+        u32::try_from(exact_payload.len()).map_err(|_| "signed payload too long".to_string())?;
+    let mut out =
+        Vec::with_capacity(domain.len() + 1 + 4 + account.len() + 4 + exact_payload.len());
+    out.extend_from_slice(domain);
+    out.push(0);
+    out.extend_from_slice(&account_len.to_be_bytes());
+    out.extend_from_slice(account);
+    out.extend_from_slice(&payload_len.to_be_bytes());
+    out.extend_from_slice(exact_payload);
+    Ok(out)
+}
+
+fn verify_canonical_low_s_signature(
+    spki_der: &[u8],
+    signature_der: &[u8],
+    message: &[u8],
+    purpose: &str,
+) -> Result<(), String> {
+    if signature_der.is_empty() || signature_der.len() > 72 {
+        return Err(format!(
+            "{purpose} signature DER length outside P-256 bounds"
+        ));
+    }
+    let key = VerifyingKey::from_public_key_der(spki_der)
+        .map_err(|_| format!("{purpose} SPKI is not valid P-256"))?;
+    let signature = Signature::from_der(signature_der)
+        .map_err(|_| format!("{purpose} signature is not DER ECDSA P-256"))?;
+    if signature.to_der().as_bytes() != signature_der || signature.normalize_s().is_some() {
+        return Err(format!("{purpose} signature is noncanonical or high-S"));
+    }
+    key.verify(message, &signature)
+        .map_err(|_| format!("{purpose} signature verification failed"))
+}
+
+fn take_unsigned(
+    fields: &mut std::collections::BTreeMap<u64, Value>,
+    key: u64,
+    name: &str,
+) -> Result<u64, String> {
+    let value = fields
+        .remove(&key)
+        .ok_or_else(|| format!("missing {name}"))?;
+    u64::try_from(value).map_err(|_| format!("{name} must be an unsigned integer"))
+}
+
+fn take_bytes(
+    fields: &mut std::collections::BTreeMap<u64, Value>,
+    key: u64,
+    name: &str,
+) -> Result<Vec<u8>, String> {
+    fields
+        .remove(&key)
+        .ok_or_else(|| format!("missing {name}"))?
+        .into_bytes()
+        .map_err(|_| format!("{name} must be a CBOR byte string"))
+}
+
+fn take_fixed_bytes<const N: usize>(
+    fields: &mut std::collections::BTreeMap<u64, Value>,
+    key: u64,
+    name: &str,
+) -> Result<[u8; N], String> {
+    take_bytes(fields, key, name)?
+        .try_into()
+        .map_err(|_| format!("{name} must contain exactly {N} bytes"))
+}
+
+const MAX_SNAPSHOT_REVOKED_DEVICES: usize = 256;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountTrustSnapshot {
+    pub account_id: [u8; 32],
+    pub active_root_fingerprint: [u8; 32],
+    pub rotation_sequence: u64,
+    pub revocation_sequence: u64,
+    pub generation: u64,
+    pub checkpoint_sequence: u64,
+    pub checkpoint_sha256: [u8; 32],
+    pub witness_policy_epoch: u64,
+    pub witness_policy_effective_checkpoint_sequence: u64,
+    pub witness_policy_sha256: [u8; 32],
+    pub revoked_devices: std::collections::BTreeSet<[u8; 32]>,
+}
+
+/// Decodes and authenticates a snapshot signed by the device-local storage
+/// identity. `minimum_generation` MUST come from outside the snapshot (for
+/// example, hardware monotonic storage or a witnessed remote checkpoint).
+pub fn verify_trust_state_snapshot(
+    exact_snapshot: &[u8],
+    signature_der: &[u8],
+    storage_signer_spki_der: &[u8],
+    expected_storage_signer_fingerprint: &[u8; 32],
+    expected_account_id: &[u8; 32],
+    minimum_generation: u64,
+) -> Result<AccountTrustSnapshot, String> {
+    let signer_fingerprint = validate_p256_spki_der(storage_signer_spki_der)?;
+    if &signer_fingerprint != expected_storage_signer_fingerprint {
+        return Err("snapshot signer does not match the authenticated device identity".into());
+    }
+    let field_count = decode_profile_value(exact_snapshot)?
+        .into_map()
+        .map_err(|_| "trust snapshot must be a CBOR map".to_string())?
+        .len();
+    let mut fields = match field_count {
+        9 => decode_fixed_profile_map::<9>(exact_snapshot, 9, "trust snapshot")?,
+        12 => decode_fixed_profile_map::<12>(exact_snapshot, 12, "trust snapshot")?,
+        _ => return Err("trust snapshot must contain exactly nine or twelve fields".into()),
+    };
+    let version = take_unsigned(&mut fields, 1, "snapshot version")?;
+    if !matches!((version, field_count), (1, 9) | (2, 12)) {
+        return Err("unsupported or inconsistent trust snapshot version".into());
+    }
+    let account_id = take_fixed_bytes(&mut fields, 2, "snapshot account ID")?;
+    if &account_id != expected_account_id {
+        return Err("snapshot belongs to a different account".into());
+    }
+    let active_root_fingerprint =
+        take_fixed_bytes(&mut fields, 3, "snapshot active-root fingerprint")?;
+    if active_root_fingerprint == [0u8; 32] {
+        return Err("snapshot active-root fingerprint cannot be zero".into());
+    }
+    let rotation_sequence = take_unsigned(&mut fields, 4, "snapshot rotation sequence")?;
+    let revocation_sequence = take_unsigned(&mut fields, 5, "snapshot revocation sequence")?;
+    let generation = take_unsigned(&mut fields, 6, "snapshot generation")?;
+    let checkpoint_sequence = take_unsigned(&mut fields, 7, "snapshot checkpoint sequence")?;
+    let checkpoint_sha256 = take_fixed_bytes(&mut fields, 8, "snapshot checkpoint hash")?;
+    if (checkpoint_sequence == 0) != (checkpoint_sha256 == ZERO_CHECKPOINT_HASH) {
+        return Err("snapshot checkpoint sequence and hash are inconsistent".into());
+    }
+    let (
+        witness_policy_epoch,
+        witness_policy_effective_checkpoint_sequence,
+        witness_policy_sha256,
+        revoked_key,
+    ) = if version == 1 {
+        (0, 0, [0u8; 32], 9)
+    } else {
+        (
+            take_unsigned(&mut fields, 9, "snapshot witness policy epoch")?,
+            take_unsigned(
+                &mut fields,
+                10,
+                "snapshot witness policy effective sequence",
+            )?,
+            take_fixed_bytes(&mut fields, 11, "snapshot witness policy hash")?,
+            12,
+        )
+    };
+    let witness_policy_uninitialized = witness_policy_epoch == 0
+        && witness_policy_effective_checkpoint_sequence == 0
+        && witness_policy_sha256 == [0u8; 32];
+    let witness_policy_initialized = witness_policy_epoch > 0
+        && witness_policy_effective_checkpoint_sequence > 0
+        && witness_policy_sha256 != [0u8; 32];
+    if !witness_policy_uninitialized && !witness_policy_initialized {
+        return Err(
+            "snapshot witness policy epoch, effective sequence and hash are inconsistent".into(),
+        );
+    }
+    let minimum_consistent_generation = rotation_sequence
+        .checked_add(revocation_sequence)
+        .and_then(|value| value.checked_add(checkpoint_sequence))
+        .and_then(|value| value.checked_add(witness_policy_epoch))
+        .ok_or_else(|| "snapshot sequence counters overflow".to_string())?;
+    if generation < minimum_consistent_generation {
+        return Err("snapshot generation is inconsistent with trust sequence counters".into());
+    }
+    if generation < minimum_generation {
+        return Err("trust snapshot is older than the externally trusted generation floor".into());
+    }
+    let values = fields
+        .remove(&revoked_key)
+        .ok_or_else(|| "snapshot revoked-device list missing".to_string())?;
+    let items = match values {
+        Value::Array(items) => items,
+        _ => return Err("snapshot revoked-device list must be an array".into()),
+    };
+    if items.len() > MAX_SNAPSHOT_REVOKED_DEVICES {
+        return Err("snapshot revoked-device list exceeds limit".into());
+    }
+    let mut revoked_devices = std::collections::BTreeSet::new();
+    let mut previous: Option<[u8; 32]> = None;
+    for item in items {
+        let id: [u8; 32] = match item {
+            Value::Bytes(bytes) => bytes
+                .try_into()
+                .map_err(|_| "snapshot device ID must contain exactly 32 bytes".to_string())?,
+            _ => return Err("snapshot device IDs must be byte strings".into()),
+        };
+        if previous.is_some_and(|last| last >= id) {
+            return Err("snapshot revoked-device IDs must be strictly sorted and unique".into());
+        }
+        previous = Some(id);
+        revoked_devices.insert(id);
+    }
+    let message =
+        canonical_signed_profile_message(b"LUO-TRUST-SNAPSHOT-v1", &account_id, exact_snapshot)?;
+    verify_canonical_low_s_signature(
+        storage_signer_spki_der,
+        signature_der,
+        &message,
+        "trust-snapshot",
+    )?;
+    Ok(AccountTrustSnapshot {
+        account_id,
+        active_root_fingerprint,
+        rotation_sequence,
+        revocation_sequence,
+        generation,
+        checkpoint_sequence,
+        checkpoint_sha256,
+        witness_policy_epoch,
+        witness_policy_effective_checkpoint_sequence,
+        witness_policy_sha256,
+        revoked_devices,
+    })
+}
+
+/// A trust snapshot whose exact bytes and Android/device signature were verified.
+/// This does not by itself validate the account-root transition history; witness
+/// operators must validate those signed transitions before accepting progress.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceSignedTrustSnapshot {
+    snapshot: AccountTrustSnapshot,
+    exact_snapshot_sha256: [u8; 32],
+}
+
+impl DeviceSignedTrustSnapshot {
+    pub fn as_snapshot(&self) -> &AccountTrustSnapshot {
+        &self.snapshot
+    }
+
+    pub fn exact_snapshot_sha256(&self) -> &[u8; 32] {
+        &self.exact_snapshot_sha256
+    }
+}
+
+pub fn verify_device_signed_trust_snapshot(
+    exact_snapshot: &[u8],
+    signature_der: &[u8],
+    device_signer_spki_der: &[u8],
+    expected_device_fingerprint: &[u8; 32],
+    expected_account_id: &[u8; 32],
+    minimum_generation: u64,
+) -> Result<DeviceSignedTrustSnapshot, String> {
+    let snapshot = verify_trust_state_snapshot(
+        exact_snapshot,
+        signature_der,
+        device_signer_spki_der,
+        expected_device_fingerprint,
+        expected_account_id,
+        minimum_generation,
+    )?;
+    Ok(DeviceSignedTrustSnapshot {
+        snapshot,
+        exact_snapshot_sha256: Sha256::digest(exact_snapshot).into(),
+    })
+}
+
+/// A trust snapshot authenticated by both the local device identity and the
+/// currently trusted account root. The account-root signature authorizes the
+/// exact snapshot bytes, including the complete revoked-device set and all
+/// monotonic counters; a device signature alone is insufficient for witness
+/// bootstrap or witness-head advancement.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RootAuthorizedTrustSnapshot {
+    device_snapshot: DeviceSignedTrustSnapshot,
+}
+
+impl RootAuthorizedTrustSnapshot {
+    pub fn as_snapshot(&self) -> &AccountTrustSnapshot {
+        self.device_snapshot.as_snapshot()
+    }
+
+    pub fn exact_snapshot_sha256(&self) -> &[u8; 32] {
+        self.device_snapshot.exact_snapshot_sha256()
+    }
+}
+
+/// Authenticated inputs for dual-signature trust snapshot verification.
+pub struct RootAuthorizedTrustSnapshotVerificationContext<'a> {
+    pub device_signer_spki_der: &'a [u8],
+    pub active_root_spki_der: &'a [u8],
+    pub expected_device_fingerprint: &'a [u8; 32],
+    pub expected_account_id: &'a [u8; 32],
+    pub minimum_generation: u64,
+}
+
+/// Verifies the device's local-storage signature and a separate account-root
+/// authorization over the exact same snapshot bytes. Both public keys and the
+/// generation floor must come from authenticated sources outside the snapshot.
+pub fn verify_root_authorized_trust_snapshot(
+    exact_snapshot: &[u8],
+    device_signature_der: &[u8],
+    account_root_signature_der: &[u8],
+    trust: &RootAuthorizedTrustSnapshotVerificationContext<'_>,
+) -> Result<RootAuthorizedTrustSnapshot, String> {
+    let device_snapshot = verify_device_signed_trust_snapshot(
+        exact_snapshot,
+        device_signature_der,
+        trust.device_signer_spki_der,
+        trust.expected_device_fingerprint,
+        trust.expected_account_id,
+        trust.minimum_generation,
+    )?;
+    let active_root_fingerprint = validate_p256_spki_der(trust.active_root_spki_der)?;
+    if device_snapshot.as_snapshot().active_root_fingerprint != active_root_fingerprint {
+        return Err(
+            "snapshot active-root fingerprint does not match authenticated account root".into(),
+        );
+    }
+    let message = canonical_signed_profile_message(
+        b"LUO-TRUST-SNAPSHOT-ROOT-AUTH-v1",
+        trust.expected_account_id,
+        exact_snapshot,
+    )?;
+    verify_canonical_low_s_signature(
+        trust.active_root_spki_der,
+        account_root_signature_der,
+        &message,
+        "account-root-trust-snapshot-authorization",
+    )?;
+    Ok(RootAuthorizedTrustSnapshot { device_snapshot })
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use p256::ecdsa::{signature::Signer, SigningKey};
+    use p256::pkcs8::EncodePublicKey;
+
+    fn key(byte: u8) -> SigningKey {
+        SigningKey::from_slice(&[byte; 32]).expect("valid deterministic P-256 test key")
+    }
+
+    fn low_s_signature(key: &SigningKey, message: &[u8]) -> Vec<u8> {
+        let mut signature: Signature = key.sign(message);
+        if let Some(normalized) = signature.normalize_s() {
+            signature = normalized;
+        }
+        signature.to_der().as_bytes().to_vec()
+    }
+
+    fn snapshot(account: [u8; 32], root_fingerprint: [u8; 32]) -> Vec<u8> {
+        let value = Value::Map(vec![
+            (Value::from(1u64), Value::from(2u64)),
+            (Value::from(2u64), Value::Bytes(account.to_vec())),
+            (Value::from(3u64), Value::Bytes(root_fingerprint.to_vec())),
+            (Value::from(4u64), Value::from(0u64)),
+            (Value::from(5u64), Value::from(0u64)),
+            (Value::from(6u64), Value::from(1u64)),
+            (Value::from(7u64), Value::from(0u64)),
+            (Value::from(8u64), Value::Bytes(vec![0u8; 32])),
+            (Value::from(9u64), Value::from(0u64)),
+            (Value::from(10u64), Value::from(0u64)),
+            (Value::from(11u64), Value::Bytes(vec![0u8; 32])),
+            (Value::from(12u64), Value::Array(vec![])),
+        ]);
+        cbor2::to_canonical_vec(&value).expect("canonical snapshot")
+    }
+
+    #[test]
+    fn requires_device_and_active_root_signatures_over_identical_bytes() {
+        let device = key(1);
+        let root = key(2);
+        let device_spki = device.verifying_key().to_public_key_der().unwrap();
+        let root_spki = root.verifying_key().to_public_key_der().unwrap();
+        let account = [0x44; 32];
+        let root_fingerprint: [u8; 32] = Sha256::digest(root_spki.as_bytes()).into();
+        let bytes = snapshot(account, root_fingerprint);
+        let device_message =
+            canonical_signed_profile_message(b"LUO-TRUST-SNAPSHOT-v1", &account, &bytes).unwrap();
+        let root_message = canonical_signed_profile_message(
+            b"LUO-TRUST-SNAPSHOT-ROOT-AUTH-v1",
+            &account,
+            &bytes,
+        )
+        .unwrap();
+        let device_signature = low_s_signature(&device, &device_message);
+        let root_signature = low_s_signature(&root, &root_message);
+        let device_fingerprint: [u8; 32] = Sha256::digest(device_spki.as_bytes()).into();
+        let context = RootAuthorizedTrustSnapshotVerificationContext {
+            device_signer_spki_der: device_spki.as_bytes(),
+            active_root_spki_der: root_spki.as_bytes(),
+            expected_device_fingerprint: &device_fingerprint,
+            expected_account_id: &account,
+            minimum_generation: 1,
+        };
+        let verified = verify_root_authorized_trust_snapshot(
+            &bytes,
+            &device_signature,
+            &root_signature,
+            &context,
+        )
+        .expect("both authorized signatures should verify");
+        assert_eq!(verified.as_snapshot().generation, 1);
+        assert_eq!(verified.exact_snapshot_sha256(), &Sha256::digest(&bytes).into());
+    }
+
+    #[test]
+    fn rejects_device_key_substitution_for_account_root_authorization() {
+        let device = key(1);
+        let root = key(2);
+        let device_spki = device.verifying_key().to_public_key_der().unwrap();
+        let root_spki = root.verifying_key().to_public_key_der().unwrap();
+        let account = [0x44; 32];
+        let root_fingerprint: [u8; 32] = Sha256::digest(root_spki.as_bytes()).into();
+        let bytes = snapshot(account, root_fingerprint);
+        let device_message =
+            canonical_signed_profile_message(b"LUO-TRUST-SNAPSHOT-v1", &account, &bytes).unwrap();
+        let root_message = canonical_signed_profile_message(
+            b"LUO-TRUST-SNAPSHOT-ROOT-AUTH-v1",
+            &account,
+            &bytes,
+        )
+        .unwrap();
+        let device_signature = low_s_signature(&device, &device_message);
+        let substituted_root_signature = low_s_signature(&device, &root_message);
+        let device_fingerprint: [u8; 32] = Sha256::digest(device_spki.as_bytes()).into();
+        let context = RootAuthorizedTrustSnapshotVerificationContext {
+            device_signer_spki_der: device_spki.as_bytes(),
+            active_root_spki_der: root_spki.as_bytes(),
+            expected_device_fingerprint: &device_fingerprint,
+            expected_account_id: &account,
+            minimum_generation: 1,
+        };
+        assert!(verify_root_authorized_trust_snapshot(
+            &bytes,
+            &device_signature,
+            &substituted_root_signature,
+            &context,
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn rejects_snapshot_bytes_changed_after_signing() {
+        let device = key(1);
+        let root = key(2);
+        let device_spki = device.verifying_key().to_public_key_der().unwrap();
+        let root_spki = root.verifying_key().to_public_key_der().unwrap();
+        let account = [0x44; 32];
+        let root_fingerprint: [u8; 32] = Sha256::digest(root_spki.as_bytes()).into();
+        let mut bytes = snapshot(account, root_fingerprint);
+        let device_message =
+            canonical_signed_profile_message(b"LUO-TRUST-SNAPSHOT-v1", &account, &bytes).unwrap();
+        let root_message = canonical_signed_profile_message(
+            b"LUO-TRUST-SNAPSHOT-ROOT-AUTH-v1",
+            &account,
+            &bytes,
+        )
+        .unwrap();
+        let device_signature = low_s_signature(&device, &device_message);
+        let root_signature = low_s_signature(&root, &root_message);
+        bytes[bytes.len() - 1] ^= 1;
+        let device_fingerprint: [u8; 32] = Sha256::digest(device_spki.as_bytes()).into();
+        let context = RootAuthorizedTrustSnapshotVerificationContext {
+            device_signer_spki_der: device_spki.as_bytes(),
+            active_root_spki_der: root_spki.as_bytes(),
+            expected_device_fingerprint: &device_fingerprint,
+            expected_account_id: &account,
+            minimum_generation: 1,
+        };
+        assert!(verify_root_authorized_trust_snapshot(
+            &bytes,
+            &device_signature,
+            &root_signature,
+            &context,
+        )
+        .is_err());
+    }
+}
