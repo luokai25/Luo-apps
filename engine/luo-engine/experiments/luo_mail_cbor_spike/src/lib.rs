@@ -4611,10 +4611,7 @@ mod snapshot_witness_quorum_tests {
             WitnessSnapshotObservationOutcome::Advanced(_)
         ));
         assert_eq!(store.head.as_ref().unwrap().generation, 3);
-        assert_eq!(
-            store.head.as_ref().unwrap().revocation_sequence,
-            1
-        );
+        assert_eq!(store.head.as_ref().unwrap().revocation_sequence, 1);
     }
 
     #[test]
