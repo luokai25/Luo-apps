@@ -46,12 +46,12 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -avd LuoApi35 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -accel on -no-snapshot -no-snapshot-save > "$RUNNER_TEMP/luo-emulator.log" 2>&1 &
           adb wait-for-device
           for attempt in $(seq 1 60); do
-            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r')" = "1" ]; then
+            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
               break
             fi
             sleep 5
           done
-          if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r')" != "1" ]; then
+          if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != "1" ]; then
             cat "$RUNNER_TEMP/luo-emulator.log"
             echo "::error::Android emulator failed to boot."
             exit 1
