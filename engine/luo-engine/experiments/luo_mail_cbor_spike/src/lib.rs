@@ -1,4 +1,6 @@
 use cbor2::{de::Deserializer, Value};
+use p256::{ecdsa::VerifyingKey, elliptic_curve::sec1::ToEncodedPoint, pkcs8::{DecodePublicKey, EncodePublicKey}, PublicKey};
+use sha2::{Digest, Sha256};
 #[cfg(test)]
 use cbor_core::{DecodeOptions, Strictness};
 
@@ -382,6 +384,11 @@ pub fn decode_enrollment_certificate_payload(
     if mls_signature_key_sec1[0] != 0x04 {
         return Err("MLS signature key must use uncompressed SEC1 point encoding".into());
     }
+    let parsed_mls_key = PublicKey::from_sec1_bytes(&mls_signature_key_sec1)
+        .map_err(|_| "MLS signature key is not a valid P-256 point".to_string())?;
+    if parsed_mls_key.to_encoded_point(false).as_bytes() != mls_signature_key_sec1 {
+        return Err("MLS signature key is not canonical uncompressed SEC1".into());
+    }
     let account_state_sequence = take_unsigned(&mut fields, 7, "account state sequence")?;
     if account_state_sequence == 0 {
         return Err("account state sequence zero is reserved".into());
@@ -436,6 +443,51 @@ pub fn decode_enrollment_certificate_payload(
     })
 }
 
+/// Parses an exact DER SubjectPublicKeyInfo as a canonical P-256 public key.
+/// Returns SHA-256 over the exact DER bytes, matching LuoDeviceIdentityStore.
+pub fn validate_p256_spki_der(spki_der: &[u8]) -> Result<[u8; 32], String> {
+    if spki_der.is_empty() || spki_der.len() > MAX_DEVICE_AUTH_SPKI_BYTES {
+        return Err("P-256 SPKI length is outside profile bounds".into());
+    }
+    let key = VerifyingKey::from_public_key_der(spki_der)
+        .map_err(|_| "SPKI is not a valid P-256 SubjectPublicKeyInfo".to_string())?;
+    let canonical = key.to_public_key_der()
+        .map_err(|_| "P-256 SPKI canonical re-encoding failed".to_string())?;
+    if canonical.as_bytes() != spki_der {
+        return Err("P-256 SPKI is valid but not canonical DER".into());
+    }
+    Ok(Sha256::digest(spki_der).into())
+}
+
+/// Derives the immutable account identifier from the validated genesis root.
+/// The returned 32 bytes are the digest portion of luo-account:v1:<hex>.
+pub fn derive_account_id_from_genesis_spki(genesis_root_spki_der: &[u8]) -> Result<[u8; 32], String> {
+    validate_p256_spki_der(genesis_root_spki_der)?;
+    let mut hasher = Sha256::new();
+    hasher.update(b"LUO-ACCOUNT-ROOT-v1");
+    hasher.update(genesis_root_spki_der);
+    Ok(hasher.finalize().into())
+}
+
+/// Validates both the device key encoding and its device-ID digest binding.
+pub fn validate_enrollment_device_key(payload: &EnrollmentCertificatePayload) -> Result<[u8; 32], String> {
+    let digest = validate_p256_spki_der(&payload.device_auth_spki)?;
+    validate_device_id_spki_digest(payload, &digest)?;
+    Ok(digest)
+}
+
+/// Issuer-root fingerprint profile for this experiment: SHA-256 of the exact,
+/// canonical DER P-256 SubjectPublicKeyInfo bytes.
+pub fn validate_issuer_root_fingerprint(
+    payload: &EnrollmentCertificatePayload,
+    validated_issuer_root_spki_sha256: &[u8; 32],
+) -> Result<(), String> {
+    if &payload.issuer_root_fingerprint != validated_issuer_root_spki_sha256 {
+        return Err("issuer root fingerprint does not match validated issuer SPKI".into());
+    }
+    Ok(())
+}
+
 /// Checks the device-ID/SPKI digest binding after the caller has parsed and
 /// validated the DER SubjectPublicKeyInfo with its selected crypto provider.
 /// The digest must be SHA-256 over the exact DER SPKI bytes, matching Android
@@ -487,14 +539,25 @@ fn take_fixed_bytes<const N: usize>(
 mod certificate_payload_tests {
     use super::*;
 
+    fn valid_device_spki() -> Vec<u8> {
+        use p256::elliptic_curve::sec1::ToEncodedPoint;
+        p256::SecretKey::from_slice(&[1u8; 32]).unwrap().public_key().to_public_key_der().unwrap().as_bytes().to_vec()
+    }
+
+    fn valid_mls_sec1() -> Vec<u8> {
+        p256::SecretKey::from_slice(&[2u8; 32]).unwrap().public_key().to_encoded_point(false).as_bytes().to_vec()
+    }
+
     fn valid_payload() -> Value {
+        let device_spki = valid_device_spki();
+        let device_id: [u8; 32] = Sha256::digest(&device_spki).into();
         Value::Map(vec![
             (Value::from(1u64), Value::from(1u64)),
             (Value::from(2u64), Value::Bytes(vec![0x11; 32])),
-            (Value::from(3u64), Value::Bytes(vec![0x22; 32])),
-            (Value::from(4u64), Value::Bytes(vec![0x30; 91])),
+            (Value::from(3u64), Value::Bytes(device_id.to_vec())),
+            (Value::from(4u64), Value::Bytes(device_spki)),
             (Value::from(5u64), Value::from(1u64)),
-            (Value::from(6u64), Value::Bytes(vec![0x04; 65])),
+            (Value::from(6u64), Value::Bytes(valid_mls_sec1())),
             (Value::from(7u64), Value::from(7u64)),
             (Value::from(8u64), Value::from(1_800_000_000u64)),
             (Value::from(9u64), Value::from(1_800_086_400u64)),
@@ -512,8 +575,8 @@ mod certificate_payload_tests {
         let parsed = decode_enrollment_certificate_payload(&bytes).expect("valid payload");
         assert_eq!(parsed.account_id, [0x11; 32]);
         assert_eq!(parsed.device_id, [0x22; 32]);
-        assert_eq!(parsed.device_auth_spki.len(), 91);
-        assert_eq!(parsed.mls_signature_key_sec1, [0x04; 65]);
+        assert!(validate_enrollment_device_key(&parsed).is_ok());
+        assert_eq!(parsed.mls_signature_key_sec1.as_slice(), valid_mls_sec1().as_slice());
         assert_eq!(parsed.account_state_sequence, 7);
         assert_eq!(parsed.key_purposes, vec![1, 2]);
     }
@@ -699,6 +762,39 @@ mod certificate_payload_tests {
             decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&value).unwrap())
                 .is_err()
         );
+    }
+
+    #[test]
+    fn rejects_malformed_or_non_p256_device_spki() {
+        assert!(validate_p256_spki_der(&[0x30, 0x00]).is_err());
+        let mut payload = valid_payload();
+        payload.as_map_mut().unwrap().iter_mut().find(|(k, _)| *k == Value::from(4u64)).unwrap().1 = Value::Bytes(vec![0x30; 91]);
+        let parsed = decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&payload).unwrap()).unwrap();
+        assert!(validate_enrollment_device_key(&parsed).is_err());
+    }
+
+    #[test]
+    fn device_id_must_bind_to_the_exact_validated_spki() {
+        let mut value = valid_payload();
+        value.as_map_mut().unwrap().iter_mut().find(|(k, _)| *k == Value::from(3u64)).unwrap().1 = Value::Bytes(vec![0x99; 32]);
+        let parsed = decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&value).unwrap()).unwrap();
+        assert!(validate_enrollment_device_key(&parsed).is_err());
+    }
+
+    #[test]
+    fn account_id_is_anchored_to_validated_genesis_root_spki() {
+        let root = valid_device_spki();
+        let id = derive_account_id_from_genesis_spki(&root).unwrap();
+        assert_eq!(id, derive_account_id_from_genesis_spki(&root).unwrap());
+        let other_root = p256::SecretKey::from_slice(&[3u8; 32]).unwrap().public_key().to_public_key_der().unwrap();
+        assert_ne!(id, derive_account_id_from_genesis_spki(other_root.as_bytes()).unwrap());
+    }
+
+    #[test]
+    fn issuer_fingerprint_must_match_validated_root_spki_digest() {
+        let parsed = decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&valid_payload()).unwrap()).unwrap();
+        assert!(validate_issuer_root_fingerprint(&parsed, &[0x33; 32]).is_ok());
+        assert!(validate_issuer_root_fingerprint(&parsed, &[0x34; 32]).is_err());
     }
 
     #[test]
