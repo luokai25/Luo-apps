@@ -3080,7 +3080,6 @@ impl RootAuthorizedTrustSnapshot {
     pub fn exact_snapshot_sha256(&self) -> &[u8; 32] {
         self.device_snapshot.exact_snapshot_sha256()
     }
-
 }
 
 /// Authenticated inputs for dual-signature trust snapshot verification.
