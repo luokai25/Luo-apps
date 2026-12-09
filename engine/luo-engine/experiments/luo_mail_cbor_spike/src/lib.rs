@@ -4769,7 +4769,7 @@ mod snapshot_witness_quorum_tests {
         assert!(validate_witness_snapshot_progress(Some(&head), &stale).is_err());
 
         let mut equivocated_state = current.as_snapshot().clone().into_state();
-        equivocated_state.active_root_fingerprint = [0x98; 32];
+        equivocated_state.revoked_devices.insert([0x98; 32]);
         let equivocated_bytes = equivocated_state.encode_snapshot().unwrap();
         let equivocated = root_authorized_snapshot(&fixture, &equivocated_bytes, 2);
         assert!(validate_witness_snapshot_progress(Some(&head), &equivocated).is_err());
