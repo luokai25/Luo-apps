@@ -563,6 +563,7 @@ pub fn verify_enrollment_certificate_signature(
 
 // Checkpoint-chain verifier implementation follows the account-root signature helpers.
 
+// Root rotation requires old-root authorization and new-root proof of possession.
 /// Version-1 root rotation payload. Account ID is always derived from the
 /// immutable genesis root; it is never re-derived from the active root.
 #[derive(Debug, Clone, PartialEq, Eq)]
