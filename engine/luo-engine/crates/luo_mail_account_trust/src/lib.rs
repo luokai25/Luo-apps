@@ -764,7 +764,8 @@ pub fn advance_witness_head(
         }
     }
 
-    if !store.compare_and_swap(&next.account_id, current.as_ref(), next)? {
+    let account_id = next.account_id;
+    if !store.compare_and_swap(&account_id, current.as_ref(), next)? {
         return Ok(WitnessAdvanceResult::Conflict);
     }
     Ok(WitnessAdvanceResult::Advanced)
