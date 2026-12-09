@@ -37,18 +37,31 @@ through the deployment secret manager.
 ## Minimal integration
 
 ```rust
-use luo_mail_account_trust::{advance_witness_head, RootAuthorizedTrustSnapshot};
-use luo_mail_witness_postgres::PostgresWitnessHeadStore;
+use luo_mail_account_trust::RootAuthorizedTrustSnapshot;
+use luo_mail_witness_postgres::{PostgresWitnessHeadStore, WitnessReceiptAdvance};
+use p256::ecdsa::SigningKey;
 
-fn persist_verified(
+fn persist_and_attest(
     database_url: &str,
     snapshot: &RootAuthorizedTrustSnapshot,
+    challenge: [u8; 32],
+    witness_key: &SigningKey,
 ) -> Result<(), String> {
     let store = PostgresWitnessHeadStore::connect(database_url)?;
-    match advance_witness_head(&store, snapshot)? {
-        luo_mail_account_trust::WitnessAdvanceResult::Advanced
-        | luo_mail_account_trust::WitnessAdvanceResult::AlreadyCurrent => Ok(()),
-        luo_mail_account_trust::WitnessAdvanceResult::Conflict => {
+    match store.advance_and_sign_receipt(
+        snapshot,
+        challenge,
+        1_800_000_000,
+        1_800_000_300,
+        witness_key,
+    )? {
+        WitnessReceiptAdvance::AdvancedWithReceipt(receipt)
+        | WitnessReceiptAdvance::AlreadyCurrentWithReceipt(receipt) => {
+            // Return the exact payload and DER signature to the authenticated client.
+            let _signed_receipt = receipt;
+            Ok(())
+        }
+        WitnessReceiptAdvance::Conflict => {
             Err("witness head changed concurrently; reload and re-verify".into())
         }
     }
