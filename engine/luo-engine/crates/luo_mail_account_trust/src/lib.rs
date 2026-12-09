@@ -1298,6 +1298,63 @@ mod tests {
         .is_err());
     }
 
+    struct TestHsmSigner(SigningKey);
+
+    impl WitnessReceiptSigner for TestHsmSigner {
+        fn public_key_spki_der(&self) -> Result<Vec<u8>, String> {
+            use p256::pkcs8::EncodePublicKey;
+            self.0
+                .verifying_key()
+                .to_public_key_der()
+                .map(|document| document.as_bytes().to_vec())
+                .map_err(|_| "test HSM public-key encoding failed".to_string())
+        }
+
+        fn sign_message_sha256_ecdsa(&self, message: &[u8]) -> Result<Vec<u8>, String> {
+            use p256::ecdsa::signature::Signer;
+            let signature: p256::ecdsa::Signature = self.0.sign(message);
+            Ok(signature.to_der().as_bytes().to_vec())
+        }
+    }
+
+    #[test]
+    fn witness_receipt_supports_external_hsm_signer() {
+        let hsm = TestHsmSigner(key(18));
+        let witness_spki = hsm.public_key_spki_der().unwrap();
+        let head = WitnessHead {
+            account_id: [19; 32],
+            generation: 2,
+            snapshot_sha256: [20; 32],
+            checkpoint_sequence: 3,
+            checkpoint_sha256: [21; 32],
+            active_root_fingerprint: [22; 32],
+            rotation_sequence: 0,
+            revocation_sequence: 0,
+            revoked_devices_sha256: [23; 32],
+            witness_policy_epoch: 1,
+            witness_policy_effective_checkpoint_sequence: 1,
+            witness_policy_sha256: [24; 32],
+        };
+        let challenge = [25; 32];
+        let signed = sign_witness_head_receipt_with_signer(
+            &head,
+            challenge,
+            3_000,
+            3_300,
+            &hsm,
+        )
+        .unwrap();
+        let verified = verify_witness_head_receipt(
+            &signed.exact_payload,
+            &signed.signature_der,
+            &witness_spki,
+            &receipt_expectation(&head, challenge, 3_100),
+        )
+        .unwrap();
+        assert_eq!(verified.account_id, head.account_id);
+        assert_eq!(verified.challenge, challenge);
+    }
+
     #[test]
     fn witness_receipt_rejects_expiry_and_payload_tampering() {
         let witness = key(10);
