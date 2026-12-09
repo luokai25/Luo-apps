@@ -5,6 +5,7 @@ import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.nio.ByteBuffer
+import java.math.BigInteger
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.KeyStore
@@ -27,6 +28,8 @@ internal object LuoAccountRootKeyStore {
     private const val MAX_STATEMENT_BYTES = 16 * 1024
     private const val MIN_SIGNATURE_BYTES = 8
     private const val MAX_SIGNATURE_BYTES = 72
+    private val P256_ORDER = BigInteger("FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551", 16)
+    private val P256_HALF_ORDER = P256_ORDER.shiftRight(1)
 
     data class AccountRootIdentity(
         val accountId: String,
@@ -107,6 +110,94 @@ internal object LuoAccountRootKeyStore {
             update(canonicalSignedMessage(identity.accountId, statement))
             sign()
         }
+    }
+
+    /**
+     * Authorizes exact trust-snapshot bytes with the local genesis root.
+     *
+     * This is valid only while the genesis root is still the active account root.
+     * After a root rotation, callers must obtain authorization from the separately
+     * authenticated active-root history; this method intentionally does not guess.
+     */
+    @Synchronized
+    fun signGenesisRootTrustSnapshotAuthorization(
+        expectedAccountId: String,
+        exactSnapshot: ByteArray
+    ): ByteArray {
+        require(exactSnapshot.isNotEmpty() && exactSnapshot.size <= MAX_STATEMENT_BYTES) {
+            "Trust snapshot is outside the supported bounds"
+        }
+        val identity = loadGenesisRoot()
+            ?: throw IllegalStateException("Genesis Account Root has not been created")
+        require(identity.accountId == expectedAccountId) {
+            "Expected account ID does not match the stored genesis Account Root"
+        }
+        val entry = loadKeyStore().getEntry(KEY_ALIAS, null) as? KeyStore.PrivateKeyEntry
+            ?: throw IllegalStateException("Genesis Account Root private key is unavailable")
+        val transcript = canonicalTrustSnapshotAuthorizationMessage(identity.accountId, exactSnapshot)
+        val signature = Signature.getInstance("SHA256withECDSA").run {
+            initSign(entry.privateKey)
+            update(transcript)
+            sign()
+        }
+        return normalizeP256LowSDer(signature)
+    }
+
+    private fun canonicalTrustSnapshotAuthorizationMessage(
+        accountId: String,
+        exactSnapshot: ByteArray
+    ): ByteArray {
+        val domain = "LUO-TRUST-SNAPSHOT-ROOT-AUTH-v1".toByteArray(Charsets.US_ASCII)
+        val account = accountId.toByteArray(Charsets.US_ASCII)
+        return ByteBuffer.allocate(domain.size + 1 + 4 + account.size + 4 + exactSnapshot.size)
+            .put(domain)
+            .put(0)
+            .putInt(account.size)
+            .put(account)
+            .putInt(exactSnapshot.size)
+            .put(exactSnapshot)
+            .array()
+    }
+
+    private fun normalizeP256LowSDer(encoded: ByteArray): ByteArray {
+        require(encoded.size in MIN_SIGNATURE_BYTES..MAX_SIGNATURE_BYTES && encoded[0] == 0x30.toByte()) {
+            "Android Keystore returned an invalid ECDSA DER sequence"
+        }
+        var offset = 1
+        val sequenceLength = encoded[offset++].toInt() and 0xff
+        require(sequenceLength < 0x80 && sequenceLength == encoded.size - offset) {
+            "ECDSA DER sequence length is not canonical"
+        }
+        fun readInteger(): BigInteger {
+            require(offset + 2 <= encoded.size && encoded[offset++].toInt() == 0x02) {
+                "ECDSA DER integer tag is invalid"
+            }
+            val length = encoded[offset++].toInt() and 0xff
+            require(length in 1..33 && offset + length <= encoded.size) {
+                "ECDSA DER integer length is invalid"
+            }
+            val bytes = encoded.copyOfRange(offset, offset + length)
+            offset += length
+            require((bytes[0].toInt() and 0x80) == 0) { "ECDSA DER integer must be positive" }
+            require(!(bytes.size > 1 && bytes[0] == 0.toByte() && (bytes[1].toInt() and 0x80) == 0)) {
+                "ECDSA DER integer has redundant leading zero"
+            }
+            return BigInteger(1, bytes)
+        }
+        val r = readInteger()
+        val parsedS = readInteger()
+        require(offset == encoded.size) { "ECDSA DER signature has trailing bytes" }
+        require(r.signum() > 0 && r < P256_ORDER && parsedS.signum() > 0 && parsedS < P256_ORDER) {
+            "ECDSA signature scalar is outside the P-256 range"
+        }
+        val s = if (parsedS > P256_HALF_ORDER) P256_ORDER.subtract(parsedS) else parsedS
+        fun derInteger(value: BigInteger): ByteArray {
+            val raw = value.toByteArray()
+            return byteArrayOf(0x02, raw.size.toByte()) + raw
+        }
+        val body = derInteger(r) + derInteger(s)
+        require(body.size < 0x80) { "ECDSA DER signature length is unsupported" }
+        return byteArrayOf(0x30, body.size.toByte()) + body
     }
 
     fun verifyRootStatement(
