@@ -379,6 +379,9 @@ pub fn decode_enrollment_certificate_payload(
     }
 
     let mls_signature_key_sec1 = take_fixed_bytes::<65>(&mut fields, 6, "MLS signature key")?;
+    if mls_signature_key_sec1[0] != 0x04 {
+        return Err("MLS signature key must use uncompressed SEC1 point encoding".into());
+    }
     let account_state_sequence = take_unsigned(&mut fields, 7, "account state sequence")?;
     let issued_at_unix_seconds = take_unsigned(&mut fields, 8, "issued-at timestamp")?;
     let expires_at_unix_seconds = take_unsigned(&mut fields, 9, "expires-at timestamp")?;
@@ -425,6 +428,21 @@ pub fn decode_enrollment_certificate_payload(
         key_purposes,
         issuer_root_fingerprint,
     })
+}
+
+
+/// Checks the device-ID/SPKI digest binding after the caller has parsed and
+/// validated the DER SubjectPublicKeyInfo with its selected crypto provider.
+/// The digest must be SHA-256 over the exact DER SPKI bytes, matching Android
+/// LuoDeviceIdentityStore's current device-ID derivation.
+pub fn validate_device_id_spki_digest(
+    payload: &EnrollmentCertificatePayload,
+    validated_spki_sha256: &[u8; 32],
+) -> Result<(), String> {
+    if &payload.device_id != validated_spki_sha256 {
+        return Err("device ID does not match the validated SPKI SHA-256 digest".into());
+    }
+    Ok(())
 }
 
 fn take_unsigned(
@@ -618,6 +636,30 @@ mod certificate_payload_tests {
             .0 = Value::Text("version".into());
         assert!(decode_enrollment_certificate_payload(
             &cbor2::to_canonical_vec(&text_key).unwrap()
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn validates_device_id_against_caller_validated_spki_digest() {
+        let bytes = cbor2::to_canonical_vec(&valid_payload()).unwrap();
+        let parsed = decode_enrollment_certificate_payload(&bytes).unwrap();
+        assert!(validate_device_id_spki_digest(&parsed, &[0x22; 32]).is_ok());
+        assert!(validate_device_id_spki_digest(&parsed, &[0x23; 32]).is_err());
+    }
+
+    #[test]
+    fn rejects_sec1_key_without_uncompressed_point_prefix() {
+        let mut value = valid_payload();
+        value
+            .as_map_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|(key, _)| *key == Value::from(6u64))
+            .unwrap()
+            .1 = Value::Bytes(vec![0x02; 65]);
+        assert!(decode_enrollment_certificate_payload(
+            &cbor2::to_canonical_vec(&value).unwrap()
         )
         .is_err());
     }
