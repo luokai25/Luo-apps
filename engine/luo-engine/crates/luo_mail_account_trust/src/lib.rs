@@ -935,7 +935,7 @@ mod tests {
     #[test]
     fn witness_head_rejects_skipped_generations() {
         let store = MemoryWitnessStore::default();
-        let first = verified_candidate(1);
+        let first = verified_candidate(1, 0, [0; 32]);
         advance_witness_head(&store, &first).unwrap();
         let skipped = verified_candidate(3, 0, [0; 32]);
         assert!(advance_witness_head(&store, &skipped).is_err());
@@ -999,7 +999,7 @@ mod tests {
         let root_spki = root.verifying_key().to_public_key_der().unwrap();
         let account = [0x44; 32];
         let root_fingerprint: [u8; 32] = Sha256::digest(root_spki.as_bytes()).into();
-        let bytes = snapshot(account, root_fingerprint, 1);
+        let bytes = snapshot(account, root_fingerprint, 1, 0, [0; 32]);
         let device_message =
             canonical_signed_profile_message(b"LUO-TRUST-SNAPSHOT-v1", &account, &bytes).unwrap();
         let root_message =
