@@ -206,6 +206,173 @@ fn take_fixed_bytes<const N: usize>(
         .map_err(|_| format!("{name} must contain exactly {N} bytes"))
 }
 
+/// Exact fields authenticated by a version-1 account-root rotation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RootRotationStatement {
+    pub account_id: [u8; 32],
+    pub rotation_sequence: u64,
+    pub issued_at_unix_seconds: u64,
+    pub previous_root_fingerprint: [u8; 32],
+    pub new_root_fingerprint: [u8; 32],
+}
+
+/// Independently authenticated inputs required to validate one root transition.
+pub struct RootRotationTrustContext<'a> {
+    pub genesis_root_spki_der: &'a [u8],
+    pub current_active_root_spki_der: &'a [u8],
+    pub new_root_spki_der: &'a [u8],
+    pub trusted_rotation_sequence: u64,
+    pub trusted_now_unix_seconds: u64,
+}
+
+pub fn decode_root_rotation_statement(exact_bytes: &[u8]) -> Result<RootRotationStatement, String> {
+    let mut fields = decode_fixed_profile_map::<6>(exact_bytes, 6, "root rotation")?;
+    if take_unsigned(&mut fields, 1, "rotation version")? != 1 {
+        return Err("unsupported root rotation version".into());
+    }
+    let account_id = take_fixed_bytes(&mut fields, 2, "rotation account ID")?;
+    let rotation_sequence = take_unsigned(&mut fields, 3, "rotation sequence")?;
+    if rotation_sequence == 0 {
+        return Err("rotation sequence zero is reserved".into());
+    }
+    let issued_at_unix_seconds = take_unsigned(&mut fields, 4, "rotation issue time")?;
+    if issued_at_unix_seconds == 0 {
+        return Err("rotation issue time must be nonzero".into());
+    }
+    let previous_root_fingerprint = take_fixed_bytes(&mut fields, 5, "previous root fingerprint")?;
+    let new_root_fingerprint = take_fixed_bytes(&mut fields, 6, "new root fingerprint")?;
+    if previous_root_fingerprint == new_root_fingerprint {
+        return Err("root rotation must install a different root key".into());
+    }
+    Ok(RootRotationStatement {
+        account_id,
+        rotation_sequence,
+        issued_at_unix_seconds,
+        previous_root_fingerprint,
+        new_root_fingerprint,
+    })
+}
+
+/// Verifies old-root authorization and new-root proof of possession over the
+/// exact same deterministic-CBOR bytes.
+pub fn verify_root_rotation(
+    exact_payload: &[u8],
+    old_root_signature_der: &[u8],
+    new_root_signature_der: &[u8],
+    trust: &RootRotationTrustContext<'_>,
+) -> Result<RootRotationStatement, String> {
+    let statement = decode_root_rotation_statement(exact_payload)?;
+    let account_digest = derive_account_id_from_genesis_spki(trust.genesis_root_spki_der)?;
+    if statement.account_id != account_digest {
+        return Err("rotation Account ID does not match immutable genesis root".into());
+    }
+    let old_fingerprint = validate_p256_spki_der(trust.current_active_root_spki_der)?;
+    if statement.previous_root_fingerprint != old_fingerprint {
+        return Err("rotation does not name the currently trusted active root".into());
+    }
+    let new_fingerprint = validate_p256_spki_der(trust.new_root_spki_der)?;
+    if statement.new_root_fingerprint != new_fingerprint {
+        return Err("rotation new-root fingerprint mismatch".into());
+    }
+    if statement.rotation_sequence
+        != trust.trusted_rotation_sequence.checked_add(1)
+            .ok_or_else(|| "rotation sequence overflow".to_string())?
+    {
+        return Err("rotation sequence is not the exact next value".into());
+    }
+    if trust.trusted_now_unix_seconds == 0
+        || statement.issued_at_unix_seconds > trust.trusted_now_unix_seconds.saturating_add(300)
+    {
+        return Err("rotation issue time is missing or too far in the future".into());
+    }
+    let message = canonical_signed_profile_message(
+        b"LUO-ROOT-ROTATION-v1",
+        &account_digest,
+        exact_payload,
+    )?;
+    verify_canonical_low_s_signature(
+        trust.current_active_root_spki_der,
+        old_root_signature_der,
+        &message,
+        "old-root authorization",
+    )?;
+    verify_canonical_low_s_signature(
+        trust.new_root_spki_der,
+        new_root_signature_der,
+        &message,
+        "new-root proof-of-possession",
+    )?;
+    Ok(statement)
+}
+
+/// Opaque, replayable root history anchored to the immutable genesis SPKI.
+/// Each transition returns a new value only after both root signatures verify.
+#[derive(Debug, Clone)]
+pub struct AuthenticatedAccountRoot {
+    genesis_root_spki_der: Vec<u8>,
+    account_id: [u8; 32],
+    active_root_spki_der: Vec<u8>,
+    rotation_sequence: u64,
+}
+
+impl AuthenticatedAccountRoot {
+    pub fn from_genesis(genesis_root_spki_der: &[u8]) -> Result<Self, String> {
+        validate_p256_spki_der(genesis_root_spki_der)?;
+        let account_id = derive_account_id_from_genesis_spki(genesis_root_spki_der)?;
+        Ok(Self {
+            genesis_root_spki_der: genesis_root_spki_der.to_vec(),
+            account_id,
+            active_root_spki_der: genesis_root_spki_der.to_vec(),
+            rotation_sequence: 0,
+        })
+    }
+
+    pub fn apply_rotation(
+        &self,
+        exact_payload: &[u8],
+        old_root_signature_der: &[u8],
+        new_root_signature_der: &[u8],
+        new_root_spki_der: &[u8],
+        trusted_now_unix_seconds: u64,
+    ) -> Result<Self, String> {
+        let trust = RootRotationTrustContext {
+            genesis_root_spki_der: &self.genesis_root_spki_der,
+            current_active_root_spki_der: &self.active_root_spki_der,
+            new_root_spki_der,
+            trusted_rotation_sequence: self.rotation_sequence,
+            trusted_now_unix_seconds,
+        };
+        let statement = verify_root_rotation(
+            exact_payload,
+            old_root_signature_der,
+            new_root_signature_der,
+            &trust,
+        )?;
+        Ok(Self {
+            genesis_root_spki_der: self.genesis_root_spki_der.clone(),
+            account_id: self.account_id,
+            active_root_spki_der: new_root_spki_der.to_vec(),
+            rotation_sequence: statement.rotation_sequence,
+        })
+    }
+
+    pub fn account_id(&self) -> &[u8; 32] {
+        &self.account_id
+    }
+
+    pub fn active_root_spki_der(&self) -> &[u8] {
+        &self.active_root_spki_der
+    }
+
+    pub fn active_root_fingerprint(&self) -> Result<[u8; 32], String> {
+        validate_p256_spki_der(&self.active_root_spki_der)
+    }
+
+    pub fn rotation_sequence(&self) -> u64 {
+        self.rotation_sequence
+    }
+}
+
 const MAX_SNAPSHOT_REVOKED_DEVICES: usize = 256;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -567,6 +734,112 @@ mod tests {
             &context,
         )
         .is_err());
+    }
+
+    fn root_rotation_payload(
+        account: [u8; 32],
+        previous_fingerprint: [u8; 32],
+        new_fingerprint: [u8; 32],
+        sequence: u64,
+        issued_at: u64,
+    ) -> Vec<u8> {
+        let value = Value::Map(vec![
+            (Value::from(1u64), Value::from(1u64)),
+            (Value::from(2u64), Value::Bytes(account.to_vec())),
+            (Value::from(3u64), Value::from(sequence)),
+            (Value::from(4u64), Value::from(issued_at)),
+            (Value::from(5u64), Value::Bytes(previous_fingerprint.to_vec())),
+            (Value::from(6u64), Value::Bytes(new_fingerprint.to_vec())),
+        ]);
+        cbor2::to_canonical_vec(&value).expect("canonical rotation payload")
+    }
+
+    #[test]
+    fn authenticated_root_history_advances_only_after_dual_signed_next_rotation() {
+        let genesis = key(3);
+        let next_root = key(4);
+        let genesis_spki = genesis.verifying_key().to_public_key_der().unwrap();
+        let next_spki = next_root.verifying_key().to_public_key_der().unwrap();
+        let account = derive_account_id_from_genesis_spki(genesis_spki.as_bytes()).unwrap();
+        let old_fingerprint: [u8; 32] = Sha256::digest(genesis_spki.as_bytes()).into();
+        let new_fingerprint: [u8; 32] = Sha256::digest(next_spki.as_bytes()).into();
+        let payload = root_rotation_payload(account, old_fingerprint, new_fingerprint, 1, 1_000);
+        let message =
+            canonical_signed_profile_message(b"LUO-ROOT-ROTATION-v1", &account, &payload).unwrap();
+        let old_signature = low_s_signature(&genesis, &message);
+        let new_signature = low_s_signature(&next_root, &message);
+
+        let initial = AuthenticatedAccountRoot::from_genesis(genesis_spki.as_bytes()).unwrap();
+        let advanced = initial
+            .apply_rotation(
+                &payload,
+                &old_signature,
+                &new_signature,
+                next_spki.as_bytes(),
+                1_000,
+            )
+            .unwrap();
+        assert_eq!(advanced.account_id(), &account);
+        assert_eq!(advanced.rotation_sequence(), 1);
+        assert_eq!(advanced.active_root_spki_der(), next_spki.as_bytes());
+        assert_eq!(advanced.active_root_fingerprint().unwrap(), new_fingerprint);
+
+        assert!(advanced
+            .apply_rotation(
+                &payload,
+                &old_signature,
+                &new_signature,
+                next_spki.as_bytes(),
+                1_000,
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn rejects_root_rotation_without_new_root_proof_or_exact_sequence() {
+        let genesis = key(3);
+        let next_root = key(4);
+        let impostor = key(5);
+        let genesis_spki = genesis.verifying_key().to_public_key_der().unwrap();
+        let next_spki = next_root.verifying_key().to_public_key_der().unwrap();
+        let impostor_spki = impostor.verifying_key().to_public_key_der().unwrap();
+        let account = derive_account_id_from_genesis_spki(genesis_spki.as_bytes()).unwrap();
+        let old_fingerprint: [u8; 32] = Sha256::digest(genesis_spki.as_bytes()).into();
+        let new_fingerprint: [u8; 32] = Sha256::digest(next_spki.as_bytes()).into();
+        let payload = root_rotation_payload(account, old_fingerprint, new_fingerprint, 2, 1_000);
+        let message =
+            canonical_signed_profile_message(b"LUO-ROOT-ROTATION-v1", &account, &payload).unwrap();
+        let old_signature = low_s_signature(&genesis, &message);
+        let impostor_signature = low_s_signature(&impostor, &message);
+        let initial = AuthenticatedAccountRoot::from_genesis(genesis_spki.as_bytes()).unwrap();
+
+        assert!(initial
+            .apply_rotation(
+                &payload,
+                &old_signature,
+                &impostor_signature,
+                next_spki.as_bytes(),
+                1_000,
+            )
+            .is_err());
+        assert!(initial
+            .apply_rotation(
+                &payload,
+                &old_signature,
+                &low_s_signature(&next_root, &message),
+                next_spki.as_bytes(),
+                1_000,
+            )
+            .is_err());
+        assert!(initial
+            .apply_rotation(
+                &payload,
+                &old_signature,
+                &low_s_signature(&next_root, &message),
+                impostor_spki.as_bytes(),
+                1_000,
+            )
+            .is_err());
     }
 
     #[test]
