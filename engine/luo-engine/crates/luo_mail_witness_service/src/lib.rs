@@ -509,7 +509,10 @@ mod tests {
         )
         .into_response();
         assert_eq!(
-            response.headers().get(axum::http::header::CACHE_CONTROL).unwrap(),
+            response
+                .headers()
+                .get(axum::http::header::CACHE_CONTROL)
+                .unwrap(),
             "no-store"
         );
     }
