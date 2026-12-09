@@ -64,12 +64,23 @@ fn persist_and_attest(
     witness_key: &SigningKey,
 ) -> Result<(), String> {
     let store = PostgresWitnessHeadStore::connect(database_url)?;
+    let issued_at = 1_800_000_000;
+    let expires_at = 1_800_000_300;
+    let trusted_now = 1_800_000_100;
+    // Generate this 32-byte value with an OS-backed CSPRNG before this call.
+    store.issue_challenge(
+        &snapshot.as_snapshot().account_id,
+        &challenge,
+        issued_at,
+        expires_at,
+        trusted_now,
+    )?;
     match store.advance_and_sign_receipt(
         snapshot,
         challenge,
-        1_800_000_000,
-        1_800_000_300,
-        1_800_000_100, // trusted server time from the service clock
+        issued_at,
+        expires_at,
+        trusted_now,
         witness_key,
     )? {
         WitnessReceiptAdvance::AdvancedWithReceipt(receipt)
