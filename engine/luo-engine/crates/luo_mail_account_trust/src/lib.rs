@@ -788,6 +788,18 @@ pub struct WitnessHeadReceipt {
     pub challenge: [u8; 32],
 }
 
+/// Client-pinned claims that a witness receipt must match exactly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WitnessHeadReceiptExpectation {
+    pub account_id: [u8; 32],
+    pub generation: u64,
+    pub snapshot_sha256: [u8; 32],
+    pub checkpoint_sequence: u64,
+    pub checkpoint_sha256: [u8; 32],
+    pub challenge: [u8; 32],
+    pub trusted_now_unix_seconds: u64,
+}
+
 /// Exact deterministic-CBOR receipt bytes and the witness's DER ECDSA signature.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SignedWitnessHeadReceipt {
@@ -916,27 +928,22 @@ pub fn verify_witness_head_receipt(
     exact_payload: &[u8],
     signature_der: &[u8],
     witness_spki_der: &[u8],
-    expected_account_id: &[u8; 32],
-    expected_generation: u64,
-    expected_snapshot_sha256: &[u8; 32],
-    expected_checkpoint_sequence: u64,
-    expected_checkpoint_sha256: &[u8; 32],
-    expected_challenge: &[u8; 32],
-    trusted_now_unix_seconds: u64,
+    expected: &WitnessHeadReceiptExpectation,
 ) -> Result<WitnessHeadReceipt, String> {
     let receipt = decode_witness_head_receipt(exact_payload)?;
-    if &receipt.account_id != expected_account_id
-        || receipt.generation != expected_generation
-        || &receipt.snapshot_sha256 != expected_snapshot_sha256
-        || receipt.checkpoint_sequence != expected_checkpoint_sequence
-        || &receipt.checkpoint_sha256 != expected_checkpoint_sha256
-        || &receipt.challenge != expected_challenge
+    if receipt.account_id != expected.account_id
+        || receipt.generation != expected.generation
+        || receipt.snapshot_sha256 != expected.snapshot_sha256
+        || receipt.checkpoint_sequence != expected.checkpoint_sequence
+        || receipt.checkpoint_sha256 != expected.checkpoint_sha256
+        || receipt.challenge != expected.challenge
     {
         return Err("witness receipt does not match the requested checkpoint challenge".into());
     }
-    if trusted_now_unix_seconds == 0
-        || receipt.issued_at_unix_seconds > trusted_now_unix_seconds.saturating_add(300)
-        || trusted_now_unix_seconds > receipt.expires_at_unix_seconds
+    if expected.trusted_now_unix_seconds == 0
+        || receipt.issued_at_unix_seconds
+            > expected.trusted_now_unix_seconds.saturating_add(300)
+        || expected.trusted_now_unix_seconds > receipt.expires_at_unix_seconds
     {
         return Err("witness receipt is expired or has an untrusted issue time".into());
     }
@@ -946,7 +953,7 @@ pub fn verify_witness_head_receipt(
     }
     let message = canonical_signed_profile_message(
         b"LUO-WITNESS-HEAD-RECEIPT-v1",
-        expected_account_id,
+        &expected.account_id,
         exact_payload,
     )?;
     verify_canonical_low_s_signature(
@@ -1009,6 +1016,22 @@ mod tests {
     use super::*;
     use p256::ecdsa::{signature::Signer, SigningKey};
     use p256::pkcs8::EncodePublicKey;
+
+    fn receipt_expectation(
+        head: &WitnessHead,
+        challenge: [u8; 32],
+        trusted_now_unix_seconds: u64,
+    ) -> WitnessHeadReceiptExpectation {
+        WitnessHeadReceiptExpectation {
+            account_id: head.account_id,
+            generation: head.generation,
+            snapshot_sha256: head.snapshot_sha256,
+            checkpoint_sequence: head.checkpoint_sequence,
+            checkpoint_sha256: head.checkpoint_sha256,
+            challenge,
+            trusted_now_unix_seconds,
+        }
+    }
 
     fn key(byte: u8) -> SigningKey {
         SigningKey::from_slice(&[byte; 32]).expect("valid deterministic P-256 test key")
@@ -1206,13 +1229,7 @@ mod tests {
             &signed.exact_payload,
             &signed.signature_der,
             witness_spki.as_bytes(),
-            &head.account_id,
-            head.generation,
-            &head.snapshot_sha256,
-            head.checkpoint_sequence,
-            &head.checkpoint_sha256,
-            &challenge,
-            1_100,
+            &receipt_expectation(&head, challenge, 1_100),
         )
         .unwrap();
         let expected_fingerprint: [u8; 32] = Sha256::digest(witness_spki.as_bytes()).into();
@@ -1222,13 +1239,7 @@ mod tests {
             &signed.exact_payload,
             &signed.signature_der,
             witness_spki.as_bytes(),
-            &head.account_id,
-            head.generation,
-            &head.snapshot_sha256,
-            head.checkpoint_sequence,
-            &head.checkpoint_sha256,
-            &wrong_challenge,
-            1_100,
+            &receipt_expectation(&head, wrong_challenge, 1_100),
         )
         .is_err());
     }
@@ -1257,13 +1268,7 @@ mod tests {
             &signed.exact_payload,
             &signed.signature_der,
             witness_spki.as_bytes(),
-            &head.account_id,
-            head.generation,
-            &head.snapshot_sha256,
-            head.checkpoint_sequence,
-            &head.checkpoint_sha256,
-            &challenge,
-            2_301,
+            &receipt_expectation(&head, challenge, 2_301),
         )
         .is_err());
         let mut tampered = signed.exact_payload.clone();
@@ -1272,13 +1277,7 @@ mod tests {
             &tampered,
             &signed.signature_der,
             witness_spki.as_bytes(),
-            &head.account_id,
-            head.generation,
-            &head.snapshot_sha256,
-            head.checkpoint_sequence,
-            &head.checkpoint_sha256,
-            &challenge,
-            2_100,
+            &receipt_expectation(&head, challenge, 2_100),
         )
         .is_err());
     }
