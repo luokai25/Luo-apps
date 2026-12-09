@@ -442,13 +442,13 @@ A device-local signature proves that a snapshot was written by the enrolled loca
 
 The Rust API returns an opaque `RootAuthorizedTrustSnapshot` only after both signatures pass. `persist_verified_witness_snapshot` and `validate_witness_snapshot_progress` now accept this stronger type, not the device-only wrapper. The composed JNI verifier also accepts the detached root signature and returns the opaque root-authorized result. A device-only signature or a signature from a different key is rejected. This is an additional owner-approval gate for each account-level trust snapshot; the active root private key must remain under the account owner's control and must not be placed on the witness service.
 
-### Standalone account-trust verifier crate (migration in progress)
+### Standalone account-trust verifier crate (validated extraction)
 
 The dual-signature trust-snapshot verifier has been extracted into the dedicated workspace crate `luo_mail_account_trust` under `engine/luo-engine/crates/`. Unlike the experimental CBOR spike, this crate contains only the bounded deterministic-CBOR snapshot decoder, canonical P-256 SPKI and low-S DER signature validation, device snapshot authentication, and active-account-root authorization. It returns an opaque `RootAuthorizedTrustSnapshot`; callers cannot construct that type directly.
 
 The isolated Android JNI probe now has a separate entry point backed by this crate. Instrumentation coverage creates a real Android Keystore device key and a distinct account-root key, verifies the valid dual-signature case, and rejects device-key substitution, active-root mismatch, and altered snapshot bytes. The old device-only JNI method remains solely as a low-level storage-integrity probe and must not be used as account authorization or to advance a witness head.
 
-This is a controlled extraction, not a completed production migration. The existing experimental spike remains the source for root-transition history, witness-policy parsing, quorum receipts and the witness-head state machine. The production app module, authenticated root-history loader, durable external generation floor, and transactional witness database adapter are not yet connected. The new crate must pass workspace Rust/Clippy tests and Android ABI/instrumentation CI before further migration.
+This is a controlled extraction, not a completed account-trust lifecycle. The existing experimental spike remains the source for root-transition history, witness-policy parsing, quorum receipts and the witness-head state machine. Workspace Rust/Clippy/tests, Windows Release, all three Android ABI builds, and the isolated Android JNI instrumentation suite have passed for the extracted verifier.
 
 ### Android application bridge (integration milestone)
 
@@ -458,5 +458,7 @@ The app-facing Java JNI class and Kotlin `LuoMailTrustVerifier` wrapper accept t
 
 The genesis-root Keystore prototype can now sign the root-authorization transcript, but this operation is explicitly valid only while the genesis root remains active. After rotation, authorization must come from the active root established by authenticated root-transition history. The app verifier does not infer that history from a local snapshot or trust a root key supplied by the snapshot.
 
-**Remaining integration gap:** the existing `LuoTrustSnapshotFileStore` envelope still persists the device signature only. The Kotlin verifier currently receives the root signature and authenticated active-root key from its caller; durable storage/transport of root authorization, authenticated root-history persistence, production witness receipts, and a remote anti-rollback floor remain outstanding. The Android bridge is an integrated verification primitive, not yet a complete multi-device account-trust lifecycle.
+The `LuoTrustSnapshotFileStore` now reads legacy version-1 device-only envelopes and writes version-2 envelopes that persist both the device signature and account-root authorization signature. `writeGenesisRootAuthorized` can create the second signature while the genesis root remains active; `writeRootAuthorized` accepts a detached signature from an externally authenticated active root. The app verifier now reads the persisted root signature and verifies the restored envelope through the production JNI bridge. Android unit tests, all ten emulator instrumentation tests, and the debug APK build passed after this change.
+
+**Remaining integration gap:** version-2 persistence does not authenticate the active-root history by itself. After root rotation, callers must still obtain the active root from a separately authenticated transition chain. A remote witness service, durable remote monotonic generation floor, root recovery and multi-device enrollment/approval lifecycle remain outstanding. The Android bridge is an integrated verification primitive, not yet a complete multi-device account-trust lifecycle.
 
