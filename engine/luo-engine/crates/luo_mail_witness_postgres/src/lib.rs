@@ -657,7 +657,14 @@ mod tests {
         let expires = issued + 600;
         let device_fingerprint = [0xD7; 32];
         first
-            .issue_challenge(&account_id, &device_fingerprint, &challenge, issued, expires, issued)
+            .issue_challenge(
+                &account_id,
+                &device_fingerprint,
+                &challenge,
+                issued,
+                expires,
+                issued,
+            )
             .unwrap();
 
         let wrong_device_fingerprint = [0xE8; 32];
@@ -682,13 +689,13 @@ mod tests {
             first_barrier.wait();
             first_store
                 .consume_challenge(
-                &account_id,
-                &device_fingerprint,
-                &challenge,
-                issued,
-                expires,
-                issued + 1,
-            )
+                    &account_id,
+                    &device_fingerprint,
+                    &challenge,
+                    issued,
+                    expires,
+                    issued + 1,
+                )
                 .unwrap()
         });
 
@@ -697,7 +704,14 @@ mod tests {
         let second_thread = std::thread::spawn(move || {
             second_barrier.wait();
             second_store
-                .consume_challenge(&account_id, &device_fingerprint, &challenge, issued, expires, issued + 1)
+                .consume_challenge(
+                    &account_id,
+                    &device_fingerprint,
+                    &challenge,
+                    issued,
+                    expires,
+                    issued + 1,
+                )
                 .unwrap()
         });
 
