@@ -620,12 +620,10 @@ mod tests {
             return;
         };
 
-        let first = std::sync::Arc::new(
-            PostgresWitnessHeadStore::connect(&connection_string).unwrap(),
-        );
-        let second = std::sync::Arc::new(
-            PostgresWitnessHeadStore::connect(&connection_string).unwrap(),
-        );
+        let first =
+            std::sync::Arc::new(PostgresWitnessHeadStore::connect(&connection_string).unwrap());
+        let second =
+            std::sync::Arc::new(PostgresWitnessHeadStore::connect(&connection_string).unwrap());
         first.apply_migrations().unwrap();
 
         let seed = std::time::SystemTime::now()
@@ -668,8 +666,8 @@ mod tests {
         });
 
         barrier.wait();
-        let winners = first_thread.join().unwrap() as usize
-            + second_thread.join().unwrap() as usize;
+        let winners =
+            first_thread.join().unwrap() as usize + second_thread.join().unwrap() as usize;
         assert_eq!(winners, 1, "exactly one concurrent consumer must win");
     }
 
