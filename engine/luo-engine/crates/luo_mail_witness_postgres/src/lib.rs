@@ -669,6 +669,35 @@ mod tests {
         let winners =
             first_thread.join().unwrap() as usize + second_thread.join().unwrap() as usize;
         assert_eq!(winners, 1, "exactly one concurrent consumer must win");
+
+        // Simulate a service whose wall clock was sampled before a slow
+        // verification step: stale caller time must not authorize a challenge
+        // after the database's own clock has passed its expiry.
+        let mut expiring_challenge = challenge;
+        expiring_challenge[0] ^= 0x3C;
+        let short_expiry = issued + 2;
+        first
+            .issue_challenge(
+                &account_id,
+                &expiring_challenge,
+                issued,
+                short_expiry,
+                issued,
+            )
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        assert!(
+            !first
+                .consume_challenge(
+                    &account_id,
+                    &expiring_challenge,
+                    issued,
+                    short_expiry,
+                    issued + 1,
+                )
+                .unwrap(),
+            "database time must reject a challenge after expiry even with stale caller time"
+        );
     }
 
     #[test]
