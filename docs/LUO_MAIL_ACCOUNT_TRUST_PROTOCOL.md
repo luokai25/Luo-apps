@@ -203,3 +203,17 @@ The existing device challenge helper is not a substitute for authenticated enrol
 The repository now includes a deterministic account-ID derivation helper (`LuoAccountIdentity`) and JVM tests that verify its versioned format, stable derivation, changed-key separation and input bounds. It consumes caller-supplied canonical root-public-key bytes only; it does not create, store, protect, recover or authenticate a root key.
 
 The device identity-record verifier also enforces canonical standard Base64 and has JVM-generated P-256 signature tests. Challenge-response tests now verify that a valid device signature is bound to the complete challenge transcript and reject tampered challenge/device fields. These are local verification primitives, not a production enrollment flow or authenticated network protocol.
+
+## Isolated CBOR enrollment-payload experiment
+
+The repository also contains an isolated Rust experiment at `engine/luo-engine/experiments/luo_mail_cbor_spike/`. It evaluates a strict deterministic-CBOR subset and the structural shape of a proposed version-1, eleven-field unsigned enrollment-certificate payload.
+
+The experiment currently enforces:
+- A 16 KiB encoded-input limit and a maximum nesting depth of 16.
+- Deterministic encoding, no trailing items, no duplicate map keys, integer-only map keys, and rejection of tags, floats, and unsupported simple values.
+- Exact certificate field count and version, bounded device-auth SPKI byte length, fixed-size identifiers/fingerprints, a provisional MLS signature-profile identifier, a 65-byte SEC1 key field, increasing expiry, and a bounded sorted/unique key-purpose list.
+- Independent strict-parser test vectors and malformed-input regression tests.
+
+**This is not production certificate verification.** The payload parser does not validate the SPKI DER structure, prove that the device ID is the hash of that SPKI, validate the SEC1 point, verify an Account Root signature, validate a root-rotation chain, confirm the latest account-state checkpoint, or enforce revocation. The MLS signature-profile identifier remains provisional. No application send path or trust decision may rely on this experiment.
+
+CI run #23 passed formatting, Clippy, and the current adversarial test suite for commit `7f24bef9c1a2dc5135e48abbc9235ebbb2121b70`. Additional parser-boundary tests have since been added and require their own CI result before being treated as validated.
