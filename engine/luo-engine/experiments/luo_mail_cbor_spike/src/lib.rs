@@ -430,7 +430,6 @@ pub fn decode_enrollment_certificate_payload(
     })
 }
 
-
 /// Checks the device-ID/SPKI digest binding after the caller has parsed and
 /// validated the DER SubjectPublicKeyInfo with its selected crypto provider.
 /// The digest must be SHA-256 over the exact DER SPKI bytes, matching Android
@@ -658,10 +657,10 @@ mod certificate_payload_tests {
             .find(|(key, _)| *key == Value::from(6u64))
             .unwrap()
             .1 = Value::Bytes(vec![0x02; 65]);
-        assert!(decode_enrollment_certificate_payload(
-            &cbor2::to_canonical_vec(&value).unwrap()
-        )
-        .is_err());
+        assert!(
+            decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&value).unwrap())
+                .is_err()
+        );
     }
 
     #[test]
