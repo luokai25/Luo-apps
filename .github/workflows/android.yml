@@ -34,35 +34,29 @@ jobs:
         with:
           packages: platform-tools
       - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "emulator" "system-images;android-35;google_apis;x86_64"
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
       - name: Run debug unit tests
         run: gradle testDebugUnitTest
 
-      - name: Create Android API 35 emulator
+      - name: Enable KVM for Android emulator
         run: |
-          echo "no" | avdmanager create avd --force -n LuoApi35 -k "system-images;android-35;google_apis;x86_64" --device "pixel_2"
-
-      - name: Boot Android API 35 emulator
-        run: |
-          "$ANDROID_HOME/emulator/emulator" -avd LuoApi35 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -accel on -no-snapshot-load -no-snapshot-save > "$RUNNER_TEMP/luo-emulator.log" 2>&1 &
-          adb wait-for-device
-          for attempt in $(seq 1 60); do
-            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
-              break
-            fi
-            sleep 5
-          done
-          if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != "1" ]; then
-            cat "$RUNNER_TEMP/luo-emulator.log"
-            echo "::error::Android emulator failed to boot."
-            exit 1
-          fi
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
 
       - name: Run Android device crypto instrumentation tests
-        run: gradle connectedDebugAndroidTest
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: default
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: gradle connectedDebugAndroidTest
 
       - name: Build debug APK
         run: gradle assembleDebug
