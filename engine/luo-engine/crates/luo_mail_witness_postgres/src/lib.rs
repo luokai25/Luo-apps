@@ -6,8 +6,9 @@
 //! witness quorum.
 
 use luo_mail_account_trust::{
-    advance_witness_head, sign_witness_head_receipt, RootAuthorizedTrustSnapshot,
+    advance_witness_head, sign_witness_head_receipt_with_signer, RootAuthorizedTrustSnapshot,
     SignedWitnessHeadReceipt, WitnessAdvanceResult, WitnessHead, WitnessHeadStore,
+    WitnessReceiptSigner,
 };
 use postgres::{Client, Row, Transaction};
 use postgres_native_tls::MakeTlsConnector;
@@ -202,6 +203,30 @@ impl PostgresWitnessHeadStore {
         trusted_now_unix_seconds: u64,
         witness_signing_key: &p256::ecdsa::SigningKey,
     ) -> Result<WitnessReceiptAdvance, String> {
+        self.advance_and_sign_receipt_with_signer(
+            candidate,
+            challenge,
+            issued_at_unix_seconds,
+            expires_at_unix_seconds,
+            trusted_now_unix_seconds,
+            witness_signing_key,
+        )
+    }
+
+    /// Commits a verified head transition and signs through an abstract signer.
+    ///
+    /// This is the production integration point for a managed HSM/KMS signer.
+    /// The challenge is consumed before CAS; a failed CAS burns it. The
+    /// signature is produced only after commit and an exact head read-back.
+    pub fn advance_and_sign_receipt_with_signer(
+        &self,
+        candidate: &RootAuthorizedTrustSnapshot,
+        challenge: [u8; 32],
+        issued_at_unix_seconds: u64,
+        expires_at_unix_seconds: u64,
+        trusted_now_unix_seconds: u64,
+        witness_signer: &dyn WitnessReceiptSigner,
+    ) -> Result<WitnessReceiptAdvance, String> {
         let account_id = &candidate.as_snapshot().account_id;
         if !self.consume_challenge(
             account_id,
@@ -227,12 +252,12 @@ impl PostgresWitnessHeadStore {
         {
             return Err("witness head changed before receipt signing".into());
         }
-        let receipt = sign_witness_head_receipt(
+        let receipt = sign_witness_head_receipt_with_signer(
             &committed_head,
             challenge,
             issued_at_unix_seconds,
             expires_at_unix_seconds,
-            witness_signing_key,
+            witness_signer,
         )?;
         Ok(if already_current {
             WitnessReceiptAdvance::AlreadyCurrentWithReceipt(receipt)
