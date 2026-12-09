@@ -425,3 +425,12 @@ An experimental JNI method has been added to the isolated Android native probe. 
 
 
 The Android probe instrumentation suite now includes an end-to-end fixture for this JNI method. It creates a device signing key in Android Keystore, separate software P-256 account-root and three witness keys, sorts and pins the witness set by fingerprint, signs the policy and two challenge-bound receipts, and checks that the native verifier returns the exact generation. It also changes the challenge and tampers with the policy payload to confirm both cases fail closed. This remains an isolated test harness, not a production Luo Mail integration.
+
+
+### Durable witness-side anti-rollback head (storage contract)
+
+The Rust trust spike now exposes `WitnessSnapshotHeadStore` and `persist_verified_witness_snapshot`. A witness service must first cryptographically verify the submitted device-signed snapshot, then load its persisted account head, run the monotonic transition validator, and atomically compare-and-swap the new head using the expected prior `(generation, exact_snapshot_sha256)`. The head includes the active-root fingerprint, rotation and revocation counters, complete revoked-device set, checkpoint sequence/hash, and witness-policy epoch/effective sequence/hash. A witness receipt must not be signed until the CAS confirms a durable commit.
+
+Same-generation/same-hash retries are idempotent. Lower generations, same-generation different hashes, skipped generations, invalid transition combinations, and CAS conflicts fail closed. On a conflict the service must reload the head, re-verify and revalidate the submitted transition; it must not blindly retry the old write. The contract deliberately leaves storage implementation to each independent witness operator: production implementations need a transactional database or equivalent durable conditional write, unique account-head constraint, backups and restore procedures that preserve monotonicity. A process-local mutex, cache, ordinary file overwrite, or one central service replicated without independent trust domains does not satisfy the contract.
+
+The Rust tests use a deterministic in-memory fake only to exercise the CAS contract and conflict handling. This is not a deployed witness server, and it does not prove database durability, independent operator control, availability, or protection against an operator restoring its own database backup. Independent witnesses still need separately administered durable stores and clients must require the policy threshold.

@@ -3236,6 +3236,59 @@ pub fn validate_witness_snapshot_progress(
     Ok(WitnessSnapshotObservationOutcome::Advanced(next))
 }
 
+/// Durable witness-side head storage contract. Implementations MUST perform
+/// `compare_and_swap_head` as one database transaction (or equivalent atomic
+/// conditional write). A successful return means the new head is durably
+/// committed; a plain in-memory cache is not sufficient for production.
+pub trait WitnessSnapshotHeadStore {
+    type Error: std::fmt::Display;
+
+    fn load_head(
+        &mut self,
+        account_id: &[u8; 32],
+    ) -> Result<Option<WitnessSnapshotObservationHead>, Self::Error>;
+
+    /// Atomically replace the account head only if its current generation and
+    /// exact snapshot hash equal `expected`. `None` means the account is unseen.
+    fn compare_and_swap_head(
+        &mut self,
+        account_id: &[u8; 32],
+        expected: Option<(u64, [u8; 32])>,
+        next: &WitnessSnapshotObservationHead,
+    ) -> Result<bool, Self::Error>;
+}
+
+/// Validates and durably advances one witness account head. The input must
+/// already be a `DeviceSignedTrustSnapshot` returned by the cryptographic
+/// verifier. Callers may sign/return a witness receipt only after this function
+/// reports `FirstObservation` or `Advanced`; `AlreadyObserved` is safe to
+/// acknowledge idempotently after loading the persisted head.
+pub fn persist_verified_witness_snapshot<S: WitnessSnapshotHeadStore>(
+    store: &mut S,
+    current: &DeviceSignedTrustSnapshot,
+) -> Result<WitnessSnapshotObservationOutcome, String> {
+    let account_id = &current.as_snapshot().account_id;
+    let previous = store
+        .load_head(account_id)
+        .map_err(|error| format!("witness head load failed: {error}"))?;
+    let outcome = validate_witness_snapshot_progress(previous.as_ref(), current)?;
+    let next = match &outcome {
+        WitnessSnapshotObservationOutcome::FirstObservation(head)
+        | WitnessSnapshotObservationOutcome::Advanced(head) => head,
+        WitnessSnapshotObservationOutcome::AlreadyObserved => return Ok(outcome),
+    };
+    let expected = previous
+        .as_ref()
+        .map(|head| (head.generation, head.snapshot_sha256));
+    let committed = store
+        .compare_and_swap_head(account_id, expected, next)
+        .map_err(|error| format!("witness head commit failed: {error}"))?;
+    if !committed {
+        return Err("concurrent witness head update; reload and revalidate before signing".into());
+    }
+    Ok(outcome)
+}
+
 #[cfg(test)]
 mod root_rotation_revocation_tests {
     use super::*;
@@ -4457,6 +4510,111 @@ mod snapshot_witness_quorum_tests {
             2,
         )
         .unwrap()
+    }
+
+    #[derive(Default)]
+    struct MemoryWitnessHeadStore {
+        head: Option<WitnessSnapshotObservationHead>,
+        force_conflict: bool,
+    }
+
+    impl WitnessSnapshotHeadStore for MemoryWitnessHeadStore {
+        type Error = String;
+
+        fn load_head(
+            &mut self,
+            account_id: &[u8; 32],
+        ) -> Result<Option<WitnessSnapshotObservationHead>, Self::Error> {
+            if self
+                .head
+                .as_ref()
+                .is_some_and(|head| &head.account_id != account_id)
+            {
+                return Err("account key mismatch".into());
+            }
+            Ok(self.head.clone())
+        }
+
+        fn compare_and_swap_head(
+            &mut self,
+            account_id: &[u8; 32],
+            expected: Option<(u64, [u8; 32])>,
+            next: &WitnessSnapshotObservationHead,
+        ) -> Result<bool, Self::Error> {
+            if self.force_conflict {
+                return Ok(false);
+            }
+            if &next.account_id != account_id {
+                return Err("next head account mismatch".into());
+            }
+            let actual = self
+                .head
+                .as_ref()
+                .map(|head| (head.generation, head.snapshot_sha256));
+            if actual != expected {
+                return Ok(false);
+            }
+            self.head = Some(next.clone());
+            Ok(true)
+        }
+    }
+
+    fn next_revocation_snapshot(fixture: &Fixture) -> DeviceSignedTrustSnapshot {
+        let current = device_verified_fixture_snapshot(fixture);
+        let mut next_state = current.as_snapshot().clone().into_state();
+        next_state.generation += 1;
+        next_state.revocation_sequence += 1;
+        next_state.revoked_devices.insert([0x9a; 32]);
+        let bytes = next_state.encode_snapshot().unwrap();
+        let signature = sign_domain(
+            &fixture.device_key,
+            b"LUO-TRUST-SNAPSHOT-v1",
+            &fixture.account_id,
+            &bytes,
+        );
+        verify_device_signed_trust_snapshot(
+            &bytes,
+            &signature,
+            &fixture.device_spki,
+            &fixture.device_fingerprint,
+            &fixture.account_id,
+            3,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn durable_witness_head_requires_atomic_cas_before_acknowledgement() {
+        let fixture = fixture();
+        let current = device_verified_fixture_snapshot(&fixture);
+        let mut store = MemoryWitnessHeadStore::default();
+
+        assert!(matches!(
+            persist_verified_witness_snapshot(&mut store, &current).unwrap(),
+            WitnessSnapshotObservationOutcome::FirstObservation(_)
+        ));
+        assert_eq!(store.head.as_ref().unwrap().generation, 2);
+        assert_eq!(
+            persist_verified_witness_snapshot(&mut store, &current).unwrap(),
+            WitnessSnapshotObservationOutcome::AlreadyObserved
+        );
+
+        let next = next_revocation_snapshot(&fixture);
+        store.force_conflict = true;
+        let error = persist_verified_witness_snapshot(&mut store, &next).unwrap_err();
+        assert!(error.contains("concurrent witness head update"));
+        assert_eq!(store.head.as_ref().unwrap().generation, 2);
+
+        store.force_conflict = false;
+        assert!(matches!(
+            persist_verified_witness_snapshot(&mut store, &next).unwrap(),
+            WitnessSnapshotObservationOutcome::Advanced(_)
+        ));
+        assert_eq!(store.head.as_ref().unwrap().generation, 3);
+        assert_eq!(
+            store.head.as_ref().unwrap().revocation_sequence,
+            1
+        );
     }
 
     #[test]
