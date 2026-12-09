@@ -540,7 +540,6 @@ mod certificate_payload_tests {
     use super::*;
 
     fn valid_device_spki() -> Vec<u8> {
-        use p256::elliptic_curve::sec1::ToEncodedPoint;
         p256::SecretKey::from_slice(&[1u8; 32]).unwrap().public_key().to_public_key_der().unwrap().as_bytes().to_vec()
     }
 
