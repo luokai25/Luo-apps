@@ -8,6 +8,8 @@ import java.security.spec.ECGenParameterSpec
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -26,6 +28,17 @@ class LuoDevicePublicKeyBindingInstrumentedTest {
 
         assertArrayEquals(MessageDigest.getInstance("SHA-256").digest(spki), validated.spkiSha256)
         assertEquals("EC", validated.publicKey.algorithm)
+
+        val challenge = "luo-mail-android-keystore-signature-probe".toByteArray()
+        val signature = LuoDeviceIdentityStore.signChallenge(challenge)
+        assertTrue(LuoDeviceIdentityStore.verifyChallenge(challenge, signature, validated.publicKey))
+        assertFalse(
+            LuoDeviceIdentityStore.verifyChallenge(
+                challenge + byteArrayOf(0x01),
+                signature,
+                validated.publicKey
+            )
+        )
     }
 
     @Test
