@@ -44,7 +44,8 @@ internal object LuoTrustSnapshotFileStore {
         require(exactSnapshot.isNotEmpty() && exactSnapshot.size <= MAX_SNAPSHOT_BYTES) {
             "Snapshot bytes are outside the supported bounds"
         }
-        val identity = LuoDeviceIdentityStore.getOrCreate()
+        val identity = LuoDeviceIdentityStore.loadExisting()
+            ?: throw IllegalStateException("An enrolled device identity is required to sign a trust snapshot")
         val publicKey = Base64.decode(identity.publicKeyBase64, Base64.NO_WRAP)
         val fingerprint = MessageDigest.getInstance("SHA-256").digest(publicKey)
         val signature = LuoDeviceIdentityStore.signTrustSnapshot(accountDigest, exactSnapshot)
@@ -60,7 +61,7 @@ internal object LuoTrustSnapshotFileStore {
             output.write(encoded)
             output.fd.sync()
             file.finishWrite(output)
-        } catch (failure: Throwable) {
+        } catch (failure: Exception) {
             file.failWrite(output)
             throw failure
         }

@@ -48,6 +48,20 @@ internal object LuoDeviceIdentityStore {
             loadKeyStore().getEntry(KEY_ALIAS, null) as? KeyStore.PrivateKeyEntry
                 ?: throw IllegalStateException("Android Keystore did not retain the generated identity key")
         }
+        return describeIdentity(entry)
+    }
+
+    /** Loads an enrolled identity without creating or replacing a missing key. */
+    @Synchronized
+    fun loadExisting(): DeviceIdentity? {
+        val keyStore = loadKeyStore()
+        if (!keyStore.containsAlias(KEY_ALIAS)) return null
+        val entry = keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.PrivateKeyEntry
+            ?: throw IllegalStateException("Device identity entry is unavailable; refusing regeneration")
+        return describeIdentity(entry)
+    }
+
+    private fun describeIdentity(entry: KeyStore.PrivateKeyEntry): DeviceIdentity {
         val encodedPublicKey = entry.certificate.publicKey.encoded
             ?: throw IllegalStateException("Device identity public key is unavailable")
         val fingerprintBytes = MessageDigest.getInstance("SHA-256").digest(encodedPublicKey)

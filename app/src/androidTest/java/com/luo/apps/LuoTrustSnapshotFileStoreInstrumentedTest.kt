@@ -28,6 +28,7 @@ class LuoTrustSnapshotFileStoreInstrumentedTest {
         directory.deleteRecursively()
         try {
             assertNull(LuoTrustSnapshotFileStore.readUnverified(context))
+            LuoDeviceIdentityStore.getOrCreate()
             val accountDigest = ByteArray(32) { (it + 7).toByte() }
             val snapshot = byteArrayOf(0xa1.toByte(), 0x01, 0x01)
             val written = LuoTrustSnapshotFileStore.write(context, accountDigest, 1, snapshot)
@@ -58,6 +59,7 @@ class LuoTrustSnapshotFileStoreInstrumentedTest {
         val directory = File(context.noBackupFilesDir, "luo-mail")
         directory.deleteRecursively()
         try {
+            LuoDeviceIdentityStore.getOrCreate()
             LuoTrustSnapshotFileStore.write(context, ByteArray(32) { 3 }, 2, byteArrayOf(0xa1.toByte(), 0x01, 0x01))
             val file = File(directory, "trust-state-v1.bin")
             FileOutputStream(file, true).use { it.write(0x55) }
