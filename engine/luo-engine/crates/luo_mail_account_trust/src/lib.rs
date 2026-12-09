@@ -1336,14 +1336,8 @@ mod tests {
             witness_policy_sha256: [24; 32],
         };
         let challenge = [25; 32];
-        let signed = sign_witness_head_receipt_with_signer(
-            &head,
-            challenge,
-            3_000,
-            3_300,
-            &hsm,
-        )
-        .unwrap();
+        let signed =
+            sign_witness_head_receipt_with_signer(&head, challenge, 3_000, 3_300, &hsm).unwrap();
         let verified = verify_witness_head_receipt(
             &signed.exact_payload,
             &signed.signature_der,
