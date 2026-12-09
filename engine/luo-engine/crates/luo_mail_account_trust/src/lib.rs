@@ -275,7 +275,9 @@ pub fn verify_root_rotation(
         return Err("rotation new-root fingerprint mismatch".into());
     }
     if statement.rotation_sequence
-        != trust.trusted_rotation_sequence.checked_add(1)
+        != trust
+            .trusted_rotation_sequence
+            .checked_add(1)
             .ok_or_else(|| "rotation sequence overflow".to_string())?
     {
         return Err("rotation sequence is not the exact next value".into());
@@ -285,11 +287,8 @@ pub fn verify_root_rotation(
     {
         return Err("rotation issue time is missing or too far in the future".into());
     }
-    let message = canonical_signed_profile_message(
-        b"LUO-ROOT-ROTATION-v1",
-        &account_digest,
-        exact_payload,
-    )?;
+    let message =
+        canonical_signed_profile_message(b"LUO-ROOT-ROTATION-v1", &account_digest, exact_payload)?;
     verify_canonical_low_s_signature(
         trust.current_active_root_spki_der,
         old_root_signature_der,
@@ -748,7 +747,10 @@ mod tests {
             (Value::from(2u64), Value::Bytes(account.to_vec())),
             (Value::from(3u64), Value::from(sequence)),
             (Value::from(4u64), Value::from(issued_at)),
-            (Value::from(5u64), Value::Bytes(previous_fingerprint.to_vec())),
+            (
+                Value::from(5u64),
+                Value::Bytes(previous_fingerprint.to_vec()),
+            ),
             (Value::from(6u64), Value::Bytes(new_fingerprint.to_vec())),
         ]);
         cbor2::to_canonical_vec(&value).expect("canonical rotation payload")
