@@ -85,6 +85,10 @@ impl PostgresWitnessHeadStore {
                 4,
                 include_str!("../../../migrations/0004_luo_mail_witness_issue_then_consume.sql"),
             ),
+            (
+                5,
+                include_str!("../../../migrations/0005_luo_mail_witness_challenge_device_binding.sql"),
+            ),
         ];
 
         for (version, sql) in migrations {
@@ -116,6 +120,7 @@ impl PostgresWitnessHeadStore {
     pub fn issue_challenge(
         &self,
         account_id: &[u8; 32],
+        device_fingerprint: &[u8; 32],
         challenge: &[u8; 32],
         issued_at_unix_seconds: u64,
         expires_at_unix_seconds: u64,
@@ -133,14 +138,15 @@ impl PostgresWitnessHeadStore {
         let inserted = client
             .execute(
                 "INSERT INTO luo_mail_witness_challenges
-                    (challenge, account_id, issued_at_unix_seconds, expires_at_unix_seconds)
-                 VALUES ($1, $2, $3::text::numeric, $4::text::numeric)
+                    (challenge, account_id, issued_at_unix_seconds, expires_at_unix_seconds, device_fingerprint)
+                 VALUES ($1, $2, $3::text::numeric, $4::text::numeric, $5)
                  ON CONFLICT (challenge) DO NOTHING",
                 &[
                     &&challenge[..],
                     &&account_id[..],
                     &issued_at_unix_seconds.to_string(),
                     &expires_at_unix_seconds.to_string(),
+                    &&device_fingerprint[..],
                 ],
             )
             .map_err(db_error)?;
@@ -158,6 +164,7 @@ impl PostgresWitnessHeadStore {
     pub fn consume_challenge(
         &self,
         account_id: &[u8; 32],
+        device_fingerprint: &[u8; 32],
         challenge: &[u8; 32],
         issued_at_unix_seconds: u64,
         expires_at_unix_seconds: u64,
@@ -178,6 +185,7 @@ impl PostgresWitnessHeadStore {
                  SET consumed_at = CURRENT_TIMESTAMP
                  WHERE challenge = $1
                    AND account_id = $2
+                   AND device_fingerprint = $5
                    AND issued_at_unix_seconds = $3::text::numeric
                    AND expires_at_unix_seconds = $4::text::numeric
                    AND expires_at_unix_seconds >
@@ -188,6 +196,7 @@ impl PostgresWitnessHeadStore {
                     &&account_id[..],
                     &issued_at_unix_seconds.to_string(),
                     &expires_at_unix_seconds.to_string(),
+                    &&device_fingerprint[..],
                 ],
             )
             .map_err(db_error)?;
@@ -202,6 +211,7 @@ impl PostgresWitnessHeadStore {
     pub fn advance_and_sign_receipt(
         &self,
         candidate: &RootAuthorizedTrustSnapshot,
+        device_fingerprint: &[u8; 32],
         challenge: [u8; 32],
         issued_at_unix_seconds: u64,
         expires_at_unix_seconds: u64,
@@ -210,6 +220,7 @@ impl PostgresWitnessHeadStore {
     ) -> Result<WitnessReceiptAdvance, String> {
         self.advance_and_sign_receipt_with_signer(
             candidate,
+            device_fingerprint,
             challenge,
             issued_at_unix_seconds,
             expires_at_unix_seconds,
@@ -235,6 +246,7 @@ impl PostgresWitnessHeadStore {
         let account_id = &candidate.as_snapshot().account_id;
         if !self.consume_challenge(
             account_id,
+            device_fingerprint,
             &challenge,
             issued_at_unix_seconds,
             expires_at_unix_seconds,
@@ -642,8 +654,9 @@ mod tests {
             .unwrap()
             .as_secs();
         let expires = issued + 600;
+        let device_fingerprint = [0xD7; 32];
         first
-            .issue_challenge(&account_id, &challenge, issued, expires, issued)
+            .issue_challenge(&account_id, &device_fingerprint, &challenge, issued, expires, issued)
             .unwrap();
 
         let barrier = std::sync::Arc::new(std::sync::Barrier::new(3));
@@ -652,7 +665,7 @@ mod tests {
         let first_thread = std::thread::spawn(move || {
             first_barrier.wait();
             first_store
-                .consume_challenge(&account_id, &challenge, issued, expires, issued + 1)
+                .consume_challenge(&account_id, &device_fingerprint, &challenge, issued, expires, issued + 1)
                 .unwrap()
         });
 
@@ -679,6 +692,7 @@ mod tests {
         first
             .issue_challenge(
                 &account_id,
+                &device_fingerprint,
                 &expiring_challenge,
                 issued,
                 short_expiry,
@@ -690,6 +704,7 @@ mod tests {
             !first
                 .consume_challenge(
                     &account_id,
+                    &device_fingerprint,
                     &expiring_challenge,
                     issued,
                     short_expiry,
