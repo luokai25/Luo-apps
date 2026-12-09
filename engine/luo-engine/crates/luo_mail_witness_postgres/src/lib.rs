@@ -35,6 +35,22 @@ impl PostgresWitnessHeadStore {
         })
     }
 
+    /// Applies the checked-in idempotent witness-head schema and CAS function.
+    ///
+    /// Run this with a migration-capable database role before starting the
+    /// witness service. The runtime role should receive only the minimum
+    /// SELECT/INSERT/UPDATE permissions it needs after migration.
+    pub fn apply_migrations(&self) -> Result<(), String> {
+        let mut client = self.lock_client()?;
+        client
+            .batch_execute(include_str!("../../../migrations/0001_luo_mail_witness_heads.sql"))
+            .map_err(db_error)?;
+        client
+            .batch_execute(include_str!("../../../migrations/0002_luo_mail_witness_head_cas.sql"))
+            .map_err(db_error)?;
+        Ok(())
+    }
+
     fn lock_client(&self) -> Result<MutexGuard<'_, Client>, String> {
         self.client
             .lock()
