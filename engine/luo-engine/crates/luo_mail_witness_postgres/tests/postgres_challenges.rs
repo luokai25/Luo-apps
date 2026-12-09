@@ -93,7 +93,8 @@ fn concurrent_postgres_challenge_consumption_has_one_winner() {
     barrier.wait();
     let winners = workers
         .into_iter()
-        .filter(|worker| worker.join().expect("worker thread"))
+        .map(|worker| worker.join().expect("worker thread"))
+        .filter(|won| *won)
         .count();
     assert_eq!(winners, 1, "exactly one concurrent consumer must win");
 }
