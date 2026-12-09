@@ -211,15 +211,26 @@ impl ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (
-            self.status,
-            Json(ErrorBody {
-                code: self.code,
-                message: self.message,
-            }),
+        no_store(
+            (
+                self.status,
+                Json(ErrorBody {
+                    code: self.code,
+                    message: self.message,
+                }),
+            )
+                .into_response(),
         )
-            .into_response()
     }
+}
+
+/// Prevent shared proxies and clients from caching challenge or receipt data.
+fn no_store(mut response: Response) -> Response {
+    response.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-store"),
+    );
+    response
 }
 
 /// Build the router for a single witness operator. TLS termination and
@@ -318,7 +329,7 @@ fn unix_time_now() -> Result<u64, ApiError> {
 async fn issue_challenge(
     State(state): State<WitnessServiceState>,
     headers: HeaderMap,
-) -> Result<Json<ChallengeResponse>, ApiError> {
+) -> Result<Response, ApiError> {
     let (_principal, trust) = authenticate(&state, &headers)?;
     let issued = unix_time_now()?;
     let expires = issued
@@ -341,18 +352,21 @@ async fn issue_challenge(
             "could not persist challenge",
         )
     })?;
-    Ok(Json(ChallengeResponse {
-        challenge_base64: BASE64.encode(challenge),
-        issued_at_unix_seconds: issued,
-        expires_at_unix_seconds: expires,
-    }))
+    Ok(no_store(
+        Json(ChallengeResponse {
+            challenge_base64: BASE64.encode(challenge),
+            issued_at_unix_seconds: issued,
+            expires_at_unix_seconds: expires,
+        })
+        .into_response(),
+    ))
 }
 
 async fn submit_attestation(
     State(state): State<WitnessServiceState>,
     headers: HeaderMap,
     Json(request): Json<AttestationRequest>,
-) -> Result<Json<AttestationResponse>, ApiError> {
+) -> Result<Response, ApiError> {
     let (_principal, trust) = authenticate(&state, &headers)?;
     let snapshot = decode_bounded(&request.snapshot_cbor_base64, 128 * 1024)?;
     let device_signature = decode_bounded(&request.device_signature_der_base64, 256)?;
@@ -447,11 +461,14 @@ async fn submit_attestation(
             ));
         }
     };
-    Ok(Json(AttestationResponse {
-        status,
-        receipt_payload_base64: BASE64.encode(signed.exact_payload),
-        receipt_signature_der_base64: BASE64.encode(signed.signature_der),
-    }))
+    Ok(no_store(
+        Json(AttestationResponse {
+            status,
+            receipt_payload_base64: BASE64.encode(signed.exact_payload),
+            receipt_signature_der_base64: BASE64.encode(signed.signature_der),
+        })
+        .into_response(),
+    ))
 }
 
 fn decode_bounded(encoded: &str, max_decoded: usize) -> Result<Vec<u8>, ApiError> {
@@ -482,6 +499,20 @@ fn decode_bounded(encoded: &str, max_decoded: usize) -> Result<Vec<u8>, ApiError
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn api_error_responses_are_not_cacheable() {
+        let response = ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "unauthorized",
+            "authentication failed",
+        )
+        .into_response();
+        assert_eq!(
+            response.headers().get(axum::http::header::CACHE_CONTROL).unwrap(),
+            "no-store"
+        );
+    }
 
     #[test]
     fn attestation_schema_rejects_client_selected_trust_fields() {
