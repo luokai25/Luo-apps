@@ -92,11 +92,15 @@ account, generation, snapshot hash, checkpoint, challenge, and trusted time.
 - Runtime role receives only required table/function privileges; it cannot
   alter schema or read secret material.
 - Request body size limits, strict base64 decoding, bounded CBOR parsing,
-  distributed per-account/IP rate limits, and request timeouts.
+  distributed per-account/IP rate limits, and request timeouts. The built-in
+  per-principal limiter is process-local and is defense-in-depth only; it must
+  not be treated as a shared limiter across multiple witness instances.
 - No snapshot bytes, signatures, bearer credentials, or private key material
   in ordinary logs. Log stable request IDs and redacted failure categories.
-- Challenge rows are retained beyond the maximum replay window and pruned only
-  by a controlled retention job.
+- Challenge rows are bound to the authenticated device fingerprint captured
+  at issuance; consumption atomically checks that fingerprint with account,
+  exact timestamps, expiry, and single-use state. Rows are retained beyond the
+  maximum replay window and pruned only by a controlled retention job.
 - Monitor database failover, clock skew, signing failures, head conflicts,
   challenge abuse, and witness availability.
 - Backups are encrypted, access-controlled, and restore-tested. A restored
