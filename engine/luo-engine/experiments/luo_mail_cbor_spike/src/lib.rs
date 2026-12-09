@@ -2078,9 +2078,14 @@ pub fn verify_trust_state_snapshot(
     exact_snapshot: &[u8],
     signature_der: &[u8],
     storage_signer_spki_der: &[u8],
+    expected_storage_signer_fingerprint: &[u8; 32],
     expected_account_id: &[u8; 32],
     minimum_generation: u64,
 ) -> Result<AccountTrustSnapshot, String> {
+    let signer_fingerprint = validate_p256_spki_der(storage_signer_spki_der)?;
+    if &signer_fingerprint != expected_storage_signer_fingerprint {
+        return Err("snapshot signer does not match the authenticated device identity".into());
+    }
     let mut fields = decode_fixed_profile_map::<9>(exact_snapshot, 9, "trust snapshot")?;
     if take_unsigned(&mut fields, 1, "snapshot version")? != 1 {
         return Err("unsupported trust snapshot version".into());
@@ -2524,9 +2529,17 @@ mod root_rotation_revocation_tests {
         state.revoked_devices.insert([0x22; 32]);
 
         let snapshot = state.encode_snapshot().unwrap();
+        let storage_fingerprint = validate_p256_spki_der(&storage_spki).unwrap();
         let signature = sign(&storage_key, b"LUO-TRUST-SNAPSHOT-v1", &account, &snapshot);
-        let verified =
-            verify_trust_state_snapshot(&snapshot, &signature, &storage_spki, &account, 7).unwrap();
+        let verified = verify_trust_state_snapshot(
+            &snapshot,
+            &signature,
+            &storage_spki,
+            &storage_fingerprint,
+            &account,
+            7,
+        )
+        .unwrap();
         assert_eq!(verified.generation, 7);
         assert_eq!(verified.rotation_sequence, 2);
         assert_eq!(verified.revocation_sequence, 4);
@@ -2536,20 +2549,51 @@ mod root_rotation_revocation_tests {
         assert_eq!(verified.into_state().encode_snapshot().unwrap(), snapshot);
 
         assert!(
-            verify_trust_state_snapshot(&snapshot, &signature, &storage_spki, &account, 8,)
-                .is_err()
+            verify_trust_state_snapshot(
+                &snapshot,
+                &signature,
+                &storage_spki,
+                &storage_fingerprint,
+                &account,
+                8,
+            )
+            .is_err()
         );
         assert!(
-            verify_trust_state_snapshot(&snapshot, &signature, &storage_spki, &[0x99; 32], 0,)
-                .is_err()
+            verify_trust_state_snapshot(
+                &snapshot,
+                &signature,
+                &storage_spki,
+                &storage_fingerprint,
+                &[0x99; 32],
+                0,
+            )
+            .is_err()
         );
+
+        assert!(verify_trust_state_snapshot(
+            &snapshot,
+            &signature,
+            &storage_spki,
+            &[0x77; 32],
+            &account,
+            0,
+        )
+        .is_err());
 
         let mut tampered = snapshot.clone();
         let last = tampered.len() - 1;
         tampered[last] ^= 1;
         assert!(
-            verify_trust_state_snapshot(&tampered, &signature, &storage_spki, &account, 0,)
-                .is_err()
+            verify_trust_state_snapshot(
+                &tampered,
+                &signature,
+                &storage_spki,
+                &storage_fingerprint,
+                &account,
+                0,
+            )
+            .is_err()
         );
     }
 
@@ -2607,9 +2651,15 @@ mod root_rotation_revocation_tests {
             .is_err());
         let snapshot = state.encode_snapshot().unwrap();
         let snapshot_signature = sign(&root, b"LUO-TRUST-SNAPSHOT-v1", &account, &snapshot);
-        let restored =
-            verify_trust_state_snapshot(&snapshot, &snapshot_signature, &root_spki, &account, 1)
-                .unwrap();
+        let restored = verify_trust_state_snapshot(
+            &snapshot,
+            &snapshot_signature,
+            &root_spki,
+            &root_fingerprint,
+            &account,
+            1,
+        )
+        .unwrap();
         assert_eq!(restored.checkpoint_sequence, 1);
         assert_eq!(restored.checkpoint_sha256, state.checkpoint_sha256);
     }
