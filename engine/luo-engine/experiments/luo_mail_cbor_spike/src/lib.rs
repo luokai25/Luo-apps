@@ -1727,15 +1727,18 @@ pub fn verify_trust_state_snapshot_with_witness_bundle(
             witness_spki_der: &item.witness_spki_der,
         })
         .collect::<Vec<_>>();
+    let root_snapshot_context = RootAuthorizedTrustSnapshotVerificationContext {
+        device_signer_spki_der: trust.device_signer_spki_der,
+        active_root_spki_der: trust.active_root_spki_der,
+        expected_device_fingerprint: trust.expected_device_fingerprint,
+        expected_account_id: trust.expected_account_id,
+        minimum_generation: trust.minimum_generation,
+    };
     let root_authorized_snapshot = verify_root_authorized_trust_snapshot(
         exact_snapshot,
         device_signature_der,
         account_root_signature_der,
-        trust.device_signer_spki_der,
-        trust.active_root_spki_der,
-        trust.expected_device_fingerprint,
-        trust.expected_account_id,
-        trust.minimum_generation,
+        &root_snapshot_context,
     )?;
     let snapshot_context = TrustSnapshotWitnessVerificationContext {
         device_signer_spki_der: trust.device_signer_spki_der,
@@ -3078,34 +3081,35 @@ impl RootAuthorizedTrustSnapshot {
         self.device_snapshot.exact_snapshot_sha256()
     }
 
-    fn as_device_signed(&self) -> &DeviceSignedTrustSnapshot {
-        &self.device_snapshot
-    }
+}
+
+/// Authenticated inputs for dual-signature trust snapshot verification.
+pub struct RootAuthorizedTrustSnapshotVerificationContext<'a> {
+    pub device_signer_spki_der: &'a [u8],
+    pub active_root_spki_der: &'a [u8],
+    pub expected_device_fingerprint: &'a [u8; 32],
+    pub expected_account_id: &'a [u8; 32],
+    pub minimum_generation: u64,
 }
 
 /// Verifies the device's local-storage signature and a separate account-root
-/// authorization over the exact same snapshot bytes. `active_root_spki_der`
-/// must come from the caller's authenticated root-rotation history, not from
-/// the snapshot or server response.
+/// authorization over the exact same snapshot bytes. Both public keys and the
+/// generation floor must come from authenticated sources outside the snapshot.
 pub fn verify_root_authorized_trust_snapshot(
     exact_snapshot: &[u8],
     device_signature_der: &[u8],
     account_root_signature_der: &[u8],
-    device_signer_spki_der: &[u8],
-    active_root_spki_der: &[u8],
-    expected_device_fingerprint: &[u8; 32],
-    expected_account_id: &[u8; 32],
-    minimum_generation: u64,
+    trust: &RootAuthorizedTrustSnapshotVerificationContext<'_>,
 ) -> Result<RootAuthorizedTrustSnapshot, String> {
     let device_snapshot = verify_device_signed_trust_snapshot(
         exact_snapshot,
         device_signature_der,
-        device_signer_spki_der,
-        expected_device_fingerprint,
-        expected_account_id,
-        minimum_generation,
+        trust.device_signer_spki_der,
+        trust.expected_device_fingerprint,
+        trust.expected_account_id,
+        trust.minimum_generation,
     )?;
-    let active_root_fingerprint = validate_p256_spki_der(active_root_spki_der)?;
+    let active_root_fingerprint = validate_p256_spki_der(trust.active_root_spki_der)?;
     if device_snapshot.as_snapshot().active_root_fingerprint != active_root_fingerprint {
         return Err(
             "snapshot active-root fingerprint does not match authenticated account root".into(),
@@ -3113,11 +3117,11 @@ pub fn verify_root_authorized_trust_snapshot(
     }
     let message = canonical_signed_profile_message(
         b"LUO-TRUST-SNAPSHOT-ROOT-AUTH-v1",
-        expected_account_id,
+        trust.expected_account_id,
         exact_snapshot,
     )?;
     verify_canonical_low_s_signature(
-        active_root_spki_der,
+        trust.active_root_spki_der,
         account_root_signature_der,
         &message,
         "account-root-trust-snapshot-authorization",
@@ -4587,15 +4591,18 @@ mod snapshot_witness_quorum_tests {
             &fixture.account_id,
             &fixture.snapshot,
         );
+        let trust = RootAuthorizedTrustSnapshotVerificationContext {
+            device_signer_spki_der: &fixture.device_spki,
+            active_root_spki_der: &fixture.root_spki,
+            expected_device_fingerprint: &fixture.device_fingerprint,
+            expected_account_id: &fixture.account_id,
+            minimum_generation: 2,
+        };
         verify_root_authorized_trust_snapshot(
             &fixture.snapshot,
             &fixture.device_signature,
             &root_signature,
-            &fixture.device_spki,
-            &fixture.root_spki,
-            &fixture.device_fingerprint,
-            &fixture.account_id,
-            2,
+            &trust,
         )
         .unwrap()
     }
@@ -4666,17 +4673,15 @@ mod snapshot_witness_quorum_tests {
             &fixture.account_id,
             &bytes,
         );
-        verify_root_authorized_trust_snapshot(
-            &bytes,
-            &signature,
-            &root_signature,
-            &fixture.device_spki,
-            &fixture.root_spki,
-            &fixture.device_fingerprint,
-            &fixture.account_id,
-            3,
-        )
-        .unwrap()
+        let trust = RootAuthorizedTrustSnapshotVerificationContext {
+            device_signer_spki_der: &fixture.device_spki,
+            active_root_spki_der: &fixture.root_spki,
+            expected_device_fingerprint: &fixture.device_fingerprint,
+            expected_account_id: &fixture.account_id,
+            minimum_generation: 3,
+        };
+        verify_root_authorized_trust_snapshot(&bytes, &signature, &root_signature, &trust)
+            .unwrap()
     }
 
     #[test]
