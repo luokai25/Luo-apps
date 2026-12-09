@@ -25,7 +25,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          cargo check -p luo_mail_witness_service --offline
+          cargo check -p luo_mail_witness_service
           check_status=$?
           set -e
           if ! git diff --quiet -- Cargo.lock; then
