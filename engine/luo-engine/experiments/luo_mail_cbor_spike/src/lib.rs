@@ -398,7 +398,10 @@ pub fn decode_enrollment_certificate_payload(
     for purpose in purposes {
         let purpose = u64::try_from(purpose)
             .map_err(|_| "key purpose identifiers must be unsigned integers".to_string())?;
-        if key_purposes.last().is_some_and(|previous| *previous >= purpose) {
+        if key_purposes
+            .last()
+            .is_some_and(|previous| *previous >= purpose)
+        {
             return Err("key purposes must be sorted and unique".into());
         }
         key_purposes.push(purpose);
@@ -458,7 +461,6 @@ fn take_fixed_bytes<const N: usize>(
 }
 
 
-
 #[cfg(test)]
 mod certificate_payload_tests {
     use super::*;
@@ -474,7 +476,10 @@ mod certificate_payload_tests {
             (Value::from(7u64), Value::from(7u64)),
             (Value::from(8u64), Value::from(1_800_000_000u64)),
             (Value::from(9u64), Value::from(1_800_086_400u64)),
-            (Value::from(10u64), Value::Array(vec![Value::from(1u64), Value::from(2u64)])),
+            (
+                Value::from(10u64),
+                Value::Array(vec![Value::from(1u64), Value::from(2u64)]),
+            ),
             (Value::from(11u64), Value::Bytes(vec![0x33; 32])),
         ])
     }
@@ -495,25 +500,36 @@ mod certificate_payload_tests {
     fn rejects_missing_or_unknown_certificate_fields() {
         let mut missing = valid_payload();
         missing.as_map_mut().unwrap().pop();
-        assert!(decode_enrollment_certificate_payload(
-            &cbor2::to_canonical_vec(&missing).unwrap()
-        ).is_err());
+        assert!(
+            decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&missing).unwrap())
+                .is_err()
+        );
 
         let mut unknown = valid_payload();
-        unknown.as_map_mut().unwrap().push((Value::from(12u64), Value::Null));
-        assert!(decode_enrollment_certificate_payload(
-            &cbor2::to_canonical_vec(&unknown).unwrap()
-        ).is_err());
+        unknown
+            .as_map_mut()
+            .unwrap()
+            .push((Value::from(12u64), Value::Null));
+        assert!(
+            decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&unknown).unwrap())
+                .is_err()
+        );
     }
 
     #[test]
     fn rejects_expiry_not_after_issue_time() {
         let mut value = valid_payload();
-        value.as_map_mut().unwrap().iter_mut()
-            .find(|(key, _)| *key == Value::from(9u64)).unwrap().1 = Value::from(1_800_000_000u64);
-        assert!(decode_enrollment_certificate_payload(
-            &cbor2::to_canonical_vec(&value).unwrap()
-        ).is_err());
+        value
+            .as_map_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|(key, _)| *key == Value::from(9u64))
+            .unwrap()
+            .1 = Value::from(1_800_000_000u64);
+        assert!(
+            decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&value).unwrap())
+                .is_err()
+        );
     }
 
     #[test]
@@ -523,28 +539,44 @@ mod certificate_payload_tests {
             vec![Value::from(1u64), Value::from(1u64)],
         ] {
             let mut value = valid_payload();
-            value.as_map_mut().unwrap().iter_mut()
-                .find(|(key, _)| *key == Value::from(10u64)).unwrap().1 = Value::Array(purposes);
-            assert!(decode_enrollment_certificate_payload(
-                &cbor2::to_canonical_vec(&value).unwrap()
-            ).is_err());
+            value
+                .as_map_mut()
+                .unwrap()
+                .iter_mut()
+                .find(|(key, _)| *key == Value::from(10u64))
+                .unwrap()
+                .1 = Value::Array(purposes);
+            assert!(
+                decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&value).unwrap())
+                    .is_err()
+            );
         }
     }
 
     #[test]
     fn rejects_unknown_profile_and_wrong_mls_key_length() {
         let mut profile = valid_payload();
-        profile.as_map_mut().unwrap().iter_mut()
-            .find(|(key, _)| *key == Value::from(5u64)).unwrap().1 = Value::from(2u64);
-        assert!(decode_enrollment_certificate_payload(
-            &cbor2::to_canonical_vec(&profile).unwrap()
-        ).is_err());
+        profile
+            .as_map_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|(key, _)| *key == Value::from(5u64))
+            .unwrap()
+            .1 = Value::from(2u64);
+        assert!(
+            decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&profile).unwrap())
+                .is_err()
+        );
 
         let mut key = valid_payload();
-        key.as_map_mut().unwrap().iter_mut()
-            .find(|(key, _)| *key == Value::from(6u64)).unwrap().1 = Value::Bytes(vec![0x04; 64]);
-        assert!(decode_enrollment_certificate_payload(
-            &cbor2::to_canonical_vec(&key).unwrap()
-        ).is_err());
+        key.as_map_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|(key, _)| *key == Value::from(6u64))
+            .unwrap()
+            .1 = Value::Bytes(vec![0x04; 64]);
+        assert!(
+            decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&key).unwrap()).is_err()
+        );
     }
 }
