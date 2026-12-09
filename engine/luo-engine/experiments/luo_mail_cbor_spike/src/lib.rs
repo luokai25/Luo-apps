@@ -1043,11 +1043,16 @@ pub struct AccountStateWitnessPolicy {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifiedAccountStateWitnessPolicy {
     policy: AccountStateWitnessPolicy,
+    exact_payload_sha256: [u8; 32],
 }
 
 impl VerifiedAccountStateWitnessPolicy {
     pub fn as_policy(&self) -> &AccountStateWitnessPolicy {
         &self.policy
+    }
+
+    pub fn exact_payload_sha256(&self) -> &[u8; 32] {
+        &self.exact_payload_sha256
     }
 }
 
@@ -1184,7 +1189,10 @@ pub fn verify_account_state_witness_policy(
         &message,
         "account-state-witness-policy",
     )?;
-    Ok(VerifiedAccountStateWitnessPolicy { policy })
+    Ok(VerifiedAccountStateWitnessPolicy {
+        policy,
+        exact_payload_sha256: Sha256::digest(exact_payload).into(),
+    })
 }
 
 /// Independently signed receipt that a witness observed one exact account checkpoint.
@@ -2265,6 +2273,9 @@ pub struct AccountTrustState {
     pub revocation_sequence: u64,
     pub checkpoint_sequence: u64,
     pub checkpoint_sha256: [u8; 32],
+    pub witness_policy_epoch: u64,
+    pub witness_policy_effective_checkpoint_sequence: u64,
+    pub witness_policy_sha256: [u8; 32],
     /// Increments for every accepted trust-state mutation.
     pub generation: u64,
     revoked_devices: std::collections::BTreeSet<[u8; 32]>,
@@ -2280,6 +2291,9 @@ impl AccountTrustState {
             revocation_sequence: 0,
             checkpoint_sequence: 0,
             checkpoint_sha256: ZERO_CHECKPOINT_HASH,
+            witness_policy_epoch: 0,
+            witness_policy_effective_checkpoint_sequence: 0,
+            witness_policy_sha256: [0u8; 32],
             generation: 0,
             revoked_devices: std::collections::BTreeSet::new(),
         }
@@ -2386,6 +2400,50 @@ impl AccountTrustState {
         Ok(())
     }
 
+    /// Applies an account-root-authenticated witness policy after verification.
+    /// The exact signed bytes are re-hashed so the persisted epoch cannot be
+    /// detached from the policy whose keys and threshold were authenticated.
+    pub fn apply_verified_witness_policy(
+        &mut self,
+        verified_policy: &VerifiedAccountStateWitnessPolicy,
+        exact_payload: &[u8],
+    ) -> Result<(), String> {
+        let decoded = decode_account_state_witness_policy(exact_payload)?;
+        if &decoded != verified_policy.as_policy()
+            || Sha256::digest(exact_payload).as_slice() != verified_policy.exact_payload_sha256()
+        {
+            return Err("witness policy does not match its verified exact payload".into());
+        }
+        let policy = verified_policy.as_policy();
+        if policy.account_id != self.account_id {
+            return Err("witness policy belongs to a different account".into());
+        }
+        if policy.policy_epoch
+            != self
+                .witness_policy_epoch
+                .checked_add(1)
+                .ok_or_else(|| "witness policy epoch overflow".to_string())?
+        {
+            return Err("witness policy epoch is replayed or out of sequence".into());
+        }
+        let minimum_effective_sequence = self
+            .checkpoint_sequence
+            .checked_add(1)
+            .ok_or_else(|| "checkpoint sequence overflow".to_string())?;
+        if policy.effective_checkpoint_sequence < minimum_effective_sequence {
+            return Err("witness policy is not effective after the current checkpoint".into());
+        }
+        let next_generation = self
+            .generation
+            .checked_add(1)
+            .ok_or_else(|| "trust-state generation overflow".to_string())?;
+        self.witness_policy_epoch = policy.policy_epoch;
+        self.witness_policy_effective_checkpoint_sequence = policy.effective_checkpoint_sequence;
+        self.witness_policy_sha256 = *verified_policy.exact_payload_sha256();
+        self.generation = next_generation;
+        Ok(())
+    }
+
     /// Enrollment processing must consult this before accepting a device.
     /// There is intentionally no implicit un-revoke operation in this API.
     pub fn is_device_revoked(&self, device_id: &[u8; 32]) -> bool {
@@ -2408,7 +2466,7 @@ impl AccountTrustState {
             .map(|id| Value::Bytes(id.to_vec()))
             .collect();
         let value = Value::Map(vec![
-            (Value::from(1u64), Value::from(1u64)),
+            (Value::from(1u64), Value::from(2u64)),
             (Value::from(2u64), Value::Bytes(self.account_id.to_vec())),
             (
                 Value::from(3u64),
@@ -2422,7 +2480,16 @@ impl AccountTrustState {
                 Value::from(8u64),
                 Value::Bytes(self.checkpoint_sha256.to_vec()),
             ),
-            (Value::from(9u64), Value::Array(revoked)),
+            (Value::from(9u64), Value::from(self.witness_policy_epoch)),
+            (
+                Value::from(10u64),
+                Value::from(self.witness_policy_effective_checkpoint_sequence),
+            ),
+            (
+                Value::from(11u64),
+                Value::Bytes(self.witness_policy_sha256.to_vec()),
+            ),
+            (Value::from(12u64), Value::Array(revoked)),
         ]);
         cbor2::to_canonical_vec(&value)
             .map_err(|_| "trust snapshot canonical encoding failed".into())
@@ -2440,6 +2507,9 @@ pub struct AccountTrustSnapshot {
     pub generation: u64,
     pub checkpoint_sequence: u64,
     pub checkpoint_sha256: [u8; 32],
+    pub witness_policy_epoch: u64,
+    pub witness_policy_effective_checkpoint_sequence: u64,
+    pub witness_policy_sha256: [u8; 32],
     pub revoked_devices: std::collections::BTreeSet<[u8; 32]>,
 }
 
@@ -2458,9 +2528,18 @@ pub fn verify_trust_state_snapshot(
     if &signer_fingerprint != expected_storage_signer_fingerprint {
         return Err("snapshot signer does not match the authenticated device identity".into());
     }
-    let mut fields = decode_fixed_profile_map::<9>(exact_snapshot, 9, "trust snapshot")?;
-    if take_unsigned(&mut fields, 1, "snapshot version")? != 1 {
-        return Err("unsupported trust snapshot version".into());
+    let field_count = decode_profile_value(exact_snapshot)?
+        .into_map()
+        .map_err(|_| "trust snapshot must be a CBOR map".to_string())?
+        .len();
+    let mut fields = match field_count {
+        9 => decode_fixed_profile_map::<9>(exact_snapshot, 9, "trust snapshot")?,
+        12 => decode_fixed_profile_map::<12>(exact_snapshot, 12, "trust snapshot")?,
+        _ => return Err("trust snapshot must contain exactly nine or twelve fields".into()),
+    };
+    let version = take_unsigned(&mut fields, 1, "snapshot version")?;
+    if !matches!((version, field_count), (1, 9) | (2, 12)) {
+        return Err("unsupported or inconsistent trust snapshot version".into());
     }
     let account_id = take_fixed_bytes(&mut fields, 2, "snapshot account ID")?;
     if &account_id != expected_account_id {
@@ -2479,9 +2558,40 @@ pub fn verify_trust_state_snapshot(
     if (checkpoint_sequence == 0) != (checkpoint_sha256 == ZERO_CHECKPOINT_HASH) {
         return Err("snapshot checkpoint sequence and hash are inconsistent".into());
     }
+    let (
+        witness_policy_epoch,
+        witness_policy_effective_checkpoint_sequence,
+        witness_policy_sha256,
+        revoked_key,
+    ) = if version == 1 {
+        (0, 0, [0u8; 32], 9)
+    } else {
+        (
+            take_unsigned(&mut fields, 9, "snapshot witness policy epoch")?,
+            take_unsigned(
+                &mut fields,
+                10,
+                "snapshot witness policy effective sequence",
+            )?,
+            take_fixed_bytes(&mut fields, 11, "snapshot witness policy hash")?,
+            12,
+        )
+    };
+    let witness_policy_uninitialized = witness_policy_epoch == 0
+        && witness_policy_effective_checkpoint_sequence == 0
+        && witness_policy_sha256 == [0u8; 32];
+    let witness_policy_initialized = witness_policy_epoch > 0
+        && witness_policy_effective_checkpoint_sequence > 0
+        && witness_policy_sha256 != [0u8; 32];
+    if !witness_policy_uninitialized && !witness_policy_initialized {
+        return Err(
+            "snapshot witness policy epoch, effective sequence and hash are inconsistent".into(),
+        );
+    }
     let minimum_consistent_generation = rotation_sequence
         .checked_add(revocation_sequence)
         .and_then(|value| value.checked_add(checkpoint_sequence))
+        .and_then(|value| value.checked_add(witness_policy_epoch))
         .ok_or_else(|| "snapshot sequence counters overflow".to_string())?;
     if generation < minimum_consistent_generation {
         return Err("snapshot generation is inconsistent with trust sequence counters".into());
@@ -2490,7 +2600,7 @@ pub fn verify_trust_state_snapshot(
         return Err("trust snapshot is older than the externally trusted generation floor".into());
     }
     let values = fields
-        .remove(&9)
+        .remove(&revoked_key)
         .ok_or_else(|| "snapshot revoked-device list missing".to_string())?;
     let items = match values {
         Value::Array(items) => items,
@@ -2530,6 +2640,9 @@ pub fn verify_trust_state_snapshot(
         generation,
         checkpoint_sequence,
         checkpoint_sha256,
+        witness_policy_epoch,
+        witness_policy_effective_checkpoint_sequence,
+        witness_policy_sha256,
         revoked_devices,
     })
 }
@@ -2543,6 +2656,10 @@ impl AccountTrustSnapshot {
             revocation_sequence: self.revocation_sequence,
             checkpoint_sequence: self.checkpoint_sequence,
             checkpoint_sha256: self.checkpoint_sha256,
+            witness_policy_epoch: self.witness_policy_epoch,
+            witness_policy_effective_checkpoint_sequence: self
+                .witness_policy_effective_checkpoint_sequence,
+            witness_policy_sha256: self.witness_policy_sha256,
             generation: self.generation,
             revoked_devices: self.revoked_devices,
         }
@@ -2957,6 +3074,155 @@ mod root_rotation_revocation_tests {
             &signature,
             &storage_spki,
             &storage_fingerprint,
+            &account,
+            0,
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn witness_policy_epoch_and_exact_hash_survive_signed_snapshot_round_trip() {
+        let (root, root_spki) = key(71);
+        let account = derive_account_id_from_genesis_spki(&root_spki).unwrap();
+        let root_fingerprint = validate_p256_spki_der(&root_spki).unwrap();
+        let mut witness_keys = [key(81), key(82), key(83)]
+            .into_iter()
+            .map(|(_, spki)| {
+                let fingerprint = validate_p256_spki_der(&spki).unwrap();
+                (fingerprint, spki)
+            })
+            .collect::<Vec<_>>();
+        witness_keys.sort_by_key(|(fingerprint, _)| *fingerprint);
+        let policy_payload = cbor2::to_canonical_vec(&Value::Map(vec![
+            (Value::from(1u64), Value::from(1u64)),
+            (Value::from(2u64), Value::Bytes(account.to_vec())),
+            (Value::from(3u64), Value::from(1u64)),
+            (Value::from(4u64), Value::from(1u64)),
+            (Value::from(5u64), Value::from(1_800_000_000u64)),
+            (Value::from(6u64), Value::from(2u64)),
+            (
+                Value::from(7u64),
+                Value::Array(
+                    witness_keys
+                        .iter()
+                        .map(|(_, spki)| Value::Bytes(spki.clone()))
+                        .collect(),
+                ),
+            ),
+            (Value::from(8u64), Value::Bytes(root_fingerprint.to_vec())),
+        ]))
+        .unwrap();
+        let policy_signature = sign(
+            &root,
+            b"LUO-ACCOUNT-STATE-WITNESS-POLICY-v1",
+            &account,
+            &policy_payload,
+        );
+        let policy_trust = AccountStateWitnessPolicyTrustContext {
+            genesis_root_spki_der: &root_spki,
+            active_root_spki_der: &root_spki,
+            trusted_previous_policy_epoch: 0,
+            minimum_effective_checkpoint_sequence: 1,
+            trusted_now_unix_seconds: 1_800_000_100,
+        };
+        let verified_policy =
+            verify_account_state_witness_policy(&policy_payload, &policy_signature, &policy_trust)
+                .unwrap();
+        let mut state = AccountTrustState::from_verified_genesis(account, root_fingerprint);
+        state
+            .apply_verified_witness_policy(&verified_policy, &policy_payload)
+            .unwrap();
+        assert_eq!(state.witness_policy_epoch, 1);
+        assert_eq!(state.witness_policy_effective_checkpoint_sequence, 1);
+        let expected_policy_hash: [u8; 32] = Sha256::digest(&policy_payload).into();
+        assert_eq!(state.witness_policy_sha256, expected_policy_hash);
+        assert!(state
+            .apply_verified_witness_policy(&verified_policy, &policy_payload)
+            .is_err());
+
+        let (storage_key, storage_spki) = key(91);
+        let storage_fingerprint = validate_p256_spki_der(&storage_spki).unwrap();
+        let snapshot = state.encode_snapshot().unwrap();
+        let signature = sign(&storage_key, b"LUO-TRUST-SNAPSHOT-v1", &account, &snapshot);
+        let restored = verify_trust_state_snapshot(
+            &snapshot,
+            &signature,
+            &storage_spki,
+            &storage_fingerprint,
+            &account,
+            1,
+        )
+        .unwrap();
+        assert_eq!(restored.witness_policy_epoch, 1);
+        assert_eq!(restored.witness_policy_effective_checkpoint_sequence, 1);
+        assert_eq!(restored.witness_policy_sha256, expected_policy_hash);
+        assert_eq!(restored.into_state().encode_snapshot().unwrap(), snapshot);
+    }
+
+    #[test]
+    fn accepts_legacy_v1_snapshot_with_empty_witness_policy_floor() {
+        let (storage_key, storage_spki) = key(92);
+        let account = [0x31; 32];
+        let value = Value::Map(vec![
+            (Value::from(1u64), Value::from(1u64)),
+            (Value::from(2u64), Value::Bytes(account.to_vec())),
+            (Value::from(3u64), Value::Bytes([0x42; 32].to_vec())),
+            (Value::from(4u64), Value::from(0u64)),
+            (Value::from(5u64), Value::from(0u64)),
+            (Value::from(6u64), Value::from(0u64)),
+            (Value::from(7u64), Value::from(0u64)),
+            (
+                Value::from(8u64),
+                Value::Bytes(ZERO_CHECKPOINT_HASH.to_vec()),
+            ),
+            (Value::from(9u64), Value::Array(Vec::new())),
+        ]);
+        let snapshot = cbor2::to_canonical_vec(&value).unwrap();
+        let signature = sign(&storage_key, b"LUO-TRUST-SNAPSHOT-v1", &account, &snapshot);
+        let fingerprint = validate_p256_spki_der(&storage_spki).unwrap();
+        let restored = verify_trust_state_snapshot(
+            &snapshot,
+            &signature,
+            &storage_spki,
+            &fingerprint,
+            &account,
+            0,
+        )
+        .unwrap();
+        assert_eq!(restored.witness_policy_epoch, 0);
+        assert_eq!(restored.witness_policy_effective_checkpoint_sequence, 0);
+        assert_eq!(restored.witness_policy_sha256, [0u8; 32]);
+    }
+
+    #[test]
+    fn rejects_snapshot_with_partial_witness_policy_metadata_even_when_signed() {
+        let (storage_key, storage_spki) = key(93);
+        let account = [0x31; 32];
+        let value = Value::Map(vec![
+            (Value::from(1u64), Value::from(2u64)),
+            (Value::from(2u64), Value::Bytes(account.to_vec())),
+            (Value::from(3u64), Value::Bytes([0x42; 32].to_vec())),
+            (Value::from(4u64), Value::from(0u64)),
+            (Value::from(5u64), Value::from(0u64)),
+            (Value::from(6u64), Value::from(1u64)),
+            (Value::from(7u64), Value::from(0u64)),
+            (
+                Value::from(8u64),
+                Value::Bytes(ZERO_CHECKPOINT_HASH.to_vec()),
+            ),
+            (Value::from(9u64), Value::from(1u64)),
+            (Value::from(10u64), Value::from(0u64)),
+            (Value::from(11u64), Value::Bytes([0x55; 32].to_vec())),
+            (Value::from(12u64), Value::Array(Vec::new())),
+        ]);
+        let snapshot = cbor2::to_canonical_vec(&value).unwrap();
+        let signature = sign(&storage_key, b"LUO-TRUST-SNAPSHOT-v1", &account, &snapshot);
+        let fingerprint = validate_p256_spki_der(&storage_spki).unwrap();
+        assert!(verify_trust_state_snapshot(
+            &snapshot,
+            &signature,
+            &storage_spki,
+            &fingerprint,
             &account,
             0,
         )
