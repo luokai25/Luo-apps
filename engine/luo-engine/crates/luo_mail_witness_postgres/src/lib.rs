@@ -237,6 +237,7 @@ impl PostgresWitnessHeadStore {
     pub fn advance_and_sign_receipt_with_signer(
         &self,
         candidate: &RootAuthorizedTrustSnapshot,
+        device_fingerprint: &[u8; 32],
         challenge: [u8; 32],
         issued_at_unix_seconds: u64,
         expires_at_unix_seconds: u64,
@@ -659,6 +660,21 @@ mod tests {
             .issue_challenge(&account_id, &device_fingerprint, &challenge, issued, expires, issued)
             .unwrap();
 
+        let wrong_device_fingerprint = [0xE8; 32];
+        assert!(
+            !first
+                .consume_challenge(
+                    &account_id,
+                    &wrong_device_fingerprint,
+                    &challenge,
+                    issued,
+                    expires,
+                    issued + 1,
+                )
+                .unwrap(),
+            "a challenge must not be consumable by another device in the same account"
+        );
+
         let barrier = std::sync::Arc::new(std::sync::Barrier::new(3));
         let first_barrier = std::sync::Arc::clone(&barrier);
         let first_store = std::sync::Arc::clone(&first);
@@ -674,7 +690,7 @@ mod tests {
         let second_thread = std::thread::spawn(move || {
             second_barrier.wait();
             second_store
-                .consume_challenge(&account_id, &challenge, issued, expires, issued + 1)
+                .consume_challenge(&account_id, &device_fingerprint, &challenge, issued, expires, issued + 1)
                 .unwrap()
         });
 
