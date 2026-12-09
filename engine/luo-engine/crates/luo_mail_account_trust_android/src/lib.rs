@@ -92,8 +92,7 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailTrustNative_nativeVerifyR
             active_root_spki,
             fingerprint,
             account_id,
-        )
-        else {
+        ) else {
             return -1;
         };
         let Ok(expected_device_fingerprint): Result<[u8; 32], _> = fingerprint.try_into() else {
