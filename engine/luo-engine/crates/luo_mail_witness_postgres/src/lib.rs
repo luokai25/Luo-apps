@@ -87,7 +87,9 @@ impl PostgresWitnessHeadStore {
             ),
             (
                 5,
-                include_str!("../../../migrations/0005_luo_mail_witness_challenge_device_binding.sql"),
+                include_str!(
+                    "../../../migrations/0005_luo_mail_witness_challenge_device_binding.sql"
+                ),
             ),
         ];
 
