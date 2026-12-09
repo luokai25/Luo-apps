@@ -257,6 +257,79 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeVerifyK
     .unwrap_or(0)
 }
 
+/// Verify a trust snapshot using the standalone account-trust crate.
+/// Both the enrolled device and active account root must authorize identical bytes.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeVerifyRootAuthorizedTrustSnapshot(
+    env: *mut std::ffi::c_void,
+    _class: *mut std::ffi::c_void,
+    snapshot_array: *mut std::ffi::c_void,
+    device_signature_array: *mut std::ffi::c_void,
+    root_signature_array: *mut std::ffi::c_void,
+    device_spki_array: *mut std::ffi::c_void,
+    active_root_spki_array: *mut std::ffi::c_void,
+    expected_device_fingerprint_array: *mut std::ffi::c_void,
+    expected_account_id_array: *mut std::ffi::c_void,
+    minimum_generation: i64,
+) -> i64 {
+    std::panic::catch_unwind(|| {
+        if minimum_generation < 0 {
+            return -1;
+        }
+        let env = env.cast::<*const std::ffi::c_void>();
+        let snapshot = unsafe { copy_java_bytes(env, snapshot_array, 16 * 1024) };
+        let device_signature = unsafe { copy_java_bytes(env, device_signature_array, 72) };
+        let root_signature = unsafe { copy_java_bytes(env, root_signature_array, 72) };
+        let device_spki = unsafe { copy_java_bytes(env, device_spki_array, 512) };
+        let active_root_spki = unsafe { copy_java_bytes(env, active_root_spki_array, 512) };
+        let fingerprint = unsafe { copy_java_bytes(env, expected_device_fingerprint_array, 32) };
+        let account_id = unsafe { copy_java_bytes(env, expected_account_id_array, 32) };
+        let (
+            Some(snapshot),
+            Some(device_signature),
+            Some(root_signature),
+            Some(device_spki),
+            Some(active_root_spki),
+            Some(fingerprint),
+            Some(account_id),
+        ) = (
+            snapshot,
+            device_signature,
+            root_signature,
+            device_spki,
+            active_root_spki,
+            fingerprint,
+            account_id,
+        ) else {
+            return -1;
+        };
+        let Ok(expected_device_fingerprint): Result<[u8; 32], _> = fingerprint.try_into() else {
+            return -1;
+        };
+        let Ok(expected_account_id): Result<[u8; 32], _> = account_id.try_into() else {
+            return -1;
+        };
+        let context = luo_mail_account_trust::RootAuthorizedTrustSnapshotVerificationContext {
+            device_signer_spki_der: &device_spki,
+            active_root_spki_der: &active_root_spki,
+            expected_device_fingerprint: &expected_device_fingerprint,
+            expected_account_id: &expected_account_id,
+            minimum_generation: minimum_generation as u64,
+        };
+        let Ok(verified) = luo_mail_account_trust::verify_root_authorized_trust_snapshot(
+            &snapshot,
+            &device_signature,
+            &root_signature,
+            &context,
+        ) else {
+            return -1;
+        };
+        i64::try_from(verified.as_snapshot().generation).unwrap_or(-1)
+    })
+    .unwrap_or(-1)
+}
+
 /// Verify a device-signed trust snapshot using the single-sourced strict Rust
 /// CBOR and P-256 verifier. Returns the generation decoded by Rust, or -1 on
 /// any invalid input, signature, account binding, signer binding or generation
