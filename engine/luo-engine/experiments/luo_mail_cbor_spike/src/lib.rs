@@ -2,12 +2,12 @@ use cbor2::{de::Deserializer, Value};
 #[cfg(test)]
 use cbor_core::{DecodeOptions, Strictness};
 use p256::{
-    ecdsa::{Signature, SigningKey, VerifyingKey},
+    ecdsa::{Signature, VerifyingKey},
     elliptic_curve::sec1::ToEncodedPoint,
     pkcs8::{DecodePublicKey, EncodePublicKey},
     PublicKey,
 };
-use p256::ecdsa::signature::{Signer, Verifier};
+use p256::ecdsa::signature::Verifier;
 use sha2::{Digest, Sha256};
 
 const MAX_INPUT_BYTES: usize = 16 * 1024;
@@ -682,6 +682,8 @@ fn take_fixed_bytes<const N: usize>(
 #[cfg(test)]
 mod certificate_payload_tests {
     use super::*;
+    use p256::ecdsa::signature::Signer;
+    use p256::ecdsa::SigningKey;
 
     fn valid_device_spki() -> Vec<u8> {
         p256::SecretKey::from_slice(&[1u8; 32])

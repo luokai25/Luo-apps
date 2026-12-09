@@ -27,6 +27,7 @@ jobs:
           components: rustfmt, clippy
       - name: Verify pinned isolated spike dependencies
         run: cargo metadata --locked --format-version 1 > /dev/null
+      # Temporary formatter/export run for the trusted-time guard; restore --check after importing its artifact.
       - name: Rust formatting
         run: cargo fmt --all
       - name: Clippy
