@@ -564,10 +564,10 @@ mod certificate_payload_tests {
             .find(|(key, _)| *key == Value::from(7u64))
             .unwrap()
             .1 = Value::from(0u64);
-        assert!(decode_enrollment_certificate_payload(
-            &cbor2::to_canonical_vec(&value).unwrap()
-        )
-        .is_err());
+        assert!(
+            decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&value).unwrap())
+                .is_err()
+        );
     }
 
     #[test]
@@ -580,10 +580,10 @@ mod certificate_payload_tests {
             .find(|(key, _)| *key == Value::from(8u64))
             .unwrap()
             .1 = Value::from(0u64);
-        assert!(decode_enrollment_certificate_payload(
-            &cbor2::to_canonical_vec(&value).unwrap()
-        )
-        .is_err());
+        assert!(
+            decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&value).unwrap())
+                .is_err()
+        );
     }
 
     #[test]
