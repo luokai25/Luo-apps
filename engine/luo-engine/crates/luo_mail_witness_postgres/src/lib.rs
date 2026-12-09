@@ -43,10 +43,14 @@ impl PostgresWitnessHeadStore {
     pub fn apply_migrations(&self) -> Result<(), String> {
         let mut client = self.lock_client()?;
         client
-            .batch_execute(include_str!("../../../migrations/0001_luo_mail_witness_heads.sql"))
+            .batch_execute(include_str!(
+                "../../../migrations/0001_luo_mail_witness_heads.sql"
+            ))
             .map_err(db_error)?;
         client
-            .batch_execute(include_str!("../../../migrations/0002_luo_mail_witness_head_cas.sql"))
+            .batch_execute(include_str!(
+                "../../../migrations/0002_luo_mail_witness_head_cas.sql"
+            ))
             .map_err(db_error)?;
         Ok(())
     }
@@ -189,16 +193,15 @@ fn validate_transition(previous: &WitnessHead, next: &WitnessHead) -> Result<(),
     Ok(())
 }
 
-fn insert_initial(
-    transaction: &mut Transaction<'_>,
-    head: &WitnessHead,
-) -> Result<bool, String> {
+fn insert_initial(transaction: &mut Transaction<'_>, head: &WitnessHead) -> Result<bool, String> {
     let generation = head.generation.to_string();
     let checkpoint_sequence = head.checkpoint_sequence.to_string();
     let rotation_sequence = head.rotation_sequence.to_string();
     let revocation_sequence = head.revocation_sequence.to_string();
     let policy_epoch = head.witness_policy_epoch.to_string();
-    let policy_effective = head.witness_policy_effective_checkpoint_sequence.to_string();
+    let policy_effective = head
+        .witness_policy_effective_checkpoint_sequence
+        .to_string();
 
     let result = transaction
         .execute(
@@ -247,7 +250,9 @@ fn update_existing(
     let rotation_sequence = next.rotation_sequence.to_string();
     let revocation_sequence = next.revocation_sequence.to_string();
     let policy_epoch = next.witness_policy_epoch.to_string();
-    let policy_effective = next.witness_policy_effective_checkpoint_sequence.to_string();
+    let policy_effective = next
+        .witness_policy_effective_checkpoint_sequence
+        .to_string();
     let expected_generation = expected.generation.to_string();
 
     let result = transaction
@@ -311,10 +316,7 @@ impl WitnessHeadStore for PostgresWitnessHeadStore {
         let mut client = self.lock_client()?;
         let mut transaction = client.transaction().map_err(db_error)?;
         let stored = transaction
-            .query_opt(
-                &format!("{SELECT_HEAD} FOR UPDATE"),
-                &[&account_id[..]],
-            )
+            .query_opt(&format!("{SELECT_HEAD} FOR UPDATE"), &[&account_id[..]])
             .map_err(db_error)?;
         let current = stored.as_ref().map(decode_head).transpose()?;
 
