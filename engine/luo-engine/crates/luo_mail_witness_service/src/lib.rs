@@ -13,8 +13,8 @@ use axum::{
 };
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use luo_mail_account_trust::{
-    verify_root_authorized_trust_snapshot, RootAuthorizedTrustSnapshotVerificationContext,
-    WitnessReceiptSigner,
+    verify_root_authorized_trust_snapshot, AccountTrustSnapshot,
+    RootAuthorizedTrustSnapshotVerificationContext, WitnessReceiptSigner,
 };
 use luo_mail_witness_postgres::{PostgresWitnessHeadStore, WitnessReceiptAdvance};
 use serde::{Deserialize, Serialize};
@@ -60,11 +60,22 @@ pub trait TrustContextProvider: Send + Sync + 'static {
     ) -> Result<AuthenticatedTrustContext, String>;
 }
 
+/// Enforces this operator's locally pinned/authorized witness-policy state.
+///
+/// A root-authorized snapshot authenticates what the account root asserted;
+/// it does not automatically authorize that policy for this witness operator.
+/// Production implementations must validate policy authorization against
+/// operator-controlled trust anchors and reject unknown or revoked policy epochs.
+pub trait WitnessPolicyAuthorizer: Send + Sync + 'static {
+    fn authorize_snapshot_policy(&self, snapshot: &AccountTrustSnapshot) -> Result<(), String>;
+}
+
 #[derive(Clone)]
 pub struct WitnessServiceState {
     pub store: Arc<PostgresWitnessHeadStore>,
     pub authenticator: Arc<dyn PrincipalAuthenticator>,
     pub trust_context: Arc<dyn TrustContextProvider>,
+    pub policy_authorizer: Arc<dyn WitnessPolicyAuthorizer>,
     pub signer: Arc<dyn WitnessReceiptSigner>,
     rate_limiter: Arc<PrincipalRateLimiter>,
 }
@@ -74,12 +85,14 @@ impl WitnessServiceState {
         store: Arc<PostgresWitnessHeadStore>,
         authenticator: Arc<dyn PrincipalAuthenticator>,
         trust_context: Arc<dyn TrustContextProvider>,
+        policy_authorizer: Arc<dyn WitnessPolicyAuthorizer>,
         signer: Arc<dyn WitnessReceiptSigner>,
     ) -> Self {
         Self {
             store,
             authenticator,
             trust_context,
+            policy_authorizer,
             signer,
             rate_limiter: Arc::new(PrincipalRateLimiter::default()),
         }
@@ -299,6 +312,15 @@ async fn submit_attestation(
         },
     )
     .map_err(|_| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "snapshot_verification_failed", "snapshot authorization verification failed"))?;
+
+    state
+        .policy_authorizer
+        .authorize_snapshot_policy(verified.as_snapshot())
+        .map_err(|_| ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "witness_policy_rejected",
+            "snapshot witness policy is not authorized by this operator",
+        ))?;
 
     let store = Arc::clone(&state.store);
     let signer = Arc::clone(&state.signer);
