@@ -122,7 +122,6 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailTrustNative_nativeVerifyR
     .unwrap_or(-1)
 }
 
-
 /// Verifies one dual-authorized root transition against an independently
 /// authenticated genesis anchor and current active-root state.
 ///
@@ -163,10 +162,21 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailTrustNative_nativeVerifyR
         let payload = unsafe { copy_java_bytes(env, exact_payload_array, 16 * 1024) };
         let old_signature = unsafe { copy_java_bytes(env, old_root_signature_array, 72) };
         let new_signature = unsafe { copy_java_bytes(env, new_root_signature_array, 72) };
-        let (Some(genesis), Some(active), Some(new_root), Some(payload),
-            Some(old_signature), Some(new_signature)) =
-            (genesis, active, new_root, payload, old_signature, new_signature)
-        else {
+        let (
+            Some(genesis),
+            Some(active),
+            Some(new_root),
+            Some(payload),
+            Some(old_signature),
+            Some(new_signature),
+        ) = (
+            genesis,
+            active,
+            new_root,
+            payload,
+            old_signature,
+            new_signature,
+        ) else {
             return -1;
         };
         let context = luo_mail_account_trust::RootRotationTrustContext {
