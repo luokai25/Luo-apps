@@ -70,20 +70,18 @@ impl PostgresWitnessHeadStore {
         Ok(())
     }
 
-    /// Atomically marks a server-issued challenge as consumed.
+    /// Persists a freshly generated challenge before it is sent to a client.
     ///
-    /// A challenge is single-use per witness database. It is consumed before
-    /// attempting the head CAS; therefore a failed CAS or process crash burns
-    /// the challenge rather than allowing it to be replayed. The client must
-    /// request a fresh challenge before retrying.
-    pub fn consume_challenge(
+    /// Generate `challenge` with an operating-system CSPRNG in the service.
+    /// The database uniqueness constraint prevents accidental reuse.
+    pub fn issue_challenge(
         &self,
         account_id: &[u8; 32],
         challenge: &[u8; 32],
         issued_at_unix_seconds: u64,
         expires_at_unix_seconds: u64,
         trusted_now_unix_seconds: u64,
-    ) -> Result<bool, String> {
+    ) -> Result<(), String> {
         if challenge.iter().all(|byte| *byte == 0) {
             return Err("witness challenge must not be all zeroes".into());
         }
@@ -105,7 +103,50 @@ impl PostgresWitnessHeadStore {
                 &expires_at_unix_seconds.to_string(),
             ],
         ).map_err(db_error)?;
-        Ok(inserted == 1)
+        if inserted != 1 {
+            return Err("witness challenge collision; generate a fresh challenge".into());
+        }
+        Ok(())
+    }
+
+    /// Atomically consumes a challenge that was previously issued and persisted.
+    ///
+    /// Account binding, exact timestamps, expiry, and the unconsumed state are
+    /// checked in the same conditional UPDATE. Concurrent replays can have
+    /// only one winner.
+    pub fn consume_challenge(
+        &self,
+        account_id: &[u8; 32],
+        challenge: &[u8; 32],
+        issued_at_unix_seconds: u64,
+        expires_at_unix_seconds: u64,
+        trusted_now_unix_seconds: u64,
+    ) -> Result<bool, String> {
+        if challenge.iter().all(|byte| *byte == 0) {
+            return Err("witness challenge must not be all zeroes".into());
+        }
+        validate_challenge_window(
+            issued_at_unix_seconds,
+            expires_at_unix_seconds,
+            trusted_now_unix_seconds,
+        )?;
+        let mut client = self.lock_client()?;
+        let consumed = client.execute(
+            "UPDATE luo_mail_witness_challenges
+             SET consumed_at = CURRENT_TIMESTAMP
+             WHERE challenge = $1
+               AND account_id = $2
+               AND issued_at_unix_seconds = $3::text::numeric
+               AND expires_at_unix_seconds = $4::text::numeric
+               AND consumed_at IS NULL",
+            &[
+                &&challenge[..],
+                &&account_id[..],
+                &issued_at_unix_seconds.to_string(),
+                &expires_at_unix_seconds.to_string(),
+            ],
+        ).map_err(db_error)?;
+        Ok(consumed == 1)
     }
 
     /// Commits a verified head transition and signs its receipt only afterward.
