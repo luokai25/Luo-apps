@@ -450,3 +450,13 @@ The isolated Android JNI probe now has a separate entry point backed by this cra
 
 This is a controlled extraction, not a completed production migration. The existing experimental spike remains the source for root-transition history, witness-policy parsing, quorum receipts and the witness-head state machine. The production app module, authenticated root-history loader, durable external generation floor, and transactional witness database adapter are not yet connected. The new crate must pass workspace Rust/Clippy tests and Android ABI/instrumentation CI before further migration.
 
+### Android application bridge (integration milestone)
+
+The standalone verifier now has a small production JNI crate, `luo_mail_account_trust_android`, separate from the OpenMLS probe. The Android app Gradle build invokes `cargo ndk` and packages its native library for `arm64-v8a`, `armeabi-v7a`, and `x86_64`. The Android CI workflow installs the matching Rust targets and NDK before running the app build.
+
+The app-facing Java JNI class and Kotlin `LuoMailTrustVerifier` wrapper accept the exact stored snapshot, device signature, account-root signature, device SPKI, externally authenticated active-root SPKI, expected account ID, and an external minimum generation. The wrapper first checks the device fingerprint against the local enrolled Keystore identity, then requires Rust to verify both signatures, the account binding and active-root fingerprint; finally it compares the generation decoded from the signed CBOR with the untrusted local envelope generation. It returns failure on any mismatch.
+
+The genesis-root Keystore prototype can now sign the root-authorization transcript, but this operation is explicitly valid only while the genesis root remains active. After rotation, authorization must come from the active root established by authenticated root-transition history. The app verifier does not infer that history from a local snapshot or trust a root key supplied by the snapshot.
+
+**Remaining integration gap:** the existing `LuoTrustSnapshotFileStore` envelope still persists the device signature only. The Kotlin verifier currently receives the root signature and authenticated active-root key from its caller; durable storage/transport of root authorization, authenticated root-history persistence, production witness receipts, and a remote anti-rollback floor remain outstanding. The Android bridge is an integrated verification primitive, not yet a complete multi-device account-trust lifecycle.
+
