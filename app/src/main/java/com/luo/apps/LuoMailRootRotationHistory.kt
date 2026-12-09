@@ -55,6 +55,7 @@ internal object LuoMailRootRotationHistory {
 
         var activeRoot = genesisRootSpkiDer.clone()
         var sequence = 0L
+        var previousIssuedAt = 0L
         for (record in records) {
             if (record.exactPayload.isEmpty() ||
                 record.exactPayload.size > MAX_PAYLOAD_BYTES ||
@@ -80,14 +81,16 @@ internal object LuoMailRootRotationHistory {
                     record.oldRootSignatureDer,
                     record.newRootSignatureDer,
                     sequence,
-                    trustedNowUnixSeconds
+                    trustedNowUnixSeconds,
+                    previousIssuedAt
                 )
             } catch (_: Exception) {
                 return null
             }
-            if (verifiedSequence != sequence + 1L) return null
+            if (verifiedSequence <= 0L || verifiedSequence < previousIssuedAt) return null
             activeRoot = record.newRootSpkiDer.clone()
-            sequence = verifiedSequence
+            sequence += 1L
+            previousIssuedAt = verifiedSequence
         }
         return LuoVerifiedRootHistory(activeRoot, sequence)
     }
