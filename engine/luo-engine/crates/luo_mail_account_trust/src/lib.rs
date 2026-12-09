@@ -1174,6 +1174,106 @@ mod tests {
     }
 
     #[test]
+    fn witness_receipt_signs_exact_head_and_fresh_challenge() {
+        let witness = key(9);
+        let witness_spki = witness.verifying_key().to_public_key_der().unwrap();
+        let head = WitnessHead {
+            account_id: [1; 32],
+            generation: 7,
+            snapshot_sha256: [2; 32],
+            checkpoint_sequence: 5,
+            checkpoint_sha256: [3; 32],
+            active_root_fingerprint: [4; 32],
+            rotation_sequence: 2,
+            revocation_sequence: 1,
+            revoked_devices_sha256: [5; 32],
+            witness_policy_epoch: 3,
+            witness_policy_effective_checkpoint_sequence: 4,
+            witness_policy_sha256: [6; 32],
+        };
+        let challenge = [7; 32];
+        let signed = sign_witness_head_receipt(&head, challenge, 1_000, 1_300, &witness).unwrap();
+        let verified = verify_witness_head_receipt(
+            &signed.exact_payload,
+            &signed.signature_der,
+            witness_spki.as_bytes(),
+            &head.account_id,
+            head.generation,
+            &head.snapshot_sha256,
+            head.checkpoint_sequence,
+            &head.checkpoint_sha256,
+            &challenge,
+            1_100,
+        )
+        .unwrap();
+        assert_eq!(verified.witness_fingerprint, Sha256::digest(witness_spki.as_bytes()).as_slice());
+        let wrong_challenge = [8; 32];
+        assert!(verify_witness_head_receipt(
+            &signed.exact_payload,
+            &signed.signature_der,
+            witness_spki.as_bytes(),
+            &head.account_id,
+            head.generation,
+            &head.snapshot_sha256,
+            head.checkpoint_sequence,
+            &head.checkpoint_sha256,
+            &wrong_challenge,
+            1_100,
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn witness_receipt_rejects_expiry_and_payload_tampering() {
+        let witness = key(10);
+        let witness_spki = witness.verifying_key().to_public_key_der().unwrap();
+        let head = WitnessHead {
+            account_id: [11; 32],
+            generation: 1,
+            snapshot_sha256: [12; 32],
+            checkpoint_sequence: 1,
+            checkpoint_sha256: [13; 32],
+            active_root_fingerprint: [14; 32],
+            rotation_sequence: 0,
+            revocation_sequence: 0,
+            revoked_devices_sha256: [15; 32],
+            witness_policy_epoch: 1,
+            witness_policy_effective_checkpoint_sequence: 1,
+            witness_policy_sha256: [16; 32],
+        };
+        let challenge = [17; 32];
+        let signed = sign_witness_head_receipt(&head, challenge, 2_000, 2_300, &witness).unwrap();
+        assert!(verify_witness_head_receipt(
+            &signed.exact_payload,
+            &signed.signature_der,
+            witness_spki.as_bytes(),
+            &head.account_id,
+            head.generation,
+            &head.snapshot_sha256,
+            head.checkpoint_sequence,
+            &head.checkpoint_sha256,
+            &challenge,
+            2_301,
+        )
+        .is_err());
+        let mut tampered = signed.exact_payload.clone();
+        tampered[0] ^= 1;
+        assert!(verify_witness_head_receipt(
+            &tampered,
+            &signed.signature_der,
+            witness_spki.as_bytes(),
+            &head.account_id,
+            head.generation,
+            &head.snapshot_sha256,
+            head.checkpoint_sequence,
+            &head.checkpoint_sha256,
+            &challenge,
+            2_100,
+        )
+        .is_err());
+    }
+
+    #[test]
     fn requires_device_and_active_root_signatures_over_identical_bytes() {
         let device = key(1);
         let root = key(2);
