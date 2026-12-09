@@ -641,6 +641,7 @@ pub struct WitnessHead {
     pub active_root_fingerprint: [u8; 32],
     pub rotation_sequence: u64,
     pub revocation_sequence: u64,
+    pub revoked_devices_sha256: [u8; 32],
     pub witness_policy_epoch: u64,
     pub witness_policy_effective_checkpoint_sequence: u64,
     pub witness_policy_sha256: [u8; 32],
@@ -649,6 +650,11 @@ pub struct WitnessHead {
 impl WitnessHead {
     fn from_verified(snapshot: &RootAuthorizedTrustSnapshot) -> Self {
         let value = snapshot.as_snapshot();
+        let mut revoked_devices_hasher = Sha256::new();
+        revoked_devices_hasher.update(b"LUO-WITNESS-REVOKED-DEVICES-v1");
+        for device_id in &value.revoked_devices {
+            revoked_devices_hasher.update(device_id);
+        }
         Self {
             account_id: value.account_id,
             generation: value.generation,
@@ -658,6 +664,7 @@ impl WitnessHead {
             active_root_fingerprint: value.active_root_fingerprint,
             rotation_sequence: value.rotation_sequence,
             revocation_sequence: value.revocation_sequence,
+            revoked_devices_sha256: revoked_devices_hasher.finalize().into(),
             witness_policy_epoch: value.witness_policy_epoch,
             witness_policy_effective_checkpoint_sequence:
                 value.witness_policy_effective_checkpoint_sequence,
@@ -729,6 +736,11 @@ pub fn advance_witness_head(
         }
         if next.revocation_sequence < previous.revocation_sequence {
             return Err("revocation sequence rollback".into());
+        }
+        if next.revocation_sequence == previous.revocation_sequence
+            && next.revoked_devices_sha256 != previous.revoked_devices_sha256
+        {
+            return Err("revoked-device set changed without a new revocation sequence".into());
         }
         if next.witness_policy_epoch < previous.witness_policy_epoch {
             return Err("witness policy epoch rollback".into());
