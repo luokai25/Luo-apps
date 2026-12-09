@@ -771,6 +771,184 @@ pub fn advance_witness_head(
     Ok(WitnessAdvanceResult::Advanced)
 }
 
+
+/// Maximum accepted lifetime for a signed witness-head receipt.
+pub const MAX_WITNESS_HEAD_RECEIPT_LIFETIME_SECONDS: u64 = 10 * 60;
+
+/// Claims authenticated by an independent witness after durable head advancement.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WitnessHeadReceipt {
+    pub account_id: [u8; 32],
+    pub generation: u64,
+    pub snapshot_sha256: [u8; 32],
+    pub checkpoint_sequence: u64,
+    pub checkpoint_sha256: [u8; 32],
+    pub witness_fingerprint: [u8; 32],
+    pub issued_at_unix_seconds: u64,
+    pub expires_at_unix_seconds: u64,
+    pub challenge: [u8; 32],
+}
+
+/// Exact deterministic-CBOR receipt bytes and the witness's DER ECDSA signature.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignedWitnessHeadReceipt {
+    pub exact_payload: Vec<u8>,
+    pub signature_der: Vec<u8>,
+}
+
+/// Signs a receipt for a head that the caller has already committed durably.
+///
+/// Call this only after `advance_witness_head` returns `Advanced` or
+/// `AlreadyCurrent` and the database transaction has committed. Keep the
+/// witness private key in a dedicated secret manager or HSM, never in PostgreSQL.
+pub fn sign_witness_head_receipt(
+    head: &WitnessHead,
+    challenge: [u8; 32],
+    issued_at_unix_seconds: u64,
+    expires_at_unix_seconds: u64,
+    witness_signing_key: &p256::ecdsa::SigningKey,
+) -> Result<SignedWitnessHeadReceipt, String> {
+    use p256::ecdsa::signature::Signer;
+    use p256::pkcs8::EncodePublicKey;
+
+    if head.generation == 0
+        || head.checkpoint_sequence == 0
+        || head.checkpoint_sha256 == [0; 32]
+        || head.snapshot_sha256 == [0; 32]
+        || challenge == [0; 32]
+        || issued_at_unix_seconds == 0
+        || expires_at_unix_seconds <= issued_at_unix_seconds
+        || expires_at_unix_seconds - issued_at_unix_seconds
+            > MAX_WITNESS_HEAD_RECEIPT_LIFETIME_SECONDS
+    {
+        return Err("witness receipt claims are outside protocol bounds".into());
+    }
+
+    let witness_spki = witness_signing_key
+        .verifying_key()
+        .to_public_key_der()
+        .map_err(|_| "witness public-key encoding failed".to_string())?;
+    let witness_fingerprint = validate_p256_spki_der(witness_spki.as_bytes())?;
+    let value = Value::Map(vec![
+        (Value::from(1u64), Value::from(1u64)),
+        (Value::from(2u64), Value::Bytes(head.account_id.to_vec())),
+        (Value::from(3u64), Value::from(head.generation)),
+        (Value::from(4u64), Value::Bytes(head.snapshot_sha256.to_vec())),
+        (Value::from(5u64), Value::from(head.checkpoint_sequence)),
+        (Value::from(6u64), Value::Bytes(head.checkpoint_sha256.to_vec())),
+        (Value::from(7u64), Value::Bytes(witness_fingerprint.to_vec())),
+        (Value::from(8u64), Value::from(issued_at_unix_seconds)),
+        (Value::from(9u64), Value::from(expires_at_unix_seconds)),
+        (Value::from(10u64), Value::Bytes(challenge.to_vec())),
+    ]);
+    let exact_payload = cbor2::to_canonical_vec(&value)
+        .map_err(|_| "witness receipt canonical encoding failed".to_string())?;
+    let message = canonical_signed_profile_message(
+        b"LUO-WITNESS-HEAD-RECEIPT-v1",
+        &head.account_id,
+        &exact_payload,
+    )?;
+    let mut signature: p256::ecdsa::Signature = witness_signing_key.sign(&message);
+    if let Some(normalized) = signature.normalize_s() {
+        signature = normalized;
+    }
+    Ok(SignedWitnessHeadReceipt {
+        exact_payload,
+        signature_der: signature.to_der().as_bytes().to_vec(),
+    })
+}
+
+/// Strictly decodes the ten-field version-1 witness-head receipt.
+pub fn decode_witness_head_receipt(exact_payload: &[u8]) -> Result<WitnessHeadReceipt, String> {
+    let mut fields = decode_fixed_profile_map::<10>(exact_payload, 10, "witness-head receipt")?;
+    if take_unsigned(&mut fields, 1, "witness receipt version")? != 1 {
+        return Err("unsupported witness-head receipt version".into());
+    }
+    let account_id = take_fixed_bytes(&mut fields, 2, "witness receipt account ID")?;
+    let generation = take_unsigned(&mut fields, 3, "witness receipt generation")?;
+    let snapshot_sha256 = take_fixed_bytes(&mut fields, 4, "witness receipt snapshot hash")?;
+    let checkpoint_sequence = take_unsigned(&mut fields, 5, "witness receipt checkpoint sequence")?;
+    let checkpoint_sha256 = take_fixed_bytes(&mut fields, 6, "witness receipt checkpoint hash")?;
+    let witness_fingerprint = take_fixed_bytes(&mut fields, 7, "witness receipt witness fingerprint")?;
+    let issued_at_unix_seconds = take_unsigned(&mut fields, 8, "witness receipt issue time")?;
+    let expires_at_unix_seconds = take_unsigned(&mut fields, 9, "witness receipt expiry")?;
+    let challenge = take_fixed_bytes(&mut fields, 10, "witness receipt challenge")?;
+
+    if generation == 0
+        || checkpoint_sequence == 0
+        || snapshot_sha256 == [0; 32]
+        || checkpoint_sha256 == [0; 32]
+        || witness_fingerprint == [0; 32]
+        || challenge == [0; 32]
+        || issued_at_unix_seconds == 0
+        || expires_at_unix_seconds <= issued_at_unix_seconds
+        || expires_at_unix_seconds - issued_at_unix_seconds
+            > MAX_WITNESS_HEAD_RECEIPT_LIFETIME_SECONDS
+        || !fields.is_empty()
+    {
+        return Err("witness-head receipt claims are invalid".into());
+    }
+
+    Ok(WitnessHeadReceipt {
+        account_id,
+        generation,
+        snapshot_sha256,
+        checkpoint_sequence,
+        checkpoint_sha256,
+        witness_fingerprint,
+        issued_at_unix_seconds,
+        expires_at_unix_seconds,
+        challenge,
+    })
+}
+
+/// Verifies a receipt against a client-pinned witness key and a fresh challenge.
+pub fn verify_witness_head_receipt(
+    exact_payload: &[u8],
+    signature_der: &[u8],
+    witness_spki_der: &[u8],
+    expected_account_id: &[u8; 32],
+    expected_generation: u64,
+    expected_snapshot_sha256: &[u8; 32],
+    expected_checkpoint_sequence: u64,
+    expected_checkpoint_sha256: &[u8; 32],
+    expected_challenge: &[u8; 32],
+    trusted_now_unix_seconds: u64,
+) -> Result<WitnessHeadReceipt, String> {
+    let receipt = decode_witness_head_receipt(exact_payload)?;
+    if &receipt.account_id != expected_account_id
+        || receipt.generation != expected_generation
+        || &receipt.snapshot_sha256 != expected_snapshot_sha256
+        || receipt.checkpoint_sequence != expected_checkpoint_sequence
+        || &receipt.checkpoint_sha256 != expected_checkpoint_sha256
+        || &receipt.challenge != expected_challenge
+    {
+        return Err("witness receipt does not match the requested checkpoint challenge".into());
+    }
+    if trusted_now_unix_seconds == 0
+        || receipt.issued_at_unix_seconds > trusted_now_unix_seconds.saturating_add(300)
+        || trusted_now_unix_seconds > receipt.expires_at_unix_seconds
+    {
+        return Err("witness receipt is expired or has an untrusted issue time".into());
+    }
+    let fingerprint = validate_p256_spki_der(witness_spki_der)?;
+    if receipt.witness_fingerprint != fingerprint {
+        return Err("witness receipt signer does not match the pinned witness key".into());
+    }
+    let message = canonical_signed_profile_message(
+        b"LUO-WITNESS-HEAD-RECEIPT-v1",
+        expected_account_id,
+        exact_payload,
+    )?;
+    verify_canonical_low_s_signature(
+        witness_spki_der,
+        signature_der,
+        &message,
+        "witness-head receipt",
+    )?;
+    Ok(receipt)
+}
+
 /// Authenticated inputs for dual-signature trust snapshot verification.
 pub struct RootAuthorizedTrustSnapshotVerificationContext<'a> {
     pub device_signer_spki_der: &'a [u8],
