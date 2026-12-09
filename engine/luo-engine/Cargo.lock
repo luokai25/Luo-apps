@@ -1749,6 +1749,7 @@ version = "0.1.0"
 dependencies = [
  "luo_mail_account_trust",
  "native-tls",
+ "p256",
  "postgres",
  "postgres-native-tls",
 ]
