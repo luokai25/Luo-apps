@@ -1167,8 +1167,10 @@ pub fn verify_account_state_witness_policy(
     {
         return Err("witness policy epoch is not the exact next value".into());
     }
-    if policy.effective_checkpoint_sequence < trust.minimum_effective_checkpoint_sequence {
-        return Err("witness policy becomes effective before the trusted minimum sequence".into());
+    if policy.effective_checkpoint_sequence != trust.minimum_effective_checkpoint_sequence {
+        return Err(
+            "witness policy must become effective at the exact next checkpoint sequence".into(),
+        );
     }
     if trust.trusted_now_unix_seconds == 0
         || trust.minimum_effective_checkpoint_sequence == 0
@@ -2430,8 +2432,8 @@ impl AccountTrustState {
             .checkpoint_sequence
             .checked_add(1)
             .ok_or_else(|| "checkpoint sequence overflow".to_string())?;
-        if policy.effective_checkpoint_sequence < minimum_effective_sequence {
-            return Err("witness policy is not effective after the current checkpoint".into());
+        if policy.effective_checkpoint_sequence != minimum_effective_sequence {
+            return Err("witness policy must become effective at the exact next checkpoint".into());
         }
         let next_generation = self
             .generation
@@ -3450,6 +3452,14 @@ mod witness_quorum_tests {
         };
         let (_, signature, _, _) = signed_policy();
         assert!(verify_account_state_witness_policy(&payload, &signature, &trust).is_err());
+        let future_effective_trust = AccountStateWitnessPolicyTrustContext {
+            minimum_effective_checkpoint_sequence: 8,
+            ..trust
+        };
+        assert!(
+            verify_account_state_witness_policy(&payload, &signature, &future_effective_trust)
+                .is_err()
+        );
     }
 
     #[test]
@@ -3516,7 +3526,7 @@ mod witness_quorum_tests {
             genesis_root_spki_der: &root_spki,
             active_root_spki_der: &root_spki,
             trusted_previous_policy_epoch: 0,
-            minimum_effective_checkpoint_sequence: 8,
+            minimum_effective_checkpoint_sequence: 9,
             trusted_now_unix_seconds: 1_800_000_100,
         };
         let verified_policy =

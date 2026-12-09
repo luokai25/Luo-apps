@@ -51,6 +51,32 @@ public final class LuoMailNativeProbeTest {
         return bytes.toByteArray();
     }
 
+    private static byte[] trustSnapshotV2(byte[] accountId, byte[] activeRootFingerprint)
+            throws Exception {
+        if (accountId.length != 32 || activeRootFingerprint.length != 32) {
+            throw new IllegalArgumentException("Snapshot identifiers must be 32 bytes");
+        }
+        byte[] policyHash = new byte[32];
+        java.util.Arrays.fill(policyHash, (byte) 0x55);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        out.writeByte(0xac); // map(12), deterministic ascending integer keys
+        out.writeByte(0x01); out.writeByte(0x02); // version = 2
+        out.writeByte(0x02); out.writeByte(0x58); out.writeByte(0x20); out.write(accountId);
+        out.writeByte(0x03); out.writeByte(0x58); out.writeByte(0x20); out.write(activeRootFingerprint);
+        out.writeByte(0x04); out.writeByte(0x00); // rotation sequence
+        out.writeByte(0x05); out.writeByte(0x00); // revocation sequence
+        out.writeByte(0x06); out.writeByte(0x01); // generation includes policy epoch
+        out.writeByte(0x07); out.writeByte(0x00); // checkpoint sequence
+        out.writeByte(0x08); out.writeByte(0x58); out.writeByte(0x20); out.write(new byte[32]);
+        out.writeByte(0x09); out.writeByte(0x01); // witness policy epoch
+        out.writeByte(0x0a); out.writeByte(0x01); // effective checkpoint sequence
+        out.writeByte(0x0b); out.writeByte(0x58); out.writeByte(0x20); out.write(policyHash);
+        out.writeByte(0x0c); out.writeByte(0x80); // empty revoked-device array
+        out.flush();
+        return bytes.toByteArray();
+    }
+
     private static byte[] canonicalTrustSnapshotMessage(byte[] accountId, byte[] snapshot)
             throws Exception {
         StringBuilder hex = new StringBuilder(accountId.length * 2);
@@ -213,6 +239,15 @@ public final class LuoMailNativeProbeTest {
             assertEquals("Rust must return the decoded generation for a valid signed snapshot",
                     0L, LuoMailNativeProbe.nativeVerifyTrustSnapshot(
                             snapshot, signature, signerSpki, signerFingerprint, accountId, 0L));
+
+            byte[] snapshotV2 = trustSnapshotV2(accountId, activeRootFingerprint);
+            byte[] signatureV2 = signTrustSnapshot(pair.getPrivate(), accountId, snapshotV2);
+            assertEquals("Rust must accept v2 snapshots with a persisted witness-policy floor",
+                    1L, LuoMailNativeProbe.nativeVerifyTrustSnapshot(
+                            snapshotV2, signatureV2, signerSpki, signerFingerprint, accountId, 1L));
+            assertEquals("v2 snapshot generation must still obey the external rollback floor",
+                    -1L, LuoMailNativeProbe.nativeVerifyTrustSnapshot(
+                            snapshotV2, signatureV2, signerSpki, signerFingerprint, accountId, 2L));
 
             byte[] tamperedSnapshot = snapshot.clone();
             tamperedSnapshot[tamperedSnapshot.length - 1] ^= 0x01;
