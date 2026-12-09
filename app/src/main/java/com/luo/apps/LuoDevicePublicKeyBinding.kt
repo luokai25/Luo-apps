@@ -28,9 +28,15 @@ internal object LuoDevicePublicKeyBinding {
             "Device SPKI length is outside the supported bounds"
         }
 
-        val publicKey = KeyFactory.getInstance("EC")
-            .generatePublic(X509EncodedKeySpec(encodedSpki)) as? ECPublicKey
-            ?: throw IllegalArgumentException("Device SPKI is not an EC public key")
+        val publicKey = try {
+            KeyFactory.getInstance("EC")
+                .generatePublic(X509EncodedKeySpec(encodedSpki)) as? ECPublicKey
+                ?: throw IllegalArgumentException("Device SPKI is not an EC public key")
+        } catch (error: IllegalArgumentException) {
+            throw error
+        } catch (error: Exception) {
+            throw IllegalArgumentException("Device SPKI is malformed or unsupported", error)
+        }
 
         val expectedParameters = AlgorithmParameters.getInstance("EC").run {
             init(ECGenParameterSpec("secp256r1"))
