@@ -1405,6 +1405,220 @@ pub fn verify_account_state_checkpoint_with_witness_quorum(
     Ok(checkpoint)
 }
 
+/// Fresh challenge-bound receipt that an independent witness has observed the
+/// exact signed local trust snapshot. Unlike checkpoint receipts, this binds
+/// the trust-state generation and policy floor, closing rollback of local-only
+/// trust mutations such as device revocation and witness-policy rotation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrustSnapshotWitnessReceipt {
+    pub account_id: [u8; 32],
+    pub challenge_nonce: [u8; 32],
+    pub snapshot_sha256: [u8; 32],
+    pub generation: u64,
+    pub checkpoint_sequence: u64,
+    pub checkpoint_sha256: [u8; 32],
+    pub witness_policy_epoch: u64,
+    pub witness_policy_sha256: [u8; 32],
+    pub witness_fingerprint: [u8; 32],
+    pub issued_at_unix_seconds: u64,
+    pub expires_at_unix_seconds: u64,
+}
+
+#[derive(Clone, Copy)]
+pub struct TrustSnapshotWitnessAttestation<'a> {
+    pub exact_payload: &'a [u8],
+    pub signature_der: &'a [u8],
+    pub witness_spki_der: &'a [u8],
+}
+
+const MAX_TRUST_SNAPSHOT_WITNESS_RECEIPT_LIFETIME_SECONDS: u64 = 5 * 60;
+
+/// Strictly decodes a twelve-field deterministic-CBOR challenge receipt.
+/// The challenge nonce prevents a server from replaying a previously valid
+/// witness response for an older local snapshot.
+pub fn decode_trust_snapshot_witness_receipt(
+    exact_payload: &[u8],
+) -> Result<TrustSnapshotWitnessReceipt, String> {
+    let value = decode_profile_value(exact_payload)?;
+    let entries = value
+        .into_map()
+        .map_err(|_| "snapshot witness receipt must be a CBOR map".to_string())?;
+    if entries.len() != 12 {
+        return Err("snapshot witness receipt must contain exactly twelve fields".into());
+    }
+    let mut fields = std::collections::BTreeMap::<u64, Value>::new();
+    for (key, value) in entries {
+        let key = u64::try_from(key)
+            .map_err(|_| "snapshot witness receipt keys must be unsigned integers".to_string())?;
+        if !(1..=12).contains(&key) {
+            return Err("unknown snapshot witness receipt field".into());
+        }
+        if fields.insert(key, value).is_some() {
+            return Err("duplicate snapshot witness receipt field".into());
+        }
+    }
+    if take_unsigned(&mut fields, 1, "snapshot witness receipt version")? != 1 {
+        return Err("unsupported snapshot witness receipt version".into());
+    }
+    let account_id = take_fixed_bytes(&mut fields, 2, "snapshot witness account ID")?;
+    let challenge_nonce = take_fixed_bytes(&mut fields, 3, "snapshot witness challenge")?;
+    let snapshot_sha256 = take_fixed_bytes(&mut fields, 4, "snapshot witness snapshot hash")?;
+    let generation = take_unsigned(&mut fields, 5, "snapshot witness generation")?;
+    let checkpoint_sequence =
+        take_unsigned(&mut fields, 6, "snapshot witness checkpoint sequence")?;
+    let checkpoint_sha256 = take_fixed_bytes(&mut fields, 7, "snapshot witness checkpoint hash")?;
+    let witness_policy_epoch = take_unsigned(&mut fields, 8, "snapshot witness policy epoch")?;
+    let witness_policy_sha256 = take_fixed_bytes(&mut fields, 9, "snapshot witness policy hash")?;
+    let witness_fingerprint =
+        take_fixed_bytes(&mut fields, 10, "snapshot witness key fingerprint")?;
+    let issued_at_unix_seconds = take_unsigned(&mut fields, 11, "snapshot witness issue time")?;
+    let expires_at_unix_seconds = take_unsigned(&mut fields, 12, "snapshot witness expiry")?;
+    if challenge_nonce == [0u8; 32]
+        || snapshot_sha256 == [0u8; 32]
+        || generation == 0
+        || witness_policy_epoch == 0
+        || witness_policy_sha256 == [0u8; 32]
+        || witness_fingerprint == [0u8; 32]
+    {
+        return Err("snapshot witness receipt contains a zero security binding".into());
+    }
+    if (checkpoint_sequence == 0) != (checkpoint_sha256 == ZERO_CHECKPOINT_HASH) {
+        return Err("snapshot witness checkpoint sequence and hash are inconsistent".into());
+    }
+    if issued_at_unix_seconds == 0
+        || expires_at_unix_seconds <= issued_at_unix_seconds
+        || expires_at_unix_seconds - issued_at_unix_seconds
+            > MAX_TRUST_SNAPSHOT_WITNESS_RECEIPT_LIFETIME_SECONDS
+    {
+        return Err("snapshot witness receipt validity interval is outside policy bounds".into());
+    }
+    if !fields.is_empty() {
+        return Err("unconsumed snapshot witness receipt fields".into());
+    }
+    Ok(TrustSnapshotWitnessReceipt {
+        account_id,
+        challenge_nonce,
+        snapshot_sha256,
+        generation,
+        checkpoint_sequence,
+        checkpoint_sha256,
+        witness_policy_epoch,
+        witness_policy_sha256,
+        witness_fingerprint,
+        issued_at_unix_seconds,
+        expires_at_unix_seconds,
+    })
+}
+
+/// Authenticated inputs for a challenge-bound snapshot witness check.
+pub struct TrustSnapshotWitnessVerificationContext<'a> {
+    pub device_signer_spki_der: &'a [u8],
+    pub expected_device_fingerprint: &'a [u8; 32],
+    pub expected_account_id: &'a [u8; 32],
+    pub minimum_generation: u64,
+    pub challenge_nonce: &'a [u8; 32],
+    pub trusted_now_unix_seconds: u64,
+    pub witness_policy: &'a VerifiedAccountStateWitnessPolicy,
+}
+
+/// Verifies a fresh independent quorum for one exact signed trust snapshot.
+/// The verified policy is mandatory: witness keys cannot be selected by the
+/// server or supplied as unauthenticated response metadata.
+pub fn verify_trust_state_snapshot_with_witness_quorum(
+    exact_snapshot: &[u8],
+    device_signature_der: &[u8],
+    attestations: &[TrustSnapshotWitnessAttestation<'_>],
+    trust: &TrustSnapshotWitnessVerificationContext<'_>,
+) -> Result<AccountTrustSnapshot, String> {
+    if trust.challenge_nonce == &[0u8; 32] || trust.trusted_now_unix_seconds == 0 {
+        return Err("snapshot witness challenge and trusted time must be nonzero".into());
+    }
+    let snapshot = verify_trust_state_snapshot(
+        exact_snapshot,
+        device_signature_der,
+        trust.device_signer_spki_der,
+        trust.expected_device_fingerprint,
+        trust.expected_account_id,
+        trust.minimum_generation,
+    )?;
+    let policy = trust.witness_policy.as_policy();
+    if policy.account_id != snapshot.account_id
+        || policy.policy_epoch != snapshot.witness_policy_epoch
+        || trust.witness_policy.exact_payload_sha256() != &snapshot.witness_policy_sha256
+    {
+        return Err("verified witness policy does not match snapshot policy floor".into());
+    }
+    if snapshot.active_root_fingerprint == *trust.expected_device_fingerprint {
+        return Err("snapshot signer and active account root must be independent keys".into());
+    }
+    if attestations.len() < policy.threshold || attestations.len() > policy.witness_spkis_der.len()
+    {
+        return Err("snapshot witness receipt count does not satisfy policy bounds".into());
+    }
+    let snapshot_hash: [u8; 32] = Sha256::digest(exact_snapshot).into();
+    let trusted = policy
+        .witness_spkis_der
+        .iter()
+        .map(|spki| {
+            let fingerprint = validate_p256_spki_der(spki)?;
+            if fingerprint == *trust.expected_device_fingerprint
+                || fingerprint == snapshot.active_root_fingerprint
+            {
+                return Err(
+                    "witness keys must be independent of device and account-root keys".into(),
+                );
+            }
+            Ok((fingerprint, spki.as_slice()))
+        })
+        .collect::<Result<std::collections::BTreeMap<_, _>, String>>()?;
+    if trusted.len() != policy.witness_spkis_der.len() {
+        return Err("verified witness policy contains duplicate keys".into());
+    }
+    let mut observed = std::collections::BTreeSet::<[u8; 32]>::new();
+    for attestation in attestations {
+        let receipt = decode_trust_snapshot_witness_receipt(attestation.exact_payload)?;
+        if receipt.account_id != snapshot.account_id
+            || &receipt.challenge_nonce != trust.challenge_nonce
+            || receipt.snapshot_sha256 != snapshot_hash
+            || receipt.generation != snapshot.generation
+            || receipt.checkpoint_sequence != snapshot.checkpoint_sequence
+            || receipt.checkpoint_sha256 != snapshot.checkpoint_sha256
+            || receipt.witness_policy_epoch != snapshot.witness_policy_epoch
+            || receipt.witness_policy_sha256 != snapshot.witness_policy_sha256
+        {
+            return Err("snapshot witness receipt does not bind the exact trusted snapshot".into());
+        }
+        if receipt.issued_at_unix_seconds > trust.trusted_now_unix_seconds.saturating_add(300)
+            || receipt.issued_at_unix_seconds > trust.trusted_now_unix_seconds
+            || receipt.expires_at_unix_seconds <= trust.trusted_now_unix_seconds
+        {
+            return Err("snapshot witness receipt is not fresh at trusted time".into());
+        }
+        let fingerprint = validate_p256_spki_der(attestation.witness_spki_der)?;
+        if fingerprint != receipt.witness_fingerprint || !trusted.contains_key(&fingerprint) {
+            return Err("snapshot witness key is not the pinned policy key".into());
+        }
+        if !observed.insert(fingerprint) {
+            return Err("duplicate snapshot witness receipt".into());
+        }
+        let message = canonical_signed_profile_message(
+            b"LUO-TRUST-SNAPSHOT-WITNESS-v1",
+            &snapshot.account_id,
+            attestation.exact_payload,
+        )?;
+        verify_canonical_low_s_signature(
+            attestation.witness_spki_der,
+            attestation.signature_der,
+            &message,
+            "trust-snapshot-witness",
+        )?;
+    }
+    if observed.len() < policy.threshold {
+        return Err("independent snapshot witness threshold was not met".into());
+    }
+    Ok(snapshot)
+}
+
 /// Maximum accepted future issue-time skew for this provisional profile.
 /// `trusted_now_unix_seconds` must come from a trusted time source, not the
 /// untrusted device wall clock.
@@ -3727,6 +3941,254 @@ mod witness_quorum_tests {
             &checkpoint,
             8,
             1_800_000_100,
+        )
+        .is_err());
+    }
+}
+
+#[cfg(test)]
+mod snapshot_witness_quorum_tests {
+    use super::*;
+    use p256::ecdsa::signature::Signer;
+    use p256::ecdsa::SigningKey;
+
+    fn key(seed: u8) -> (SigningKey, Vec<u8>) {
+        let key = SigningKey::from_slice(&[seed; 32]).unwrap();
+        let spki = key.verifying_key().to_public_key_der().unwrap();
+        (key, spki.as_bytes().to_vec())
+    }
+
+    fn sign_domain(key: &SigningKey, domain: &[u8], account: &[u8; 32], payload: &[u8]) -> Vec<u8> {
+        let message = canonical_signed_profile_message(domain, account, payload).unwrap();
+        let signature: Signature = key.sign(&message);
+        signature
+            .normalize_s()
+            .unwrap_or(signature)
+            .to_der()
+            .as_bytes()
+            .to_vec()
+    }
+
+    struct Fixture {
+        snapshot: Vec<u8>,
+        device_key: SigningKey,
+        device_signature: Vec<u8>,
+        device_spki: Vec<u8>,
+        device_fingerprint: [u8; 32],
+        account_id: [u8; 32],
+        challenge: [u8; 32],
+        policy: VerifiedAccountStateWitnessPolicy,
+        attestations: Vec<(Vec<u8>, Vec<u8>, Vec<u8>)>,
+    }
+
+    fn fixture() -> Fixture {
+        let (root, root_spki) = key(41);
+        let account_id = derive_account_id_from_genesis_spki(&root_spki).unwrap();
+        let root_fingerprint = validate_p256_spki_der(&root_spki).unwrap();
+        let mut witness_keys = [key(51), key(52), key(53)]
+            .into_iter()
+            .map(|(key, spki)| {
+                let fingerprint = validate_p256_spki_der(&spki).unwrap();
+                (fingerprint, key, spki)
+            })
+            .collect::<Vec<_>>();
+        witness_keys.sort_by_key(|(fingerprint, _, _)| *fingerprint);
+        let policy_payload = cbor2::to_canonical_vec(&Value::Map(vec![
+            (Value::from(1u64), Value::from(1u64)),
+            (Value::from(2u64), Value::Bytes(account_id.to_vec())),
+            (Value::from(3u64), Value::from(1u64)),
+            (Value::from(4u64), Value::from(1u64)),
+            (Value::from(5u64), Value::from(1_800_000_000u64)),
+            (Value::from(6u64), Value::from(2u64)),
+            (
+                Value::from(7u64),
+                Value::Array(
+                    witness_keys
+                        .iter()
+                        .map(|(_, _, spki)| Value::Bytes(spki.clone()))
+                        .collect(),
+                ),
+            ),
+            (Value::from(8u64), Value::Bytes(root_fingerprint.to_vec())),
+        ]))
+        .unwrap();
+        let policy_signature = sign_domain(
+            &root,
+            b"LUO-ACCOUNT-STATE-WITNESS-POLICY-v1",
+            &account_id,
+            &policy_payload,
+        );
+        let policy_trust = AccountStateWitnessPolicyTrustContext {
+            genesis_root_spki_der: &root_spki,
+            active_root_spki_der: &root_spki,
+            trusted_previous_policy_epoch: 0,
+            minimum_effective_checkpoint_sequence: 1,
+            trusted_now_unix_seconds: 1_800_000_100,
+        };
+        let policy =
+            verify_account_state_witness_policy(&policy_payload, &policy_signature, &policy_trust)
+                .unwrap();
+        let mut state = AccountTrustState::from_verified_genesis(account_id, root_fingerprint);
+        state
+            .apply_verified_witness_policy(&policy, &policy_payload)
+            .unwrap();
+        state.generation = 2;
+        let snapshot = state.encode_snapshot().unwrap();
+        let (device_key, device_spki) = key(61);
+        let device_fingerprint = validate_p256_spki_der(&device_spki).unwrap();
+        let device_signature = sign_domain(
+            &device_key,
+            b"LUO-TRUST-SNAPSHOT-v1",
+            &account_id,
+            &snapshot,
+        );
+        let challenge = [0x77; 32];
+        let mut attestations = Vec::new();
+        for (_, witness_key, witness_spki) in witness_keys.iter().take(2) {
+            let fingerprint = validate_p256_spki_der(witness_spki).unwrap();
+            let snapshot_hash: [u8; 32] = Sha256::digest(&snapshot).into();
+            let policy_hash = *policy.exact_payload_sha256();
+            let value = Value::Map(vec![
+                (Value::from(1u64), Value::from(1u64)),
+                (Value::from(2u64), Value::Bytes(account_id.to_vec())),
+                (Value::from(3u64), Value::Bytes(challenge.to_vec())),
+                (Value::from(4u64), Value::Bytes(snapshot_hash.to_vec())),
+                (Value::from(5u64), Value::from(state.generation)),
+                (Value::from(6u64), Value::from(state.checkpoint_sequence)),
+                (
+                    Value::from(7u64),
+                    Value::Bytes(state.checkpoint_sha256.to_vec()),
+                ),
+                (Value::from(8u64), Value::from(state.witness_policy_epoch)),
+                (Value::from(9u64), Value::Bytes(policy_hash.to_vec())),
+                (Value::from(10u64), Value::Bytes(fingerprint.to_vec())),
+                (Value::from(11u64), Value::from(1_800_000_100u64)),
+                (Value::from(12u64), Value::from(1_800_000_400u64)),
+            ]);
+            let payload = cbor2::to_canonical_vec(&value).unwrap();
+            let signature = sign_domain(
+                witness_key,
+                b"LUO-TRUST-SNAPSHOT-WITNESS-v1",
+                &account_id,
+                &payload,
+            );
+            attestations.push((payload, signature, witness_spki.clone()));
+        }
+        Fixture {
+            snapshot,
+            device_key,
+            device_signature,
+            device_spki,
+            device_fingerprint,
+            account_id,
+            challenge,
+            policy,
+            attestations,
+        }
+    }
+
+    #[test]
+    fn verifies_fresh_two_of_three_quorum_for_exact_snapshot_generation() {
+        let fixture = fixture();
+        let attestations = fixture
+            .attestations
+            .iter()
+            .map(
+                |(payload, signature, spki)| TrustSnapshotWitnessAttestation {
+                    exact_payload: payload,
+                    signature_der: signature,
+                    witness_spki_der: spki,
+                },
+            )
+            .collect::<Vec<_>>();
+        let trust = TrustSnapshotWitnessVerificationContext {
+            device_signer_spki_der: &fixture.device_spki,
+            expected_device_fingerprint: &fixture.device_fingerprint,
+            expected_account_id: &fixture.account_id,
+            minimum_generation: 2,
+            challenge_nonce: &fixture.challenge,
+            trusted_now_unix_seconds: 1_800_000_150,
+            witness_policy: &fixture.policy,
+        };
+        let verified = verify_trust_state_snapshot_with_witness_quorum(
+            &fixture.snapshot,
+            &fixture.device_signature,
+            &attestations,
+            &trust,
+        )
+        .unwrap();
+        assert_eq!(verified.generation, 2);
+    }
+
+    #[test]
+    fn rejects_replayed_challenge_stale_snapshot_and_duplicate_witness() {
+        let fixture = fixture();
+        let attestations = fixture
+            .attestations
+            .iter()
+            .map(
+                |(payload, signature, spki)| TrustSnapshotWitnessAttestation {
+                    exact_payload: payload,
+                    signature_der: signature,
+                    witness_spki_der: spki,
+                },
+            )
+            .collect::<Vec<_>>();
+        let trust = TrustSnapshotWitnessVerificationContext {
+            device_signer_spki_der: &fixture.device_spki,
+            expected_device_fingerprint: &fixture.device_fingerprint,
+            expected_account_id: &fixture.account_id,
+            minimum_generation: 2,
+            challenge_nonce: &fixture.challenge,
+            trusted_now_unix_seconds: 1_800_000_150,
+            witness_policy: &fixture.policy,
+        };
+        let wrong_challenge_trust = TrustSnapshotWitnessVerificationContext {
+            challenge_nonce: &[0x78; 32],
+            ..trust
+        };
+        assert!(verify_trust_state_snapshot_with_witness_quorum(
+            &fixture.snapshot,
+            &fixture.device_signature,
+            &attestations,
+            &wrong_challenge_trust,
+        )
+        .is_err());
+        let duplicate = [attestations[0], attestations[0]];
+        assert!(verify_trust_state_snapshot_with_witness_quorum(
+            &fixture.snapshot,
+            &fixture.device_signature,
+            &duplicate,
+            &trust,
+        )
+        .is_err());
+        let mut stale_state = verify_trust_state_snapshot(
+            &fixture.snapshot,
+            &fixture.device_signature,
+            &fixture.device_spki,
+            &fixture.device_fingerprint,
+            &fixture.account_id,
+            1,
+        )
+        .unwrap()
+        .into_state();
+        stale_state.generation = 1;
+        let stale_snapshot = stale_state.encode_snapshot().unwrap();
+        let stale_signature = sign_domain(
+            &fixture.device_key,
+            b"LUO-TRUST-SNAPSHOT-v1",
+            &fixture.account_id,
+            &stale_snapshot,
+        );
+        let stale_trust = TrustSnapshotWitnessVerificationContext {
+            minimum_generation: 1,
+            ..trust
+        };
+        assert!(verify_trust_state_snapshot_with_witness_quorum(
+            &stale_snapshot,
+            &stale_signature,
+            &attestations,
+            &stale_trust,
         )
         .is_err());
     }
