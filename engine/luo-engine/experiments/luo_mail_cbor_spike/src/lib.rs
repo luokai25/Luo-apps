@@ -383,7 +383,13 @@ pub fn decode_enrollment_certificate_payload(
         return Err("MLS signature key must use uncompressed SEC1 point encoding".into());
     }
     let account_state_sequence = take_unsigned(&mut fields, 7, "account state sequence")?;
+    if account_state_sequence == 0 {
+        return Err("account state sequence zero is reserved".into());
+    }
     let issued_at_unix_seconds = take_unsigned(&mut fields, 8, "issued-at timestamp")?;
+    if issued_at_unix_seconds == 0 {
+        return Err("certificate issue timestamp must be nonzero".into());
+    }
     let expires_at_unix_seconds = take_unsigned(&mut fields, 9, "expires-at timestamp")?;
     if expires_at_unix_seconds <= issued_at_unix_seconds {
         return Err("certificate expiry must be later than issue time".into());
@@ -546,6 +552,38 @@ mod certificate_payload_tests {
             decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&value).unwrap())
                 .is_err()
         );
+    }
+
+    #[test]
+    fn rejects_zero_account_state_sequence() {
+        let mut value = valid_payload();
+        value
+            .as_map_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|(key, _)| *key == Value::from(7u64))
+            .unwrap()
+            .1 = Value::from(0u64);
+        assert!(decode_enrollment_certificate_payload(
+            &cbor2::to_canonical_vec(&value).unwrap()
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn rejects_zero_issue_timestamp() {
+        let mut value = valid_payload();
+        value
+            .as_map_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|(key, _)| *key == Value::from(8u64))
+            .unwrap()
+            .1 = Value::from(0u64);
+        assert!(decode_enrollment_certificate_payload(
+            &cbor2::to_canonical_vec(&value).unwrap()
+        )
+        .is_err());
     }
 
     #[test]
