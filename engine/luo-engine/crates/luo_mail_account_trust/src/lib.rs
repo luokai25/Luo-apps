@@ -667,8 +667,8 @@ impl WitnessHead {
             revocation_sequence: value.revocation_sequence,
             revoked_devices_sha256: revoked_devices_hasher.finalize().into(),
             witness_policy_epoch: value.witness_policy_epoch,
-            witness_policy_effective_checkpoint_sequence:
-                value.witness_policy_effective_checkpoint_sequence,
+            witness_policy_effective_checkpoint_sequence: value
+                .witness_policy_effective_checkpoint_sequence,
             witness_policy_sha256: value.witness_policy_sha256,
         }
     }
@@ -718,8 +718,11 @@ pub fn advance_witness_head(
                 Err("same-generation snapshot equivocation".into())
             };
         }
-        if next.generation != previous.generation.checked_add(1)
-            .ok_or_else(|| "witness generation overflow".to_string())?
+        if next.generation
+            != previous
+                .generation
+                .checked_add(1)
+                .ok_or_else(|| "witness generation overflow".to_string())?
         {
             return Err("witness generation must advance by exactly one".into());
         }
@@ -885,8 +888,7 @@ mod tests {
             revoked_devices,
         );
         let device_message =
-            canonical_signed_profile_message(b"LUO-TRUST-SNAPSHOT-v1", &account, &bytes)
-                .unwrap();
+            canonical_signed_profile_message(b"LUO-TRUST-SNAPSHOT-v1", &account, &bytes).unwrap();
         let root_message =
             canonical_signed_profile_message(b"LUO-TRUST-SNAPSHOT-ROOT-AUTH-v1", &account, &bytes)
                 .unwrap();
@@ -900,13 +902,8 @@ mod tests {
             expected_account_id: &account,
             minimum_generation: generation,
         };
-        verify_root_authorized_trust_snapshot(
-            &bytes,
-            &device_signature,
-            &root_signature,
-            &context,
-        )
-        .unwrap()
+        verify_root_authorized_trust_snapshot(&bytes, &device_signature, &root_signature, &context)
+            .unwrap()
     }
 
     #[derive(Default)]
