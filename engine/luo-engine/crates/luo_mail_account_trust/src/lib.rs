@@ -891,7 +891,7 @@ mod tests {
 
         assert!(verify_root_rotation_chain(
             genesis_spki.as_bytes(),
-            &[second_record.clone()],
+            std::slice::from_ref(&second_record),
             1_100,
         )
         .is_err());
