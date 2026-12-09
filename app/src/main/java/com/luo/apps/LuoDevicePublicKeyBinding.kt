@@ -6,7 +6,6 @@ import java.security.MessageDigest
 import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.ECParameterSpec
-import java.security.spec.ECPublicKeySpec
 import java.security.spec.X509EncodedKeySpec
 
 /**
