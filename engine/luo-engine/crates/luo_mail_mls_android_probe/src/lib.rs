@@ -396,27 +396,6 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeBuildKe
     .unwrap_or(0)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn creates_two_client_group_and_checks_message_security() {
-        assert_eq!(run_two_client_probe(), Some(1));
-    }
-
-    #[test]
-    fn jni_entry_point_returns_success_for_native_probe() {
-        assert_eq!(
-            Java_com_luo_apps_LuoMailNativeProbe_nativeProbe(
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            ),
-            1
-        );
-    }
-}
-
 /// JNI verifier for a root-authorized witness policy and challenge-bound quorum.
 /// Returns the Rust-verified snapshot generation, or -1 on every failure.
 ///
@@ -526,4 +505,25 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeVerifyT
         i64::try_from(verified.generation).unwrap_or(-1)
     })
     .unwrap_or(-1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn creates_two_client_group_and_checks_message_security() {
+        assert_eq!(run_two_client_probe(), Some(1));
+    }
+
+    #[test]
+    fn jni_entry_point_returns_success_for_native_probe() {
+        assert_eq!(
+            Java_com_luo_apps_LuoMailNativeProbe_nativeProbe(
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            ),
+            1
+        );
+    }
 }
