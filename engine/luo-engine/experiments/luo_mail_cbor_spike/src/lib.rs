@@ -4746,12 +4746,6 @@ mod snapshot_witness_quorum_tests {
         next_state.revocation_sequence += 1;
         next_state.revoked_devices.insert([0x99; 32]);
         let next_snapshot = next_state.encode_snapshot().unwrap();
-        let next_signature = sign_domain(
-            &fixture.device_key,
-            b"LUO-TRUST-SNAPSHOT-v1",
-            &fixture.account_id,
-            &next_snapshot,
-        );
         let next = root_authorized_snapshot(&fixture, &next_snapshot, 3);
         assert!(matches!(
             validate_witness_snapshot_progress(Some(&head), &next).unwrap(),
@@ -4771,36 +4765,18 @@ mod snapshot_witness_quorum_tests {
         let mut stale_state = current.as_snapshot().clone().into_state();
         stale_state.generation = 1;
         let stale_bytes = stale_state.encode_snapshot().unwrap();
-        let stale_signature = sign_domain(
-            &fixture.device_key,
-            b"LUO-TRUST-SNAPSHOT-v1",
-            &fixture.account_id,
-            &stale_bytes,
-        );
         let stale = root_authorized_snapshot(&fixture, &stale_bytes, 1);
         assert!(validate_witness_snapshot_progress(Some(&head), &stale).is_err());
 
         let mut equivocated_state = current.as_snapshot().clone().into_state();
         equivocated_state.active_root_fingerprint = [0x98; 32];
         let equivocated_bytes = equivocated_state.encode_snapshot().unwrap();
-        let equivocated_signature = sign_domain(
-            &fixture.device_key,
-            b"LUO-TRUST-SNAPSHOT-v1",
-            &fixture.account_id,
-            &equivocated_bytes,
-        );
         let equivocated = root_authorized_snapshot(&fixture, &equivocated_bytes, 2);
         assert!(validate_witness_snapshot_progress(Some(&head), &equivocated).is_err());
 
         let mut skipped_state = current.as_snapshot().clone().into_state();
         skipped_state.generation = 4;
         let skipped_bytes = skipped_state.encode_snapshot().unwrap();
-        let skipped_signature = sign_domain(
-            &fixture.device_key,
-            b"LUO-TRUST-SNAPSHOT-v1",
-            &fixture.account_id,
-            &skipped_bytes,
-        );
         let skipped = root_authorized_snapshot(&fixture, &skipped_bytes, 4);
         assert!(validate_witness_snapshot_progress(Some(&head), &skipped).is_err());
     }
@@ -4820,12 +4796,6 @@ mod snapshot_witness_quorum_tests {
         invalid_state.checkpoint_sequence += 1;
         invalid_state.checkpoint_sha256 = [0x96; 32];
         let invalid_bytes = invalid_state.encode_snapshot().unwrap();
-        let invalid_signature = sign_domain(
-            &fixture.device_key,
-            b"LUO-TRUST-SNAPSHOT-v1",
-            &fixture.account_id,
-            &invalid_bytes,
-        );
         let invalid = root_authorized_snapshot(&fixture, &invalid_bytes, 3);
         assert!(validate_witness_snapshot_progress(Some(&head), &invalid).is_err());
     }
