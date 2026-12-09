@@ -43,11 +43,14 @@ pinned witness identities and separately administered failure domains.
 
 1. Authenticate the caller and resolve the account from the authenticated
    principal; ignore any account identifier in request JSON.
-2. Apply per-principal, per-account, and per-IP rate limits.
+2. Apply distributed per-account and per-IP limits at the trusted edge; the
+   service-local per-principal limiter is an additional defense, not a
+   multi-instance rate-limit system.
 3. Generate 32 bytes using the operating system CSPRNG.
 4. Choose issue and expiry times from the trusted service clock; lifetime is
    at most ten minutes and future skew at most five minutes.
-5. Persist the challenge with `issue_challenge()` before returning it.
+5. Persist the challenge with `issue_challenge()` before returning it, bound
+   to the authenticated device signing-key fingerprint resolved by the server.
 6. Return the opaque challenge and exact issue/expiry timestamps.
 
 A failed persistence operation MUST NOT return the challenge to the client.
@@ -64,7 +67,9 @@ The request contains only:
 The request MUST NOT choose the account, active root, device identity,
 generation floor, witness key, or policy. The service authenticates the
 principal again, reloads current server-side trust context, verifies both
-signatures, and calls `advance_and_sign_receipt_with_signer()`.
+signatures, and calls `advance_and_sign_receipt_with_signer()`. Challenge
+consumption atomically checks the same device fingerprint captured at issuance,
+so a challenge cannot be transferred to another device in the same account.
 
 The adapter consumes the challenge once, advances the witness head with
 transactional compare-and-swap, commits, reads back the exact committed head,
@@ -81,12 +86,13 @@ account, generation, snapshot hash, checkpoint, challenge, and trusted time.
 
 - TLS 1.3 at the public edge; authenticated service-to-service transport for
   registry and HSM/KMS calls.
-- PostgreSQL connections require `sslmode=verify-full`.
+- PostgreSQL connections use `sslmode=require`; the configured native-TLS
+  connector performs certificate-chain and hostname verification.
 - Separate migration credentials from runtime database credentials.
 - Runtime role receives only required table/function privileges; it cannot
   alter schema or read secret material.
 - Request body size limits, strict base64 decoding, bounded CBOR parsing,
-  per-account/IP rate limits, and request timeouts.
+  distributed per-account/IP rate limits, and request timeouts.
 - No snapshot bytes, signatures, bearer credentials, or private key material
   in ordinary logs. Log stable request IDs and redacted failure categories.
 - Challenge rows are retained beyond the maximum replay window and pruned only
