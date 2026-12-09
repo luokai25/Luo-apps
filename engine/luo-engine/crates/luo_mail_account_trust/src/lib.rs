@@ -532,7 +532,10 @@ mod tests {
         )
         .expect("both authorized signatures should verify");
         assert_eq!(verified.as_snapshot().generation, 1);
-        assert_eq!(verified.exact_snapshot_sha256(), &Sha256::digest(&bytes).into());
+        assert_eq!(
+            verified.exact_snapshot_sha256(),
+            &Sha256::digest(&bytes).into()
+        );
     }
 
     #[test]
