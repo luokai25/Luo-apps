@@ -111,24 +111,47 @@ impl PrincipalRateLimiter {
             .requests
             .lock()
             .map_err(|_| ApiError::internal("rate limiter unavailable"))?;
-        let queue = map.entry(principal.to_owned()).or_default();
-        while queue
-            .front()
-            .is_some_and(|at| now.duration_since(*at) >= RATE_LIMIT_WINDOW)
-        {
-            queue.pop_front();
+
+        if let Some(queue) = map.get_mut(principal) {
+            while queue
+                .front()
+                .is_some_and(|at| now.duration_since(*at) >= RATE_LIMIT_WINDOW)
+            {
+                queue.pop_front();
+            }
+            if queue.len() >= RATE_LIMIT_REQUESTS {
+                return Err(ApiError::new(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "rate_limited",
+                    "request rate limit exceeded",
+                ));
+            }
+            queue.push_back(now);
+            return Ok(());
         }
-        if queue.len() >= RATE_LIMIT_REQUESTS {
+
+        // Bound memory under a flood of distinct authenticated principals.
+        // Expired identities are evicted before rejecting a new identity.
+        if map.len() >= 10_000 {
+            map.retain(|_, entries| {
+                while entries
+                    .front()
+                    .is_some_and(|at| now.duration_since(*at) >= RATE_LIMIT_WINDOW)
+                {
+                    entries.pop_front();
+                }
+                !entries.is_empty()
+            });
+        }
+        if map.len() >= 10_000 {
             return Err(ApiError::new(
                 StatusCode::TOO_MANY_REQUESTS,
                 "rate_limited",
-                "request rate limit exceeded",
+                "witness is at its active-principal rate-limit capacity",
             ));
         }
-        queue.push_back(now);
-        if map.len() > 10_000 {
-            map.retain(|_, entries| !entries.is_empty());
-        }
+
+        map.insert(principal.to_owned(), VecDeque::from([now]));
         Ok(())
     }
 }
