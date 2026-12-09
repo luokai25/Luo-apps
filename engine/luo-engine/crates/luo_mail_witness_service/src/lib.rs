@@ -368,7 +368,7 @@ async fn submit_attestation(
 
     let now = unix_time_now()?;
     if request.challenge_issued_at_unix_seconds > now.saturating_add(MAX_CLOCK_FUTURE_SKEW_SECONDS)
-        || now > request.challenge_expires_at_unix_seconds
+        || now >= request.challenge_expires_at_unix_seconds
         || request.challenge_expires_at_unix_seconds <= request.challenge_issued_at_unix_seconds
         || request.challenge_expires_at_unix_seconds - request.challenge_issued_at_unix_seconds
             > CHALLENGE_LIFETIME_SECONDS
