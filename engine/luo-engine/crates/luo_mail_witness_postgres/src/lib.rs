@@ -128,7 +128,9 @@ impl PostgresWitnessHeadStore {
     /// Persists a freshly generated challenge before it is sent to a client.
     ///
     /// Generate `challenge` with an operating-system CSPRNG in the service.
-    /// The database uniqueness constraint prevents accidental reuse.
+    /// The database uniqueness constraint prevents accidental reuse. The
+    /// authenticated device fingerprint is stored with the challenge and is
+    /// required again during atomic consumption.
     pub fn issue_challenge(
         &self,
         account_id: &[u8; 32],
