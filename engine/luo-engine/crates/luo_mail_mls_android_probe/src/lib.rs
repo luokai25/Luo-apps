@@ -317,7 +317,7 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailNativeProbe_nativeVerifyT
         ) else {
             return -1;
         };
-        i64::try_from(verified.as_snapshot().generation).unwrap_or(-1)
+        i64::try_from(verified.generation).unwrap_or(-1)
     })
     .unwrap_or(-1)
 }
