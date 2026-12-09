@@ -227,3 +227,10 @@ The latest parser experiment adds two narrow checks: it rejects MLS SEC1 key enc
 A JVM-compatible Android-side helper now exists at `app/src/main/java/com/luo/apps/LuoDevicePublicKeyBinding.kt`. It parses X.509 SubjectPublicKeyInfo with the platform EC `KeyFactory`, requires the NIST P-256 parameter set, requires byte-for-byte provider re-encoding equality, computes SHA-256 over the exact DER SPKI bytes, and compares that digest with a 32-byte device ID using constant-time digest comparison.
 
 Its tests generate real P-256 and P-384 keypairs and cover valid P-256 parsing, exact digest derivation, ID mismatch, wrong curve, malformed/oversized SPKI, and wrong ID length. This is a local validation primitive only. It does not create or enroll a device, authenticate an Account Root, or prove a peer currently possesses the corresponding private key. Android-provider behavior across API 26–35 still needs device/emulator verification.
+
+
+### Signed device-record verifier integration
+
+The existing local self-signed device-record verifier now delegates public-key parsing, P-256 curve enforcement, canonical SPKI re-encoding and exact-SPKI SHA-256 derivation to `LuoDevicePublicKeyBinding`. It compares the resulting digest to the record's `luo1:` device ID before checking the ECDSA signature. A regression test rejects canonically Base64-encoded but malformed SPKI bytes. This removes the verifier's duplicate curve-parameter implementation and gives the record verifier one strict SPKI validation path.
+
+This still verifies only a self-signed device identity and possession of its private signing key. It does not confer account trust or prove that the device is enrolled by a Luo Account Root. Android CI run 42 for commit `9dfe0b6756fe7f5360fb584d9bb096a87fc128e0` is in progress; do not treat the new integration as validated until its unit-test and APK-build steps complete.
