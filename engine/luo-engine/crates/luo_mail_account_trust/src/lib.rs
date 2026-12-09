@@ -933,7 +933,6 @@ pub fn sign_witness_head_receipt_with_signer(
     })
 }
 
-
 /// Strictly decodes the ten-field version-1 witness-head receipt.
 pub fn decode_witness_head_receipt(exact_payload: &[u8]) -> Result<WitnessHeadReceipt, String> {
     let mut fields = decode_fixed_profile_map::<10>(exact_payload, 10, "witness-head receipt")?;
