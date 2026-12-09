@@ -114,7 +114,8 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailTrustNative_nativeVerifyR
             &device_signature,
             &root_signature,
             &context,
-        ) else {
+        )
+        else {
             return -1;
         };
         i64::try_from(verified.as_snapshot().generation).unwrap_or(-1)
@@ -193,8 +194,7 @@ pub unsafe extern "system" fn Java_com_luo_apps_LuoMailTrustNative_nativeVerifyR
             &context,
         ) {
             Ok(statement)
-                if statement.issued_at_unix_seconds
-                    >= previous_issued_at_unix_seconds as u64 =>
+                if statement.issued_at_unix_seconds >= previous_issued_at_unix_seconds as u64 =>
             {
                 i64::try_from(statement.issued_at_unix_seconds).unwrap_or(-1)
             }
