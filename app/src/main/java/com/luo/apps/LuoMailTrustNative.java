@@ -22,7 +22,7 @@ public final class LuoMailTrustNative {
     /**
      * Verifies one old-root-authorized and new-root-proofed transition.
      * Trust inputs must come from authenticated history, not an untrusted
-     * local snapshot. Returns the next rotation sequence or -1 on failure.
+     * local snapshot. Returns the verified issue timestamp or -1 on failure.
      */
     public static native long nativeVerifyRootRotation(
             byte[] genesisRootSpkiDer,
@@ -32,5 +32,6 @@ public final class LuoMailTrustNative {
             byte[] oldRootSignatureDer,
             byte[] newRootSignatureDer,
             long trustedRotationSequence,
-            long trustedNowUnixSeconds);
+            long trustedNowUnixSeconds,
+            long previousIssuedAtUnixSeconds);
 }
