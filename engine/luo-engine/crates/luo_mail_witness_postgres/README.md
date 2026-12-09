@@ -64,6 +64,7 @@ fn persist_and_attest(
         challenge,
         1_800_000_000,
         1_800_000_300,
+        1_800_000_100, // trusted server time from the service clock
         witness_key,
     )? {
         WitnessReceiptAdvance::AdvancedWithReceipt(receipt)
