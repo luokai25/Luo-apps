@@ -771,7 +771,6 @@ pub fn advance_witness_head(
     Ok(WitnessAdvanceResult::Advanced)
 }
 
-
 /// Maximum accepted lifetime for a signed witness-head receipt.
 pub const MAX_WITNESS_HEAD_RECEIPT_LIFETIME_SECONDS: u64 = 10 * 60;
 
@@ -833,10 +832,19 @@ pub fn sign_witness_head_receipt(
         (Value::from(1u64), Value::from(1u64)),
         (Value::from(2u64), Value::Bytes(head.account_id.to_vec())),
         (Value::from(3u64), Value::from(head.generation)),
-        (Value::from(4u64), Value::Bytes(head.snapshot_sha256.to_vec())),
+        (
+            Value::from(4u64),
+            Value::Bytes(head.snapshot_sha256.to_vec()),
+        ),
         (Value::from(5u64), Value::from(head.checkpoint_sequence)),
-        (Value::from(6u64), Value::Bytes(head.checkpoint_sha256.to_vec())),
-        (Value::from(7u64), Value::Bytes(witness_fingerprint.to_vec())),
+        (
+            Value::from(6u64),
+            Value::Bytes(head.checkpoint_sha256.to_vec()),
+        ),
+        (
+            Value::from(7u64),
+            Value::Bytes(witness_fingerprint.to_vec()),
+        ),
         (Value::from(8u64), Value::from(issued_at_unix_seconds)),
         (Value::from(9u64), Value::from(expires_at_unix_seconds)),
         (Value::from(10u64), Value::Bytes(challenge.to_vec())),
@@ -869,7 +877,8 @@ pub fn decode_witness_head_receipt(exact_payload: &[u8]) -> Result<WitnessHeadRe
     let snapshot_sha256 = take_fixed_bytes(&mut fields, 4, "witness receipt snapshot hash")?;
     let checkpoint_sequence = take_unsigned(&mut fields, 5, "witness receipt checkpoint sequence")?;
     let checkpoint_sha256 = take_fixed_bytes(&mut fields, 6, "witness receipt checkpoint hash")?;
-    let witness_fingerprint = take_fixed_bytes(&mut fields, 7, "witness receipt witness fingerprint")?;
+    let witness_fingerprint =
+        take_fixed_bytes(&mut fields, 7, "witness receipt witness fingerprint")?;
     let issued_at_unix_seconds = take_unsigned(&mut fields, 8, "witness receipt issue time")?;
     let expires_at_unix_seconds = take_unsigned(&mut fields, 9, "witness receipt expiry")?;
     let challenge = take_fixed_bytes(&mut fields, 10, "witness receipt challenge")?;
