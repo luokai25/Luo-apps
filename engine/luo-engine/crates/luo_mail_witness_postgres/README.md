@@ -49,10 +49,11 @@ conflict or process crash burns it and the caller must request a fresh one.
 Authentication, CSPRNG generation, rate limiting, and challenge delivery remain
 responsibilities of the HTTP service.
 
-The connection string must explicitly include `sslmode=verify-full`. The
-adapter uses the platform TLS implementation to validate the database
-certificate and hostname. Use a trusted CA and rotate database credentials
-through the deployment secret manager.
+The connection string must explicitly include `sslmode=require`. The
+`postgres` Rust driver does not accept libpq's `verify-full` spelling; the
+adapter instead uses `postgres-native-tls` with the platform TLS connector,
+which validates the certificate chain and server hostname. Use a trusted CA
+and rotate database credentials through the deployment secret manager.
 
 
 ## Hardware-backed receipt signing
