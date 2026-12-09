@@ -54,6 +54,18 @@ adapter uses the platform TLS implementation to validate the database
 certificate and hostname. Use a trusted CA and rotate database credentials
 through the deployment secret manager.
 
+
+## Hardware-backed receipt signing
+
+The production integration point is `advance_and_sign_receipt_with_signer()`,
+which accepts the `WitnessReceiptSigner` interface. Implement it with a
+managed HSM/KMS adapter: return the pinned P-256 SPKI and sign the exact
+domain-separated message using P-256 ECDSA with SHA-256. The trust crate
+canonicalizes the DER signature to low-S and verifies it against the supplied
+SPKI before returning the receipt. The `SigningKey` convenience method is
+for local development and tests only; production witness private keys must
+never be loaded into the HTTP service or stored in PostgreSQL.
+
 ## Minimal integration
 
 ```rust
