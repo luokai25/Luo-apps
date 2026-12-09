@@ -555,6 +555,62 @@ pub fn verify_enrollment_certificate_signature(
     Ok(payload)
 }
 
+/// Maximum accepted future issue-time skew for this provisional profile.
+/// `trusted_now_unix_seconds` must come from a trusted time source, not the
+/// untrusted device wall clock.
+const MAX_CERTIFICATE_FUTURE_SKEW_SECONDS: u64 = 300;
+
+/// Checks certificate expiry and monotonic state against externally trusted
+/// inputs. Equal sequence is allowed when the certificate belongs to the
+/// already-observed checkpoint; any lower sequence is stale/rollback.
+pub fn validate_enrollment_freshness(
+    payload: &EnrollmentCertificatePayload,
+    trusted_now_unix_seconds: u64,
+    minimum_trusted_state_sequence: u64,
+) -> Result<(), String> {
+    if trusted_now_unix_seconds == 0 || minimum_trusted_state_sequence == 0 {
+        return Err("trusted time and checkpoint sequence must be nonzero".into());
+    }
+    if payload.issued_at_unix_seconds
+        > trusted_now_unix_seconds.saturating_add(MAX_CERTIFICATE_FUTURE_SKEW_SECONDS)
+    {
+        return Err("certificate issue time is too far in the future".into());
+    }
+    if payload.expires_at_unix_seconds <= trusted_now_unix_seconds {
+        return Err("enrollment certificate has expired".into());
+    }
+    if payload.account_state_sequence < minimum_trusted_state_sequence {
+        return Err("enrollment certificate is older than the trusted account checkpoint".into());
+    }
+    Ok(())
+}
+
+/// Full detached-signature and freshness check. The caller must provide a
+/// trusted genesis anchor, an issuer key already authorized by a verified
+/// root-transition chain, trusted current time, and a verified checkpoint
+/// sequence from the account's anti-rollback state.
+pub fn verify_enrollment_certificate_at_trusted_state(
+    exact_payload_bytes: &[u8],
+    signature_der: &[u8],
+    genesis_root_spki_der: &[u8],
+    issuer_root_spki_der: &[u8],
+    trusted_now_unix_seconds: u64,
+    minimum_trusted_state_sequence: u64,
+) -> Result<EnrollmentCertificatePayload, String> {
+    let payload = verify_enrollment_certificate_signature(
+        exact_payload_bytes,
+        signature_der,
+        genesis_root_spki_der,
+        issuer_root_spki_der,
+    )?;
+    validate_enrollment_freshness(
+        &payload,
+        trusted_now_unix_seconds,
+        minimum_trusted_state_sequence,
+    )?;
+    Ok(payload)
+}
+
 /// Validates both the device key encoding and its device-ID digest binding.
 pub fn validate_enrollment_device_key(
     payload: &EnrollmentCertificatePayload,
@@ -1013,6 +1069,52 @@ mod certificate_payload_tests {
         let second = canonical_enrollment_signature_message(&account, b"a").unwrap();
         assert_ne!(first, second);
         assert!(first.starts_with(b"LUO-ACCOUNT-ROOT-SIGNATURE-v1\0"));
+    }
+
+    #[test]
+    fn accepts_certificate_with_trusted_time_and_matching_checkpoint() {
+        let parsed = decode_enrollment_certificate_payload(
+            &cbor2::to_canonical_vec(&valid_payload()).unwrap(),
+        )
+        .unwrap();
+        assert!(validate_enrollment_freshness(&parsed, 1_800_000_100, 7).is_ok());
+    }
+
+    #[test]
+    fn rejects_expired_certificate_at_trusted_time() {
+        let parsed = decode_enrollment_certificate_payload(
+            &cbor2::to_canonical_vec(&valid_payload()).unwrap(),
+        )
+        .unwrap();
+        assert!(validate_enrollment_freshness(&parsed, 1_800_086_400, 7).is_err());
+    }
+
+    #[test]
+    fn rejects_certificate_issued_too_far_in_future() {
+        let mut value = valid_payload();
+        value.as_map_mut().unwrap().iter_mut()
+            .find(|(key, _)| *key == Value::from(8u64)).unwrap().1 = Value::from(1_800_000_301u64);
+        let parsed = decode_enrollment_certificate_payload(&cbor2::to_canonical_vec(&value).unwrap()).unwrap();
+        assert!(validate_enrollment_freshness(&parsed, 1_800_000_000, 7).is_err());
+    }
+
+    #[test]
+    fn rejects_certificate_older_than_trusted_account_checkpoint() {
+        let parsed = decode_enrollment_certificate_payload(
+            &cbor2::to_canonical_vec(&valid_payload()).unwrap(),
+        )
+        .unwrap();
+        assert!(validate_enrollment_freshness(&parsed, 1_800_000_100, 8).is_err());
+    }
+
+    #[test]
+    fn rejects_missing_trusted_time_or_checkpoint() {
+        let parsed = decode_enrollment_certificate_payload(
+            &cbor2::to_canonical_vec(&valid_payload()).unwrap(),
+        )
+        .unwrap();
+        assert!(validate_enrollment_freshness(&parsed, 0, 7).is_err());
+        assert!(validate_enrollment_freshness(&parsed, 1_800_000_100, 0).is_err());
     }
 
     #[test]

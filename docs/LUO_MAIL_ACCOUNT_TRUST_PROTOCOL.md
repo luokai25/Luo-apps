@@ -289,3 +289,12 @@ Adversarial tests cover a valid root-signed payload, payload modification with o
 **Trust boundary:** successful signature verification proves only that the supplied issuer key signed these exact claims. It does not prove that the issuer is authorized. The caller must authenticate the genesis anchor and, when issuer differs from genesis, validate the complete root-transition chain before passing the issuer SPKI. This helper does not yet compare expiry to trusted time, persist or enforce the latest monotonic account-state sequence, consult revocation/transparency checkpoints, or establish a network enrollment ceremony. It remains an isolated experimental spike, not production Luo Mail code.
 
 The preceding Luo Engine CI run for commit `1efe210c` completed the Rust tests, Windows build, Android ABI builds and the Android API 35 JNI instrumentation step successfully. This is probe evidence only and does not change the production-readiness status.
+
+
+## Trusted-time and anti-rollback validation spike (2026-12-09)
+
+A separate freshness guard now requires two inputs that are not taken from the certificate itself: (1) trusted current Unix time and (2) a minimum account-state sequence from a previously verified checkpoint. The provisional policy rejects zero/missing trust inputs, issue times more than five minutes ahead of trusted time, certificates whose expiry is at or before trusted time, and certificates whose sequence is below the already-trusted checkpoint. Equal sequence is allowed for a certificate already represented by that checkpoint. The full helper composes this guard with exact-byte signature verification.
+
+The trusted-time source and checkpoint persistence/verification are deliberately external to this pure helper. A device wall clock alone is not a trusted time source, and a caller must not supply a checkpoint sequence that was not authenticated through the account's signed state/transparency process. The five-minute future tolerance is a provisional experiment parameter, not a final interoperable protocol constant.
+
+Tests now cover valid time/checkpoint, expiry, excessive future issue time, stale sequence rollback, and missing trusted inputs. The isolated CBOR workflow has been restored to `cargo metadata --locked` and `cargo fmt --check`; its generated lockfile artifact remains review-only.
