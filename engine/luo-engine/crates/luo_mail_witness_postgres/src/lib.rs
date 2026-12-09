@@ -5,10 +5,20 @@
 //! account signatures, issue witness receipts, or establish independent
 //! witness quorum.
 
-use luo_mail_account_trust::{WitnessHead, WitnessHeadStore};
+use luo_mail_account_trust::{
+    advance_witness_head, sign_witness_head_receipt, RootAuthorizedTrustSnapshot,
+    SignedWitnessHeadReceipt, WitnessAdvanceResult, WitnessHead, WitnessHeadStore,
+};
 use postgres::{Client, Row, Transaction};
 use postgres_native_tls::MakeTlsConnector;
 use std::sync::{Mutex, MutexGuard};
+
+/// Result of committing a head and, only afterward, signing its receipt.
+pub enum WitnessReceiptAdvance {
+    AdvancedWithReceipt(SignedWitnessHeadReceipt),
+    AlreadyCurrentWithReceipt(SignedWitnessHeadReceipt),
+    Conflict,
+}
 
 /// A single witness operator's PostgreSQL-backed monotonic head store.
 pub struct PostgresWitnessHeadStore {
@@ -53,6 +63,49 @@ impl PostgresWitnessHeadStore {
             ))
             .map_err(db_error)?;
         Ok(())
+    }
+
+    /// Commits a verified head transition and signs its receipt only afterward.
+    ///
+    /// The receipt is created only after the store's transaction has committed
+    /// and a read-back confirms the exact candidate generation and snapshot hash.
+    pub fn advance_and_sign_receipt(
+        &self,
+        candidate: &RootAuthorizedTrustSnapshot,
+        challenge: [u8; 32],
+        issued_at_unix_seconds: u64,
+        expires_at_unix_seconds: u64,
+        witness_signing_key: &p256::ecdsa::SigningKey,
+    ) -> Result<WitnessReceiptAdvance, String> {
+        let outcome = advance_witness_head(self, candidate)?;
+        let committed = match outcome {
+            WitnessAdvanceResult::Conflict => return Ok(WitnessReceiptAdvance::Conflict),
+            WitnessAdvanceResult::Advanced => WitnessReceiptAdvance::Advanced,
+            WitnessAdvanceResult::AlreadyCurrent => WitnessReceiptAdvance::AlreadyCurrent,
+        };
+        let expected_snapshot_hash = candidate.exact_snapshot_sha256();
+        let committed_head = self
+            .load_head(&candidate.as_snapshot().account_id)?
+            .ok_or_else(|| "witness head missing after successful CAS".to_string())?;
+        if committed_head.generation != candidate.as_snapshot().generation
+            || &committed_head.snapshot_sha256 != expected_snapshot_hash
+        {
+            return Err("witness head changed before receipt signing".into());
+        }
+        let receipt = sign_witness_head_receipt(
+            &committed_head,
+            challenge,
+            issued_at_unix_seconds,
+            expires_at_unix_seconds,
+            witness_signing_key,
+        )?;
+        Ok(match committed {
+            WitnessReceiptAdvance::Advanced => WitnessReceiptAdvance::AdvancedWithReceipt(receipt),
+            WitnessReceiptAdvance::AlreadyCurrent => {
+                WitnessReceiptAdvance::AlreadyCurrentWithReceipt(receipt)
+            }
+            _ => unreachable!(),
+        })
     }
 
     fn lock_client(&self) -> Result<MutexGuard<'_, Client>, String> {
