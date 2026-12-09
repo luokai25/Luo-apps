@@ -1,0 +1,262 @@
+# Luo Mail — Account Root and Device Trust Protocol
+
+**Status:** protocol design proposal; not implemented; cryptographic review required before code or production use  
+**Date:** 2026-12-08  
+**Scope:** account identity, multi-device enrollment, recovery, revocation and identity-change verification for Luo-to-Luo messaging
+
+## 1. Purpose and security boundary
+
+Luo Mail needs a stable account identity that can authorize multiple independently keyed devices. A device signing key proves control of one installation; it must not silently become the account identity.
+
+This protocol separates:
+
+- **Account root identity:** long-lived authority that binds an account to enrolled device keys and signs lifecycle changes.
+- **Device identity:** per-installation signing key held by Android Keystore, used for device authentication and protocol sessions.
+- **Recovery authority:** user-held recovery material capable of restoring or rotating the account root after all trusted devices are lost.
+- **Handle:** human-readable discovery alias only. A handle, username, email address or server response is never proof of account ownership.
+
+The root key must not be used for routine message encryption or every message signature. It is a high-value authorization key used only for enrollment, revocation, root rotation and recovery transitions.
+
+## 2. Stable account identifier
+
+The account identifier is derived exactly once from the canonical public-key encoding of the **genesis (first) account root**, using a versioned domain separator:
+
+`accountId = "luo-account:v1:" || HEX(SHA-256("LUO-ACCOUNT-ROOT-v1" || genesisRootPublicKey))`
+
+The exact public-key encoding and genesis-root signature profile are protocol-version fields and must be fixed by the reviewed protocol profile. IDs are not based on handles or mutable profile data.
+
+**Critical rotation rule:** the account ID is permanently anchored to the genesis root public key. It is not re-derived from the currently active root after a rotation. Each normal rotation must be authorized by the previous active root and bind the same immutable account ID, the new root public key/fingerprint, and the next monotonic account-state sequence. A recovery-authorized rotation must bind that same account ID and prove authority under the separately reviewed recovery mechanism. Peers validate the transition chain from the previously trusted root (or the trusted genesis anchor) to the current root. A new root key therefore changes the active authorization key, not the account ID.
+
+The local `LuoAccountIdentity.deriveAccountId` helper is only for deriving this genesis account ID from caller-supplied canonical public-key bytes. Callers must not pass a rotated root key to derive a replacement ID.
+
+## 3. Device enrollment certificate
+
+An enrollment statement binds at least:
+
+- Protocol version and domain separator.
+- Stable account ID and root-key fingerprint.
+- Device ID derived from the device public key.
+- Device signing public key and supported key-purpose/profile identifiers.
+- Enrollment sequence number and issuance time.
+- Optional user-visible device label (untrusted display metadata).
+- Root signature over deterministic, length-prefixed canonical bytes.
+
+The device certificate must have a bounded lifetime or be refreshed through a signed account-state checkpoint. The exact expiry/renewal model must not allow an expired certificate to become valid merely by changing a client clock.
+
+A device may be trusted only when:
+1. Its certificate signature verifies against the already trusted account root.
+2. The account ID and root fingerprint match the account being opened.
+3. Its device ID matches the hash of the included device public key.
+4. Its enrollment sequence is not superseded by a later revocation or account-state checkpoint.
+5. The peer proves current possession of the enrolled device private key in a fresh, session-bound challenge.
+
+A self-signed device record is not an enrollment certificate.
+
+## 4. First-device bootstrap
+
+1. Generate a new account root keypair using a reviewed cryptographic provider and a fixed, versioned profile.
+2. Generate the first device signing key inside Android Keystore.
+3. Derive the account ID from the root public key and the device ID from the device public key.
+4. Create a root-signed enrollment certificate for the first device.
+5. Persist the root private key only in an encrypted, access-controlled form. Never log, export to analytics, or include it in ordinary Android backup.
+6. Show the account recovery setup and verify that the user has saved the recovery material before presenting recovery as enabled.
+7. Show account and device fingerprints in a verification screen. A user may compare a short authentication string/QR with another trusted channel.
+
+Root-key algorithm, private-key wrapping, user-authentication policy and recovery format are implementation gates; do not silently choose an ad hoc cryptographic construction.
+
+## 5. Adding another device
+
+Preferred path: approval by an already enrolled device.
+
+1. The new installation creates its device signing keypair locally. It creates a short-lived request containing the immutable account ID, the currently trusted root fingerprint, device public key and derived device ID, a cryptographically random 256-bit nonce, protocol/profile version, and expiry. It contains no private key, recovery secret or bearer token.
+2. The request is transferred by QR or another authenticated channel. A QR code is only a transport for the request; copying or photographing it must not grant enrollment authority.
+3. The existing trusted device checks that the account ID, current-root fingerprint and latest account-state sequence match its own verified state. The devices establish an authenticated ephemeral session using the selected reviewed protocol profile. Both devices prove possession of their enrolled signing keys: the new device proves its new private key, and the approving device proves its existing enrolled key. Each proof signs a canonical transcript that binds both device IDs and public-key fingerprints, both ephemeral session keys, the nonce, account ID, active-root fingerprint, protocol/profile version, expiry, current account-state sequence and a cryptographic session-binding value from the authenticated transport. A plain caller-supplied session label is not an acceptable binding.
+4. Both devices derive a short authentication string from the exact same canonical transcript and display it at the same time. The user compares the values over the trusted channel and explicitly approves on the existing device; the new device must also confirm the expected account and approving-device fingerprint. A mismatch, timeout, background interruption or changed transcript aborts enrollment. The requested label and device type are untrusted display metadata; they never affect authorization.
+5. The approving device checks nonce freshness, expiry, expected device identity, mutual proof of possession, account-state freshness and user approval. A request ID/nonce may be accepted only once; duplicate, expired, cancelled or superseded requests are rejected. The user can cancel without creating a certificate.
+6. The account root signs a new enrollment certificate with a monotonically increasing account-state sequence. The certificate binds the same immutable account ID, the active root fingerprint, new device key and ID, key purposes, issuance/expiry and sequence. The signature must cover a versioned, unambiguous canonical encoding; parsing must reject duplicate fields, unknown critical fields and non-canonical encodings.
+7. The new device receives the genesis account anchor, verifiable root-transition chain (if any), signed certificate and latest signed account-state checkpoint. It validates the complete chain and confirms that the checkpoint is not older than the state observed during the ceremony before showing the account as trusted.
+8. Existing devices learn the new signed state and may verify it independently. Devices that cannot confirm the latest state must show stale/limited trust rather than silently accepting an older enrollment list. Conflicting valid checkpoints at the same sequence are evidence of equivocation and must trigger a fork warning and block automatic trust changes.
+
+No discovery server, push provider, QR payload or untrusted relay can authorize a device. The enrollment request is not itself an authorization. A normal account password or successful handle lookup is not a substitute for approval by an enrolled root authority.
+
+### 5.1 Enrollment transcript and confirmation requirements
+
+The protocol profile must define one canonical binary encoding for the complete ceremony transcript before implementation. At minimum, it must include a domain separator, protocol version, immutable account ID, active-root fingerprint, current account-state sequence, requester and approver device IDs, both device public-key fingerprints, both ephemeral session public keys, request nonce/ID, issued-at and expiry values, negotiated key-purpose/profile identifiers, and authenticated-session channel binding. Every field must be length-delimited or fixed-width, ordered by the versioned schema, and covered by both device proofs and the short-authentication-string derivation.
+
+The short authentication string is a human comparison aid, not a replacement for cryptographic verification. The selected profile must specify its derivation, displayed length/alphabet, normalization, and mismatch handling. Both devices must display the same value and require explicit user confirmation; neither side may infer approval from a QR scan, network connection, successful signature alone, or timeout.
+
+The authenticated transport and channel-binding mechanism must come from the selected reviewed protocol/library. Until that choice is made, the fields above are protocol requirements, not an implemented cryptographic handshake.
+
+## 6. Recovery and root-key portability
+
+Recovery is the highest-risk part of the design. A weak recovery path can undo strong message encryption.
+
+Required properties:
+
+- Recovery material is generated with a cryptographically secure random source and has enough entropy to resist offline guessing.
+- The recovery secret is user-controlled and is never sent to Luo servers in plaintext.
+- If a remote encrypted backup is offered, servers store only authenticated ciphertext and metadata minimized to support retrieval.
+- The root private key is wrapped using a reviewed KDF/key-wrapping construction and authenticated encryption. Do not invent a custom KDF, phrase encoding, wordlist or cipher composition.
+- The user must complete a restore verification ceremony before recovery is considered configured.
+- A lost recovery secret cannot be reconstructed by Luo support, a handle, a phone number or a normal login.
+- Recovery does not restore old device private keys; each replacement device generates a new device keypair and receives a new enrollment certificate.
+- Recovery events generate a signed, auditable account-state transition and notify remaining devices where possible.
+
+Two distinct paths must be documented and tested:
+- **Trusted-device recovery:** an existing enrolled device authorizes a replacement device.
+- **Recovery-secret recovery:** no trusted device remains; user-held recovery material unlocks the protected root authority or authorizes a root rotation.
+
+Do not ship recovery until the threat model covers malware, phishing, shoulder-surfing, cloud-backup exposure, device compromise, user loss and malicious support/social-engineering attempts.
+
+## 7. Device revocation
+
+A revocation statement is root-signed and binds:
+
+- Account ID and root-key fingerprint.
+- Revoked device ID and public-key fingerprint.
+- Monotonic account-state sequence number.
+- Revocation time and reason code (avoid sensitive free-text).
+- Previous state/checkpoint hash where applicable.
+
+After revocation:
+- The device must not be accepted for new sessions or new message-key distribution.
+- Peers reject its stale enrollment certificate when they have a newer signed checkpoint.
+- The sender stops routing new messages to the revoked device.
+- Other devices receive the revocation update when reachable.
+- Existing conversations require a reviewed key-rotation/rekey policy; revocation alone does not erase keys already copied by a compromised device.
+- The UI must say that offline peers may not learn of revocation until they receive an updated checkpoint. Revocation cannot remotely erase data already stored or copied on a lost device.
+
+## 8. Root rotation and compromise
+
+Root rotation must be explicit and chained:
+- Normal rotation: old root signs a transition to a new root, including the new public-key fingerprint and next state sequence.
+- Recovery rotation: recovery authority proves control under the reviewed recovery protocol and creates a new root; this is visibly marked as a recovery event and requires stronger peer re-verification.
+- Suspected compromise: freeze new enrollments where possible, publish the signed transition/revocation checkpoint, notify all reachable devices and contacts, and require fresh verification for high-risk contacts.
+
+A directory must not be able to rewrite history or present different account roots to different contacts without detection. Design for signed checkpoints, monotonic sequence numbers and an append-only transparency mechanism with independent gossip/consistency checks. A single server's statement is not sufficient proof of the latest account state.
+
+## 9. Trust UI requirements
+
+The UI must distinguish:
+- **Unverified:** handle or record found, but no trust anchor exists.
+- **Verified account:** root fingerprint verified and signed account state valid.
+- **Verified device:** device certificate valid and possession challenge completed.
+- **Changed key:** previously trusted fingerprint differs; block automatic trust and show a high-signal warning.
+- **Revoked:** signed revocation is known; do not establish new sessions.
+- **Stale state:** latest account checkpoint cannot be confirmed; show limited trust and avoid silently treating old state as current.
+- **Recovery event:** explain that the account authority was restored/rotated and require contact re-verification according to policy.
+
+Never use a green "verified" indicator based only on a valid self-signature or a matching handle.
+
+## 10. Threat model and residual risks
+
+Controls must address:
+- Malicious discovery/bootstrap servers and relay operators.
+- Device-key substitution and QR/enrollment request replay.
+- Unauthorized enrollment by a stolen unlocked device.
+- Root-key theft, recovery-secret phishing and malicious backup apps.
+- Rollback/equivocation by a directory withholding newer revocations.
+- Stale offline devices and delayed revocation propagation.
+- Compromised Android endpoints and malware with accessibility/screen capture privileges.
+- Social engineering and support impersonation.
+
+Residual risks remain: a compromised trusted device can authorize an attacker while unlocked; users can be tricked into approving a malicious device; revocation cannot recall copied plaintext; availability and transparency gossip depend on reachable infrastructure/peers.
+
+## 11. Implementation gates
+
+Do not implement production enrollment or recovery until all gates are satisfied:
+
+1. Select a maintained, audited cryptographic library and protocol profile compatible with Android API 26–35.
+2. Decide root signing algorithm and portable private-key representation with an explicit portability/security analysis.
+3. Select and review KDF and authenticated key-wrapping format for recovery.
+4. Specify canonical serialization, version negotiation, expiry, sequence and rollback rules.
+5. Define signed account-state checkpoints and transparency/gossip behavior.
+6. Review the complete enrollment, recovery and revocation state machines.
+7. Add deterministic vectors, malformed-input fuzzing, replay/rollback/equivocation tests and multi-device integration tests.
+8. Obtain independent cryptographic review before enabling real sending.
+
+## 12. Current implementation boundary
+
+Implemented locally today:
+- Per-installation P-256 ECDSA signing identity in Android Keystore.
+- Self-signed device identity record.
+- Fresh device-possession challenge helper.
+- Encrypted local one-time challenge replay ledger.
+
+Implemented as a local deterministic helper only:
+- Versioned account-ID derivation and validation from caller-supplied canonical root public-key bytes (`LuoAccountIdentity`). This does not generate, store, authenticate or trust an account root.
+
+Not implemented:
+- Account-root keypair generation/storage or authenticated root bootstrap.
+- Root-signed device enrollment certificates.
+- Multi-device approval.
+- Recovery secret or portable root backup.
+- Signed revocation/checkpoint state.
+- Transparency log/gossip.
+- Peer trust UI or network-bound authenticated handshake.
+- End-to-end message encryption, network transport or message delivery.
+
+The existing device challenge helper is not a substitute for authenticated enrollment. Its requester identity must be authenticated independently, and its exchange must be bound to an authenticated session before any network use.
+
+## Current helper coverage update
+
+The repository now includes a deterministic account-ID derivation helper (`LuoAccountIdentity`) and JVM tests that verify its versioned format, stable derivation, changed-key separation and input bounds. It consumes caller-supplied canonical root-public-key bytes only; it does not create, store, protect, recover or authenticate a root key.
+
+The device identity-record verifier also enforces canonical standard Base64 and has JVM-generated P-256 signature tests. Challenge-response tests now verify that a valid device signature is bound to the complete challenge transcript and reject tampered challenge/device fields. These are local verification primitives, not a production enrollment flow or authenticated network protocol.
+
+## Isolated CBOR enrollment-payload experiment
+
+The repository also contains an isolated Rust experiment at `engine/luo-engine/experiments/luo_mail_cbor_spike/`. It evaluates a strict deterministic-CBOR subset and the structural shape of a proposed version-1, eleven-field unsigned enrollment-certificate payload.
+
+The experiment currently enforces:
+- A 16 KiB encoded-input limit and a maximum nesting depth of 16.
+- Deterministic encoding, no trailing items, no duplicate map keys, integer-only map keys, and rejection of tags, floats, and unsupported simple values.
+- Exact certificate field count and version, bounded device-auth SPKI byte length, fixed-size identifiers/fingerprints, a provisional MLS signature-profile identifier, a 65-byte SEC1 key field, nonzero account-state sequence and issue timestamp, increasing expiry, and a bounded sorted/unique key-purpose list.
+- Independent strict-parser test vectors and malformed-input regression tests.
+
+**This is not production certificate verification.** The payload parser does not parse or cryptographically validate the SPKI DER structure. A separate helper can compare the device ID with a SHA-256 SPKI digest supplied by a caller, but that caller must first validate the exact DER SPKI with the selected crypto provider; the Rust helper does not calculate or authenticate that digest. The parser checks only the SEC1 uncompressed-point prefix and length, not that the coordinates form a valid P-256 point. It also does not verify an Account Root signature, validate a root-rotation chain, confirm the latest account-state checkpoint, or enforce revocation. The MLS signature-profile identifier remains provisional. No application send path or trust decision may rely on this experiment.
+
+CI run #24 passed formatting, Clippy, and the expanded adversarial test suite (including empty/oversized SPKI, empty/excessive purpose lists, and invalid field-key types) for commit `ee5576a5e86904e3bbbc0ad76f7d8f2bcc265bf7`. CI run #26 also passed formatting, Clippy, and the expanded suite for commit `99264a1184272ede68d44fedd0acfc20ee52e712`, including the SPKI-digest binding comparison and SEC1 uncompressed-prefix checks.
+
+
+The latest parser experiment adds two narrow checks: it rejects MLS SEC1 key encodings without the uncompressed-point prefix, and it exposes a comparison helper for a caller-validated SHA-256 digest of the exact device-auth SPKI DER. These are structural/binding checks only; neither proves that the SPKI or SEC1 point is cryptographically valid. The caller/provider boundary must be reviewed and tested before production integration.
+
+
+## Android device SPKI validation helper
+
+A JVM-compatible Android-side helper now exists at `app/src/main/java/com/luo/apps/LuoDevicePublicKeyBinding.kt`. It parses X.509 SubjectPublicKeyInfo with the platform EC `KeyFactory`, requires the NIST P-256 parameter set, independently checks that the affine public point satisfies the P-256 curve equation and lies within the field, requires byte-for-byte provider re-encoding equality, computes SHA-256 over the exact DER SPKI bytes, and compares that digest with a 32-byte device ID using constant-time digest comparison.
+
+Its tests generate real P-256 and P-384 keypairs and cover valid P-256 parsing, exact digest derivation, ID mismatch, wrong curve, an off-curve P-256 point, malformed/oversized SPKI, and wrong ID length. The Android instrumentation suite also tests rejection of an off-curve point using the Android EC provider. This is a local validation primitive only. It does not create or enroll a device, authenticate an Account Root, or prove a peer currently possesses the corresponding private key. Android-provider behavior across API 26–35 still needs device/emulator verification.
+
+
+### Signed device-record verifier integration
+
+The existing local self-signed device-record verifier now delegates public-key parsing, P-256 curve enforcement, canonical SPKI re-encoding and exact-SPKI SHA-256 derivation to `LuoDevicePublicKeyBinding`. It compares the resulting digest to the record's `luo1:` device ID before checking the ECDSA signature. A regression test rejects canonically Base64-encoded but malformed SPKI bytes. This removes the verifier's duplicate curve-parameter implementation and gives the record verifier one strict SPKI validation path.
+
+This still verifies only a self-signed device identity and possession of its private signing key. It does not confer account trust or prove that the device is enrolled by a Luo Account Root. Android CI run 42 for commit `9dfe0b6756fe7f5360fb584d9bb096a87fc128e0` is in progress; do not treat the new integration as validated until its unit-test and APK-build steps complete.
+
+
+The signed device-record verifier now reuses the Android-side SPKI validator rather than maintaining a second P-256 parameter check. CI run 44 passed the debug JVM unit-test suite and debug APK build for the integrated verifier after a malformed-SPKI test exposed a provider exception-type mismatch; the validator now normalizes malformed/unsupported SPKI parsing failures to `IllegalArgumentException`.
+
+Android instrumentation tests have also been added. On an API 35 emulator they obtain the real public certificate from Android Keystore, check the device-ID/SPKI digest binding, sign and verify a fresh challenge with the Android Keystore P-256 private key and parsed public key (then reject a modified challenge), and reject a P-384 key generated by the Android EC provider. The Android CI now uses the same `reactivecircus/android-emulator-runner@v2` pattern already used by Luo Engine CI, with KVM enabled and a 15-minute boot timeout. Run #52 is exercising this replacement; JVM success alone is not evidence that Android Keystore/provider behavior has passed.
+
+
+## Android Keystore ↔ OpenMLS RustCrypto interoperability probe
+
+The isolated native Android probe contains an instrumentation test that generates a P-256 signing key inside Android Keystore, confirms the private key is non-exportable, signs a challenge with `SHA256withECDSA`, and passes the DER signature plus the SEC1 uncompressed public key into the pinned OpenMLS RustCrypto provider. RustCrypto must verify the signature; modified signatures and modified messages must be rejected. The test also builds a real MLS KeyPackage through a JNI callback backed by the Android Keystore signer, rejects a credential/public-key mismatch, and fails closed when the Keystore alias is missing. Hardware-backed status is reported from `KeyInfo`; the test does not assume every device has secure hardware.
+
+Luo Engine CI run `48203188655` completed successfully, including the Android ABI builds and API 35 emulator JNI probe. This proves the tested P-256 Android Keystore signature format interoperates with the pinned OpenMLS RustCrypto implementation in the isolated probe. It does not mean the probe is packaged in Luo Apps, does not establish Account Root trust, and does not complete production enrollment or E2EE. The Account Root signature profile still requires a separate protocol decision and threat review.
+
+
+## Local genesis Account Root Keystore prototype
+
+`app/src/main/java/com/luo/apps/LuoAccountRootKeyStore.kt` adds a separate Android Keystore P-256 ECDSA/SHA-256 root-signing primitive. Genesis creation is explicit; loading returns `null` only when no root alias exists. An existing but unreadable entry fails closed, and creation refuses to replace an existing root. The Account ID is derived from the validated canonical P-256 SPKI using the existing versioned genesis-root derivation. Signing requires the caller to supply the expected Account ID, preventing an unexpected local root from silently signing an account statement. Every signature covers a domain-separated, length-delimited message that includes the derived Account ID and the caller's statement bytes, preventing cross-protocol and cross-account signature reuse. The hardware-backed property is reported as nullable and is never assumed.
+
+This is a local key-lifecycle prototype, not production account trust. It currently has no recovery/backup, multi-account aliasing, root rotation, signed enrollment certificate, transparency checkpoint, or network integration. The prototype also sets `userAuthenticationRequired(false)`, so root signing is not yet gated by a biometric prompt or device credential; production root-authority operations must add an explicit user-presence policy. Loss or invalidation of the Keystore root must not trigger silent regeneration; recovery semantics must be designed before this store is used to create a user-visible account. The Android instrumentation test checks stable loading, Account ID binding, P-256 signature verification, modified-statement rejection, mismatched-account rejection, refusal to overwrite an existing root, non-exportability of the root private key (`PrivateKey.encoded == null`), and separation between the root and per-device public keys.
+
+The provisional local root signature profile is `ECDSA_SECP256R1_SHA256`, selected for Android Keystore support and demonstrated interoperability with the pinned OpenMLS RustCrypto provider. The exact bytes hashed and signed are: UTF-8 `LUO-ACCOUNT-ROOT-SIGNATURE-v1`, one `0x00` byte, a 4-byte unsigned big-endian Account ID byte length, the UTF-8 Account ID, a 4-byte unsigned big-endian statement length, then the statement bytes. Callers must supply a versioned canonical statement encoding; this store does not parse or canonicalize the statement. The ECDSA signature is DER-encoded. The wire-level Account Root profile remains subject to a separate protocol review; this local primitive does not itself establish peer trust.
+
+
+### Account Root Android CI verification
+
+Android CI run `48204163171` (run #52, commit `39bab3e0051afa2cb38b4d64ef8c497797fd7ae1`) completed successfully on 2026-12-09. The API 35 Android emulator instrumentation step, debug JVM unit tests, debug APK build, and artifact upload all passed. This validates the then-current local root-store behavior on that emulator; it does not validate biometric/user-presence gating, backup/recovery, enrollment, root rotation, or production E2EE. The follow-up test hardening now makes non-exportability and root/device key separation explicit assertions rather than relying on implementation intent.
