@@ -812,6 +812,40 @@ pub struct SignedWitnessHeadReceipt {
 /// Call this only after `advance_witness_head` returns `Advanced` or
 /// `AlreadyCurrent` and the database transaction has committed. Keep the
 /// witness private key in a dedicated secret manager or HSM, never in PostgreSQL.
+/// Signing boundary for an independently operated witness.
+///
+/// Implement this with a managed HSM/KMS adapter in production. The private
+/// key must never be exported into the HTTP service or stored in PostgreSQL.
+/// `sign_message_sha256_ecdsa` signs the exact message bytes using P-256
+/// ECDSA with SHA-256 and returns an ASN.1 DER signature.
+pub trait WitnessReceiptSigner: Send + Sync {
+    fn public_key_spki_der(&self) -> Result<Vec<u8>, String>;
+    fn sign_message_sha256_ecdsa(&self, message: &[u8]) -> Result<Vec<u8>, String>;
+}
+
+impl WitnessReceiptSigner for p256::ecdsa::SigningKey {
+    fn public_key_spki_der(&self) -> Result<Vec<u8>, String> {
+        use p256::pkcs8::EncodePublicKey;
+        self.verifying_key()
+            .to_public_key_der()
+            .map(|document| document.as_bytes().to_vec())
+            .map_err(|_| "witness public-key encoding failed".to_string())
+    }
+
+    fn sign_message_sha256_ecdsa(&self, message: &[u8]) -> Result<Vec<u8>, String> {
+        use p256::ecdsa::signature::Signer;
+        let mut signature: p256::ecdsa::Signature = self.sign(message);
+        if let Some(normalized) = signature.normalize_s() {
+            signature = normalized;
+        }
+        Ok(signature.to_der().as_bytes().to_vec())
+    }
+}
+
+/// Signs a receipt for a head that the caller has already committed durably.
+///
+/// Call this only after `advance_witness_head` returns `Advanced` or
+/// `AlreadyCurrent` and the database transaction has committed.
 pub fn sign_witness_head_receipt(
     head: &WitnessHead,
     challenge: [u8; 32],
@@ -819,9 +853,24 @@ pub fn sign_witness_head_receipt(
     expires_at_unix_seconds: u64,
     witness_signing_key: &p256::ecdsa::SigningKey,
 ) -> Result<SignedWitnessHeadReceipt, String> {
-    use p256::ecdsa::signature::Signer;
-    use p256::pkcs8::EncodePublicKey;
+    sign_witness_head_receipt_with_signer(
+        head,
+        challenge,
+        issued_at_unix_seconds,
+        expires_at_unix_seconds,
+        witness_signing_key,
+    )
+}
 
+/// Signs a receipt through an abstract signer, allowing the private key to
+/// remain inside an HSM/KMS boundary.
+pub fn sign_witness_head_receipt_with_signer(
+    head: &WitnessHead,
+    challenge: [u8; 32],
+    issued_at_unix_seconds: u64,
+    expires_at_unix_seconds: u64,
+    signer: &dyn WitnessReceiptSigner,
+) -> Result<SignedWitnessHeadReceipt, String> {
     if head.generation == 0
         || head.checkpoint_sequence == 0
         || head.checkpoint_sha256 == [0; 32]
@@ -835,11 +884,8 @@ pub fn sign_witness_head_receipt(
         return Err("witness receipt claims are outside protocol bounds".into());
     }
 
-    let witness_spki = witness_signing_key
-        .verifying_key()
-        .to_public_key_der()
-        .map_err(|_| "witness public-key encoding failed".to_string())?;
-    let witness_fingerprint = validate_p256_spki_der(witness_spki.as_bytes())?;
+    let witness_spki_der = signer.public_key_spki_der()?;
+    let witness_fingerprint = validate_p256_spki_der(&witness_spki_der)?;
     let value = Value::Map(vec![
         (Value::from(1u64), Value::from(1u64)),
         (Value::from(2u64), Value::Bytes(head.account_id.to_vec())),
@@ -868,15 +914,25 @@ pub fn sign_witness_head_receipt(
         &head.account_id,
         &exact_payload,
     )?;
-    let mut signature: p256::ecdsa::Signature = witness_signing_key.sign(&message);
+    let raw_signature_der = signer.sign_message_sha256_ecdsa(&message)?;
+    let mut signature = p256::ecdsa::Signature::from_der(&raw_signature_der)
+        .map_err(|_| "witness signer returned malformed DER ECDSA signature".to_string())?;
     if let Some(normalized) = signature.normalize_s() {
         signature = normalized;
     }
+    let signature_der = signature.to_der().as_bytes().to_vec();
+    verify_canonical_low_s_signature(
+        &witness_spki_der,
+        &signature_der,
+        &message,
+        "witness-head receipt",
+    )?;
     Ok(SignedWitnessHeadReceipt {
         exact_payload,
-        signature_der: signature.to_der().as_bytes().to_vec(),
+        signature_der,
     })
 }
+
 
 /// Strictly decodes the ten-field version-1 witness-head receipt.
 pub fn decode_witness_head_receipt(exact_payload: &[u8]) -> Result<WitnessHeadReceipt, String> {
