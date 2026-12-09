@@ -78,8 +78,6 @@ fn concurrent_postgres_challenge_consumption_has_one_winner() {
     let mut workers = Vec::new();
     for _ in 0..2 {
         let url = url.clone();
-        let account = account;
-        let challenge = challenge;
         let barrier = Arc::clone(&barrier);
         workers.push(thread::spawn(move || {
             let store = PostgresWitnessHeadStore::connect(&url)
