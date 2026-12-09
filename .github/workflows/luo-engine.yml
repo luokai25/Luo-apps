@@ -41,18 +41,12 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/luo-pg-tls"
           cd "$RUNNER_TEMP/luo-pg-tls"
-          openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.crt -subj "/CN=Luo Witness Test CA" -days 2
-          openssl req -newkey rsa:2048 -nodes -keyout server.key -out server.csr -subj "/CN=localhost"
-          printf "subjectAltName=DNS:localhost,IP:127.0.0.1\\nextendedKeyUsage=serverAuth\\n" > server.ext
-          openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out server.crt -days 2 -sha256 -extfile server.ext
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.crt -subj "/CN=localhost" -days 2 -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
           chmod 600 server.key
           sudo chown 999:999 server.key server.crt
-          sudo cp ca.crt /usr/local/share/ca-certificates/luo-witness-test-ca.crt
+          sudo cp server.crt /usr/local/share/ca-certificates/luo-witness-test-ca.crt
           sudo update-ca-certificates
-          docker run -d --name luo-witness-postgres -p 5432:5432 \\
-            -e POSTGRES_USER=luo_test -e POSTGRES_PASSWORD=luo_test_password -e POSTGRES_DB=luo_witness_test \\
-            -v "$RUNNER_TEMP/luo-pg-tls:/tls:ro" postgres:16 \\
-            -c ssl=on -c ssl_cert_file=/tls/server.crt -c ssl_key_file=/tls/server.key
+          docker run -d --name luo-witness-postgres -p 5432:5432 -e POSTGRES_USER=luo_test -e POSTGRES_PASSWORD=luo_test_password -e POSTGRES_DB=luo_witness_test -v "$RUNNER_TEMP/luo-pg-tls:/tls:ro" postgres:16 -c ssl=on -c ssl_cert_file=/tls/server.crt -c ssl_key_file=/tls/server.key
           for attempt in $(seq 1 60); do
             if docker exec luo-witness-postgres pg_isready -U luo_test -d luo_witness_test; then break; fi
             sleep 1
