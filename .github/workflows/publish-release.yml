@@ -2,15 +2,14 @@ name: Build and Publish Luo Apps Release
 
 on:
   push:
-    branches: [main]
-    paths:
-      - 'app/**'
-      - 'apps/luo-browser/**'
-      - 'build.gradle.kts'
-      - 'settings.gradle.kts'
-      - 'gradle.properties'
-      - 'gradle/**'
+    tags:
+      - 'v*'
   workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Release version in MAJOR.MINOR.PATCH format (example: 1.2.0)'
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -19,9 +18,6 @@ concurrency:
   group: luo-apps-release-${{ github.ref }}
   cancel-in-progress: false
 
-env:
-  LUO_VERSION_NAME: 1.0.${{ github.run_number }}
-
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -29,6 +25,21 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+
+      - name: Resolve and validate release version
+        env:
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            VERSION="$INPUT_VERSION_NAME"
+          else
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          if [[ ! "$VERSION" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then
+            echo "::error::Release version must use MAJOR.MINOR.PATCH (for example 1.2.0)."
+            exit 1
+          fi
+          echo "LUO_VERSION_NAME=$VERSION" >> "$GITHUB_ENV"
 
       - uses: dtolnay/rust-toolchain@stable
         with:
