@@ -612,8 +612,7 @@ pub fn decode_account_state_checkpoint(
     if issued_at_unix_seconds == 0 {
         return Err("checkpoint issue time must be nonzero".into());
     }
-    let previous_checkpoint_sha256 =
-        take_fixed_bytes(&mut fields, 5, "previous checkpoint hash")?;
+    let previous_checkpoint_sha256 = take_fixed_bytes(&mut fields, 5, "previous checkpoint hash")?;
     let issuer_root_fingerprint =
         take_fixed_bytes(&mut fields, 6, "checkpoint issuer fingerprint")?;
     if sequence == 1 && previous_checkpoint_sha256 != ZERO_CHECKPOINT_HASH {
@@ -696,8 +695,7 @@ pub fn verify_account_state_checkpoint(
     if checkpoint.previous_checkpoint_sha256 != *trusted_previous_checkpoint_sha256 {
         return Err("checkpoint previous-hash link does not match trusted chain tip".into());
     }
-    if trusted_previous_sequence == 0
-        && *trusted_previous_checkpoint_sha256 != ZERO_CHECKPOINT_HASH
+    if trusted_previous_sequence == 0 && *trusted_previous_checkpoint_sha256 != ZERO_CHECKPOINT_HASH
     {
         return Err("genesis trust anchor must start with the zero checkpoint hash".into());
     }
@@ -1305,14 +1303,20 @@ mod certificate_payload_tests {
     fn verifies_genesis_checkpoint_and_next_hash_linked_checkpoint() {
         let (first, first_sig, root, _) = signed_checkpoint_fixture(1, ZERO_CHECKPOINT_HASH);
         let first_checkpoint = verify_account_state_checkpoint(
-            &first, &first_sig, &root, &root, 0, &ZERO_CHECKPOINT_HASH,
-        ).unwrap();
+            &first,
+            &first_sig,
+            &root,
+            &root,
+            0,
+            &ZERO_CHECKPOINT_HASH,
+        )
+        .unwrap();
         assert_eq!(first_checkpoint.sequence, 1);
         let first_hash = account_state_checkpoint_hash(&first).unwrap();
         let (second, second_sig, _, _) = signed_checkpoint_fixture(2, first_hash);
-        let second_checkpoint = verify_account_state_checkpoint(
-            &second, &second_sig, &root, &root, 1, &first_hash,
-        ).unwrap();
+        let second_checkpoint =
+            verify_account_state_checkpoint(&second, &second_sig, &root, &root, 1, &first_hash)
+                .unwrap();
         assert_eq!(second_checkpoint.sequence, 2);
     }
 
@@ -1320,52 +1324,105 @@ mod certificate_payload_tests {
     fn rejects_checkpoint_sequence_gap_and_rollback() {
         let (payload, signature, root, _) = signed_checkpoint_fixture(2, [0x44; 32]);
         assert!(verify_account_state_checkpoint(
-            &payload, &signature, &root, &root, 0, &ZERO_CHECKPOINT_HASH,
-        ).is_err());
+            &payload,
+            &signature,
+            &root,
+            &root,
+            0,
+            &ZERO_CHECKPOINT_HASH,
+        )
+        .is_err());
         assert!(verify_account_state_checkpoint(
-            &payload, &signature, &root, &root, 2, &[0x44; 32],
-        ).is_err());
+            &payload,
+            &signature,
+            &root,
+            &root,
+            2,
+            &[0x44; 32],
+        )
+        .is_err());
     }
 
     #[test]
     fn rejects_checkpoint_with_wrong_previous_hash() {
         let (payload, signature, root, _) = signed_checkpoint_fixture(2, [0x44; 32]);
         assert!(verify_account_state_checkpoint(
-            &payload, &signature, &root, &root, 1, &[0x45; 32],
-        ).is_err());
+            &payload,
+            &signature,
+            &root,
+            &root,
+            1,
+            &[0x45; 32],
+        )
+        .is_err());
     }
 
     #[test]
     fn rejects_checkpoint_tampering_and_wrong_root() {
         let (payload, signature, root, _) = signed_checkpoint_fixture(1, ZERO_CHECKPOINT_HASH);
         let mut altered = decode_profile_value(&payload).unwrap();
-        altered.as_map_mut().unwrap().iter_mut()
-            .find(|(key, _)| *key == Value::from(4u64)).unwrap().1 = Value::from(1_800_000_001u64);
+        altered
+            .as_map_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|(key, _)| *key == Value::from(4u64))
+            .unwrap()
+            .1 = Value::from(1_800_000_001u64);
         let altered = cbor2::to_canonical_vec(&altered).unwrap();
         assert!(verify_account_state_checkpoint(
-            &altered, &signature, &root, &root, 0, &ZERO_CHECKPOINT_HASH,
-        ).is_err());
-        let other = SigningKey::from_slice(&[18u8; 32]).unwrap()
-            .verifying_key().to_public_key_der().unwrap();
+            &altered,
+            &signature,
+            &root,
+            &root,
+            0,
+            &ZERO_CHECKPOINT_HASH,
+        )
+        .is_err());
+        let other = SigningKey::from_slice(&[18u8; 32])
+            .unwrap()
+            .verifying_key()
+            .to_public_key_der()
+            .unwrap();
         assert!(verify_account_state_checkpoint(
-            &payload, &signature, other.as_bytes(), other.as_bytes(), 0, &ZERO_CHECKPOINT_HASH,
-        ).is_err());
+            &payload,
+            &signature,
+            other.as_bytes(),
+            other.as_bytes(),
+            0,
+            &ZERO_CHECKPOINT_HASH,
+        )
+        .is_err());
     }
 
     #[test]
     fn rejects_checkpoint_wrong_issuer_fingerprint_and_signature() {
         let (payload, signature, root, _) = signed_checkpoint_fixture(1, ZERO_CHECKPOINT_HASH);
-        let other = SigningKey::from_slice(&[19u8; 32]).unwrap()
-            .verifying_key().to_public_key_der().unwrap();
+        let other = SigningKey::from_slice(&[19u8; 32])
+            .unwrap()
+            .verifying_key()
+            .to_public_key_der()
+            .unwrap();
         assert!(verify_account_state_checkpoint(
-            &payload, &signature, &root, other.as_bytes(), 0, &ZERO_CHECKPOINT_HASH,
-        ).is_err());
+            &payload,
+            &signature,
+            &root,
+            other.as_bytes(),
+            0,
+            &ZERO_CHECKPOINT_HASH,
+        )
+        .is_err());
         let mut damaged = signature.clone();
         let last = damaged.len() - 1;
         damaged[last] ^= 1;
         assert!(verify_account_state_checkpoint(
-            &payload, &damaged, &root, &root, 0, &ZERO_CHECKPOINT_HASH,
-        ).is_err());
+            &payload,
+            &damaged,
+            &root,
+            &root,
+            0,
+            &ZERO_CHECKPOINT_HASH,
+        )
+        .is_err());
     }
 
     #[test]
