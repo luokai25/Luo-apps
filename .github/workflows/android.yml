@@ -17,6 +17,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: android-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -43,7 +47,7 @@ jobs:
 
       - name: Boot Android API 35 emulator
         run: |
-          "$ANDROID_HOME/emulator/emulator" -avd LuoApi35 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -accel on -no-snapshot -no-snapshot-save > "$RUNNER_TEMP/luo-emulator.log" 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd LuoApi35 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -accel on -no-snapshot-load -no-snapshot-save > "$RUNNER_TEMP/luo-emulator.log" 2>&1 &
           adb wait-for-device
           for attempt in $(seq 1 60); do
             if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
