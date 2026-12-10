@@ -781,8 +781,13 @@ mod bearer_header_tests {
         let Ok(database_url) = std::env::var("LUO_WITNESS_TEST_DATABASE_URL") else {
             return;
         };
-        let store = Arc::new(PostgresWitnessHeadStore::connect(&database_url).unwrap());
-        store.apply_migrations().unwrap();
+        let store = tokio::task::spawn_blocking(move || {
+            let store = Arc::new(PostgresWitnessHeadStore::connect(&database_url).unwrap());
+            store.apply_migrations().unwrap();
+            store
+        })
+        .await
+        .expect("initialize PostgreSQL witness store outside Tokio runtime");
 
         let state = WitnessServiceState::new(
             store,
