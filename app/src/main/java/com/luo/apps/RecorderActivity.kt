@@ -50,6 +50,9 @@ class RecorderActivity : ComponentActivity() {
     private var startedAt = 0L
     private var player: MediaPlayer? = null
     private var recording by mutableStateOf(false)
+    private var paused by mutableStateOf(false)
+    private var pauseStartedAt = 0L
+    private var pausedDurationMs = 0L
     private var elapsed by mutableLongStateOf(0L)
     private var waveform by mutableStateOf<List<Float>>(emptyList())
     private var recordings by mutableStateOf<List<RecordingItem>>(emptyList())
@@ -65,13 +68,14 @@ class RecorderActivity : ComponentActivity() {
         loadRecordings()
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = RecorderBg, surface = Color(0xFF171B22), primary = RecorderText)) {
-                LuoRecorderScreen(recording, elapsed, waveform, recordings, playingUri, preparingUri,
+                LuoRecorderScreen(recording, paused, elapsed, waveform, recordings, playingUri, preparingUri,
                     onBack = { finish() },
                     onTick = {
-                        elapsed += 250L
+                        elapsed = recorderElapsedMillis(startedAt, android.os.SystemClock.elapsedRealtime(), pausedDurationMs)
                         val amplitude = runCatching { recorder?.maxAmplitude ?: 0 }.getOrDefault(0)
                         waveform = (waveform + normalizeRecorderAmplitude(amplitude)).takeLast(64)
                     },
+                    onPauseResume = ::togglePauseResume,
                     onRecord = {
                         if (recording) stopRecording()
                         else if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startRecording()
@@ -121,9 +125,12 @@ class RecorderActivity : ComponentActivity() {
             next.setOutputFile(descriptor.fileDescriptor)
             next.prepare()
             next.start()
-            startedAt = System.currentTimeMillis()
-            elapsed = 0
+            startedAt = android.os.SystemClock.elapsedRealtime()
+            pauseStartedAt = 0L
+            pausedDurationMs = 0L
+            elapsed = 0L
             waveform = emptyList()
+            paused = false
             recording = true
         }.onFailure {
             runCatching { createdRecorder?.release() }
@@ -133,18 +140,47 @@ class RecorderActivity : ComponentActivity() {
             activeUri = null
             activeDescriptor = null
             recording = false
+            paused = false
+            pauseStartedAt = 0L
+            pausedDurationMs = 0L
             Toast.makeText(this, "Couldn't start recording: " + (it.localizedMessage ?: "unknown error"), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun togglePauseResume() {
+        if (!recording) return
+        val active = recorder ?: return
+        val now = android.os.SystemClock.elapsedRealtime()
+        runCatching {
+            if (paused) active.resume() else active.pause()
+        }.onSuccess {
+            if (paused) {
+                pausedDurationMs += (now - pauseStartedAt).coerceAtLeast(0L)
+                pauseStartedAt = 0L
+                paused = false
+            } else {
+                pauseStartedAt = now
+                paused = true
+                elapsed = recorderElapsedMillis(startedAt, now, pausedDurationMs)
+            }
+        }.onFailure {
+            Toast.makeText(this, if (paused) "Couldn't resume recording." else "Couldn't pause recording.", Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun stopRecording() {
         val uri = activeUri
+        val stopNow = android.os.SystemClock.elapsedRealtime()
+        elapsed = recorderElapsedMillis(startedAt, stopNow, pausedDurationMs, pauseStartedAt.takeIf { paused })
         val stopResult = runCatching { recorder?.stop() }
         runCatching { recorder?.release() }
         recorder = null
         runCatching { activeDescriptor?.close() }
         activeDescriptor = null
         recording = false
+        paused = false
+        pauseStartedAt = 0L
+        pausedDurationMs = 0L
         if (stopResult.isFailure || uri == null) {
             uri?.let { runCatching { contentResolver.delete(it, null, null) } }
             Toast.makeText(this, "The recording was too short or couldn't be saved.", Toast.LENGTH_SHORT).show()
@@ -285,11 +321,11 @@ class RecorderActivity : ComponentActivity() {
 }
 
 @Composable
-private fun LuoRecorderScreen(recording: Boolean, elapsed: Long, waveform: List<Float>, recordings: List<RecordingItem>, playing: android.net.Uri?, preparing: android.net.Uri?,
-    onBack: () -> Unit, onTick: () -> Unit, onRecord: () -> Unit, onPlay: (RecordingItem) -> Unit, onDelete: (RecordingItem) -> Unit, onRename: (RecordingItem, String) -> Unit) {
+private fun LuoRecorderScreen(recording: Boolean, paused: Boolean, elapsed: Long, waveform: List<Float>, recordings: List<RecordingItem>, playing: android.net.Uri?, preparing: android.net.Uri?,
+    onBack: () -> Unit, onTick: () -> Unit, onPauseResume: () -> Unit, onRecord: () -> Unit, onPlay: (RecordingItem) -> Unit, onDelete: (RecordingItem) -> Unit, onRename: (RecordingItem, String) -> Unit) {
     var renameItem by remember { mutableStateOf<RecordingItem?>(null) }
     var renameText by remember { mutableStateOf("") }
-    LaunchedEffect(recording) { while (recording) { delay(250); onTick() } }
+    LaunchedEffect(recording, paused) { while (recording && !paused) { delay(250); onTick() } }
     LuoGlassBackdrop {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 20.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 24.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -301,12 +337,12 @@ private fun LuoRecorderScreen(recording: Boolean, elapsed: Long, waveform: List<
             }
             LuoGlassPanel(Modifier.fillMaxWidth(), radius = 28.dp) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 30.dp, horizontal = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(184.dp).background(if (recording) Color(0x33FF5A64) else Color(0x1CFFFFFF), CircleShape), contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(142.dp).background(if (recording) Color(0x22FF5A64) else Color(0x14FFFFFF), CircleShape), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Mic, null, tint = if (recording) Color(0xFFFF737B) else RecorderText, modifier = Modifier.size(58.dp))
+                    Box(Modifier.size(184.dp).background(if (recording && !paused) Color(0x33FF5A64) else if (paused) Color(0x33E6B75B) else Color(0x1CFFFFFF), CircleShape), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(142.dp).background(if (recording && !paused) Color(0x22FF5A64) else if (paused) Color(0x22E6B75B) else Color(0x14FFFFFF), CircleShape), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Mic, null, tint = if (recording && !paused) Color(0xFFFF737B) else if (paused) Color(0xFFE6B75B) else RecorderText, modifier = Modifier.size(58.dp))
                         }
                     }
-                    Text(if (recording) "RECORDING" else "READY TO RECORD", color = if (recording) Color(0xFFFF858C) else RecorderMuted, fontSize = 11.sp, letterSpacing = 2.sp, modifier = Modifier.padding(top = 22.dp))
+                    Text(if (paused) "PAUSED" else if (recording) "RECORDING" else "READY TO RECORD", color = if (recording && !paused) Color(0xFFFF858C) else if (paused) Color(0xFFE6B75B) else RecorderMuted, fontSize = 11.sp, letterSpacing = 2.sp, modifier = Modifier.padding(top = 22.dp))
                     Text(formatRecordingTime(elapsed), color = RecorderText, fontSize = 38.sp, fontWeight = FontWeight.Light, modifier = Modifier.padding(top = 6.dp))
                     androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(48.dp).padding(top = 8.dp)) {
                         val count = waveform.size.coerceAtLeast(1)
@@ -315,7 +351,7 @@ private fun LuoRecorderScreen(recording: Boolean, elapsed: Long, waveform: List<
                             val barHeight = (size.height * level.coerceIn(0f, 1f)).coerceAtLeast(2.dp.toPx())
                             val x = slot * index + slot / 2f
                             drawLine(
-                                color = if (recording) Color(0xFFFF737B) else Color(0xFF9BAFC6),
+                                color = if (recording && !paused) Color(0xFFFF737B) else if (paused) Color(0xFFE6B75B) else Color(0xFF9BAFC6),
                                 start = androidx.compose.ui.geometry.Offset(x, (size.height - barHeight) / 2f),
                                 end = androidx.compose.ui.geometry.Offset(x, (size.height + barHeight) / 2f),
                                 strokeWidth = (slot * 0.55f).coerceAtLeast(2.dp.toPx()),
@@ -323,12 +359,21 @@ private fun LuoRecorderScreen(recording: Boolean, elapsed: Long, waveform: List<
                             )
                         }
                     }
-                    Button(onClick = onRecord, modifier = Modifier.fillMaxWidth().padding(top = 22.dp).height(54.dp), shape = RoundedCornerShape(18.dp), colors = ButtonDefaults.buttonColors(containerColor = if (recording) Color(0xFFFF737B) else RecorderText, contentColor = RecorderBg)) {
-                        Icon(if (recording) Icons.Rounded.Stop else Icons.Rounded.FiberManualRecord, null)
-                        Spacer(Modifier.width(9.dp))
-                        Text(if (recording) "Finish recording" else "Start recording", fontWeight = FontWeight.SemiBold)
+                    Row(Modifier.fillMaxWidth().padding(top = 22.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Button(onClick = onRecord, modifier = Modifier.weight(1f).height(54.dp), shape = RoundedCornerShape(18.dp), colors = ButtonDefaults.buttonColors(containerColor = if (recording) Color(0xFFFF737B) else RecorderText, contentColor = RecorderBg)) {
+                            Icon(if (recording) Icons.Rounded.Stop else Icons.Rounded.FiberManualRecord, null)
+                            Spacer(Modifier.width(7.dp))
+                            Text(if (recording) "Finish" else "Record", fontWeight = FontWeight.SemiBold)
+                        }
+                        if (recording) {
+                            OutlinedButton(onClick = onPauseResume, modifier = Modifier.weight(1f).height(54.dp), shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, Color(0x66FFFFFF))) {
+                                Icon(if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, null)
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (paused) "Resume" else "Pause", color = RecorderText)
+                            }
+                        }
                     }
-                    Text(if (recording) "Keep Luo Recorder open while capturing audio." else "Saved directly to Music / Luo Recorder", color = RecorderMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 10.dp))
+                    Text(if (paused) "Recording is safely paused. Resume whenever you're ready." else if (recording) "Pause or finish your recording at any time." else "Saved directly to Music / Luo Recorder", color = RecorderMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 10.dp))
                 }
             }
             Row(Modifier.fillMaxWidth().padding(top = 25.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
