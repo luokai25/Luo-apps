@@ -10,6 +10,7 @@ import android.widget.MediaController
 import android.widget.VideoView
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.media.ExifInterface
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
@@ -61,24 +62,29 @@ private val GalleryBg = Color(0xFF090B10)
 private val GallerySilver = Color(0xFFE9EDF4)
 private val GalleryMuted = Color(0xFFA3ADBA)
 
-private data class GalleryEntry(val uri: Uri, val name: String, val video: Boolean, val date: Long, val album: String, val durationMs: Long)
+private data class GalleryEntry(val uri: Uri, val name: String, val video: Boolean, val date: Long, val album: String, val durationMs: Long, val mimeType: String? = null)
 
 class GalleryActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val incomingUri = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data
+            Intent.ACTION_SEND -> intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+            else -> null
+        }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = GalleryBg, surface = Color(0xFF171B22), primary = GallerySilver)) {
-                LuoGalleryScreen(onClose = { finish() })
+                LuoGalleryScreen(onClose = { finish() }, initialUri = incomingUri)
             }
         }
     }
 }
 
 @Composable
-private fun LuoGalleryScreen(onClose: () -> Unit) {
+private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var entries by remember { mutableStateOf<List<GalleryEntry>>(emptyList()) }
-    var selected by remember { mutableStateOf<GalleryEntry?>(null) }
+    var selected by remember { mutableStateOf<GalleryEntry?>(initialUri?.let { galleryEntryFromUri(context.contentResolver, it) }) }
     var multiSelectMode by remember { mutableStateOf(false) }
     var selectedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
     var deleteConfirmation by remember { mutableStateOf<GalleryEntry?>(null) }
@@ -531,6 +537,12 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
             }
         }
         selected?.let { item ->
+            var showMediaMenu by remember(item.uri) { mutableStateOf(false) }
+            var showDetails by remember(item.uri) { mutableStateOf(false) }
+            var mediaDetails by remember(item.uri) { mutableStateOf<GalleryMediaDetails?>(null) }
+            LaunchedEffect(item.uri) {
+                mediaDetails = withContext(Dispatchers.IO) { readGalleryMediaDetails(context.contentResolver, item) }
+            }
             androidx.compose.ui.window.Dialog(onDismissRequest = { selected = null }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
                 Column(Modifier.fillMaxSize().background(Color(0xF5090B10)).statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -542,6 +554,53 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
                                 contentDescription = if (item.uri.toString() in favoriteUris) "Remove favourite" else "Add favourite",
                                 tint = if (item.uri.toString() in favoriteUris) Color(0xFFFFD66B) else GallerySilver
                             )
+                        }
+                        Box {
+                            IconButton(onClick = { showMediaMenu = true }) {
+                                Icon(Icons.Rounded.MoreVert, "More actions", tint = GallerySilver)
+                            }
+                            DropdownMenu(expanded = showMediaMenu, onDismissRequest = { showMediaMenu = false }) {
+                                DropdownMenuItem(text = { Text("Details") }, leadingIcon = { Icon(Icons.Rounded.Info, null) }, onClick = { showMediaMenu = false; showDetails = true })
+                                DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = {
+                                    showMediaMenu = false
+                                    val share = Intent(Intent.ACTION_SEND).apply {
+                                        type = item.mimeType ?: if (item.video) "video/*" else "image/*"
+                                        putExtra(Intent.EXTRA_STREAM, item.uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(share, "Share media"))
+                                })
+                                if (!item.video) {
+                                    DropdownMenuItem(text = { Text("Edit photo") }, leadingIcon = { Icon(Icons.Rounded.AutoFixHigh, null) }, onClick = {
+                                        showMediaMenu = false
+                                        selected = null
+                                        photoEditorLauncher.launch(Intent(context, GalleryPhotoEditorActivity::class.java).apply {
+                                            data = item.uri
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        })
+                                    })
+                                    DropdownMenuItem(text = { Text("Open in Luo Paint") }, leadingIcon = { Icon(Icons.Rounded.Brush, null) }, onClick = {
+                                        showMediaMenu = false
+                                        selected = null
+                                        context.startActivity(Intent(context, LuoPaintActivity::class.java).apply {
+                                            data = item.uri
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        })
+                                    })
+                                }
+                                DropdownMenuItem(text = { Text("Move to Vault") }, leadingIcon = { Icon(Icons.Rounded.Lock, null) }, onClick = {
+                                    showMediaMenu = false
+                                    VaultIntents.openUris(context, listOf(item.uri))
+                                })
+                                DropdownMenuItem(text = { Text(if (item.uri.toString() in favoriteUris) "Remove favourite" else "Add to favourites") }, leadingIcon = { Icon(Icons.Rounded.Star, null) }, onClick = {
+                                    showMediaMenu = false
+                                    toggleFavorite(item.uri)
+                                })
+                                DropdownMenuItem(text = { Text("Delete") }, leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = Color(0xFFFFA2A2)) }, onClick = {
+                                    showMediaMenu = false
+                                    deleteConfirmation = item
+                                })
+                            }
                         }
                     }
                     Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
@@ -581,87 +640,43 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
                             }
                         }
                     }
-                    if (item.video) {
-                        OutlinedButton(
-                            onClick = {
-                                val share = Intent(Intent.ACTION_SEND).apply {
-                                    type = "video/*"
-                                    putExtra(Intent.EXTRA_STREAM, item.uri)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                context.startActivity(Intent.createChooser(share, "Share video"))
-                            },
-                            modifier = Modifier.fillMaxWidth().height(52.dp),
-                            shape = RoundedCornerShape(18.dp)
-                        ) {
-                            Icon(Icons.Rounded.Share, null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Share video")
-                        }
-                    } else {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                            OutlinedButton(
-                                onClick = {
-                                    val share = Intent(Intent.ACTION_SEND).apply {
-                                        type = "image/*"
-                                        putExtra(Intent.EXTRA_STREAM, item.uri)
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    }
-                                    context.startActivity(Intent.createChooser(share, "Share photo"))
-                                },
-                                modifier = Modifier.weight(1f).height(52.dp),
-                                shape = RoundedCornerShape(18.dp)
-                            ) {
-                                Icon(Icons.Rounded.Share, null)
-                                Spacer(Modifier.width(6.dp))
-                                Text("Share")
-                            }
-                            Button(
-                                onClick = {
-                                    selected = null
-                                    photoEditorLauncher.launch(Intent(context, GalleryPhotoEditorActivity::class.java).apply {
-                                        data = item.uri
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    })
-                                },
-                                modifier = Modifier.weight(1.35f).height(52.dp),
-                                shape = RoundedCornerShape(18.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = GallerySilver, contentColor = GalleryBg)
-                            ) {
-                                Icon(Icons.Rounded.AutoFixHigh, null)
-                                Spacer(Modifier.width(6.dp))
-                                Text("Edit photo")
-                            }
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            selected = null
-                            context.startActivity(Intent(context, LuoPaintActivity::class.java).apply {
-                                data = item.uri
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            })
-                        },
-                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(50.dp),
-                        shape = RoundedCornerShape(18.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x66D5DDE8))
-                    ) {
-                        Icon(Icons.Rounded.Brush, null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Open in Luo Paint · create a painting")
-                    }
-                    OutlinedButton(
-                        onClick = { deleteConfirmation = item },
-                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(50.dp),
-                        shape = RoundedCornerShape(18.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x66FF7B7B)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFFA2A2))
-                    ) {
-                        Icon(Icons.Rounded.DeleteOutline, null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Delete media")
-                    }
+                    Text(
+                        "More actions and media information are available from the ⋮ menu.",
+                        color = GalleryMuted,
+                        fontSize = 11.sp,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                    )
                 }
+            }
+            if (showDetails) {
+                AlertDialog(
+                    onDismissRequest = { showDetails = false },
+                    containerColor = Color(0xFF171B22),
+                    title = { Text("Media details", color = GallerySilver) },
+                    text = {
+                        val details = mediaDetails
+                        Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState())) {
+                            if (details == null) {
+                                Text("Reading embedded metadata…", color = GalleryMuted)
+                            } else {
+                                GalleryDetailRow("ORIGIN", details.origin.label)
+                                GalleryDetailRow("CONFIDENCE", details.origin.confidence)
+                                Text(details.origin.explanation, color = GalleryMuted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 12.dp))
+                                GalleryDetailRow("TYPE", details.mimeType ?: "Unknown")
+                                GalleryDetailRow("FILE SIZE", details.sizeBytes?.let(::galleryFileSize) ?: "Unavailable")
+                                GalleryDetailRow("RESOLUTION", if (details.width > 0 && details.height > 0) "${details.width} × ${details.height}" else "Unavailable")
+                                GalleryDetailRow("DATE CAPTURED", details.capturedAt ?: "Not recorded")
+                                GalleryDetailRow("SAVED IN", details.relativePath ?: item.album)
+                                GalleryDetailRow("SAVED BY APP", details.ownerPackage?.let { GalleryOriginAnalyzer.appDisplayName(it) ?: it } ?: "Not recorded")
+                                if (!details.cameraModel.isNullOrBlank()) GalleryDetailRow("CAMERA", details.cameraModel)
+                                if (!details.exifSoftware.isNullOrBlank()) GalleryDetailRow("CREATOR SOFTWARE", details.exifSoftware)
+                                if (!details.exifDescription.isNullOrBlank()) GalleryDetailRow("DESCRIPTION", details.exifDescription)
+                                details.origin.evidence.forEach { evidence -> Text("• $evidence", color = GalleryMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp)) }
+                            }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { showDetails = false }) { Text("Close", color = GallerySilver) } }
+                )
             }
         }
         if (bulkDeleteConfirmation) {
@@ -811,6 +826,117 @@ private fun loadGalleryEntries(resolver: android.content.ContentResolver): List<
     read(videoCollection, true)
     if (successfulQueries == 0) lastQueryFailure?.let { throw it }
     return result.distinctBy { it.uri }.sortedByDescending { it.date }
+}
+
+private data class GalleryMediaDetails(
+    val mimeType: String?,
+    val sizeBytes: Long?,
+    val width: Int,
+    val height: Int,
+    val capturedAt: String?,
+    val cameraModel: String?,
+    val relativePath: String?,
+    val ownerPackage: String?,
+    val exifSoftware: String?,
+    val exifDescription: String?,
+    val origin: GalleryOriginResult
+)
+
+@Composable
+private fun GalleryDetailRow(label: String, value: String) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 9.dp)) {
+        Text(label, color = GalleryMuted, fontSize = 9.sp, letterSpacing = 1.1.sp)
+        Text(value, color = GallerySilver, fontSize = 12.sp)
+    }
+}
+
+private fun galleryEntryFromUri(resolver: android.content.ContentResolver, uri: Uri): GalleryEntry {
+    val mime = runCatching { resolver.getType(uri) }.getOrNull()
+    val video = mime?.startsWith("video/") == true
+    var name = uri.lastPathSegment?.substringAfterLast('/') ?: "Shared media"
+    var date = System.currentTimeMillis() / 1000L
+    var album = "Shared"
+    var duration = 0L
+    runCatching {
+        val bucketColumn = if (video) MediaStore.Video.VideoColumns.BUCKET_DISPLAY_NAME else MediaStore.Images.ImageColumns.BUCKET_DISPLAY_NAME
+        val projection = arrayOf(MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATE_ADDED, bucketColumn).let { base ->
+            if (video) base + MediaStore.Video.VideoColumns.DURATION else base
+        }
+        resolver.query(uri, projection, null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let { name = cursor.getString(it) ?: name }
+                cursor.getColumnIndex(MediaStore.MediaColumns.DATE_ADDED).takeIf { it >= 0 }?.let { date = cursor.getLong(it) }
+                cursor.getColumnIndex(bucketColumn).takeIf { it >= 0 }?.let { album = cursor.getString(it) ?: album }
+                if (video) cursor.getColumnIndex(MediaStore.Video.VideoColumns.DURATION).takeIf { it >= 0 }?.let { duration = cursor.getLong(it) }
+            }
+        }
+    }
+    return GalleryEntry(uri, name, video, date, album, duration, mime)
+}
+
+private fun readGalleryMediaDetails(resolver: android.content.ContentResolver, item: GalleryEntry): GalleryMediaDetails {
+    var mime = item.mimeType
+    var size: Long? = null
+    var width = 0
+    var height = 0
+    var path: String? = null
+    var owner: String? = null
+    var software: String? = null
+    var description: String? = null
+    var capturedAt: String? = null
+    var cameraModel: String? = null
+    runCatching {
+        val columns = mutableListOf(
+            MediaStore.MediaColumns.MIME_TYPE,
+            MediaStore.MediaColumns.SIZE,
+            MediaStore.MediaColumns.WIDTH,
+            MediaStore.MediaColumns.HEIGHT
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            columns += MediaStore.MediaColumns.RELATIVE_PATH
+            columns += MediaStore.MediaColumns.OWNER_PACKAGE_NAME
+            columns += if (item.video) MediaStore.Video.VideoColumns.DATE_TAKEN else MediaStore.Images.ImageColumns.DATE_TAKEN
+        }
+        resolver.query(item.uri, columns.toTypedArray(), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                fun string(column: String): String? = cursor.getColumnIndex(column).takeIf { it >= 0 }?.let { cursor.getString(it) }
+                fun long(column: String): Long? = cursor.getColumnIndex(column).takeIf { it >= 0 && !cursor.isNull(it) }?.let { cursor.getLong(it) }
+                fun int(column: String): Int = cursor.getColumnIndex(column).takeIf { it >= 0 && !cursor.isNull(it) }?.let { cursor.getInt(it) } ?: 0
+                mime = string(MediaStore.MediaColumns.MIME_TYPE) ?: mime
+                size = long(MediaStore.MediaColumns.SIZE)
+                width = int(MediaStore.MediaColumns.WIDTH)
+                height = int(MediaStore.MediaColumns.HEIGHT)
+                path = string(MediaStore.MediaColumns.RELATIVE_PATH)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    owner = string(MediaStore.MediaColumns.OWNER_PACKAGE_NAME)
+                    val taken = long(if (item.video) MediaStore.Video.VideoColumns.DATE_TAKEN else MediaStore.Images.ImageColumns.DATE_TAKEN)
+                    if (taken != null && taken > 0L) capturedAt = Instant.ofEpochMilli(taken).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+                }
+            }
+        }
+    }
+    if (!item.video) {
+        runCatching {
+            resolver.openInputStream(item.uri)?.use { stream ->
+                val exif = ExifInterface(stream)
+                software = exif.getAttribute(ExifInterface.TAG_SOFTWARE)
+                description = exif.getAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION)
+                cameraModel = listOfNotNull(exif.getAttribute(ExifInterface.TAG_MAKE), exif.getAttribute(ExifInterface.TAG_MODEL)).joinToString(" ").takeIf { it.isNotBlank() }
+                capturedAt = exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) ?: capturedAt
+            }
+        }
+    }
+    val origin = GalleryOriginAnalyzer.analyze(
+        GalleryOriginSignals(ownerPackage = owner, fileName = item.name, relativePath = path ?: item.album, mimeType = mime, exifSoftware = software, exifDescription = description)
+    )
+    return GalleryMediaDetails(mime, size, width, height, capturedAt, cameraModel, path, owner, software, description, origin)
+}
+
+private fun galleryFileSize(bytes: Long): String = when {
+    bytes < 1024L -> "$bytes B"
+    bytes < 1024L * 1024L -> "%.1f KB".format(bytes / 1024.0)
+    bytes < 1024L * 1024L * 1024L -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
+    else -> "%.2f GB".format(bytes / (1024.0 * 1024.0 * 1024.0))
 }
 
 private fun galleryDateLabel(timestampSeconds: Long): String {
