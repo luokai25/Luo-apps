@@ -22,6 +22,26 @@ issued challenge with its exact timestamps. Unknown fields are rejected;
 clients cannot choose the account ID, device SPKI, active root, generation
 floor, witness identity, or policy.
 
+## Internal witness evidence retrieval
+
+- `POST /internal/v1/snapshots/current` — returns the exact archived snapshot
+  and signature evidence only when the requested digest matches the current
+  witness head. The route is disabled by default and returns
+  `503 internal_authentication_unavailable` unless the host explicitly
+  configures `with_internal_authenticator(...)`.
+- The internal authenticator must authorize a workload identity for the
+  requested account using server-side grants. The request body is not an
+  identity source.
+- `TrustedProxyInternalWitnessAuthenticator` is only a proxy adapter: it
+  trusts `X-Luo-Verified-Operator` after a dedicated edge has validated the
+  client certificate, overwritten the header, and made the backend reachable
+  only through that edge. Header validation in this crate is not mTLS and
+  does not prove that the proxy boundary is correctly deployed.
+- Keep this route disabled until the network boundary, certificate lifecycle,
+  revocation behavior, and mandatory deployment tests in
+  [the internal mTLS edge profile](../../../docs/deployment/LUO_WITNESS_INTERNAL_MTLS_EDGE.md)
+  are implemented and verified. Never expose the Axum listener directly.
+
 ## Host integration
 
 Construct `WitnessServiceState` with:
