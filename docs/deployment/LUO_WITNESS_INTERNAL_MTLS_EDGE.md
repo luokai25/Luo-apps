@@ -46,6 +46,10 @@ server {
     ssl_certificate     /etc/luo-witness/tls/server-chain.pem;
     ssl_certificate_key /etc/luo-witness/tls/server-key.pem;
     ssl_client_certificate /etc/luo-witness/tls/client-ca.pem;
+    # Client-certificate revocation is not enabled by ssl_verify_client alone.
+    # Provision and refresh this CRL from the private CA; do not use an empty
+    # or stale CRL as evidence that revoked workload identities are acceptable.
+    ssl_crl /etc/luo-witness/tls/client-ca.crl.pem;
     ssl_verify_client on;
     ssl_verify_depth 2;
 
@@ -105,9 +109,12 @@ peer-certificate access over an untrusted network hop.
    registry; pin the operator's public key separately in quorum configuration.
 3. Rotate certificates by adding the new issuer/serial mapping, deploying the
    new certificate, verifying it, and then removing the old mapping.
-4. Revoke compromised certificates at the private CA and remove their mapping.
-   Reload the proxy configuration and verify that the old certificate is
-   rejected.
+4. Revoke compromised certificates at the private CA, publish an updated CRL,
+   validate it, and remove the issuer/serial mapping. Run `nginx -t`, reload
+   the proxy, and verify that the old certificate is rejected. Monitor CRL
+   freshness and expiry; if the CRL cannot be refreshed, stop admitting
+   internal requests rather than silently running indefinitely on stale
+   revocation data.
 5. Keep private keys in the operator's protected workload identity store; do
    not place them in source control, container images, or the application
    database.
@@ -116,8 +123,10 @@ peer-certificate access over an untrusted network hop.
 
 - No client certificate: TLS handshake rejected.
 - Certificate signed by an unknown CA: TLS handshake rejected.
-- Expired or revoked certificate: handshake rejected according to the CA
-  revocation policy; if CRL/OCSP is unavailable, fail closed.
+- Expired certificate: handshake rejected by certificate validation.
+- Revoked certificate: handshake rejected using the configured, current CRL;
+  verify revocation after CRL refresh and proxy reload. A deployment that
+  relies on OCSP instead must document and test its exact fail-closed behavior.
 - Valid certificate with an unknown issuer/serial mapping: HTTP 403.
 - Valid operator certificate without authorization for the requested account:
   HTTP 403 from the application authenticator.
