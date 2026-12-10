@@ -51,6 +51,14 @@ internal object LuoPhotoPaintingProcessor {
     private fun edgeAwareSmooth(src: IntArray, width: Int, height: Int, radius: Int, sigma: Float): IntArray {
         val out = IntArray(src.size)
         val rangeDenominator = 2f * sigma * sigma
+        // Lookup table avoids millions of expensive exp() calls on mid-range phones.
+        val rangeWeights = FloatArray(195_076) { distance -> exp((-distance / rangeDenominator).toDouble()).toFloat() }
+        val kernelSize = radius * 2 + 1
+        val spatialWeights = FloatArray(kernelSize * kernelSize) { index ->
+            val dx = index % kernelSize - radius
+            val dy = index / kernelSize - radius
+            1f / (1f + dx * dx + dy * dy)
+        }
         for (y in 0 until height) for (x in 0 until width) {
             val center = src[y * width + x]
             val cr = channel(center, 16); val cg = channel(center, 8); val cb = channel(center, 0)
@@ -60,8 +68,8 @@ internal object LuoPhotoPaintingProcessor {
                 val pixel = src[ny * width + nx]
                 val dr = channel(pixel, 16) - cr; val dg = channel(pixel, 8) - cg; val db = channel(pixel, 0) - cb
                 val colorDistance = dr * dr + dg * dg + db * db
-                val spatial = 1f / (1f + dx * dx + dy * dy)
-                val weight = spatial * exp((-colorDistance / rangeDenominator).toDouble()).toFloat()
+                val spatial = spatialWeights[(dy + radius) * kernelSize + dx + radius]
+                val weight = spatial * rangeWeights[colorDistance.toInt().coerceIn(0, rangeWeights.lastIndex)]
                 rs += channel(pixel, 16) * weight; gs += channel(pixel, 8) * weight; bs += channel(pixel, 0) * weight; total += weight
             }
             out[y * width + x] = (center and -0x1000000) or

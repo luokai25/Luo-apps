@@ -3,6 +3,7 @@ package com.luo.apps
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.content.Intent
 import android.graphics.Paint as NativePaint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
@@ -111,6 +112,7 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
     var photoStyle by remember { mutableStateOf(LuoPhotoPaintingProcessor.OIL) }
     var photoStrength by remember { mutableFloatStateOf(0.78f) }
     var showPhotoStudio by remember { mutableStateOf(false) }
+    var activeToolPanel by remember { mutableStateOf("Brush") }
     var photoBusy by remember { mutableStateOf(false) }
     val selectedColor = Color.hsv(hue, saturation, brightness).copy(alpha = opacity)
 
@@ -121,6 +123,7 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
             try {
                 val decoded = withContext(Dispatchers.IO) { decodePaintImage(context, uri) }
                 sourcePhotoBitmap = decoded
+                activeToolPanel = "Photo"
                 val converted = withContext(Dispatchers.Default) { stylizePaintBitmap(decoded, photoStyle, photoStrength) }
                 photoBitmap = converted
                 showPhotoStudio = true
@@ -179,13 +182,17 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                                         try {
                                             val layerCanvas = android.graphics.Canvas(layerBitmap)
                                             if (sourceSize.width > 0 && sourceSize.height > 0) {
-                                                layerCanvas.scale(1600f / sourceSize.width, 2200f / sourceSize.height)
+                                                val exportScale = minOf(1600f / sourceSize.width, 2200f / sourceSize.height)
+                                                val offsetX = (1600f - sourceSize.width * exportScale) / 2f
+                                                val offsetY = (2200f - sourceSize.height * exportScale) / 2f
+                                                layerCanvas.translate(offsetX, offsetY)
+                                                layerCanvas.scale(exportScale, exportScale)
                                             }
                                             strokes.forEach { stroke ->
                                                 val paint = NativePaint(NativePaint.ANTI_ALIAS_FLAG).apply {
                                                     color = stroke.color.toArgb()
                                                     style = NativePaint.Style.STROKE
-                                                    strokeWidth = stroke.width * 2f
+                                                    strokeWidth = stroke.width
                                                     strokeCap = NativePaint.Cap.ROUND
                                                     strokeJoin = NativePaint.Join.ROUND
                                                     if (stroke.isEraser) {
@@ -330,11 +337,11 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                     brightness = restoredHsv[2]
                     photoBitmap = project.baseImagePngBase64?.let { encoded ->
                         val rasterBytes = java.util.Base64.getDecoder().decode(encoded)
-                        BitmapFactory.decodeByteArray(rasterBytes, 0, rasterBytes.size)
+                        decodeEmbeddedPaintImage(rasterBytes)
                     }
                     sourcePhotoBitmap = project.sourceImagePngBase64?.let { encoded ->
                         val rasterBytes = java.util.Base64.getDecoder().decode(encoded)
-                        BitmapFactory.decodeByteArray(rasterBytes, 0, rasterBytes.size)
+                        decodeEmbeddedPaintImage(rasterBytes)
                     } ?: photoBitmap
                     showLayers = false
                     projectMessage = "Project opened"
@@ -394,11 +401,11 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
             hue = hsv[0]; saturation = hsv[1]; brightness = hsv[2]
             photoBitmap = project.baseImagePngBase64?.let { encoded ->
                 val bytes = java.util.Base64.getDecoder().decode(encoded)
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                decodeEmbeddedPaintImage(bytes)
             }
             sourcePhotoBitmap = project.sourceImagePngBase64?.let { encoded ->
                 val bytes = java.util.Base64.getDecoder().decode(encoded)
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                decodeEmbeddedPaintImage(bytes)
             } ?: photoBitmap
             projectMessage = "Project opened · raster artwork and layers restored"
         } catch (error: Exception) {
@@ -465,80 +472,81 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
             },
             bottomBar = {
                 Column(
-                    Modifier.fillMaxWidth().background(PaintPanel).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                    Modifier.fillMaxWidth().background(PaintPanel).navigationBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(if (eraser) "Eraser" else "Brush", style = MaterialTheme.typography.labelLarge)
-                        FilterChip(selected = !eraser, onClick = { eraser = false }, label = { Text("Brush") })
-                        FilterChip(selected = eraser, onClick = { eraser = true }, label = { Text("Eraser") })
-                        Spacer(Modifier.weight(1f))
-                        Box(Modifier.size(24.dp).clip(CircleShape).background(selectedColor).border(1.dp, Color.White, CircleShape))
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("Pencil", "Ink", "Marker", "Airbrush").forEach { preset ->
-                            FilterChip(selected = brushPreset == preset, onClick = { brushPreset = preset; eraser = false }, label = { Text(preset) })
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        listOf("Brush", "Color", "Layers", "Photo").forEach { panel ->
+                            FilterChip(selected = activeToolPanel == panel, onClick = { activeToolPanel = panel }, label = { Text(panel) })
                         }
                     }
-                    Text("Brush size · ${brushSize.toInt()} px", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
-                    Slider(value = brushSize, onValueChange = { brushSize = it }, valueRange = 1f..64f)
-                    Text("Opacity · ${(opacity * 100).toInt()}%", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
-                    Slider(value = opacity, onValueChange = { opacity = it }, valueRange = 0.05f..1f)
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = hexColorText, onValueChange = { if (it.length <= 9) hexColorText = it; hexColorError = false }, modifier = Modifier.weight(1f), singleLine = true, label = { Text("HEX color") }, placeholder = { Text("#RRGGBB / #AARRGGBB") }, isError = hexColorError)
-                        Button(onClick = {
-                            val candidate = hexColorText.trim().let { if (it.startsWith("#")) it else "#$it" }
-                            val valid = candidate.matches(Regex("#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?"))
-                            val parsed = if (valid) runCatching { android.graphics.Color.parseColor(candidate) }.getOrNull() else null
-                            if (parsed == null) {
-                                hexColorError = true
-                            } else {
-                                val hsv = FloatArray(3)
-                                android.graphics.Color.colorToHSV(parsed, hsv)
-                                hue = hsv[0]
-                                saturation = hsv[1]
-                                brightness = hsv[2]
-                                opacity = android.graphics.Color.alpha(parsed) / 255f
-                                eraser = false
-                                hexColorError = false
+                    when (activeToolPanel) {
+                        "Brush" -> {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(selected = !eraser, onClick = { eraser = false }, label = { Text("Brush") })
+                                FilterChip(selected = eraser, onClick = { eraser = true }, label = { Text("Eraser") })
+                                Spacer(Modifier.weight(1f))
+                                Box(Modifier.size(24.dp).clip(CircleShape).background(selectedColor).border(1.dp, Color.White, CircleShape))
                             }
-                        }) { Text("Apply") }
-                    }
-                    if (hexColorError) Text("Enter a valid #RRGGBB or #AARRGGBB color.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Full spectrum · hue", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
-                        Text("${hue.toInt()}°", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
-                    }
-                    Canvas(
-                        Modifier.fillMaxWidth().height(22.dp).clip(RoundedCornerShape(11.dp))
-                            .pointerInput(Unit) {
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf("Pencil", "Ink", "Marker", "Airbrush").forEach { preset ->
+                                    FilterChip(selected = brushPreset == preset, onClick = { brushPreset = preset; eraser = false }, label = { Text(preset) })
+                                }
+                            }
+                            Text("Brush size · ${brushSize.toInt()} px", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
+                            Slider(value = brushSize, onValueChange = { brushSize = it }, valueRange = 1f..64f)
+                            Text("Opacity · ${(opacity * 100).toInt()}%", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
+                            Slider(value = opacity, onValueChange = { opacity = it }, valueRange = 0.05f..1f)
+                        }
+                        "Color" -> {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(value = hexColorText, onValueChange = { if (it.length <= 9) hexColorText = it; hexColorError = false }, modifier = Modifier.weight(1f), singleLine = true, label = { Text("HEX color") }, placeholder = { Text("#RRGGBB / #AARRGGBB") }, isError = hexColorError)
+                                Button(onClick = {
+                                    val candidate = hexColorText.trim().let { if (it.startsWith("#")) it else "#$it" }
+                                    val valid = candidate.matches(Regex("#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?"))
+                                    val parsed = if (valid) runCatching { android.graphics.Color.parseColor(candidate) }.getOrNull() else null
+                                    if (parsed == null) hexColorError = true else {
+                                        val hsv = FloatArray(3); android.graphics.Color.colorToHSV(parsed, hsv)
+                                        hue = hsv[0]; saturation = hsv[1]; brightness = hsv[2]
+                                        opacity = android.graphics.Color.alpha(parsed) / 255f
+                                        eraser = false; hexColorError = false
+                                    }
+                                }) { Text("Apply") }
+                            }
+                            if (hexColorError) Text("Enter a valid #RRGGBB or #AARRGGBB color.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Full spectrum · hue", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
+                                Text("${hue.toInt()}°", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
+                            }
+                            Canvas(Modifier.fillMaxWidth().height(22.dp).clip(RoundedCornerShape(11.dp)).pointerInput(Unit) {
                                 detectDragGestures(
                                     onDragStart = { hue = (it.x / size.width * 360f).coerceIn(0f, 360f) },
-                                    onDrag = { change, _ ->
-                                        change.consume()
-                                        hue = (change.position.x / size.width * 360f).coerceIn(0f, 360f)
-                                    }
+                                    onDrag = { change, _ -> change.consume(); hue = (change.position.x / size.width * 360f).coerceIn(0f, 360f) }
                                 )
+                            }) {
+                                drawRect(brush = ComposeBrush.horizontalGradient(listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red)))
+                                val markerX = size.width * (hue / 360f)
+                                drawCircle(Color.White, radius = 8.dp.toPx(), center = androidx.compose.ui.geometry.Offset(markerX, size.height / 2), style = Stroke(width = 2.dp.toPx()))
                             }
-                    ) {
-                        drawRect(
-                            brush = ComposeBrush.horizontalGradient(
-                                listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red)
-                            )
-                        )
-                        val markerX = size.width * (hue / 360f)
-                        drawCircle(Color.White, radius = 8.dp.toPx(), center = androidx.compose.ui.geometry.Offset(markerX, size.height / 2), style = Stroke(width = 2.dp.toPx()))
-                    }
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(0.18f, 0.32f, 0.48f, 0.64f, 0.80f, 0.94f, 1f).forEach { shade ->
-                            ColorSwatch(Color.hsv(hue, saturation, shade)) { brightness = shade; eraser = false }
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(0.18f, 0.32f, 0.48f, 0.64f, 0.80f, 0.94f, 1f).forEach { shade -> ColorSwatch(Color.hsv(hue, saturation, shade)) { brightness = shade; eraser = false } }
+                                listOf(0.25f, 0.45f, 0.65f, 0.82f, 1f).forEach { sat -> ColorSwatch(Color.hsv(hue, sat, brightness)) { saturation = sat; eraser = false } }
+                            }
                         }
-                        listOf(0.25f, 0.45f, 0.65f, 0.82f, 1f).forEach { sat ->
-                            ColorSwatch(Color.hsv(hue, sat, brightness)) { saturation = sat; eraser = false }
+                        "Layers" -> {
+                            Text("${layers.size} layers · ${layers.sumOf { it.strokes.size }} strokes", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.bodySmall)
+                            Button(onClick = { showLayers = true }, modifier = Modifier.fillMaxWidth()) { Text("Open layer manager") }
+                        }
+                        "Photo" -> {
+                            Text(if (sourcePhotoBitmap == null) "Import a photo from Luo Gallery to turn it into a painting." else "${photoStyle} finish · original photo preserved" , color = Color(0xFFB8C4D3), style = MaterialTheme.typography.bodySmall)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { photoPickerLauncher.launch(arrayOf("image/*")) }, enabled = !photoBusy, modifier = Modifier.weight(1f)) { Text("Import photo") }
+                                Button(onClick = { showPhotoStudio = true }, enabled = sourcePhotoBitmap != null && !photoBusy, modifier = Modifier.weight(1f)) { Text("Painting studio") }
+                            }
                         }
                     }
                 }
-            }
+            },
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp, vertical = 8.dp)) {
                 projectMessage?.let { message ->
@@ -771,6 +779,19 @@ private fun stylizePaintBitmap(source: Bitmap, style: String, strength: Float): 
     source.getPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
     val result = LuoPhotoPaintingProcessor.process(pixels, source.width, source.height, style, strength)
     return Bitmap.createBitmap(result, source.width, source.height, Bitmap.Config.ARGB_8888)
+}
+
+private fun decodeEmbeddedPaintImage(bytes: ByteArray): Bitmap {
+    if (bytes.isEmpty() || bytes.size > 12 * 1024 * 1024) throw java.io.IOException("Embedded painting image is too large")
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0 ||
+        bounds.outWidth.toLong() * bounds.outHeight.toLong() > LuoPhotoPaintingProcessor.MAX_PIXELS ||
+        bounds.outWidth > 1600 || bounds.outHeight > 1600) {
+        throw java.io.IOException("Embedded painting image dimensions are invalid")
+    }
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 })
+        ?: throw java.io.IOException("Embedded painting image is corrupt")
 }
 
 private fun drawPaintBitmapFitted(canvas: android.graphics.Canvas, bitmap: Bitmap, width: Int, height: Int) {
