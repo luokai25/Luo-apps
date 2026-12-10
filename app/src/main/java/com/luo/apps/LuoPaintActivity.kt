@@ -75,11 +75,13 @@ private class LuoPaintLayer(title: String) {
 class LuoPaintActivity : ComponentActivity() {
     companion object {
         const val EXTRA_PROJECT_URI = "com.luo.apps.paint.PROJECT_URI"
+        const val EXTRA_SOURCE_IMAGE_URI = "com.luo.apps.paint.SOURCE_IMAGE_URI"
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val projectUri = intent.getStringExtra(EXTRA_PROJECT_URI)?.let(Uri::parse)
-        val imageUri = intent.data.takeUnless { projectUri != null }
+        val imageUri = intent.getStringExtra(EXTRA_SOURCE_IMAGE_URI)?.let(Uri::parse)
+            ?: intent.data.takeUnless { projectUri != null }
         setContent { LuoPaintScreen(onBack = ::finish, initialImageUri = imageUri, initialProjectUri = projectUri) }
     }
 }
