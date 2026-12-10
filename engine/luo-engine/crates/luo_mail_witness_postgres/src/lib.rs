@@ -11,7 +11,7 @@ use luo_mail_account_trust::{
     WitnessReceiptSigner,
     #[test]
     fn transition_validation_never_allows_revoked_device_resurrection() {
-        let mut previous = WitnessHead {
+        let previous = WitnessHead {
             account_id: [1; 32],
             generation: 7,
             snapshot_sha256: [2; 32],
@@ -41,7 +41,6 @@ use luo_mail_account_trust::{
         valid_addition.revoked_devices.insert([10; 32]);
         valid_addition.revoked_devices_sha256 = [11; 32];
         assert!(validate_transition(&previous, &valid_addition).is_ok());
-        previous.revoked_devices.clear();
     }
 
 };
