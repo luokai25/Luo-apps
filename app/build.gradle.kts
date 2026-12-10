@@ -70,6 +70,9 @@ android {
             if (!releaseStorePath.isNullOrBlank() && !releaseStorePassword.isNullOrBlank() &&
                 !releaseKeyAlias.isNullOrBlank() && !releaseKeyPassword.isNullOrBlank()) {
                 signingConfig = signingConfigs.getByName("release")
+            } else if (System.getenv("LUO_PREVIEW_DEBUG_SIGNING") == "true") {
+                // CI preview APK only; never use this key for a public production release.
+                signingConfig = signingConfigs.getByName("debug")
             }
         }
     }
