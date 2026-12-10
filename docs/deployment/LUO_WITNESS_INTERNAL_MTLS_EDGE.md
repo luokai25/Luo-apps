@@ -7,11 +7,16 @@ before enabling `with_internal_authenticator(...)`.
 
 ## Required network boundary
 
-- Bind the Axum listener only to loopback (for example,
-  `127.0.0.1:8081`) or a private Unix socket.
-- Do not publish the Axum listener, container port, or service port directly.
+- Run the public API with `serve(public_listener, state.clone())` and run
+  internal evidence retrieval separately with
+  `serve_internal(internal_listener, state)`.
+- Bind the internal Axum listener only to loopback (for example,
+  `127.0.0.1:8082`) or a private Unix socket. Bind the public API listener
+  separately (for example, `127.0.0.1:8081`).
+- Do not publish either Axum listener, container port, or service port directly.
 - Expose the internal route only through a dedicated TLS listener with client
-  certificate verification enabled.
+  certificate verification enabled. The public API must not proxy or register
+  the internal path.
 - Use a private CA dedicated to witness-to-witness workload identities.
 - Map a validated certificate issuer and serial to a configured operator ID.
   Do not derive the operator ID from a request header, certificate common name,
@@ -62,7 +67,7 @@ server {
 
         limit_except POST { deny all; }
 
-        proxy_pass http://127.0.0.1:8081;
+        proxy_pass http://127.0.0.1:8082;
         proxy_http_version 1.1;
 
         # Overwrite, do not append, all identity-related metadata.
@@ -88,8 +93,9 @@ server {
 ```
 
 The Rust `InternalWitnessAuthenticator` adapter may consume
-`X-Luo-Verified-Operator` only when all of these are enforced operationally:
-the backend binds to loopback/private socket; the proxy is the only caller;
+`X-Luo-Verified-Operator` only on the separate `serve_internal` listener
+when all of these are enforced operationally: that internal backend binds to
+loopback/private socket; the proxy is the only caller;
 the proxy overwrites the header on every request; the TLS listener verifies
 the client chain; and the operator mapping comes from the trusted CA
 issuer/serial inventory. The adapter must still authorize the operator for
@@ -133,8 +139,13 @@ peer-certificate access over an untrusted network hop.
 - Client-supplied `X-Luo-Verified-Operator`, `X-Forwarded-Client-Cert`,
   `Forwarded`, and `X-Forwarded-For` values cannot override the proxy's
   verified identity.
-- Direct access to the Axum listener from outside the host/container network:
-  impossible.
+- Direct access to the internal Axum listener from outside the host/container
+  network: impossible.
+- The public API listener does not register
+  `/internal/v1/snapshots/current` (it returns 404), regardless of whether
+  an internal authenticator is configured.
+- The internal listener does not register public challenge or attestation
+  endpoints (they return 404).
 - GET, alternate paths, oversized bodies, and malformed JSON: rejected; every
   response includes `Cache-Control: no-store`.
 - Certificate rotation accepts the new certificate and rejects the old one
@@ -145,8 +156,10 @@ peer-certificate access over an untrusted network hop.
 ## Status
 
 This file is an edge deployment profile, not proof that Luo has deployed
-mTLS. The repository still needs a concrete certificate-aware
-`InternalWitnessAuthenticator`, deployment automation, certificate
-revocation handling, and executable end-to-end tests against the actual
-chosen proxy or direct TLS transport. Keep the route disabled until those
-items are complete.
+mTLS. The code now provides separate public and internal Axum routers and
+listener helpers, but the host must actually bind them to distinct sockets and
+enforce the private network boundary. The repository still needs a concrete
+certificate-aware `InternalWitnessAuthenticator`, deployment automation,
+certificate revocation handling, and executable end-to-end tests against the
+actual chosen proxy or direct TLS transport. Keep the route disabled until
+those items are complete.
