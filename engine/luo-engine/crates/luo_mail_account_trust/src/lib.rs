@@ -1934,8 +1934,8 @@ mod tests {
 
         let successor = verified_candidate_with_revocation_sequence(
             2,
-            2,
-            [0x56; 32],
+            1,
+            [0x55; 32],
             1,
             &[[0x77; 32], [0x78; 32]],
         );
