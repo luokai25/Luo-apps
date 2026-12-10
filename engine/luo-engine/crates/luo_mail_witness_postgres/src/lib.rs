@@ -7,9 +7,9 @@
 
 use luo_mail_account_trust::{
     advance_witness_head, advance_witness_head_from_quorum_anchor,
-    sign_witness_head_receipt_with_signer, RootAuthorizedTrustSnapshot, SignedWitnessHeadReceipt,
-    WitnessAdvanceResult, WitnessHead, WitnessHeadStore, WitnessQuorumFreshnessAnchor,
-    WitnessReceiptSigner, RootAuthorizedTrustSnapshotEvidence,
+    sign_witness_head_receipt_with_signer, RootAuthorizedTrustSnapshot,
+    RootAuthorizedTrustSnapshotEvidence, SignedWitnessHeadReceipt, WitnessAdvanceResult,
+    WitnessHead, WitnessHeadStore, WitnessQuorumFreshnessAnchor, WitnessReceiptSigner,
 };
 use postgres::{Client, Row, Transaction};
 use postgres_native_tls::MakeTlsConnector;
@@ -248,20 +248,25 @@ impl PostgresWitnessHeadStore {
     ) -> Result<(), String> {
         validate_archive_evidence(account_id, snapshot_sha256, evidence)?;
         let mut client = self.lock_client()?;
-        client.execute(
-            "INSERT INTO luo_mail_witness_snapshot_archive
+        client
+            .execute(
+                "INSERT INTO luo_mail_witness_snapshot_archive
                 (account_id, snapshot_sha256, exact_snapshot_cbor,
                  device_signature_der, account_root_signature_der,
                  device_signer_spki_der, active_root_spki_der)
              VALUES ($1, $2, $3, $4, $5, $6, $7)
              ON CONFLICT (account_id, snapshot_sha256) DO NOTHING",
-            &[
-                &&account_id[..], &&snapshot_sha256[..],
-                &evidence.exact_snapshot_cbor, &evidence.device_signature_der,
-                &evidence.account_root_signature_der, &evidence.device_signer_spki_der,
-                &evidence.active_root_spki_der,
-            ],
-        ).map_err(db_error)?;
+                &[
+                    &&account_id[..],
+                    &&snapshot_sha256[..],
+                    &evidence.exact_snapshot_cbor,
+                    &evidence.device_signature_der,
+                    &evidence.account_root_signature_der,
+                    &evidence.device_signer_spki_der,
+                    &evidence.active_root_spki_der,
+                ],
+            )
+            .map_err(db_error)?;
 
         let stored = client
             .query_one(
@@ -917,7 +922,9 @@ mod tests {
             .archive_snapshot_evidence(&account_id, &digest, &conflict)
             .is_err());
         assert_eq!(
-            store.load_archived_snapshot_evidence(&account_id, &digest).unwrap(),
+            store
+                .load_archived_snapshot_evidence(&account_id, &digest)
+                .unwrap(),
             Some(RootAuthorizedTrustSnapshotEvidence {
                 exact_snapshot_cbor: vec![0xA1, 0x01, 0x02, 0x03],
                 device_signature_der: vec![0x30; 8],
