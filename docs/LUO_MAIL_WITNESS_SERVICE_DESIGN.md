@@ -44,6 +44,46 @@ authenticated operator rebootstrap; they are never treated as an empty set.
 A quorum is formed only from receipts from separately pinned witness
 identities and separately administered failure domains.
 
+## Cross-witness freshness and safe bootstrap
+
+A witness's local monotonic head prevents rollback only relative to history that
+this same witness has already accepted. It cannot discover a newer revocation
+accepted by a different witness if the two have not exchanged authenticated
+state. A newly provisioned witness with an empty database is especially
+sensitive: a valid, root-signed old snapshot is still cryptographically valid,
+but may omit a device revoked after that snapshot was created.
+
+Therefore, an empty or restored witness MUST NOT bootstrap its first account
+head from an ordinary client attestation alone. Before serving receipts for
+that account, the operator must obtain a freshness anchor from independently
+pinned witnesses that satisfies the account's configured quorum policy. The
+bootstrap procedure must verify each witness receipt against its pinned SPKI,
+the exact account ID, generation, snapshot digest, checkpoint, challenge and
+trusted time; it must reject equivocation and require the configured threshold
+of distinct witness identities and independent operators. The candidate
+snapshot must be at least as new as that quorum-certified head and must preserve
+its complete revoked-device set. If the proof cannot be obtained, the witness
+fails closed and does not issue a receipt.
+
+The current service API has a server-side `minimum_generation` input, but
+that scalar alone is NOT a complete cross-witness freshness proof: it does not
+carry a quorum-certified snapshot digest or the complete revocation-set
+baseline. The current implementation therefore provides per-witness
+monotonicity and local revocation enforcement, not automatic real-time
+revocation propagation between independent witnesses. Production bootstrap
+and restored-node admission remain blocked until a quorum-verified freshness
+anchor (including the exact head digest and revocation set) is implemented and
+enforced by the trust-context/bootstrap boundary. Do not describe the current
+service as providing global instantaneous revocation.
+
+A witness that is offline during a revocation may continue to possess an older
+locally accepted head. Clients must enforce a freshness policy over witness
+receipts and quorum responses; they must not count a stale witness toward a
+fresh quorum merely because its signature is valid. Revocation becomes
+globally enforceable only after the required quorum has accepted the newer
+head, and clients must fail closed when they cannot establish the configured
+freshness threshold.
+
 ## HTTP contract
 
 ### `POST /v1/challenges`
