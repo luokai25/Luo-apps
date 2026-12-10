@@ -9,40 +9,6 @@ use luo_mail_account_trust::{
     advance_witness_head, sign_witness_head_receipt_with_signer, RootAuthorizedTrustSnapshot,
     SignedWitnessHeadReceipt, WitnessAdvanceResult, WitnessHead, WitnessHeadStore,
     WitnessReceiptSigner,
-    #[test]
-    fn transition_validation_never_allows_revoked_device_resurrection() {
-        let previous = WitnessHead {
-            account_id: [1; 32],
-            generation: 7,
-            snapshot_sha256: [2; 32],
-            checkpoint_sequence: 1,
-            checkpoint_sha256: [3; 32],
-            active_root_fingerprint: [4; 32],
-            rotation_sequence: 0,
-            revocation_sequence: 4,
-            revoked_devices_sha256: [5; 32],
-            revoked_devices: [[9; 32]].into_iter().collect(),
-            witness_policy_epoch: 1,
-            witness_policy_effective_checkpoint_sequence: 1,
-            witness_policy_sha256: [6; 32],
-        };
-        let mut resurrection = previous.clone();
-        resurrection.generation += 1;
-        resurrection.snapshot_sha256 = [7; 32];
-        resurrection.revocation_sequence += 1;
-        resurrection.revoked_devices.clear();
-        resurrection.revoked_devices_sha256 = [8; 32];
-        assert!(validate_transition(&previous, &resurrection).is_err());
-
-        let mut valid_addition = previous.clone();
-        valid_addition.generation += 1;
-        valid_addition.snapshot_sha256 = [10; 32];
-        valid_addition.revocation_sequence += 1;
-        valid_addition.revoked_devices.insert([10; 32]);
-        valid_addition.revoked_devices_sha256 = [11; 32];
-        assert!(validate_transition(&previous, &valid_addition).is_ok());
-    }
-
 };
 use postgres::{Client, Row, Transaction};
 use postgres_native_tls::MakeTlsConnector;
@@ -873,4 +839,38 @@ mod tests {
         next.revoked_devices_sha256 = [8; 32];
         assert!(validate_transition(&previous, &next).is_err());
     }
+    #[test]
+    fn transition_validation_never_allows_revoked_device_resurrection() {
+        let previous = WitnessHead {
+            account_id: [1; 32],
+            generation: 7,
+            snapshot_sha256: [2; 32],
+            checkpoint_sequence: 1,
+            checkpoint_sha256: [3; 32],
+            active_root_fingerprint: [4; 32],
+            rotation_sequence: 0,
+            revocation_sequence: 4,
+            revoked_devices_sha256: [5; 32],
+            revoked_devices: [[9; 32]].into_iter().collect(),
+            witness_policy_epoch: 1,
+            witness_policy_effective_checkpoint_sequence: 1,
+            witness_policy_sha256: [6; 32],
+        };
+        let mut resurrection = previous.clone();
+        resurrection.generation += 1;
+        resurrection.snapshot_sha256 = [7; 32];
+        resurrection.revocation_sequence += 1;
+        resurrection.revoked_devices.clear();
+        resurrection.revoked_devices_sha256 = [8; 32];
+        assert!(validate_transition(&previous, &resurrection).is_err());
+
+        let mut valid_addition = previous.clone();
+        valid_addition.generation += 1;
+        valid_addition.snapshot_sha256 = [10; 32];
+        valid_addition.revocation_sequence += 1;
+        valid_addition.revoked_devices.insert([10; 32]);
+        valid_addition.revoked_devices_sha256 = [11; 32];
+        assert!(validate_transition(&previous, &valid_addition).is_ok());
+    }
+
 }
