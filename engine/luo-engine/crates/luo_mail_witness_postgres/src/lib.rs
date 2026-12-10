@@ -959,5 +959,4 @@ mod tests {
             .revoked_devices
             .contains(&[0xAA; 32]));
     }
-
 }
