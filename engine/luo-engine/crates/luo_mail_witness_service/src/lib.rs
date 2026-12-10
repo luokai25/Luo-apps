@@ -443,13 +443,25 @@ async fn no_store_response(response: Response) -> Response {
     no_store(response)
 }
 
-/// Build the router for a single witness operator. TLS termination and
-/// authenticated service-to-service transport belong at the deployment edge.
+/// Build the public API router. Internal evidence retrieval is deliberately
+/// not registered here, even when the state has an internal authenticator.
 pub fn router(state: WitnessServiceState) -> Router {
     Router::new()
         .route("/health/live", get(liveness))
         .route("/v1/challenges", post(issue_challenge))
         .route("/v1/attestations", post(submit_attestation))
+        .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
+        .layer(axum::middleware::map_response(no_store_response))
+        .with_state(state)
+}
+
+/// Build a separate router containing only the internal evidence endpoint.
+///
+/// The host MUST bind this router to a private listener reachable only through
+/// the configured mTLS edge. Keeping it on a separate listener is a deployment
+/// responsibility; do not merge this router into the public API router.
+pub fn internal_router(state: WitnessServiceState) -> Router {
+    Router::new()
         .route(
             "/internal/v1/snapshots/current",
             post(load_current_snapshot_evidence),
@@ -459,15 +471,26 @@ pub fn router(state: WitnessServiceState) -> Router {
         .with_state(state)
 }
 
-/// Serve the router on a listener supplied by the deployment host.
+/// Serve the public API on a listener supplied by the deployment host.
 ///
-/// Bind only behind the deployment's TLS/authenticated edge; this function
-/// does not configure TLS or trust forwarded client-IP headers.
+/// This function does not configure TLS. Place the listener behind the
+/// public API's authenticated TLS edge.
 pub async fn serve(
     listener: tokio::net::TcpListener,
     state: WitnessServiceState,
 ) -> Result<(), std::io::Error> {
     axum::serve(listener, router(state)).await
+}
+
+/// Serve internal evidence retrieval on its own private listener.
+///
+/// The caller must enforce network isolation and mTLS before enabling the
+/// internal authenticator. This function does not configure TLS itself.
+pub async fn serve_internal(
+    listener: tokio::net::TcpListener,
+    state: WitnessServiceState,
+) -> Result<(), std::io::Error> {
+    axum::serve(listener, internal_router(state)).await
 }
 
 async fn liveness() -> impl IntoResponse {
