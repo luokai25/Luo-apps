@@ -22,6 +22,59 @@ issued challenge with its exact timestamps. Unknown fields are rejected;
 clients cannot choose the account ID, device SPKI, active root, generation
 floor, witness identity, or policy.
 
+## Production rate limiting
+
+Use `PostgresPrincipalRateLimiter` with the same PostgreSQL-backed witness
+store used by the service. It atomically enforces the service's per-principal
+budget across replicas sharing that database and fails closed when PostgreSQL
+is unavailable. Do not use the in-process `new(...)` or
+`new_with_freshness_provider(...)` constructors as the only rate-limit
+control in a multi-replica deployment.
+
+The host wiring pattern is:
+
+```rust
+use std::sync::Arc;
+use luo_mail_witness_postgres::PostgresWitnessHeadStore;
+use luo_mail_witness_service::{
+    PostgresPrincipalRateLimiter, WitnessServiceState,
+};
+
+// Use a dedicated migration-capable connection/role during deployment.
+// The runtime connection should use a restricted role and verified TLS.
+let store = Arc::new(
+    PostgresWitnessHeadStore::connect(&database_url)?
+);
+store.apply_migrations()?;
+
+let shared_rate_limiter =
+    Arc::new(PostgresPrincipalRateLimiter::new(Arc::clone(&store)));
+
+let state = WitnessServiceState::new_with_rate_limiter_and_freshness_provider(
+    store,
+    authenticator,
+    trust_context,
+    policy_authorizer,
+    signer,
+    freshness_anchor_provider,
+    shared_rate_limiter,
+);
+```
+
+The identifiers above represent host-provided implementations of the
+corresponding service traits; this example is an integration pattern, not a
+complete production server. Run migrations with a separate deployment role
+where possible. The runtime database role needs only the permissions required
+by the runtime queries, including SELECT, INSERT, UPDATE, and DELETE on
+`luo_mail_witness_principal_rate_limits`; do not grant it schema ownership or
+migration privileges. Apply equivalent least-privilege grants to the other
+witness tables and functions.
+
+The shared limiter uses a rolling fixed-window counter per authenticated
+principal. Keep IP-level throttling and connection/request limits at the
+trusted edge as separate controls; principal limits do not replace edge
+protection against unauthenticated traffic.
+
 ## Internal witness evidence retrieval
 
 - `POST /internal/v1/snapshots/current` — returns the exact archived snapshot
@@ -44,17 +97,22 @@ floor, witness identity, or policy.
   [the internal mTLS edge profile](../../../docs/deployment/LUO_WITNESS_INTERNAL_MTLS_EDGE.md)
   are implemented and verified. Never expose the Axum listener directly.
 
-## Host integration
+## Host integration and production gates
 
 Construct `WitnessServiceState` with:
 
-1. `PrincipalAuthenticator` backed by the production session/identity system.
+1. `PrincipalAuthenticator` backed by the production identity/session system.
 2. `TrustContextProvider` backed by authenticated account/device records.
 3. `WitnessPolicyAuthorizer` backed by this operator's own pinned policy
    authority and accepted policy epochs.
 4. `PostgresWitnessHeadStore` connected with
-   `sslmode=require` with native TLS certificate-chain and hostname verification.
+   `sslmode=require` and native TLS certificate-chain and hostname
+   verification.
 5. `WitnessReceiptSigner` backed by a managed HSM/KMS key.
+6. `WitnessFreshnessAnchorProvider` backed by independently pinned and
+   independently administered witness operators.
+7. `PostgresPrincipalRateLimiter` shared by all replicas using the same
+   witness database.
 
 Bind the public API listener and call `serve(public_listener, state.clone())`.
 Only when the private mTLS edge and network isolation are operational, bind a
@@ -64,21 +122,12 @@ mTLS between internal services, trusted proxy handling, deployment secrets,
 and readiness/monitoring belong to the host/deployment layer. Neither listener
 configures TLS itself; do not expose either listener directly to the internet.
 
-## Security boundaries and remaining work
-
 The service intentionally does not ship fake authentication, a sample
 production trust registry, a permissive policy authorizer, or a software-key
-production signer. It cannot be deployed as a production witness until those
-interfaces are implemented and independently reviewed.
-
-The default in-process rate limiter is per principal and per process and
-is suitable only for local development or single-process testing. Multi-instance
-production deployments MUST use
-`WitnessServiceState::new_with_rate_limiter` with a shared implementation of
-`PrincipalRateLimit` (for example, Redis-backed atomic limits), plus IP-level
-controls at the trusted edge. Backend failures fail closed with service
-unavailable. Add integration tests against real TLS PostgreSQL for concurrent
-challenge replay, CAS races, migration upgrade, transaction aborts, and
-read-after-write behavior. Add HSM/KMS conformance and failover tests, backup
-restore reconciliation, and independent-operator quorum evidence before
-production.
+production signer. It is not production-ready until those host integrations
+are implemented and independently reviewed. Also require integration tests
+against real TLS PostgreSQL for concurrent challenge replay, CAS races,
+migration upgrade, transaction aborts, and read-after-write behavior; HSM/KMS
+conformance and failover tests; backup-restore reconciliation; and independent
+operator quorum evidence. The in-process limiter is for local development or
+single-process testing only.
