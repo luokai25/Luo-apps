@@ -616,8 +616,21 @@ pub fn verify_device_signed_trust_snapshot(
 /// monotonic counters; a device signature alone is insufficient for witness
 /// bootstrap or witness-head advancement.
 #[derive(Debug, Clone, PartialEq, Eq)]
+/// Exact public verification material retained for independent witness
+/// archival and later re-verification. These fields contain public data only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RootAuthorizedTrustSnapshotEvidence {
+    pub exact_snapshot_cbor: Vec<u8>,
+    pub device_signature_der: Vec<u8>,
+    pub account_root_signature_der: Vec<u8>,
+    pub device_signer_spki_der: Vec<u8>,
+    pub active_root_spki_der: Vec<u8>,
+}
+
+#[derive(Debug, Clone)]
 pub struct RootAuthorizedTrustSnapshot {
     device_snapshot: DeviceSignedTrustSnapshot,
+    evidence: RootAuthorizedTrustSnapshotEvidence,
 }
 
 impl RootAuthorizedTrustSnapshot {
@@ -627,6 +640,12 @@ impl RootAuthorizedTrustSnapshot {
 
     pub fn exact_snapshot_sha256(&self) -> &[u8; 32] {
         self.device_snapshot.exact_snapshot_sha256()
+    }
+
+    /// Original deterministic CBOR and both authorizing signatures, together
+    /// with the public keys used during verification.
+    pub fn evidence(&self) -> &RootAuthorizedTrustSnapshotEvidence {
+        &self.evidence
     }
 }
 
@@ -1068,7 +1087,16 @@ pub fn verify_root_authorized_trust_snapshot(
         &message,
         "account-root-trust-snapshot-authorization",
     )?;
-    Ok(RootAuthorizedTrustSnapshot { device_snapshot })
+    Ok(RootAuthorizedTrustSnapshot {
+        device_snapshot,
+        evidence: RootAuthorizedTrustSnapshotEvidence {
+            exact_snapshot_cbor: exact_snapshot.to_vec(),
+            device_signature_der: device_signature_der.to_vec(),
+            account_root_signature_der: account_root_signature_der.to_vec(),
+            device_signer_spki_der: trust.device_signer_spki_der.to_vec(),
+            active_root_spki_der: trust.active_root_spki_der.to_vec(),
+        },
+    })
 }
 
 /// A detached receipt plus the public key claimed by its sender.
