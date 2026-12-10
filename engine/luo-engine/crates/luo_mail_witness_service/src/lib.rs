@@ -571,9 +571,12 @@ fn validate_internal_operator_id(operator_id: &str) -> Result<(), ApiError> {
 }
 
 fn bearer_token(headers: &HeaderMap) -> Result<&str, ApiError> {
-    let value = headers
-        .get(AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
+    // Reject duplicate Authorization fields rather than relying on
+    // HeaderMap::get()'s first-value behavior. Proxies and HTTP stacks can
+    // disagree on how repeated credentials are combined.
+    let mut authorization_values = headers.get_all(AUTHORIZATION).iter();
+    let value = authorization_values
+        .next()
         .ok_or_else(|| {
             ApiError::new(
                 StatusCode::UNAUTHORIZED,
@@ -581,6 +584,20 @@ fn bearer_token(headers: &HeaderMap) -> Result<&str, ApiError> {
                 "bearer token required",
             )
         })?;
+    if authorization_values.next().is_some() {
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "unauthorized",
+            "ambiguous authorization header",
+        ));
+    }
+    let value = value.to_str().map_err(|_| {
+        ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "unauthorized",
+            "invalid authorization header",
+        )
+    })?;
     let token = value
         .strip_prefix("Bearer ")
         .filter(|token| !token.is_empty() && token.len() <= 4096)
@@ -592,6 +609,54 @@ fn bearer_token(headers: &HeaderMap) -> Result<&str, ApiError> {
             )
         })?;
     Ok(token)
+}
+
+#[cfg(test)]
+mod bearer_header_tests {
+    use super::*;
+
+    #[test]
+    fn bearer_token_rejects_duplicate_authorization_headers() {
+        let mut headers = HeaderMap::new();
+        headers.append(
+            AUTHORIZATION,
+            axum::http::HeaderValue::from_static("Bearer first-token"),
+        );
+        headers.append(
+            AUTHORIZATION,
+            axum::http::HeaderValue::from_static("Bearer second-token"),
+        );
+        assert_eq!(bearer_token(&headers).unwrap_err().code, "unauthorized");
+    }
+
+    #[test]
+    fn bearer_token_accepts_one_bounded_bearer_value_only() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            AUTHORIZATION,
+            axum::http::HeaderValue::from_static("Bearer valid-token"),
+        );
+        assert_eq!(bearer_token(&headers).unwrap(), "valid-token");
+
+        headers.insert(
+            AUTHORIZATION,
+            axum::http::HeaderValue::from_static("Basic valid-token"),
+        );
+        assert_eq!(bearer_token(&headers).unwrap_err().code, "unauthorized");
+
+        headers.insert(
+            AUTHORIZATION,
+            axum::http::HeaderValue::from_static("Bearer "),
+        );
+        assert_eq!(bearer_token(&headers).unwrap_err().code, "unauthorized");
+
+        let oversized = format!("Bearer {}", "x".repeat(4097));
+        headers.insert(
+            AUTHORIZATION,
+            axum::http::HeaderValue::from_str(&oversized).unwrap(),
+        );
+        assert_eq!(bearer_token(&headers).unwrap_err().code, "unauthorized");
+    }
 }
 
 fn authenticate(
