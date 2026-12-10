@@ -148,11 +148,91 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
         }
     }
 
-    val saveProjectLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.luo.paint+json")) { uri ->
-        if (uri != null) { exportBusy = true; projectMessage = "Preparing project save" }
+    val saveProjectLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/vnd.luo.paint+json")
+    ) { uri ->
+        if (uri != null) {
+            exportBusy = true
+            val snapshot = LuoPaintProject(
+                drawingSize.width.coerceAtLeast(1),
+                drawingSize.height.coerceAtLeast(1),
+                layers.map { layer ->
+                    LuoPaintProjectLayer(layer.title, layer.visible, layer.strokes.map { stroke ->
+                        val triples = stroke.path.asAndroidPath().approximate(0.5f).asList().chunked(3).filter { it.size == 3 }
+                        val points = triples.map { LuoPaintProjectPoint(it[1], it[2]) }
+                        LuoPaintProjectStroke(stroke.color.toArgb(), stroke.width, stroke.isEraser, stroke.brushPreset, points)
+                    })
+                }
+            )
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        val bytes = LuoPaintProjectStore.encode(snapshot)
+                        context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                            ?: throw java.io.IOException("Unable to open project destination")
+                    }
+                    projectMessage = "Project saved"
+                } catch (error: Exception) {
+                    projectMessage = error.message ?: "Could not save project"
+                } finally {
+                    exportBusy = false
+                }
+            }
+        }
     }
-    val openProjectLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) { exportBusy = true; projectMessage = "Preparing project open" }
+    val openProjectLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            exportBusy = true
+            scope.launch {
+                try {
+                    val project = withContext(Dispatchers.IO) {
+                        val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+                            val output = java.io.ByteArrayOutputStream()
+                            val buffer = ByteArray(8192)
+                            var total = 0
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                total += count
+                                if (total > LuoPaintProjectStore.MAX_PROJECT_BYTES) throw java.io.IOException("Project exceeds 20 MB")
+                                output.write(buffer, 0, count)
+                            }
+                            output.toByteArray()
+                        } ?: throw java.io.IOException("Unable to read project")
+                        LuoPaintProjectStore.decode(bytes)
+                    }
+                    val targetWidth = drawingSize.width.takeIf { it > 0 } ?: project.canvasWidth
+                    val targetHeight = drawingSize.height.takeIf { it > 0 } ?: project.canvasHeight
+                    val sx = targetWidth.toFloat() / project.canvasWidth
+                    val sy = targetHeight.toFloat() / project.canvasHeight
+                    val restored = project.layers.map { saved ->
+                        LuoPaintLayer(saved.title).apply {
+                            visible = saved.visible
+                            saved.strokes.forEach { item ->
+                                val path = Path()
+                                item.points.forEachIndexed { index, point ->
+                                    val x = point.x * sx
+                                    val y = point.y * sy
+                                    if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                                }
+                                strokes.add(LuoPaintStroke(path, Color(item.colorArgb), item.width * ((sx + sy) / 2f), item.isEraser, item.brushPreset))
+                            }
+                        }
+                    }
+                    layers.clear()
+                    layers.addAll(restored)
+                    activeLayer = 0
+                    showLayers = false
+                    projectMessage = "Project opened"
+                } catch (error: Exception) {
+                    projectMessage = error.message ?: "Could not open project"
+                } finally {
+                    exportBusy = false
+                }
+            }
+        }
     }
 
     MaterialTheme(colorScheme = darkColorScheme(
