@@ -35,6 +35,8 @@ import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -73,17 +75,22 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
     var eraser by remember { mutableStateOf(false) }
     var showLayers by remember { mutableStateOf(false) }
     var exportBusy by remember { mutableStateOf(false) }
+    var drawingSize by remember { mutableStateOf(IntSize.Zero) }
     val selectedColor = Color.hsv(hue, saturation, brightness).copy(alpha = opacity)
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
         if (uri != null) {
             exportBusy = true
             val snapshot = layers.map { layer -> layer.visible to layer.strokes.toList() }
+            val sourceSize = drawingSize
             scope.launch {
                 withContext(Dispatchers.IO) {
                     runCatching {
                         val bitmap = Bitmap.createBitmap(1600, 2200, Bitmap.Config.ARGB_8888)
                         val canvas = android.graphics.Canvas(bitmap)
                         canvas.drawColor(android.graphics.Color.WHITE)
+                        if (sourceSize.width > 0 && sourceSize.height > 0) {
+                            canvas.scale(1600f / sourceSize.width, 2200f / sourceSize.height)
+                        }
                         snapshot.filter { it.first }.forEach { (_, strokes) ->
                             strokes.forEach { stroke ->
                                 val paint = NativePaint(NativePaint.ANTI_ALIAS_FLAG).apply {
@@ -186,7 +193,7 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                         .background(Color.White).border(1.dp, Color(0x557F91A8), RoundedCornerShape(18.dp))
                 ) {
                     Canvas(
-                        Modifier.fillMaxSize().pointerInput(activeLayer, selectedColor, brushSize, eraser) {
+                        Modifier.fillMaxSize().onSizeChanged { drawingSize = it }.pointerInput(activeLayer, selectedColor, brushSize, eraser) {
                             detectDragGestures(
                                 onDragStart = { point ->
                                     if (activeLayer in layers.indices) {
