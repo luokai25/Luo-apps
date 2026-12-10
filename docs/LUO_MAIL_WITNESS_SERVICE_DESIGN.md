@@ -34,6 +34,13 @@ authentic. Those facts come from the server-side trust-context provider.
 
 The witness head reducer enforces monotonic generation, checkpoint, root
 rotation, revocation, and policy-hash progression against this witness's
+The durable head stores the complete sorted revoked-device set as well as its
+ domain-separated digest. Every new head must preserve the previous set as a
+ subset; sequence advancement permits additions only, never removals. Migrations
+ 0006 and 0007 add the bounded canonical encoding and enforce the same rule in
+ the database CAS function. Legacy rows without the exact set are rejected on
+ load and require authenticated operator rebootstrap; they are never treated as
+ an empty set.
 durable prior head. A quorum is formed only from receipts from separately
 pinned witness identities and separately administered failure domains.
 
