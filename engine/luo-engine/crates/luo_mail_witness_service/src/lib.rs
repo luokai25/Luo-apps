@@ -122,10 +122,16 @@ impl InternalWitnessAuthenticator for TrustedProxyInternalWitnessAuthenticator {
         headers: &HeaderMap,
         account_id: &[u8; 32],
     ) -> Result<String, String> {
-        let operator = headers
-            .get("x-luo-verified-operator")
-            .and_then(|value| value.to_str().ok())
+        let mut identity_values = headers.get_all("x-luo-verified-operator").iter();
+        let identity_value = identity_values
+            .next()
             .ok_or_else(|| "trusted proxy operator identity is missing or invalid".to_string())?;
+        if identity_values.next().is_some() {
+            return Err("trusted proxy operator identity must appear exactly once".into());
+        }
+        let operator = identity_value
+            .to_str()
+            .map_err(|_| "trusted proxy operator identity is missing or invalid".to_string())?;
         validate_internal_operator_id(operator)
             .map_err(|_| "trusted proxy operator identity is malformed".to_string())?;
         let accounts = self
@@ -987,6 +993,30 @@ mod tests {
         headers.remove("x-luo-verified-operator");
         assert!(authenticator
             .authenticate_and_authorize(&headers, &account_a)
+            .is_err());
+    }
+
+    #[test]
+    fn trusted_proxy_authenticator_rejects_duplicate_identity_headers() {
+        let account = [0x11; 32];
+        let mut grants = HashMap::new();
+        grants.insert(
+            "witness/operator-a".to_string(),
+            BTreeSet::from([account]),
+        );
+        let authenticator = TrustedProxyInternalWitnessAuthenticator::new(grants).unwrap();
+
+        let mut headers = HeaderMap::new();
+        headers.append(
+            "x-luo-verified-operator",
+            axum::http::HeaderValue::from_static("witness/operator-a"),
+        );
+        headers.append(
+            "x-luo-verified-operator",
+            axum::http::HeaderValue::from_static("witness/operator-a"),
+        );
+        assert!(authenticator
+            .authenticate_and_authorize(&headers, &account)
             .is_err());
     }
 
