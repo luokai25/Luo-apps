@@ -1858,7 +1858,7 @@ mod tests {
         assert_eq!(anchor.witness_fingerprints().len(), 2);
         assert!(verify_witness_quorum_freshness_anchor(
             &candidate,
-            &[a.clone()],
+            std::slice::from_ref(&a),
             &pins,
             2,
             challenge,
