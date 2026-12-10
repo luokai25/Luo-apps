@@ -63,7 +63,8 @@ BEGIN
     IF p_next.account_id IS DISTINCT FROM p_account_id
        OR p_next.revoked_devices_blob IS NULL
        OR octet_length(p_next.revoked_devices_blob) > 8192
-       OR octet_length(p_next.revoked_devices_blob) % 32 <> 0 THEN
+       OR octet_length(p_next.revoked_devices_blob) % 32 <> 0
+       OR NOT luo_mail_witness_revoked_set_is_subset(''::BYTEA, p_next.revoked_devices_blob) THEN
         RAISE EXCEPTION 'invalid witness replacement account or revoked-device state';
     END IF;
 
