@@ -1085,6 +1085,7 @@ pub struct WitnessQuorumReceipt {
 pub struct WitnessQuorumFreshnessAnchor {
     snapshot: RootAuthorizedTrustSnapshot,
     witness_fingerprints: std::collections::BTreeSet<[u8; 32]>,
+    challenge: [u8; 32],
 }
 
 impl WitnessQuorumFreshnessAnchor {
@@ -1093,6 +1094,10 @@ impl WitnessQuorumFreshnessAnchor {
     }
     pub fn witness_fingerprints(&self) -> &std::collections::BTreeSet<[u8; 32]> {
         &self.witness_fingerprints
+    }
+    /// Challenge whose exact value was signed by every accepted witness receipt.
+    pub fn challenge(&self) -> [u8; 32] {
+        self.challenge
     }
 }
 
@@ -1152,6 +1157,7 @@ pub fn verify_witness_quorum_freshness_anchor(
     Ok(WitnessQuorumFreshnessAnchor {
         snapshot: snapshot.clone(),
         witness_fingerprints: accepted,
+        challenge,
     })
 }
 
