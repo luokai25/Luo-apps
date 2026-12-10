@@ -11,6 +11,9 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.Environment
+import android.os.StatFs
+import java.io.File
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -45,10 +48,13 @@ private data class DeviceSnapshot(
     val connected: Boolean = false, val transport: String = "Unavailable", val validated: Boolean = false,
     val metered: Boolean = false, val down: Long = -1, val up: Long = -1, val battery: Int = -1,
     val batteryTemp: Float = 0f, val charging: Boolean = false, val ramUsed: Long = 0,
-    val ramTotal: Long = 0, val thermal: String = "Unavailable"
+    val ramTotal: Long = 0, val thermal: String = "Unavailable", val cpuPercent: Float = -1f,
+    val storageUsed: Long = 0L, val storageTotal: Long = 0L
 )
 
 class NetworkActivity : ComponentActivity() {
+    private var previousCpuTicks: CpuTicks? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -96,6 +102,15 @@ class NetworkActivity : ComponentActivity() {
         }.getOrDefault("Unavailable") else "Not exposed"
         val total = if (memoryAvailable) memory.totalMem.coerceAtLeast(0) else 0L
         val used = if (memoryAvailable) (total - memory.availMem).coerceAtLeast(0) else 0L
+        val cpuPercent = runCatching {
+            val current = File("/proc/stat").bufferedReader().use { CpuUsageSampler.parse(it.readLine().orEmpty()) }
+            val previous = previousCpuTicks
+            previousCpuTicks = current
+            if (previous != null && current != null) CpuUsageSampler.usagePercent(previous, current) ?: -1f else -1f
+        }.getOrDefault(-1f)
+        val storage = runCatching { StatFs(Environment.getDataDirectory().absolutePath) }.getOrNull()
+        val storageTotal = storage?.totalBytes ?: 0L
+        val storageUsed = if (storage != null) (storageTotal - storage.availableBytes).coerceAtLeast(0L) else 0L
         return DeviceSnapshot(
             connected = network != null, transport = transport,
             validated = runCatching { caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true }.getOrDefault(false),
@@ -104,7 +119,8 @@ class NetworkActivity : ComponentActivity() {
             up = runCatching { TrafficStats.getTotalTxBytes() }.getOrDefault(-1),
             battery = if (level >= 0 && scale > 0) (level * 100 / scale).coerceIn(0, 100) else -1,
             batteryTemp = temp, charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL,
-            ramUsed = used, ramTotal = total, thermal = thermal
+            ramUsed = used, ramTotal = total, thermal = thermal, cpuPercent = cpuPercent,
+            storageUsed = storageUsed, storageTotal = storageTotal
         )
     }
 }
@@ -198,6 +214,11 @@ private fun LuoNetworkScreen(onBack: () -> Unit, snapshot: () -> DeviceSnapshot)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 10.dp)) {
                     MetricTile("MEMORY", if (data.ramTotal > 0L) formatBytes(data.ramUsed) else "—", if (data.ramTotal > 0L) "$ramPercent% of " + formatBytes(data.ramTotal) else "Unavailable on this device", Icons.Rounded.Memory, Modifier.weight(1f))
                     MetricTile("THERMAL", data.thermal, "Android thermal status", Icons.Rounded.Thermostat, Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 10.dp)) {
+                    MetricTile("CPU LOAD", if (data.cpuPercent >= 0f) String.format(Locale.getDefault(), "%.0f%%", data.cpuPercent) else "—", "System-wide · /proc/stat", Icons.Rounded.DeveloperBoard, Modifier.weight(1f))
+                    val storagePercent = if (data.storageTotal > 0L) (data.storageUsed * 100L / data.storageTotal).toInt().coerceIn(0, 100) else -1
+                    MetricTile("STORAGE", if (data.storageTotal > 0L) formatBytes(data.storageUsed) else "—", if (storagePercent >= 0) "$storagePercent% of " + formatBytes(data.storageTotal) else "Unavailable", Icons.Rounded.Storage, Modifier.weight(1f))
                 }
             }
             item {

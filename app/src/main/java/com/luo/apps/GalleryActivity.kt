@@ -66,12 +66,22 @@ private val GalleryMuted = Color(0xFFA3ADBA)
 private data class GalleryEntry(val uri: Uri, val name: String, val video: Boolean, val date: Long, val album: String, val durationMs: Long, val mimeType: String? = null)
 
 class GalleryActivity : ComponentActivity() {
+    companion object { const val EXTRA_INCOMING_URI = "com.luo.apps.gallery.INCOMING_URI" }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val incomingUri = when (intent.action) {
+        val incomingUri = intent.getStringExtra(EXTRA_INCOMING_URI)?.let(Uri::parse) ?: when (intent.action) {
             Intent.ACTION_VIEW -> intent.data
             Intent.ACTION_SEND -> intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
             else -> null
+        }
+        if (incomingUri != null && AppLockPrefs.isEnabled(this)) {
+            startActivity(Intent(this, AppLockActivity::class.java)
+                .putExtra(AppLockActivity.EXTRA_TARGET, "GalleryActivity")
+                .putExtra(EXTRA_INCOMING_URI, incomingUri.toString())
+                .addFlags(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            finish()
+            return
         }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = GalleryBg, surface = Color(0xFF171B22), primary = GallerySilver)) {
@@ -85,7 +95,12 @@ class GalleryActivity : ComponentActivity() {
 private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var entries by remember { mutableStateOf<List<GalleryEntry>>(emptyList()) }
-    var selected by remember { mutableStateOf<GalleryEntry?>(initialUri?.let { galleryEntryFromUri(context.contentResolver, it) }) }
+    var selected by remember { mutableStateOf<GalleryEntry?>(null) }
+    LaunchedEffect(initialUri) {
+        if (initialUri != null) {
+            selected = withContext(Dispatchers.IO) { galleryEntryFromUri(context.contentResolver, initialUri) }
+        }
+    }
     var multiSelectMode by remember { mutableStateOf(false) }
     var selectedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
     var deleteConfirmation by remember { mutableStateOf<GalleryEntry?>(null) }
@@ -583,10 +598,16 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                     DropdownMenuItem(text = { Text("Open in Luo Paint") }, leadingIcon = { Icon(Icons.Rounded.Brush, null) }, onClick = {
                                         showMediaMenu = false
                                         selected = null
-                                        context.startActivity(Intent(context, LuoPaintActivity::class.java).apply {
-                                            data = item.uri
-                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                        })
+                                        val paintIntent = if (AppLockPrefs.isEnabled(context)) {
+                                            Intent(context, AppLockActivity::class.java)
+                                                .putExtra(AppLockActivity.EXTRA_TARGET, "LuoPaintActivity")
+                                                .putExtra(LuoPaintActivity.EXTRA_SOURCE_IMAGE_URI, item.uri.toString())
+                                        } else {
+                                            Intent(context, LuoPaintActivity::class.java)
+                                                .putExtra(LuoPaintActivity.EXTRA_SOURCE_IMAGE_URI, item.uri.toString())
+                                        }
+                                        paintIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        context.startActivity(paintIntent)
                                     })
                                 }
                                 DropdownMenuItem(text = { Text("Move to Vault") }, leadingIcon = { Icon(Icons.Rounded.Lock, null) }, onClick = {
