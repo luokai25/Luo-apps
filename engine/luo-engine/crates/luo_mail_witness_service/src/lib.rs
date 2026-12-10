@@ -575,15 +575,13 @@ fn bearer_token(headers: &HeaderMap) -> Result<&str, ApiError> {
     // HeaderMap::get()'s first-value behavior. Proxies and HTTP stacks can
     // disagree on how repeated credentials are combined.
     let mut authorization_values = headers.get_all(AUTHORIZATION).iter();
-    let value = authorization_values
-        .next()
-        .ok_or_else(|| {
-            ApiError::new(
-                StatusCode::UNAUTHORIZED,
-                "unauthorized",
-                "bearer token required",
-            )
-        })?;
+    let value = authorization_values.next().ok_or_else(|| {
+        ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "unauthorized",
+            "bearer token required",
+        )
+    })?;
     if authorization_values.next().is_some() {
         return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
