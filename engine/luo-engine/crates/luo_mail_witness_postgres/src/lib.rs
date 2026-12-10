@@ -321,6 +321,28 @@ fn parse_counter(value: String, field: &str) -> Result<u64, String> {
         .map_err(|_| format!("database {field} is not a valid unsigned 64-bit counter"))
 }
 
+fn encode_revoked_devices(devices: &std::collections::BTreeSet<[u8; 32]>) -> Vec<u8> {
+    devices.iter().flat_map(|device| device.iter().copied()).collect()
+}
+
+fn decode_revoked_devices(blob: Option<Vec<u8>>) -> Result<std::collections::BTreeSet<[u8; 32]>, String> {
+    let blob = blob.ok_or_else(|| {
+        "legacy witness head has no durable revoked-device set; authenticated rebootstrap required".to_string()
+    })?;
+    if blob.len() > 256 * 32 || blob.len() % 32 != 0 {
+        return Err("stored revoked-device set has an invalid encoded length".into());
+    }
+    let mut devices = std::collections::BTreeSet::new();
+    for chunk in blob.chunks_exact(32) {
+        let mut device = [0u8; 32];
+        device.copy_from_slice(chunk);
+        if !devices.insert(device) {
+            return Err("stored revoked-device set contains duplicates".into());
+        }
+    }
+    Ok(devices)
+}
+
 fn decode_head(row: &Row) -> Result<WitnessHead, String> {
     Ok(WitnessHead {
         account_id: fixed_digest(row.try_get("account_id").map_err(db_error)?, "account_id")?,
@@ -353,6 +375,9 @@ fn decode_head(row: &Row) -> Result<WitnessHead, String> {
             row.try_get("revoked_devices_sha256").map_err(db_error)?,
             "revoked_devices_sha256",
         )?,
+        revoked_devices: decode_revoked_devices(
+            row.try_get("revoked_devices_blob").map_err(db_error)?,
+        )?,
         witness_policy_epoch: parse_counter(
             row.try_get("witness_policy_epoch").map_err(db_error)?,
             "witness_policy_epoch",
@@ -383,6 +408,7 @@ const SELECT_HEAD: &str = "
            rotation_sequence::text AS rotation_sequence,
            revocation_sequence::text AS revocation_sequence,
            revoked_devices_sha256,
+           revoked_devices_blob,
            witness_policy_epoch::text AS witness_policy_epoch,
            witness_policy_effective_checkpoint_sequence::text
                AS witness_policy_effective_checkpoint_sequence,
@@ -415,9 +441,14 @@ fn validate_transition(previous: &WitnessHead, next: &WitnessHead) -> Result<(),
     {
         return Err("account root changed without a newer rotation".into());
     }
-    if next.revocation_sequence < previous.revocation_sequence
-        || (next.revocation_sequence == previous.revocation_sequence
-            && next.revoked_devices_sha256 != previous.revoked_devices_sha256)
+    if next.revocation_sequence < previous.revocation_sequence {
+        return Err("revocation sequence rollback".into());
+    }
+    if !previous.revoked_devices.is_subset(&next.revoked_devices) {
+        return Err("a revoked device cannot be removed from witness history".into());
+    }
+    if next.revocation_sequence == previous.revocation_sequence
+        && next.revoked_devices_sha256 != previous.revoked_devices_sha256
     {
         return Err("revoked-device state changed without a newer sequence".into());
     }
@@ -456,7 +487,7 @@ fn insert_initial(transaction: &mut Transaction<'_>, head: &WitnessHead) -> Resu
                 account_id, generation, snapshot_sha256,
                 checkpoint_sequence, checkpoint_sha256,
                 active_root_fingerprint, rotation_sequence,
-                revocation_sequence, revoked_devices_sha256,
+                revocation_sequence, revoked_devices_sha256, revoked_devices_blob,
                 witness_policy_epoch,
                 witness_policy_effective_checkpoint_sequence,
                 witness_policy_sha256
@@ -464,8 +495,8 @@ fn insert_initial(transaction: &mut Transaction<'_>, head: &WitnessHead) -> Resu
                 $1, $2::text::numeric, $3,
                 $4::text::numeric, $5,
                 $6, $7::text::numeric,
-                $8::text::numeric, $9,
-                $10::text::numeric, $11::text::numeric, $12
+                $8::text::numeric, $9, $10,
+                $11::text::numeric, $12::text::numeric, $13
              )
              ON CONFLICT (account_id) DO NOTHING",
             &[
@@ -478,6 +509,7 @@ fn insert_initial(transaction: &mut Transaction<'_>, head: &WitnessHead) -> Resu
                 &rotation_sequence,
                 &revocation_sequence,
                 &&head.revoked_devices_sha256[..],
+                &encode_revoked_devices(&head.revoked_devices),
                 &policy_epoch,
                 &policy_effective,
                 &&head.witness_policy_sha256[..],
@@ -513,13 +545,14 @@ fn update_existing(
                  rotation_sequence = $8::text::numeric,
                  revocation_sequence = $9::text::numeric,
                  revoked_devices_sha256 = $10,
-                 witness_policy_epoch = $11::text::numeric,
-                 witness_policy_effective_checkpoint_sequence = $12::text::numeric,
-                 witness_policy_sha256 = $13,
+                 revoked_devices_blob = $11,
+                 witness_policy_epoch = $12::text::numeric,
+                 witness_policy_effective_checkpoint_sequence = $13::text::numeric,
+                 witness_policy_sha256 = $14,
                  updated_at = CURRENT_TIMESTAMP
              WHERE account_id = $1
                AND generation = $2::text::numeric
-               AND snapshot_sha256 = $14",
+               AND snapshot_sha256 = $15",
             &[
                 &&expected.account_id[..],
                 &expected_generation,
@@ -531,6 +564,7 @@ fn update_existing(
                 &rotation_sequence,
                 &revocation_sequence,
                 &&next.revoked_devices_sha256[..],
+                &encode_revoked_devices(&next.revoked_devices),
                 &policy_epoch,
                 &policy_effective,
                 &&next.witness_policy_sha256[..],
@@ -613,6 +647,7 @@ mod tests {
             rotation_sequence: 0,
             revocation_sequence: 0,
             revoked_devices_sha256: [5; 32],
+            revoked_devices: std::collections::BTreeSet::new(),
             witness_policy_epoch: 1,
             witness_policy_effective_checkpoint_sequence: 1,
             witness_policy_sha256: [6; 32],
@@ -762,6 +797,7 @@ mod tests {
             rotation_sequence: 0,
             revocation_sequence: 0,
             revoked_devices_sha256: [5; 32],
+            revoked_devices: std::collections::BTreeSet::new(),
             witness_policy_epoch: 1,
             witness_policy_effective_checkpoint_sequence: 1,
             witness_policy_sha256: [6; 32],
