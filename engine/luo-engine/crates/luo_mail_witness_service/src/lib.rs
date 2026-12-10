@@ -360,6 +360,20 @@ fn authenticate(
     Ok((principal, trust))
 }
 
+fn ensure_device_not_revoked(
+    revoked_devices: &std::collections::BTreeSet<[u8; 32]>,
+    device_fingerprint: &[u8; 32],
+) -> Result<(), ApiError> {
+    if revoked_devices.contains(device_fingerprint) {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "device_revoked",
+            "this device is revoked and cannot obtain a witness receipt",
+        ));
+    }
+    Ok(())
+}
+
 fn unix_time_now() -> Result<u64, ApiError> {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -462,6 +476,11 @@ async fn submit_attestation(
             "snapshot authorization verification failed",
         )
     })?;
+
+    ensure_device_not_revoked(
+        &verified.as_snapshot().revoked_devices,
+        &trust.expected_device_fingerprint,
+    )?;
 
     state
         .policy_authorizer
@@ -594,6 +613,18 @@ mod tests {
         assert_eq!(decode_bounded("AQID", 3).unwrap(), vec![1, 2, 3]);
         assert!(decode_bounded("AQIDBA==", 3).is_err());
         assert!(decode_bounded("not base64", 32).is_err());
+    }
+
+    #[test]
+    fn revoked_submitter_cannot_obtain_a_witness_receipt() {
+        let revoked = std::collections::BTreeSet::from([[0x42; 32]]);
+        assert_eq!(
+            ensure_device_not_revoked(&revoked, &[0x42; 32])
+                .unwrap_err()
+                .status,
+            StatusCode::FORBIDDEN
+        );
+        assert!(ensure_device_not_revoked(&revoked, &[0x43; 32]).is_ok());
     }
 
     #[test]
