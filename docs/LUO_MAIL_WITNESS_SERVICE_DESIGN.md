@@ -70,7 +70,10 @@ injection point. Its method receives the authenticated account ID, the exact
 single-use challenge issued for the current attestation request, and trusted
 server time. It must obtain and verify the quorum receipts against that exact
 challenge; receipts for a different challenge, even if still within their
-nominal expiry window, cannot satisfy this request. Attestation fails closed
+nominal expiry window, cannot satisfy this request. The opaque anchor retains
+the challenge that its signatures actually covered, and the HTTP handler
+independently compares it with the current request challenge before allowing
+the PostgreSQL head transition. Attestation fails closed
 with `freshness_anchor_unavailable` unless this provider is configured and
 returns a freshly verified `WitnessQuorumFreshnessAnchor` for the
 authenticated account. The PostgreSQL adapter consumes the single-use challenge, seeds an
