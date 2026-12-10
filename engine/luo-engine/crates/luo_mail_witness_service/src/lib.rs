@@ -312,6 +312,34 @@ impl WitnessServiceState {
     }
 }
 
+/// PostgreSQL-backed limiter shared by every replica using the same witness DB.
+///
+/// This is the production adapter for the shared rate-limit trait. The database
+/// role needs SELECT, INSERT, UPDATE, and DELETE on the rate-limit table.
+pub struct PostgresPrincipalRateLimiter {
+    store: Arc<PostgresWitnessHeadStore>,
+}
+
+impl PostgresPrincipalRateLimiter {
+    pub fn new(store: Arc<PostgresWitnessHeadStore>) -> Self {
+        Self { store }
+    }
+}
+
+impl PrincipalRateLimit for PostgresPrincipalRateLimiter {
+    fn check(&self, principal: &str) -> Result<(), PrincipalRateLimitError> {
+        match self.store.check_principal_rate_limit(
+            principal,
+            RATE_LIMIT_REQUESTS as i64,
+            RATE_LIMIT_WINDOW.as_secs() as i64,
+        ) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(PrincipalRateLimitError::Limited),
+            Err(_) => Err(PrincipalRateLimitError::Unavailable),
+        }
+    }
+}
+
 #[derive(Default)]
 struct PrincipalRateLimiter {
     requests: Mutex<HashMap<String, VecDeque<Instant>>>,

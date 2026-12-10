@@ -119,6 +119,10 @@ impl PostgresWitnessHeadStore {
                 9,
                 include_str!("../../../migrations/0009_luo_mail_witness_snapshot_archive.sql"),
             ),
+            (
+                10,
+                include_str!("../../../migrations/0010_luo_mail_witness_principal_rate_limits.sql"),
+            ),
         ];
 
         for (version, sql) in migrations {
@@ -444,6 +448,60 @@ impl PostgresWitnessHeadStore {
         } else {
             WitnessReceiptAdvance::AdvancedWithReceipt(receipt)
         })
+    }
+
+    /// Atomically checks and records a principal's rolling-window budget.
+    ///
+    /// State is shared by every service replica using this database. Expired
+    /// rows are pruned opportunistically; deployments should still monitor
+    /// table growth and retain a routine vacuum policy.
+    pub fn check_principal_rate_limit(
+        &self,
+        principal: &str,
+        max_requests: i64,
+        window_seconds: i64,
+    ) -> Result<bool, String> {
+        if principal.is_empty()
+            || principal.len() > 256
+            || principal.bytes().any(|byte| byte.is_ascii_control())
+            || !(1..=10_000).contains(&max_requests)
+            || !(1..=86_400).contains(&window_seconds)
+        {
+            return Err("invalid shared witness rate-limit parameters".into());
+        }
+
+        let mut client = self.lock_client()?;
+        client.execute(
+            "DELETE FROM luo_mail_witness_principal_rate_limits
+             WHERE window_started < clock_timestamp() - make_interval(secs => $1::double precision)",
+            &[&(window_seconds.saturating_mul(10)) as &dyn postgres::types::ToSql],
+        ).map_err(db_error)?;
+
+        let row = client.query_one(
+            "INSERT INTO luo_mail_witness_principal_rate_limits
+                (principal_id, window_started, request_count)
+             VALUES ($1, clock_timestamp(), 1)
+             ON CONFLICT (principal_id) DO UPDATE SET
+                window_started = CASE
+                    WHEN luo_mail_witness_principal_rate_limits.window_started
+                         <= clock_timestamp() - make_interval(secs => $3::double precision)
+                    THEN clock_timestamp()
+                    ELSE luo_mail_witness_principal_rate_limits.window_started
+                END,
+                request_count = CASE
+                    WHEN luo_mail_witness_principal_rate_limits.window_started
+                         <= clock_timestamp() - make_interval(secs => $3::double precision)
+                    THEN 1
+                    ELSE LEAST(
+                        luo_mail_witness_principal_rate_limits.request_count + 1,
+                        $2 + 1
+                    )
+                END
+             RETURNING request_count",
+            &[&principal, &max_requests, &window_seconds],
+        ).map_err(db_error)?;
+        let count: i64 = row.get(0);
+        Ok(count <= max_requests)
     }
 
     fn lock_client(&self) -> Result<MutexGuard<'_, Client>, String> {
