@@ -54,8 +54,10 @@ private val PaintInk = Color(0xFF080A0E)
 private val PaintPanel = Color(0xFF171D26)
 
 private data class LuoPaintStroke(val path: Path, val color: Color, val width: Float, val isEraser: Boolean = false)
-private class LuoPaintLayer(val title: String) {
+private class LuoPaintLayer(title: String) {
+    var title by mutableStateOf(title)
     val strokes = mutableStateListOf<LuoPaintStroke>()
+    val redo = mutableListOf<LuoPaintStroke>()
     var visible by mutableStateOf(true)
 }
 
@@ -72,8 +74,10 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val layers = remember { mutableStateListOf(LuoPaintLayer("Layer 1")) }
-    val redoStacks = remember { mutableStateMapOf<Int, MutableList<LuoPaintStroke>>() }
     var activeLayer by remember { mutableIntStateOf(0) }
+    var showRenameLayer by remember { mutableStateOf(false) }
+    var showDeleteLayer by remember { mutableStateOf(false) }
+    var renameDraft by remember { mutableStateOf("") }
     var hue by remember { mutableFloatStateOf(215f) }
     var saturation by remember { mutableFloatStateOf(0.92f) }
     var brightness by remember { mutableFloatStateOf(0.96f) }
@@ -158,11 +162,11 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                         IconButton(onClick = {
                             layers.getOrNull(activeLayer)?.strokes?.lastOrNull()?.let {
                                 layers[activeLayer].strokes.removeAt(layers[activeLayer].strokes.lastIndex)
-                                redoStacks.getOrPut(activeLayer) { mutableListOf() }.add(it)
+                                layers[activeLayer].redo.add(it)
                             }
                         }) { Icon(Icons.Rounded.Undo, contentDescription = "Undo") }
                         IconButton(onClick = {
-                            redoStacks[activeLayer]?.removeLastOrNull()?.let { layers[activeLayer].strokes.add(it) }
+                            layers.getOrNull(activeLayer)?.let { layer -> layer.redo.removeLastOrNull()?.let { layer.strokes.add(it) } }
                         }) { Icon(Icons.Rounded.Redo, contentDescription = "Redo") }
                         IconButton(onClick = { showLayers = true }) {
                             Icon(Icons.Rounded.Layers, contentDescription = "Layers")
@@ -266,7 +270,7 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                                                 eraser
                                             )
                                         )
-                                        redoStacks[activeLayer]?.clear()
+                                        layers[activeLayer].redo.clear()
                                     }
                                 },
                                 onDrag = { change, _ ->
@@ -310,28 +314,61 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
         if (showLayers) {
             AlertDialog(
                 onDismissRequest = { showLayers = false },
-                title = { Text("Layers") },
+                title = { Text("Layer manager") },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Top of the list is the topmost layer.", color = Color(0xFF9AA8BA), style = MaterialTheme.typography.bodySmall)
                         layers.forEachIndexed { index, layer ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                RadioButton(selected = activeLayer == index, onClick = { activeLayer = index })
-                                Text(layer.title, modifier = Modifier.weight(1f))
-                                Checkbox(checked = layer.visible, onCheckedChange = { layer.visible = it })
+                            Surface(color = if (activeLayer == index) Color(0xFF293647) else Color(0xFF202833), shape = RoundedCornerShape(12.dp)) {
+                                Column(Modifier.fillMaxWidth().padding(8.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        RadioButton(selected = activeLayer == index, onClick = { activeLayer = index })
+                                        Column(Modifier.weight(1f)) {
+                                            Text(layer.title, style = MaterialTheme.typography.bodyMedium)
+                                            Text(if (layer.visible) "Visible · ${layer.strokes.size} strokes" else "Hidden · ${layer.strokes.size} strokes", color = Color(0xFF9AA8BA), style = MaterialTheme.typography.labelSmall)
+                                        }
+                                        Checkbox(checked = layer.visible, onCheckedChange = { layer.visible = it })
+                                    }
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        TextButton(enabled = index < layers.lastIndex, onClick = {
+                                            val selected = layers.getOrNull(activeLayer)
+                                            val moved = layers.removeAt(index)
+                                            layers.add(index + 1, moved)
+                                            activeLayer = selected?.let { layers.indexOf(it) }?.coerceAtLeast(0) ?: 0
+                                        }) { Text("Up") }
+                                        TextButton(enabled = index > 0, onClick = {
+                                            val selected = layers.getOrNull(activeLayer)
+                                            val moved = layers.removeAt(index)
+                                            layers.add(index - 1, moved)
+                                            activeLayer = selected?.let { layers.indexOf(it) }?.coerceAtLeast(0) ?: 0
+                                        }) { Text("Down") }
+                                        TextButton(onClick = { activeLayer = index; renameDraft = layer.title; showRenameLayer = true }) { Text("Rename") }
+                                        Spacer(Modifier.weight(1f))
+                                        TextButton(enabled = layers.size > 1, onClick = { activeLayer = index; showDeleteLayer = true }, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFFF8D8D))) { Text("Delete") }
+                                    }
+                                }
                             }
                         }
                     }
                 },
-                confirmButton = {
-                    TextButton(onClick = {
-                        layers.add(LuoPaintLayer("Layer ${layers.size + 1}"))
-                        activeLayer = layers.lastIndex
-                        showLayers = false
-                    }) { Text("Add layer") }
-                },
+                confirmButton = { TextButton(onClick = { layers.add(LuoPaintLayer("Layer ${layers.size + 1}")); activeLayer = layers.lastIndex }) { Text("Add layer") } },
                 dismissButton = { TextButton(onClick = { showLayers = false }) { Text("Close") } },
                 containerColor = PaintPanel
             )
+        }
+
+        if (showRenameLayer) {
+            AlertDialog(onDismissRequest = { showRenameLayer = false }, title = { Text("Rename layer") },
+                text = { OutlinedTextField(value = renameDraft, onValueChange = { renameDraft = it.take(48) }, singleLine = true, label = { Text("Layer name") }) },
+                confirmButton = { TextButton(enabled = renameDraft.trim().isNotEmpty(), onClick = { layers.getOrNull(activeLayer)?.title = renameDraft.trim(); showRenameLayer = false }) { Text("Save name") } },
+                dismissButton = { TextButton(onClick = { showRenameLayer = false }) { Text("Cancel") } }, containerColor = PaintPanel)
+        }
+
+        if (showDeleteLayer) {
+            AlertDialog(onDismissRequest = { showDeleteLayer = false }, title = { Text("Delete layer?") },
+                text = { Text("This permanently removes the selected layer and its strokes. This action cannot be undone.") },
+                confirmButton = { TextButton(onClick = { if (layers.size > 1 && activeLayer in layers.indices) { layers.removeAt(activeLayer); activeLayer = activeLayer.coerceAtMost(layers.lastIndex) }; showDeleteLayer = false }, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFFF8D8D))) { Text("Delete layer") } },
+                dismissButton = { TextButton(onClick = { showDeleteLayer = false }) { Text("Keep layer") } }, containerColor = PaintPanel)
         }
     }
 }
