@@ -2001,6 +2001,15 @@ mod tests {
         assert_eq!(anchor.witness_fingerprints().len(), 2);
         assert!(verify_witness_quorum_freshness_anchor(
             &candidate,
+            &[a.clone(), b.clone()],
+            &pins,
+            2,
+            [0x34; 32],
+            1_100,
+        )
+        .is_err());
+        assert!(verify_witness_quorum_freshness_anchor(
+            &candidate,
             std::slice::from_ref(&a),
             &pins,
             2,
