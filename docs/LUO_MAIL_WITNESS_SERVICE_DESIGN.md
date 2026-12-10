@@ -186,6 +186,16 @@ The authenticator must validate a workload identity from a mutually
 authenticated transport (prefer mTLS with certificate-to-operator mapping) and
 authorize that operator for the requested account. It must not trust a
 caller-provided operator name or an arbitrary forwarded identity header.
+
+The resulting operator identifier is an audit label, not proof of identity.
+The service accepts only a non-empty canonical ASCII identifier of at most 256
+bytes using letters, digits, colon, slash, period, underscore, and hyphen.
+The authenticator must derive this value from its validated certificate or
+workload-identity registry mapping; it must never copy it from an untrusted
+request header. Distinct identifiers alone do not establish independent
+operators: quorum configuration must pin independently controlled operator
+keys and deployment identities, and must reject multiple replicas of one
+operator as separate witnesses.
 TLS termination must occur at a trusted edge that strips inbound identity
 headers and injects authenticated identity metadata over a protected
 service-to-service channel. Deployments that cannot guarantee this boundary
