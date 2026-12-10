@@ -1326,12 +1326,10 @@ mod tests {
         let Ok(connection_string) = std::env::var("LUO_WITNESS_TEST_DATABASE_URL") else {
             return;
         };
-        let first = std::sync::Arc::new(
-            PostgresWitnessHeadStore::connect(&connection_string).unwrap(),
-        );
-        let second = std::sync::Arc::new(
-            PostgresWitnessHeadStore::connect(&connection_string).unwrap(),
-        );
+        let first =
+            std::sync::Arc::new(PostgresWitnessHeadStore::connect(&connection_string).unwrap());
+        let second =
+            std::sync::Arc::new(PostgresWitnessHeadStore::connect(&connection_string).unwrap());
         first.apply_migrations().unwrap();
 
         let principal = format!(
