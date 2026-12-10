@@ -156,7 +156,7 @@ private fun LuoHome(onOpen: (LuoApp) -> Unit) {
     BoxWithConstraints(
         Modifier.fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .background(Brush.linearGradient(listOf(Color(0xFF202A38), Ink, Color(0xFF08090C))))
+            .background(Brush.linearGradient(listOf(Color(0xFF202124), Ink, Color(0xFF08090C))))
             .pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoomChange, _ ->
                     rotation = (rotation + pan.x * 0.62f) % 360f
@@ -177,8 +177,8 @@ private fun LuoHome(onOpen: (LuoApp) -> Unit) {
         val orbSize = (minSide * if (apps.size > 8) 0.16f else 0.205f).coerceIn(54f, 88f).dp
         val orbitScale = animatedZoom * ambient
 
-        Box(Modifier.size(210.dp).offset(x = (-110).dp, y = (-maxHeight.value * 0.22f).dp).blur(65.dp).background(Color(0x227FB7F0), CircleShape))
-        Box(Modifier.size(240.dp).offset(x = (maxWidth.value * 0.30f).dp, y = (maxHeight.value * 0.30f).dp).blur(75.dp).background(Color(0x2256B8C9), CircleShape))
+        Box(Modifier.size(210.dp).offset(x = (-110).dp, y = (-maxHeight.value * 0.22f).dp).blur(65.dp).background(Color(0x227F838B), CircleShape))
+        Box(Modifier.size(240.dp).offset(x = (maxWidth.value * 0.30f).dp, y = (maxHeight.value * 0.30f).dp).blur(75.dp).background(Color(0x225F6269), CircleShape))
         Box(
             Modifier.size((minSide * 0.78f).dp)
                 .graphicsLayer {
@@ -189,7 +189,7 @@ private fun LuoHome(onOpen: (LuoApp) -> Unit) {
                     alpha = 0.34f
                 }
                 .background(
-                    Brush.radialGradient(listOf(Color(0x226F91B7), Color(0x087F91A8), Color.Transparent)),
+                    Brush.radialGradient(listOf(Color(0x226F737B), Color(0x08777B83), Color.Transparent)),
                     CircleShape
                 )
         )
@@ -267,12 +267,12 @@ private fun AppOrb(
                 onClick = onClick
             ),
         shape = CircleShape,
-        color = if (pressed) Color(0x66FFFFFF) else Color(0x32FFFFFF),
-        border = BorderStroke(1.dp, if (pressed) Color(0xCCFFFFFF) else Color(0x70FFFFFF)),
+        color = if (pressed) Color(0x66FFFFFF) else Color(0x381C1D20),
+        border = BorderStroke(1.dp, if (pressed) Color(0xCCFFFFFF) else Color(0x88FFFFFF)),
         shadowElevation = if (pressed) 12.dp else 22.dp
     ) {
         Box(
-            Modifier.background(Brush.linearGradient(listOf(Color(0x66FFFFFF), Color(0x10000000)))),
+            Modifier.background(Brush.linearGradient(listOf(Color(0x55FFFFFF), Color(0x12000000), Color(0x267E838B)))),
             contentAlignment = Alignment.Center
         ) {
             if (app == LuoApp.Ai) LuoAiAvatar(Modifier.size(size * 0.52f))
