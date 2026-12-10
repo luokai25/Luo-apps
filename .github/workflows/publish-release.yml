@@ -56,13 +56,46 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      - name: Validate Luo Engine before publishing Android update
+      - name: Validate Luo Engine formatting and lint
         working-directory: engine/luo-engine
         run: |
-          cargo fmt --all
-          cargo clippy --workspace --all-targets -- -D warnings
-          cargo test --workspace
-          cargo build --release -p luo_coordinator --bins
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Start TLS PostgreSQL for witness integration tests
+        run: |
+          mkdir -p "$RUNNER_TEMP/luo-pg-tls"
+          cd "$RUNNER_TEMP/luo-pg-tls"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.crt -subj "/CN=localhost" -days 2 -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
+          chmod 600 server.key
+          sudo chown 999:999 server.key server.crt
+          sudo cp server.crt /usr/local/share/ca-certificates/luo-witness-test-ca.crt
+          sudo update-ca-certificates
+          docker run -d --name luo-witness-postgres -p 5432:5432 -e POSTGRES_USER=luo_test -e POSTGRES_PASSWORD=luo_test_password -e POSTGRES_DB=luo_witness_test -v "$RUNNER_TEMP/luo-pg-tls:/tls:ro" postgres:16 -c ssl=on -c ssl_cert_file=/tls/server.crt -c ssl_key_file=/tls/server.key
+          ready=0
+          for attempt in $(seq 1 60); do
+            if docker exec -e PGPASSWORD=luo_test_password luo-witness-postgres \
+              psql "host=127.0.0.1 port=5432 dbname=luo_witness_test user=luo_test sslmode=require" \
+              -v ON_ERROR_STOP=1 -Atqc 'SELECT 1' 2>/dev/null | grep -qx '1'; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "PostgreSQL did not pass an authenticated TLS SQL readiness check within 60 seconds."
+            docker logs luo-witness-postgres
+            exit 1
+          fi
+          echo "LUO_WITNESS_TEST_DATABASE_URL=postgres://luo_test:luo_test_password@localhost:5432/luo_witness_test?sslmode=require" >> "$GITHUB_ENV"
+
+      - name: Run Luo Engine tests
+        working-directory: engine/luo-engine
+        run: cargo test --workspace --locked
+
+      - name: Build Luo crawler and search binaries (release)
+        working-directory: engine/luo-engine
+        run: cargo build --release --locked -p luo_coordinator --bins
 
       - uses: actions/setup-java@v4
         with:
@@ -71,10 +104,21 @@ jobs:
 
       - uses: android-actions/setup-android@v3
         with:
-          packages: platform-tools
+          packages: 'platform-tools ndk;27.2.12479018'
 
       - name: Install Android SDK packages
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Configure Android NDK
+        run: echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Install Rust Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
 
       - uses: gradle/actions/setup-gradle@v4
         with:
