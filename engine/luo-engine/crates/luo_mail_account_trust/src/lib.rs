@@ -1854,6 +1854,79 @@ mod tests {
         .is_err());
     }
 
+    #[derive(Default)]
+    struct MemoryWitnessHeadStore(std::sync::Mutex<Option<WitnessHead>>);
+
+    impl WitnessHeadStore for MemoryWitnessHeadStore {
+        fn load_head(&self, account_id: &[u8; 32]) -> Result<Option<WitnessHead>, String> {
+            let head = self.0.lock().map_err(|_| "poisoned".to_string())?.clone();
+            if head.as_ref().is_some_and(|value| &value.account_id != account_id) {
+                return Err("account mismatch".into());
+            }
+            Ok(head)
+        }
+
+        fn compare_and_swap(
+            &self,
+            account_id: &[u8; 32],
+            expected: Option<&WitnessHead>,
+            replacement: WitnessHead,
+        ) -> Result<bool, String> {
+            let mut current = self.0.lock().map_err(|_| "poisoned".to_string())?;
+            if current.as_ref() != expected || replacement.account_id != *account_id {
+                return Ok(false);
+            }
+            *current = Some(replacement);
+            Ok(true)
+        }
+    }
+
+    #[test]
+    fn witness_head_bootstrap_and_updates_require_exact_quorum_baseline() {
+        let baseline = verified_candidate(1, 1, [0x55; 32], &[[0x77; 32]]);
+        let baseline_head = WitnessHead::from_verified(&baseline);
+        let witness_a = key(31);
+        let witness_b = key(32);
+        let challenge = [0x33; 32];
+        let pins = vec![
+            witness_a.verifying_key().to_public_key_der().unwrap().as_bytes().to_vec(),
+            witness_b.verifying_key().to_public_key_der().unwrap().as_bytes().to_vec(),
+        ];
+        let receipts = [&witness_a, &witness_b].map(|signer| {
+            let receipt = sign_witness_head_receipt(&baseline_head, challenge, 1_000, 1_300, signer)
+                .unwrap();
+            WitnessQuorumReceipt {
+                exact_payload: receipt.exact_payload,
+                signature_der: receipt.signature_der,
+                witness_spki_der: signer.verifying_key().to_public_key_der().unwrap().as_bytes().to_vec(),
+            }
+        });
+        let anchor = verify_witness_quorum_freshness_anchor(
+            &baseline, &receipts, &pins, 2, challenge, 1_100,
+        ).unwrap();
+
+        let empty_store = MemoryWitnessHeadStore::default();
+        assert_eq!(
+            advance_witness_head_from_quorum_anchor(&empty_store, &baseline, &anchor).unwrap(),
+            WitnessAdvanceResult::AlreadyCurrent
+        );
+        assert_eq!(empty_store.load_head(&baseline_head.account_id).unwrap(), Some(baseline_head.clone()));
+
+        let successor = verified_candidate(2, 2, [0x56; 32], &[[0x77; 32], [0x78; 32]]);
+        assert_eq!(
+            advance_witness_head_from_quorum_anchor(&empty_store, &successor, &anchor).unwrap(),
+            WitnessAdvanceResult::Advanced
+        );
+
+        let stale_or_divergent_store = MemoryWitnessHeadStore::default();
+        let mut divergent = baseline_head;
+        divergent.snapshot_sha256 = [0x99; 32];
+        *stale_or_divergent_store.0.lock().unwrap() = Some(divergent);
+        assert!(advance_witness_head_from_quorum_anchor(
+            &stale_or_divergent_store, &successor, &anchor,
+        ).is_err());
+    }
+
     #[test]
     fn witness_freshness_anchor_requires_distinct_pinned_receipts() {
         let candidate = verified_candidate(1, 1, [0x55; 32], &[[0x77; 32]]);
