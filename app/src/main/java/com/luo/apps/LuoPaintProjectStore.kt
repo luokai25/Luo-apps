@@ -47,7 +47,7 @@ internal object LuoPaintProjectStore {
         if (bytes.isEmpty() || bytes.size > MAX_PROJECT_BYTES) throw IOException("Invalid project size")
         try {
             val root = JSONObject(String(bytes, Charsets.UTF_8))
-            if (root.optString("format") != FORMAT || root.optInt("version", -1) != VERSION) throw IOException("Unsupported project version")
+            if (requiredString(root, "format") != FORMAT || requiredInt(root, "version") != VERSION) throw IOException("Unsupported project version")
             val canvas = root.optJSONObject("canvas") ?: throw IOException("Canvas is missing")
             val array = root.optJSONArray("layers") ?: throw IOException("Layers are missing")
             if (array.length() !in 1..MAX_LAYERS) throw IOException("Invalid layer count")
@@ -55,14 +55,14 @@ internal object LuoPaintProjectStore {
             var pointCount = 0
             val layers = (0 until array.length()).map { li ->
                 val item = array.optJSONObject(li) ?: throw IOException("Invalid layer")
-                val name = item.optString("name", "")
+                val name = requiredString(item, "name")
                 if (name.isBlank() || name.length > 48) throw IOException("Invalid layer name")
                 val strokeArray = item.optJSONArray("strokes") ?: throw IOException("Missing strokes")
                 strokeCount += strokeArray.length()
                 if (strokeCount > MAX_STROKES) throw IOException("Too many strokes")
                 val strokes = (0 until strokeArray.length()).map { si ->
                     val s = strokeArray.optJSONObject(si) ?: throw IOException("Invalid stroke")
-                    val width = s.optDouble("width", Double.NaN).toFloat()
+                    val width = requiredNumber(s, "width").toFloat()
                     val brush = s.optString("brush", "")
                     if (!width.isFinite() || width !in 0.1f..256f || brush !in presets) throw IOException("Invalid brush")
                     val pts = s.optJSONArray("points") ?: throw IOException("Missing points")
@@ -77,14 +77,38 @@ internal object LuoPaintProjectStore {
                         if (!x.isFinite() || !y.isFinite() || x !in -32768f..32768f || y !in -32768f..32768f) throw IOException("Point outside bounds")
                         LuoPaintProjectPoint(x, y)
                     }
-                    LuoPaintProjectStroke(s.optInt("colorArgb"), width, s.optBoolean("eraser", false), brush, points)
+                    LuoPaintProjectStroke(requiredInt(s, "colorArgb"), width, requiredBoolean(s, "eraser"), brush, points)
                 }
-                LuoPaintProjectLayer(name, item.optBoolean("visible", true), strokes)
+                LuoPaintProjectLayer(name, requiredBoolean(item, "visible"), strokes)
             }
-            return LuoPaintProject(canvas.optInt("width", -1), canvas.optInt("height", -1), layers).also(::validate)
+            return LuoPaintProject(requiredInt(canvas, "width"), requiredInt(canvas, "height"), layers).also(::validate)
         } catch (e: JSONException) {
             throw IOException("Malformed Luo Paint project", e)
         }
+    }
+
+    private fun requiredString(obj: JSONObject, key: String): String {
+        val value = obj.opt(key)
+        return value as? String ?: throw IOException("Missing or invalid $key")
+    }
+
+    private fun requiredBoolean(obj: JSONObject, key: String): Boolean {
+        val value = obj.opt(key)
+        return value as? Boolean ?: throw IOException("Missing or invalid $key")
+    }
+
+    private fun requiredNumber(obj: JSONObject, key: String): Double {
+        val value = obj.opt(key)
+        val number = value as? Number ?: throw IOException("Missing or invalid $key")
+        return number.toDouble().takeIf { it.isFinite() } ?: throw IOException("Invalid $key")
+    }
+
+    private fun requiredInt(obj: JSONObject, key: String): Int {
+        val number = requiredNumber(obj, key)
+        if (number % 1.0 != 0.0 || number < Int.MIN_VALUE || number > Int.MAX_VALUE) {
+            throw IOException("Invalid $key")
+        }
+        return number.toInt()
     }
 
     private fun validate(project: LuoPaintProject) {
