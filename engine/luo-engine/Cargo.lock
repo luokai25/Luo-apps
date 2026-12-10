@@ -1752,7 +1752,7 @@ dependencies = [
  "p256",
  "postgres",
  "postgres-native-tls",
- "sha2",
+ "sha2 0.10.9",
 ]
 
 [[package]]
