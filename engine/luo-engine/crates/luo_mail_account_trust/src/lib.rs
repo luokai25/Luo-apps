@@ -1071,6 +1071,78 @@ pub fn verify_root_authorized_trust_snapshot(
     Ok(RootAuthorizedTrustSnapshot { device_snapshot })
 }
 
+
+/// A detached receipt plus the public key claimed by its sender.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WitnessQuorumReceipt {
+    pub exact_payload: Vec<u8>,
+    pub signature_der: Vec<u8>,
+    pub witness_spki_der: Vec<u8>,
+}
+
+/// Opaque proof that a root-authorized snapshot is current at a threshold of
+/// distinct, independently pinned witness identities.
+#[derive(Debug, Clone)]
+pub struct WitnessQuorumFreshnessAnchor {
+    snapshot: RootAuthorizedTrustSnapshot,
+    witness_fingerprints: std::collections::BTreeSet<[u8; 32]>,
+}
+
+impl WitnessQuorumFreshnessAnchor {
+    pub fn snapshot(&self) -> &RootAuthorizedTrustSnapshot { &self.snapshot }
+    pub fn witness_fingerprints(&self) -> &std::collections::BTreeSet<[u8; 32]> {
+        &self.witness_fingerprints
+    }
+}
+
+/// Verify fresh receipts for the exact root-authorized snapshot. Its digest
+/// binds the complete revoked-device set. Network discovery and operator
+/// independence remain caller/deployment responsibilities.
+pub fn verify_witness_quorum_freshness_anchor(
+    snapshot: &RootAuthorizedTrustSnapshot,
+    receipts: &[WitnessQuorumReceipt],
+    pinned_witness_spki_der: &[Vec<u8>],
+    threshold: usize,
+    challenge: [u8; 32],
+    trusted_now_unix_seconds: u64,
+) -> Result<WitnessQuorumFreshnessAnchor, String> {
+    if threshold == 0 || threshold > pinned_witness_spki_der.len() || challenge == [0; 32] {
+        return Err("witness quorum threshold or challenge is invalid".into());
+    }
+    let mut pinned = std::collections::BTreeSet::new();
+    for spki in pinned_witness_spki_der {
+        if !pinned.insert(validate_p256_spki_der(spki)?) {
+            return Err("witness pin set contains duplicate identities".into());
+        }
+    }
+    let claims = snapshot.as_snapshot();
+    let expected = WitnessHeadReceiptExpectation {
+        account_id: claims.account_id,
+        generation: claims.generation,
+        snapshot_sha256: *snapshot.exact_snapshot_sha256(),
+        checkpoint_sequence: claims.checkpoint_sequence,
+        checkpoint_sha256: claims.checkpoint_sha256,
+        challenge,
+        trusted_now_unix_seconds,
+    };
+    let mut accepted = std::collections::BTreeSet::new();
+    for item in receipts {
+        let receipt = verify_witness_head_receipt(
+            &item.exact_payload, &item.signature_der, &item.witness_spki_der, &expected,
+        )?;
+        if !pinned.contains(&receipt.witness_fingerprint) {
+            return Err("receipt signer is not independently pinned".into());
+        }
+        if !accepted.insert(receipt.witness_fingerprint) {
+            return Err("duplicate witness identity cannot count twice".into());
+        }
+    }
+    if accepted.len() < threshold {
+        return Err("fresh witness receipt threshold was not met".into());
+    }
+    Ok(WitnessQuorumFreshnessAnchor { snapshot: snapshot.clone(), witness_fingerprints: accepted })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1728,4 +1800,47 @@ mod tests {
         )
         .is_err());
     }
+
+    #[test]
+    fn witness_freshness_anchor_requires_distinct_pinned_receipts() {
+        let candidate = verified_candidate(1, 1, [0x55; 32], &[[0x77; 32]]);
+        let head = WitnessHead::from_verified(&candidate);
+        let witness_a = key(21);
+        let witness_b = key(22);
+        let spki_a = witness_a.verifying_key().to_public_key_der().unwrap();
+        let spki_b = witness_b.verifying_key().to_public_key_der().unwrap();
+        let challenge = [0x33; 32];
+        let signed = |signer: &SigningKey| {
+            let receipt = sign_witness_head_receipt(&head, challenge, 1_000, 1_300, signer).unwrap();
+            WitnessQuorumReceipt {
+                exact_payload: receipt.exact_payload,
+                signature_der: receipt.signature_der,
+                witness_spki_der: signer.verifying_key().to_public_key_der().unwrap().as_bytes().to_vec(),
+            }
+        };
+        let a = signed(&witness_a);
+        let b = signed(&witness_b);
+        let pins = vec![spki_a.as_bytes().to_vec(), spki_b.as_bytes().to_vec()];
+        let anchor = verify_witness_quorum_freshness_anchor(
+            &candidate, &[a.clone(), b.clone()], &pins, 2, challenge, 1_100
+        ).unwrap();
+        assert_eq!(anchor.witness_fingerprints().len(), 2);
+        assert!(verify_witness_quorum_freshness_anchor(
+            &candidate, &[a.clone()], &pins, 2, challenge, 1_100
+        ).is_err());
+        assert!(verify_witness_quorum_freshness_anchor(
+            &candidate, &[a.clone(), a.clone()], &pins, 2, challenge, 1_100
+        ).is_err());
+        let impostor = key(23);
+        let receipt = sign_witness_head_receipt(&head, challenge, 1_000, 1_300, &impostor).unwrap();
+        let unpinned = WitnessQuorumReceipt {
+            exact_payload: receipt.exact_payload,
+            signature_der: receipt.signature_der,
+            witness_spki_der: impostor.verifying_key().to_public_key_der().unwrap().as_bytes().to_vec(),
+        };
+        assert!(verify_witness_quorum_freshness_anchor(
+            &candidate, &[a, unpinned], &pins, 2, challenge, 1_100
+        ).is_err());
+    }
+
 }
