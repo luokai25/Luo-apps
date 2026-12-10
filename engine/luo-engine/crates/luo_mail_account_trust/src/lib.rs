@@ -1866,8 +1866,14 @@ mod tests {
         )
         .is_err());
         assert!(verify_witness_quorum_freshness_anchor(
-            &candidate, &[a.clone(), a.clone()], &pins, 2, challenge, 1_100
-        ).is_err());
+            &candidate,
+            &[a.clone(), a.clone()],
+            &pins,
+            2,
+            challenge,
+            1_100,
+        )
+        .is_err());
         let impostor = key(23);
         let receipt = sign_witness_head_receipt(&head, challenge, 1_000, 1_300, &impostor).unwrap();
         let unpinned = WitnessQuorumReceipt {
