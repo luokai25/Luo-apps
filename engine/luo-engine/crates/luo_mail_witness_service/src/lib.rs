@@ -427,19 +427,29 @@ async fn load_current_snapshot_evidence(
     })?;
     let account_bytes = decode_bounded(&request.account_id_base64, 32)?;
     let account_id: [u8; 32] = account_bytes.try_into().map_err(|_| {
-        ApiError::new(StatusCode::BAD_REQUEST, "invalid_account_id", "account ID must be 32 bytes")
+        ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_account_id",
+            "account ID must be 32 bytes",
+        )
     })?;
     let expected_digest_bytes = decode_bounded(&request.expected_snapshot_sha256_base64, 32)?;
     let expected_digest: [u8; 32] = expected_digest_bytes.try_into().map_err(|_| {
-        ApiError::new(StatusCode::BAD_REQUEST, "invalid_snapshot_digest", "snapshot digest must be 32 bytes")
+        ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_snapshot_digest",
+            "snapshot digest must be 32 bytes",
+        )
     })?;
     let operator_id = authenticator
         .authenticate_and_authorize(&headers, &account_id)
-        .map_err(|_| ApiError::new(
-            StatusCode::FORBIDDEN,
-            "internal_access_denied",
-            "internal operator is not authorized for this account",
-        ))?;
+        .map_err(|_| {
+            ApiError::new(
+                StatusCode::FORBIDDEN,
+                "internal_access_denied",
+                "internal operator is not authorized for this account",
+            )
+        })?;
     if operator_id.is_empty() || operator_id.len() > 256 {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -450,7 +460,9 @@ async fn load_current_snapshot_evidence(
 
     let store = Arc::clone(&state.store);
     let evidence = task::spawn_blocking(move || {
-        let head = store.load_head(&account_id)?.ok_or_else(|| "witness head not found".to_string())?;
+        let head = store
+            .load_head(&account_id)?
+            .ok_or_else(|| "witness head not found".to_string())?;
         if head.snapshot_sha256 != expected_digest {
             return Err("requested digest is not the current witness head".to_string());
         }
@@ -461,21 +473,26 @@ async fn load_current_snapshot_evidence(
     })
     .await
     .map_err(|_| ApiError::internal("archive retrieval task failed"))?
-    .map_err(|_| ApiError::new(
-        StatusCode::CONFLICT,
-        "current_evidence_unavailable",
-        "current head and archived evidence could not be matched",
-    ))?;
+    .map_err(|_| {
+        ApiError::new(
+            StatusCode::CONFLICT,
+            "current_evidence_unavailable",
+            "current head and archived evidence could not be matched",
+        )
+    })?;
 
-    Ok(no_store(Json(InternalSnapshotEvidenceResponse {
-        account_id_base64: BASE64.encode(account_id),
-        snapshot_sha256_base64: BASE64.encode(expected_digest),
-        exact_snapshot_cbor_base64: BASE64.encode(evidence.exact_snapshot_cbor),
-        device_signature_der_base64: BASE64.encode(evidence.device_signature_der),
-        account_root_signature_der_base64: BASE64.encode(evidence.account_root_signature_der),
-        device_signer_spki_der_base64: BASE64.encode(evidence.device_signer_spki_der),
-        active_root_spki_der_base64: BASE64.encode(evidence.active_root_spki_der),
-    }).into_response()))
+    Ok(no_store(
+        Json(InternalSnapshotEvidenceResponse {
+            account_id_base64: BASE64.encode(account_id),
+            snapshot_sha256_base64: BASE64.encode(expected_digest),
+            exact_snapshot_cbor_base64: BASE64.encode(evidence.exact_snapshot_cbor),
+            device_signature_der_base64: BASE64.encode(evidence.device_signature_der),
+            account_root_signature_der_base64: BASE64.encode(evidence.account_root_signature_der),
+            device_signer_spki_der_base64: BASE64.encode(evidence.device_signer_spki_der),
+            active_root_spki_der_base64: BASE64.encode(evidence.active_root_spki_der),
+        })
+        .into_response(),
+    ))
 }
 
 fn bearer_token(headers: &HeaderMap) -> Result<&str, ApiError> {
