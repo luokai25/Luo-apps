@@ -338,9 +338,12 @@ fn encode_revoked_devices(devices: &std::collections::BTreeSet<[u8; 32]>) -> Vec
     devices.iter().flat_map(|device| device.iter().copied()).collect()
 }
 
-fn decode_revoked_devices(blob: Option<Vec<u8>>) -> Result<std::collections::BTreeSet<[u8; 32]>, String> {
+fn decode_revoked_devices(
+    blob: Option<Vec<u8>>,
+) -> Result<std::collections::BTreeSet<[u8; 32]>, String> {
     let blob = blob.ok_or_else(|| {
-        "legacy witness head has no durable revoked-device set; authenticated rebootstrap required".to_string()
+        "legacy witness head has no durable revoked-device set; authenticated rebootstrap required"
+            .to_string()
     })?;
     if blob.len() > 256 * 32 || blob.len() % 32 != 0 {
         return Err("stored revoked-device set has an invalid encoded length".into());
