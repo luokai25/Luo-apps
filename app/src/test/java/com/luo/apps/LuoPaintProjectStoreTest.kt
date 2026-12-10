@@ -52,6 +52,27 @@ class LuoPaintProjectStoreTest {
         assertThrows(IOException::class.java) { LuoPaintProjectStore.encode(invalid) }
     }
 
+
+    @Test
+    fun rejectsMissingRequiredLayerVisibility() {
+        val original = String(LuoPaintProjectStore.encode(sample()), Charsets.UTF_8)
+        val changed = original.replace(",\"visible\":false", "")
+        assertNotEquals(original, changed)
+        assertThrows(IOException::class.java) {
+            LuoPaintProjectStore.decode(changed.toByteArray(Charsets.UTF_8))
+        }
+    }
+
+    @Test
+    fun rejectsStringPointCoordinates() {
+        val original = String(LuoPaintProjectStore.encode(sample()), Charsets.UTF_8)
+        val changed = original.replace("[12.0,24.0]", "[\"12.0\",24.0]")
+        assertNotEquals(original, changed)
+        assertThrows(IOException::class.java) {
+            LuoPaintProjectStore.decode(changed.toByteArray(Charsets.UTF_8))
+        }
+    }
+
     @Test
     fun rejectsOversizedInputBeforeParsing() {
         assertThrows(IOException::class.java) {
