@@ -33,6 +33,36 @@ class LuoPaintProjectStoreTest {
         assertEquals(sample(), LuoPaintProjectStore.decode(LuoPaintProjectStore.encode(sample())))
     }
 
+
+    @Test
+    fun roundTripsWorkspaceSettings() {
+        val configured = sample().copy(
+            activeLayer = 1,
+            brushSize = 27.5f,
+            opacity = 0.42f,
+            selectedColorArgb = 0x8044AAEE.toInt(),
+            brushPreset = "Airbrush",
+            eraser = true
+        )
+        assertEquals(configured, LuoPaintProjectStore.decode(LuoPaintProjectStore.encode(configured)))
+    }
+
+    @Test
+    fun rejectsInvalidActiveLayerInWorkspaceSettings() {
+        val invalid = sample().copy(activeLayer = 9)
+        assertThrows(IOException::class.java) {
+            LuoPaintProjectStore.encode(invalid)
+        }
+    }
+
+    @Test
+    fun rejectsInvalidOpacityInWorkspaceSettings() {
+        val invalid = sample().copy(opacity = Float.NaN)
+        assertThrows(IOException::class.java) {
+            LuoPaintProjectStore.encode(invalid)
+        }
+    }
+
     @Test
     fun rejectsUnknownVersion() {
         val original = String(LuoPaintProjectStore.encode(sample()), Charsets.UTF_8)
