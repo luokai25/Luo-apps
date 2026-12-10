@@ -1123,6 +1123,34 @@ mod tests {
     }
 
     #[test]
+    fn trusted_proxy_authenticator_rejects_malformed_identity_headers() {
+        let account = [0x11; 32];
+        let mut grants = HashMap::new();
+        grants.insert("witness/operator-a".to_string(), BTreeSet::from([account]));
+        let authenticator = TrustedProxyInternalWitnessAuthenticator::new(grants).unwrap();
+
+        for malformed in ["", " witness/operator-a", "witness/operator-a ", "witness@operator-a"] {
+            let mut headers = HeaderMap::new();
+            headers.insert(
+                "x-luo-verified-operator",
+                axum::http::HeaderValue::from_str(malformed).unwrap(),
+            );
+            assert!(authenticator
+                .authenticate_and_authorize(&headers, &account)
+                .is_err());
+        }
+
+        let mut non_ascii = HeaderMap::new();
+        non_ascii.insert(
+            "x-luo-verified-operator",
+            axum::http::HeaderValue::from_bytes(&[0x80]).unwrap(),
+        );
+        assert!(authenticator
+            .authenticate_and_authorize(&non_ascii, &account)
+            .is_err());
+    }
+
+    #[test]
     fn trusted_proxy_authenticator_rejects_ambiguous_allowlist_configuration() {
         let mut invalid_identity = HashMap::new();
         invalid_identity.insert(
