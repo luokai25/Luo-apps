@@ -837,6 +837,72 @@ mod tests {
     use super::*;
 
     #[test]
+    fn archive_evidence_validation_checks_digest_and_field_bounds() {
+        let evidence = RootAuthorizedTrustSnapshotEvidence {
+            exact_snapshot_cbor: vec![0xA1, 0x01, 0x02],
+            device_signature_der: vec![0x30; 8],
+            account_root_signature_der: vec![0x31; 8],
+            device_signer_spki_der: vec![0x32; 64],
+            active_root_spki_der: vec![0x33; 64],
+        };
+        let digest: [u8; 32] = Sha256::digest(&evidence.exact_snapshot_cbor).into();
+        assert!(validate_archive_evidence(&[1; 32], &digest, &evidence).is_ok());
+        assert!(validate_archive_evidence(&[1; 32], &[0; 32], &evidence).is_err());
+
+        let mut oversized = evidence.clone();
+        oversized.exact_snapshot_cbor = vec![0; 16 * 1024 + 1];
+        let oversized_digest: [u8; 32] = Sha256::digest(&oversized.exact_snapshot_cbor).into();
+        assert!(validate_archive_evidence(&[1; 32], &oversized_digest, &oversized).is_err());
+    }
+
+    #[test]
+    fn postgres_snapshot_archive_round_trips_and_rejects_conflicting_duplicates() {
+        let Ok(connection_string) = std::env::var("LUO_WITNESS_TEST_DATABASE_URL") else {
+            return;
+        };
+        let store = PostgresWitnessHeadStore::connect(&connection_string).unwrap();
+        store.apply_migrations().unwrap();
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+            .to_be_bytes();
+        let mut account_id = [0u8; 32];
+        for index in 0..32 {
+            account_id[index] = seed[index % seed.len()] ^ (index as u8).wrapping_mul(43);
+        }
+        let evidence = RootAuthorizedTrustSnapshotEvidence {
+            exact_snapshot_cbor: vec![0xA1, 0x01, 0x02, 0x03],
+            device_signature_der: vec![0x30; 8],
+            account_root_signature_der: vec![0x31; 8],
+            device_signer_spki_der: vec![0x32; 64],
+            active_root_spki_der: vec![0x33; 64],
+        };
+        let digest: [u8; 32] = Sha256::digest(&evidence.exact_snapshot_cbor).into();
+
+        store.archive_snapshot_evidence(&account_id, &digest, &evidence).unwrap();
+        store.archive_snapshot_evidence(&account_id, &digest, &evidence).unwrap();
+        assert_eq!(
+            store.load_archived_snapshot_evidence(&account_id, &digest).unwrap(),
+            Some(evidence.clone())
+        );
+
+        let mut conflict = evidence;
+        conflict.device_signature_der[0] ^= 0x55;
+        assert!(store.archive_snapshot_evidence(&account_id, &digest, &conflict).is_err());
+        assert_eq!(
+            store.load_archived_snapshot_evidence(&account_id, &digest).unwrap(),
+            Some(RootAuthorizedTrustSnapshotEvidence {
+                exact_snapshot_cbor: vec![0xA1, 0x01, 0x02, 0x03],
+                device_signature_der: vec![0x30; 8],
+                account_root_signature_der: vec![0x31; 8],
+                device_signer_spki_der: vec![0x32; 64],
+                active_root_spki_der: vec![0x33; 64],
+            })
+        );
+    }
+
+    #[test]
     fn challenge_window_rejects_expired_and_overlong_challenges() {
         assert!(validate_challenge_window(100, 99, 100).is_err());
         assert!(validate_challenge_window(100, 701, 100).is_err());
