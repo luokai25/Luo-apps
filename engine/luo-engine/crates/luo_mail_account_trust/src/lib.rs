@@ -1255,7 +1255,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn witness_head_never_allows_revoked_device_resurrection() {
         let store = MemoryWitnessStore::default();
@@ -1266,7 +1265,13 @@ mod tests {
         let resurrection = verified_candidate(3, 2, [0; 32], &[]);
         assert!(advance_witness_head(&store, &resurrection).is_err());
         assert_eq!(store.0.borrow().as_ref().unwrap().generation, 2);
-        assert!(store.0.borrow().as_ref().unwrap().revoked_devices.contains(&[0x55; 32]));
+        assert!(store
+            .0
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .revoked_devices
+            .contains(&[0x55; 32]));
     }
 
     #[test]
