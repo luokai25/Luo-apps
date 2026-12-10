@@ -104,15 +104,11 @@ impl PostgresWitnessHeadStore {
             ),
             (
                 6,
-                include_str!(
-                    "../../../migrations/0006_luo_mail_witness_revoked_device_set.sql"
-                ),
+                include_str!("../../../migrations/0006_luo_mail_witness_revoked_device_set.sql"),
             ),
             (
                 7,
-                include_str!(
-                    "../../../migrations/0007_luo_mail_witness_revocation_cas.sql"
-                ),
+                include_str!("../../../migrations/0007_luo_mail_witness_revocation_cas.sql"),
             ),
         ];
 
@@ -335,7 +331,10 @@ fn parse_counter(value: String, field: &str) -> Result<u64, String> {
 }
 
 fn encode_revoked_devices(devices: &std::collections::BTreeSet<[u8; 32]>) -> Vec<u8> {
-    devices.iter().flat_map(|device| device.iter().copied()).collect()
+    devices
+        .iter()
+        .flat_map(|device| device.iter().copied())
+        .collect()
 }
 
 fn decode_revoked_devices(
@@ -372,9 +371,8 @@ fn revoked_devices_digest(devices: &std::collections::BTreeSet<[u8; 32]>) -> [u8
 }
 
 fn decode_head(row: &Row) -> Result<WitnessHead, String> {
-    let revoked_devices = decode_revoked_devices(
-        row.try_get("revoked_devices_blob").map_err(db_error)?,
-    )?;
+    let revoked_devices =
+        decode_revoked_devices(row.try_get("revoked_devices_blob").map_err(db_error)?)?;
     let revoked_devices_sha256 = fixed_digest(
         row.try_get("revoked_devices_sha256").map_err(db_error)?,
         "revoked_devices_sha256",
@@ -823,7 +821,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn revoked_device_blob_requires_canonical_sorted_ids_and_fails_closed_on_legacy() {
         let mut devices = std::collections::BTreeSet::new();
@@ -895,5 +892,4 @@ mod tests {
         valid_addition.revoked_devices_sha256 = [11; 32];
         assert!(validate_transition(&previous, &valid_addition).is_ok());
     }
-
 }
