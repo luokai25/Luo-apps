@@ -9,7 +9,7 @@ use luo_mail_account_trust::{
     advance_witness_head, advance_witness_head_from_quorum_anchor,
     sign_witness_head_receipt_with_signer, RootAuthorizedTrustSnapshot, SignedWitnessHeadReceipt,
     WitnessAdvanceResult, WitnessHead, WitnessHeadStore, WitnessQuorumFreshnessAnchor,
-    WitnessReceiptSigner,
+    WitnessReceiptSigner, RootAuthorizedTrustSnapshotEvidence,
 };
 use postgres::{Client, Row, Transaction};
 use postgres_native_tls::MakeTlsConnector;
@@ -231,6 +231,81 @@ impl PostgresWitnessHeadStore {
         Ok(consumed == 1)
     }
 
+    /// Stores the exact public evidence envelope for a root-authorized snapshot.
+    ///
+    /// The archive is append-only. An identical retry is idempotent; the same
+    /// account/digest paired with any different byte is treated as corruption
+    /// or equivocation and fails closed. The digest is recomputed locally.
+    pub fn archive_snapshot_evidence(
+        &self,
+        account_id: &[u8; 32],
+        snapshot_sha256: &[u8; 32],
+        evidence: &RootAuthorizedTrustSnapshotEvidence,
+    ) -> Result<(), String> {
+        validate_archive_evidence(account_id, snapshot_sha256, evidence)?;
+        let mut client = self.lock_client()?;
+        client.execute(
+            "INSERT INTO luo_mail_witness_snapshot_archive
+                (account_id, snapshot_sha256, exact_snapshot_cbor,
+                 device_signature_der, account_root_signature_der,
+                 device_signer_spki_der, active_root_spki_der)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
+             ON CONFLICT (account_id, snapshot_sha256) DO NOTHING",
+            &[
+                &&account_id[..], &&snapshot_sha256[..],
+                &evidence.exact_snapshot_cbor, &evidence.device_signature_der,
+                &evidence.account_root_signature_der, &evidence.device_signer_spki_der,
+                &evidence.active_root_spki_der,
+            ],
+        ).map_err(db_error)?;
+
+        let stored = client.query_one(
+            "SELECT exact_snapshot_cbor, device_signature_der,
+                    account_root_signature_der, device_signer_spki_der,
+                    active_root_spki_der
+             FROM luo_mail_witness_snapshot_archive
+             WHERE account_id = $1 AND snapshot_sha256 = $2",
+            &[&&account_id[..], &&snapshot_sha256[..]],
+        ).map_err(db_error)?;
+        let exact_match =
+            stored.get::<_, Vec<u8>>(0) == evidence.exact_snapshot_cbor
+            && stored.get::<_, Vec<u8>>(1) == evidence.device_signature_der
+            && stored.get::<_, Vec<u8>>(2) == evidence.account_root_signature_der
+            && stored.get::<_, Vec<u8>>(3) == evidence.device_signer_spki_der
+            && stored.get::<_, Vec<u8>>(4) == evidence.active_root_spki_der;
+        if !exact_match {
+            return Err("immutable witness archive digest collision or conflicting evidence".into());
+        }
+        Ok(())
+    }
+
+    /// Retrieves the exact archived public envelope by immutable account and digest.
+    pub fn load_archived_snapshot_evidence(
+        &self,
+        account_id: &[u8; 32],
+        snapshot_sha256: &[u8; 32],
+    ) -> Result<Option<RootAuthorizedTrustSnapshotEvidence>, String> {
+        let mut client = self.lock_client()?;
+        let row = client.query_opt(
+            "SELECT exact_snapshot_cbor, device_signature_der,
+                    account_root_signature_der, device_signer_spki_der,
+                    active_root_spki_der
+             FROM luo_mail_witness_snapshot_archive
+             WHERE account_id = $1 AND snapshot_sha256 = $2",
+            &[&&account_id[..], &&snapshot_sha256[..]],
+        ).map_err(db_error)?;
+        let Some(row) = row else { return Ok(None); };
+        let evidence = RootAuthorizedTrustSnapshotEvidence {
+            exact_snapshot_cbor: row.get(0),
+            device_signature_der: row.get(1),
+            account_root_signature_der: row.get(2),
+            device_signer_spki_der: row.get(3),
+            active_root_spki_der: row.get(4),
+        };
+        validate_archive_evidence(account_id, snapshot_sha256, &evidence)?;
+        Ok(Some(evidence))
+    }
+
     /// Commits a verified head transition and signs its receipt only afterward.
     ///
     /// The challenge is durably consumed first. A failed CAS burns it safely;
@@ -319,6 +394,13 @@ impl PostgresWitnessHeadStore {
         )? {
             return Err("witness challenge has already been consumed".into());
         }
+        // Archive first: a crash may leave a harmless orphan envelope, but
+        // an accepted head can never exist without its exact signed evidence.
+        self.archive_snapshot_evidence(
+            account_id,
+            candidate.exact_snapshot_sha256(),
+            candidate.evidence(),
+        )?;
         let outcome = advance_witness_head_from_quorum_anchor(self, candidate, anchor)?;
         let already_current = match outcome {
             WitnessAdvanceResult::Conflict => return Ok(WitnessReceiptAdvance::Conflict),
@@ -353,6 +435,40 @@ impl PostgresWitnessHeadStore {
             .lock()
             .map_err(|_| "witness database client mutex poisoned".to_string())
     }
+}
+
+fn validate_archive_evidence(
+    account_id: &[u8; 32],
+    snapshot_sha256: &[u8; 32],
+    evidence: &RootAuthorizedTrustSnapshotEvidence,
+) -> Result<(), String> {
+    if evidence.exact_snapshot_cbor.is_empty() || evidence.exact_snapshot_cbor.len() > 16 * 1024 {
+        return Err("archived snapshot CBOR exceeds strict profile bounds".into());
+    }
+    for (name, signature) in [
+        ("device", evidence.device_signature_der.as_slice()),
+        ("account root", evidence.account_root_signature_der.as_slice()),
+    ] {
+        if !(8..=72).contains(&signature.len()) {
+            return Err(format!("archived {name} signature length outside P-256 DER bounds"));
+        }
+    }
+    for (name, spki) in [
+        ("device", evidence.device_signer_spki_der.as_slice()),
+        ("active root", evidence.active_root_spki_der.as_slice()),
+    ] {
+        if spki.is_empty() || spki.len() > 512 {
+            return Err(format!("archived {name} SPKI length outside profile bounds"));
+        }
+    }
+    let actual: [u8; 32] = Sha256::digest(&evidence.exact_snapshot_cbor).into();
+    if &actual != snapshot_sha256 {
+        return Err("archived snapshot bytes do not match the supplied digest".into());
+    }
+    if account_id.iter().all(|byte| *byte == 0) {
+        return Err("archived account ID must not be zero".into());
+    }
+    Ok(())
 }
 
 fn validate_challenge_window(
