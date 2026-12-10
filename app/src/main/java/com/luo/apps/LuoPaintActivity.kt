@@ -106,6 +106,7 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
     var brightness by remember { mutableFloatStateOf(0.96f) }
     var brushSize by remember { mutableFloatStateOf(8f) }
     var opacity by remember { mutableFloatStateOf(1f) }
+    var strokeStabilizer by remember { mutableFloatStateOf(0.35f) }
     var hexColorText by remember { mutableStateOf("#FFF5F8FF") }
     var hexColorError by remember { mutableStateOf(false) }
     var eraser by remember { mutableStateOf(false) }
@@ -267,7 +268,8 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                 opacity = opacity,
                 selectedColorArgb = selectedColor.toArgb(),
                 brushPreset = brushPreset,
-                eraser = eraser
+                eraser = eraser,
+                strokeStabilizer = strokeStabilizer
             )
             scope.launch {
                 try {
@@ -340,6 +342,7 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                     activeLayer = project.activeLayer.coerceIn(0, layers.lastIndex)
                     brushSize = project.brushSize
                     opacity = project.opacity
+                    strokeStabilizer = project.strokeStabilizer
                     brushPreset = project.brushPreset
                     eraser = project.eraser
                     val restoredHsv = FloatArray(3)
@@ -409,7 +412,7 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
             }
             layers.clear(); layers.addAll(restored)
             activeLayer = project.activeLayer.coerceIn(0, layers.lastIndex)
-            brushSize = project.brushSize; opacity = project.opacity; brushPreset = project.brushPreset; eraser = project.eraser
+            brushSize = project.brushSize; opacity = project.opacity; strokeStabilizer = project.strokeStabilizer; brushPreset = project.brushPreset; eraser = project.eraser
             val hsv = FloatArray(3); android.graphics.Color.colorToHSV(project.selectedColorArgb, hsv)
             hue = hsv[0]; saturation = hsv[1]; brightness = hsv[2]
             photoBitmap = project.baseImagePngBase64?.let { encoded ->
@@ -485,7 +488,8 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
             },
             bottomBar = {
                 Column(
-                    Modifier.fillMaxWidth().background(PaintPanel).navigationBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp),
+                    Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState())
+                        .background(PaintPanel).navigationBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -510,6 +514,8 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                             Slider(value = brushSize, onValueChange = { brushSize = it }, valueRange = 1f..64f)
                             Text("Opacity · ${(opacity * 100).toInt()}%", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
                             Slider(value = opacity, onValueChange = { opacity = it }, valueRange = 0.05f..1f)
+                            Text("Stroke stabilizer · ${(strokeStabilizer * 100).toInt()}%", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
+                            Slider(value = strokeStabilizer, onValueChange = { strokeStabilizer = it }, valueRange = 0f..0.9f)
                         }
                         "Color" -> {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -575,7 +581,7 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                         .background(Color.White).border(1.dp, Color(0x557F91A8), RoundedCornerShape(18.dp))
                 ) {
                     Canvas(
-                        Modifier.fillMaxSize().onSizeChanged { drawingSize = it }.pointerInput(activeLayer, selectedColor, brushSize, eraser, brushPreset) {
+                        Modifier.fillMaxSize().onSizeChanged { drawingSize = it }.pointerInput(activeLayer, selectedColor, brushSize, eraser, brushPreset, strokeStabilizer) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 val targetLayer = activeLayer
@@ -594,6 +600,8 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                                     else -> 1f
                                 }
                                 var currentPath = Path().apply { moveTo(down.position.x, down.position.y) }
+                                var filteredPoint = LuoPaintTouchPoint(down.position.x, down.position.y)
+                                var lastRawPoint = filteredPoint
                                 val stroke = LuoPaintStroke(
                                     currentPath,
                                     if (eraser) Color.Transparent else selectedColor.copy(alpha = selectedColor.alpha * presetAlpha),
@@ -615,16 +623,23 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                                     // list while the pointer is still down. Never overwrite that edit.
                                     if (targetStrokes.getOrNull(strokeIndex) !== activeStroke) break
                                     if (change.position != change.previousPosition) {
+                                        lastRawPoint = LuoPaintTouchPoint(change.position.x, change.position.y)
+                                        filteredPoint = LuoPaintStrokeStabilizer.advance(filteredPoint, lastRawPoint, strokeStabilizer)
                                         currentPath = Path().apply {
                                             addPath(currentPath)
-                                            lineTo(change.position.x, change.position.y)
+                                            lineTo(filteredPoint.x, filteredPoint.y)
                                         }
                                         val updatedStroke = activeStroke.copy(path = currentPath)
                                         targetStrokes[strokeIndex] = updatedStroke
                                         activeStroke = updatedStroke
                                         change.consume()
                                     }
-                                    if (!change.pressed) break
+                                    if (!change.pressed) {
+                                        currentPath = Path().apply { addPath(currentPath); lineTo(lastRawPoint.x, lastRawPoint.y) }
+                                        val finishedStroke = activeStroke.copy(path = currentPath)
+                                        if (targetStrokes.getOrNull(strokeIndex) === activeStroke) targetStrokes[strokeIndex] = finishedStroke
+                                        break
+                                    }
                                 } while (true)
                             }
                         }

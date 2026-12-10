@@ -43,7 +43,8 @@ class LuoPaintProjectStoreTest {
             opacity = 0.42f,
             selectedColorArgb = 0x8044AAEE.toInt(),
             brushPreset = "Airbrush",
-            eraser = true
+            eraser = true,
+            strokeStabilizer = 0.72f
         )
         assertEquals(configured, LuoPaintProjectStore.decode(LuoPaintProjectStore.encode(configured)))
     }
@@ -63,7 +64,7 @@ class LuoPaintProjectStoreTest {
 
     @Test
     fun readsVersionTwoProjectsWithoutRasterFields() {
-        val versionTwo = String(LuoPaintProjectStore.encode(sample()), Charsets.UTF_8).replace("\"version\":4", "\"version\":2")
+        val versionTwo = String(LuoPaintProjectStore.encode(sample()), Charsets.UTF_8).replace("\"version\":5", "\"version\":2")
         assertEquals(sample(), LuoPaintProjectStore.decode(versionTwo.toByteArray(Charsets.UTF_8)))
     }
 
@@ -72,7 +73,7 @@ class LuoPaintProjectStoreTest {
     fun readsVersionThreeProjectsWithDefaultLayerOpacity() {
         val legacy = sample().copy(layers = sample().layers.map { it.copy(opacity = 1f) })
         val versionThree = String(LuoPaintProjectStore.encode(legacy), Charsets.UTF_8)
-            .replace("\"version\":4", "\"version\":3")
+            .replace("\"version\":5", "\"version\":3")
             .replace(",\"opacity\":1.0,\"strokes\"", ",\"strokes\"")
         assertEquals(legacy, LuoPaintProjectStore.decode(versionThree.toByteArray(Charsets.UTF_8)))
     }
@@ -82,6 +83,22 @@ class LuoPaintProjectStoreTest {
         val invalid = sample().copy(layers = sample().layers.mapIndexed { index, layer ->
             if (index == 0) layer.copy(opacity = 1.5f) else layer
         })
+        assertThrows(IOException::class.java) { LuoPaintProjectStore.encode(invalid) }
+    }
+
+
+    @Test
+    fun readsVersionFourProjectsWithoutStrokeStabilizer() {
+        val legacy = sample().copy(strokeStabilizer = 0.35f)
+        val versionFour = String(LuoPaintProjectStore.encode(legacy), Charsets.UTF_8)
+            .replace("\"version\":5", "\"version\":4")
+            .replace(",\"strokeStabilizer\":${legacy.strokeStabilizer.toDouble()}", "")
+        assertEquals(legacy, LuoPaintProjectStore.decode(versionFour.toByteArray(Charsets.UTF_8)))
+    }
+
+    @Test
+    fun rejectsInvalidStrokeStabilizer() {
+        val invalid = sample().copy(strokeStabilizer = Float.NaN)
         assertThrows(IOException::class.java) { LuoPaintProjectStore.encode(invalid) }
     }
 
@@ -104,7 +121,7 @@ class LuoPaintProjectStoreTest {
     @Test
     fun rejectsUnknownVersion() {
         val original = String(LuoPaintProjectStore.encode(sample()), Charsets.UTF_8)
-        val changed = original.replace("\"version\":4", "\"version\":99")
+        val changed = original.replace("\"version\":5", "\"version\":99")
         assertNotEquals(original, changed)
         assertThrows(IOException::class.java) {
             LuoPaintProjectStore.decode(changed.toByteArray(Charsets.UTF_8))

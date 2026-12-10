@@ -20,14 +20,15 @@ internal data class LuoPaintProject(
     val brushPreset: String = "Ink",
     val eraser: Boolean = false,
     val baseImagePngBase64: String? = null,
-    val sourceImagePngBase64: String? = null
+    val sourceImagePngBase64: String? = null,
+    val strokeStabilizer: Float = 0.35f
 )
 
 /** Versioned, bounded JSON format. Uses explicit fields, never object deserialization. */
 internal object LuoPaintProjectStore {
     const val MAX_PROJECT_BYTES = 20 * 1024 * 1024
     private const val FORMAT = "LuoPaint"
-    private const val VERSION = 4
+    private const val VERSION = 5
     private const val MAX_LAYERS = 100
     private const val MAX_STROKES = 50_000
     private const val MAX_POINTS_PER_STROKE = 5_000
@@ -46,7 +47,8 @@ internal object LuoPaintProjectStore {
                 .put("opacity", project.opacity.toDouble())
                 .put("selectedColorArgb", project.selectedColorArgb)
                 .put("brushPreset", project.brushPreset)
-                .put("eraser", project.eraser))
+                .put("eraser", project.eraser)
+                .put("strokeStabilizer", project.strokeStabilizer.toDouble()))
         val layerArray = JSONArray()
         project.layers.forEach { layer ->
             val strokes = JSONArray()
@@ -120,7 +122,8 @@ internal object LuoPaintProjectStore {
                     requiredString(savedSettings, "brushPreset"),
                     requiredBoolean(savedSettings, "eraser"),
                     if (version >= 3) root.optString("rasterBase64", "").takeIf { it.isNotEmpty() } else null,
-                    if (version >= 3) root.optString("sourceRasterBase64", "").takeIf { it.isNotEmpty() } else null
+                    if (version >= 3) root.optString("sourceRasterBase64", "").takeIf { it.isNotEmpty() } else null,
+                    if (version >= 5) requiredNumber(savedSettings, "strokeStabilizer").toFloat() else 0.35f
                 )
             }
             return project.also(::validate)
@@ -170,6 +173,7 @@ internal object LuoPaintProjectStore {
         if (!project.brushSize.isFinite() || project.brushSize !in 1f..64f) throw IOException("Invalid brush size")
         if (!project.opacity.isFinite() || project.opacity !in 0.05f..1f) throw IOException("Invalid opacity")
         if (project.brushPreset !in presets) throw IOException("Invalid brush preset")
+        if (!project.strokeStabilizer.isFinite() || project.strokeStabilizer !in 0f..0.9f) throw IOException("Invalid stroke stabilizer")
         var embeddedRasterBytes = 0L
         listOfNotNull(project.baseImagePngBase64, project.sourceImagePngBase64).forEach { encoded ->
             if (encoded.isBlank() || encoded.length > 16_000_000) throw IOException("Embedded painting image is too large")
