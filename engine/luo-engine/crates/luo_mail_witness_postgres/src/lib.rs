@@ -110,6 +110,10 @@ impl PostgresWitnessHeadStore {
                 7,
                 include_str!("../../../migrations/0007_luo_mail_witness_revocation_cas.sql"),
             ),
+            (
+                8,
+                include_str!("../../../migrations/0008_luo_mail_witness_restrict_cas_function.sql"),
+            ),
         ];
 
         for (version, sql) in migrations {
