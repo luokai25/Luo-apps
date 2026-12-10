@@ -471,10 +471,11 @@ impl PostgresWitnessHeadStore {
         }
 
         let mut client = self.lock_client()?;
+        let cleanup_after_seconds = window_seconds.saturating_mul(10);
         client.execute(
             "DELETE FROM luo_mail_witness_principal_rate_limits
              WHERE window_started < clock_timestamp() - make_interval(secs => $1::double precision)",
-            &[&(window_seconds.saturating_mul(10)) as &dyn postgres::types::ToSql],
+            &[&cleanup_after_seconds],
         ).map_err(db_error)?;
 
         let row = client.query_one(
@@ -1289,4 +1290,29 @@ mod tests {
             .revoked_devices
             .contains(&[0xAA; 32]));
     }
+    #[test]
+    fn postgres_principal_rate_limit_is_shared_across_store_instances() {
+        let Ok(connection_string) = std::env::var("LUO_WITNESS_TEST_DATABASE_URL") else {
+            return;
+        };
+        let first = PostgresWitnessHeadStore::connect(&connection_string).unwrap();
+        let second = PostgresWitnessHeadStore::connect(&connection_string).unwrap();
+        first.apply_migrations().unwrap();
+
+        let principal = format!(
+            "rate-limit-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        for _ in 0..12 {
+            assert!(first.check_principal_rate_limit(&principal, 12, 60).unwrap());
+        }
+        assert!(
+            !second.check_principal_rate_limit(&principal, 12, 60).unwrap(),
+            "a second store instance must observe the same principal budget"
+        );
+    }
+
 }
