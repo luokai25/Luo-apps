@@ -1129,7 +1129,12 @@ mod tests {
         grants.insert("witness/operator-a".to_string(), BTreeSet::from([account]));
         let authenticator = TrustedProxyInternalWitnessAuthenticator::new(grants).unwrap();
 
-        for malformed in ["", " witness/operator-a", "witness/operator-a ", "witness@operator-a"] {
+        for malformed in [
+            "",
+            " witness/operator-a",
+            "witness/operator-a ",
+            "witness@operator-a",
+        ] {
             let mut headers = HeaderMap::new();
             headers.insert(
                 "x-luo-verified-operator",
