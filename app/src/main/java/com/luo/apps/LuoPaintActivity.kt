@@ -1,0 +1,257 @@
+package com.luo.apps
+
+import android.graphics.Bitmap
+import android.graphics.Paint as NativePaint
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Redo
+import androidx.compose.material.icons.rounded.SaveAlt
+import androidx.compose.material.icons.rounded.Undo
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private val PaintInk = Color(0xFF080A0E)
+private val PaintPanel = Color(0xFF171D26)
+
+private data class LuoPaintStroke(val path: Path, val color: Color, val width: Float)
+private class LuoPaintLayer(val title: String) {
+    val strokes = mutableStateListOf<LuoPaintStroke>()
+    var visible by mutableStateOf(true)
+}
+
+class LuoPaintActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { LuoPaintScreen(onBack = ::finish) }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LuoPaintScreen(onBack: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    val layers = remember { mutableStateListOf(LuoPaintLayer("Layer 1")) }
+    val redoStacks = remember { mutableStateMapOf<Int, MutableList<LuoPaintStroke>>() }
+    var activeLayer by remember { mutableIntStateOf(0) }
+    var hue by remember { mutableFloatStateOf(215f) }
+    var saturation by remember { mutableFloatStateOf(0.92f) }
+    var brightness by remember { mutableFloatStateOf(0.96f) }
+    var brushSize by remember { mutableFloatStateOf(8f) }
+    var opacity by remember { mutableFloatStateOf(1f) }
+    var eraser by remember { mutableStateOf(false) }
+    var showLayers by remember { mutableStateOf(false) }
+    var exportBusy by remember { mutableStateOf(false) }
+    val selectedColor = Color.hsv(hue, saturation, brightness).copy(alpha = opacity)
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
+        if (uri != null) {
+            exportBusy = true
+            val snapshot = layers.map { layer -> layer.visible to layer.strokes.toList() }
+            scope.launch {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val bitmap = Bitmap.createBitmap(1600, 2200, Bitmap.Config.ARGB_8888)
+                        val canvas = android.graphics.Canvas(bitmap)
+                        canvas.drawColor(android.graphics.Color.WHITE)
+                        snapshot.filter { it.first }.forEach { (_, strokes) ->
+                            strokes.forEach { stroke ->
+                                val paint = NativePaint(NativePaint.ANTI_ALIAS_FLAG).apply {
+                                    color = stroke.color.toArgb()
+                                    style = NativePaint.Style.STROKE
+                                    strokeWidth = stroke.width * 2f
+                                    strokeCap = NativePaint.Cap.ROUND
+                                    strokeJoin = NativePaint.Join.ROUND
+                                }
+                                canvas.drawPath(stroke.path.asAndroidPath(), paint)
+                            }
+                        }
+                        context.contentResolver.openOutputStream(uri)?.use { output ->
+                            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+                        } ?: error("Unable to open export destination")
+                        bitmap.recycle()
+                    }
+                }
+                exportBusy = false
+            }
+        }
+    }
+
+    MaterialTheme(colorScheme = darkColorScheme(
+        background = PaintInk, surface = PaintPanel, primary = Color(0xFFE8EDF5),
+        onBackground = Color(0xFFE8EDF5), onSurface = Color(0xFFE8EDF5)
+    )) {
+        Scaffold(
+            containerColor = PaintInk,
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text("Luo Paint", style = MaterialTheme.typography.titleLarge)
+                            Text("Digital studio", color = Color(0xFF9AA8BA), fontSize = 11.sp)
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.Rounded.ArrowBack, contentDescription = "Back")
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = {
+                            layers.getOrNull(activeLayer)?.strokes?.lastOrNull()?.let {
+                                layers[activeLayer].strokes.removeAt(layers[activeLayer].strokes.lastIndex)
+                                redoStacks.getOrPut(activeLayer) { mutableListOf() }.add(it)
+                            }
+                        }) { Icon(Icons.Rounded.Undo, contentDescription = "Undo") }
+                        IconButton(onClick = {
+                            redoStacks[activeLayer]?.removeLastOrNull()?.let { layers[activeLayer].strokes.add(it) }
+                        }) { Icon(Icons.Rounded.Redo, contentDescription = "Redo") }
+                        IconButton(onClick = { showLayers = true }) {
+                            Icon(Icons.Rounded.Layers, contentDescription = "Layers")
+                        }
+                        IconButton(onClick = { exportLauncher.launch("Luo-Paint-${System.currentTimeMillis()}.png") }, enabled = !exportBusy) {
+                            Icon(Icons.Rounded.SaveAlt, contentDescription = "Export PNG")
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = PaintInk)
+                )
+            },
+            bottomBar = {
+                Column(
+                    Modifier.fillMaxWidth().background(PaintPanel).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(if (eraser) "Eraser" else "Brush", style = MaterialTheme.typography.labelLarge)
+                        FilterChip(selected = !eraser, onClick = { eraser = false }, label = { Text("Brush") })
+                        FilterChip(selected = eraser, onClick = { eraser = true }, label = { Text("Eraser") })
+                        Spacer(Modifier.weight(1f))
+                        Box(Modifier.size(24.dp).clip(CircleShape).background(selectedColor).border(1.dp, Color.White, CircleShape))
+                    }
+                    Text("Brush size · ${brushSize.toInt()} px", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
+                    Slider(value = brushSize, onValueChange = { brushSize = it }, valueRange = 1f..64f)
+                    Text("Opacity · ${(opacity * 100).toInt()}%", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
+                    Slider(value = opacity, onValueChange = { opacity = it }, valueRange = 0.05f..1f)
+                    Text("Full spectrum · hue", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
+                    Slider(value = hue, onValueChange = { hue = it }, valueRange = 0f..360f)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0.18f, 0.32f, 0.48f, 0.64f, 0.80f, 0.94f, 1f).forEach { shade ->
+                            ColorSwatch(Color.hsv(hue, saturation, shade)) { brightness = shade; eraser = false }
+                        }
+                        listOf(0.25f, 0.45f, 0.65f, 0.82f, 1f).forEach { sat ->
+                            ColorSwatch(Color.hsv(hue, sat, brightness)) { saturation = sat; eraser = false }
+                        }
+                    }
+                }
+            }
+        ) { padding ->
+            Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("CANVAS · 1600 × 2200 export", color = Color(0xFF93A3B8), style = MaterialTheme.typography.labelSmall)
+                    Text(layers.getOrNull(activeLayer)?.title ?: "Layer", color = Color(0xFFB9C8DA), style = MaterialTheme.typography.labelSmall)
+                }
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(18.dp))
+                        .background(Color.White).border(1.dp, Color(0x557F91A8), RoundedCornerShape(18.dp))
+                ) {
+                    Canvas(
+                        Modifier.fillMaxSize().pointerInput(activeLayer, selectedColor, brushSize, eraser) {
+                            detectDragGestures(
+                                onDragStart = { point ->
+                                    if (activeLayer in layers.indices) {
+                                        val path = Path().apply { moveTo(point.x, point.y) }
+                                        layers[activeLayer].strokes.add(
+                                            LuoPaintStroke(path, if (eraser) Color.White else selectedColor, if (eraser) brushSize * 2.4f else brushSize)
+                                        )
+                                        redoStacks[activeLayer]?.clear()
+                                    }
+                                },
+                                onDrag = { change, _ ->
+                                    change.consume()
+                                    layers.getOrNull(activeLayer)?.strokes?.lastOrNull()?.path?.lineTo(change.position.x, change.position.y)
+                                }
+                            )
+                        }
+                    ) {
+                        layers.filter { it.visible }.forEach { layer ->
+                            layer.strokes.forEach { stroke ->
+                                drawPath(stroke.path, stroke.color, style = Stroke(width = stroke.width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("Draw with touch or stylus · Add layers to build artwork", color = Color(0xFF8795A8), style = MaterialTheme.typography.labelSmall)
+            }
+        }
+
+        if (showLayers) {
+            AlertDialog(
+                onDismissRequest = { showLayers = false },
+                title = { Text("Layers") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        layers.forEachIndexed { index, layer ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = activeLayer == index, onClick = { activeLayer = index })
+                                Text(layer.title, modifier = Modifier.weight(1f))
+                                Checkbox(checked = layer.visible, onCheckedChange = { layer.visible = it })
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        layers.add(LuoPaintLayer("Layer ${layers.size + 1}"))
+                        activeLayer = layers.lastIndex
+                        showLayers = false
+                    }) { Text("Add layer") }
+                },
+                dismissButton = { TextButton(onClick = { showLayers = false }) { Text("Close") } },
+                containerColor = PaintPanel
+            )
+        }
+    }
+}
+
+@Composable
+private fun ColorSwatch(color: Color, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.size(30.dp),
+        shape = CircleShape,
+        color = color,
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x88FFFFFF))
+    ) {}
+}
