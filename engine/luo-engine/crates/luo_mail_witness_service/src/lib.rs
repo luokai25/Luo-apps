@@ -617,14 +617,16 @@ fn is_valid_bearer_token(token: &str) -> bool {
     }
 
     let bytes = token.as_bytes();
-    let padding_start = bytes.iter().position(|byte| *byte == b'=').unwrap_or(bytes.len());
+    let padding_start = bytes
+        .iter()
+        .position(|byte| *byte == b'=')
+        .unwrap_or(bytes.len());
     let token_part = &bytes[..padding_start];
     let padding = &bytes[padding_start..];
 
     !token_part.is_empty()
         && token_part.iter().all(|byte| {
-            byte.is_ascii_alphanumeric()
-                || matches!(*byte, b'-' | b'.' | b'_' | b'~' | b'+' | b'/')
+            byte.is_ascii_alphanumeric() || matches!(*byte, b'-' | b'.' | b'_' | b'~' | b'+' | b'/')
         })
         && padding.iter().all(|byte| *byte == b'=')
 }
@@ -656,7 +658,12 @@ mod bearer_header_tests {
         );
         assert_eq!(bearer_token(&headers).unwrap(), "valid-token");
 
-        for invalid in ["token,second", "token with-space", "token=inside", "token\\nvalue"] {
+        for invalid in [
+            "token,second",
+            "token with-space",
+            "token=inside",
+            "token\\nvalue",
+        ] {
             let value = format!("Bearer {invalid}");
             headers.insert(
                 AUTHORIZATION,
