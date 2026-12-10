@@ -643,6 +643,8 @@ pub struct WitnessHead {
     pub rotation_sequence: u64,
     pub revocation_sequence: u64,
     pub revoked_devices_sha256: [u8; 32],
+    /// Complete, sorted revoked-device set; witnesses must enforce set inclusion.
+    pub revoked_devices: std::collections::BTreeSet<[u8; 32]>,
     pub witness_policy_epoch: u64,
     pub witness_policy_effective_checkpoint_sequence: u64,
     pub witness_policy_sha256: [u8; 32],
@@ -666,6 +668,7 @@ impl WitnessHead {
             rotation_sequence: value.rotation_sequence,
             revocation_sequence: value.revocation_sequence,
             revoked_devices_sha256: revoked_devices_hasher.finalize().into(),
+            revoked_devices: value.revoked_devices.clone(),
             witness_policy_epoch: value.witness_policy_epoch,
             witness_policy_effective_checkpoint_sequence: value
                 .witness_policy_effective_checkpoint_sequence,
@@ -740,6 +743,9 @@ pub fn advance_witness_head(
         }
         if next.revocation_sequence < previous.revocation_sequence {
             return Err("revocation sequence rollback".into());
+        }
+        if !previous.revoked_devices.is_subset(&next.revoked_devices) {
+            return Err("a revoked device cannot be removed from witness history".into());
         }
         if next.revocation_sequence == previous.revocation_sequence
             && next.revoked_devices_sha256 != previous.revoked_devices_sha256
@@ -1273,6 +1279,7 @@ mod tests {
             rotation_sequence: 2,
             revocation_sequence: 1,
             revoked_devices_sha256: [5; 32],
+            revoked_devices: std::collections::BTreeSet::new(),
             witness_policy_epoch: 3,
             witness_policy_effective_checkpoint_sequence: 4,
             witness_policy_sha256: [6; 32],
@@ -1331,6 +1338,7 @@ mod tests {
             rotation_sequence: 0,
             revocation_sequence: 0,
             revoked_devices_sha256: [23; 32],
+            revoked_devices: std::collections::BTreeSet::new(),
             witness_policy_epoch: 1,
             witness_policy_effective_checkpoint_sequence: 1,
             witness_policy_sha256: [24; 32],
@@ -1363,6 +1371,7 @@ mod tests {
             rotation_sequence: 0,
             revocation_sequence: 0,
             revoked_devices_sha256: [15; 32],
+            revoked_devices: std::collections::BTreeSet::new(),
             witness_policy_epoch: 1,
             witness_policy_effective_checkpoint_sequence: 1,
             witness_policy_sha256: [16; 32],
