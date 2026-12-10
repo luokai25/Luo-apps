@@ -100,9 +100,7 @@ pub struct TrustedProxyInternalWitnessAuthenticator {
 impl TrustedProxyInternalWitnessAuthenticator {
     /// Build an explicit operator-to-account allowlist. Empty identities,
     /// zero account IDs, and operators without any account grants are rejected.
-    pub fn new(
-        operator_accounts: HashMap<String, BTreeSet<[u8; 32]>>,
-    ) -> Result<Self, String> {
+    pub fn new(operator_accounts: HashMap<String, BTreeSet<[u8; 32]>>) -> Result<Self, String> {
         if operator_accounts.is_empty() {
             return Err("internal operator allowlist must not be empty".into());
         }
@@ -1006,10 +1004,7 @@ mod tests {
         assert!(TrustedProxyInternalWitnessAuthenticator::new(empty_grant).is_err());
 
         let mut zero_account = HashMap::new();
-        zero_account.insert(
-            "witness/operator-a".to_string(),
-            BTreeSet::from([[0; 32]]),
-        );
+        zero_account.insert("witness/operator-a".to_string(), BTreeSet::from([[0; 32]]));
         assert!(TrustedProxyInternalWitnessAuthenticator::new(zero_account).is_err());
     }
 
