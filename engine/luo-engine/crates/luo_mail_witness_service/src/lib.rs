@@ -18,6 +18,7 @@ use luo_mail_account_trust::{
     WitnessReceiptSigner,
 };
 use luo_mail_witness_postgres::{PostgresWitnessHeadStore, WitnessReceiptAdvance};
+use luo_mail_account_trust::WitnessHeadStore;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, VecDeque},
@@ -74,6 +75,18 @@ pub enum PrincipalRateLimitError {
     Unavailable,
 }
 
+/// Authenticates an internal witness operator and authorizes access to one
+/// account. Production implementations MUST derive identity from a validated
+/// mTLS client certificate or equivalent workload identity; never trust a
+/// caller-supplied identity header unless the trusted edge strips and replaces it.
+pub trait InternalWitnessAuthenticator: Send + Sync + 'static {
+    fn authenticate_and_authorize(
+        &self,
+        headers: &HeaderMap,
+        account_id: &[u8; 32],
+    ) -> Result<String, String>;
+}
+
 /// Supplies a freshly verified quorum anchor from independently operated
 /// witnesses. Implementations must fetch/verify pinned receipts and must not
 /// return a cached or client-selected baseline.
@@ -105,6 +118,7 @@ pub struct WitnessServiceState {
     pub signer: Arc<dyn WitnessReceiptSigner>,
     freshness_anchor_provider: Option<Arc<dyn WitnessFreshnessAnchorProvider>>,
     rate_limiter: Arc<dyn PrincipalRateLimit>,
+    internal_authenticator: Option<Arc<dyn InternalWitnessAuthenticator>>,
 }
 
 impl WitnessServiceState {
@@ -206,7 +220,18 @@ impl WitnessServiceState {
             signer,
             freshness_anchor_provider,
             rate_limiter,
+            internal_authenticator: None,
         }
+    }
+
+    /// Enable the internal evidence retrieval route. The supplied authenticator
+    /// must validate workload identity and account authorization.
+    pub fn with_internal_authenticator(
+        mut self,
+        authenticator: Arc<dyn InternalWitnessAuthenticator>,
+    ) -> Self {
+        self.internal_authenticator = Some(authenticator);
+        self
     }
 }
 
@@ -257,6 +282,24 @@ impl PrincipalRateLimit for PrincipalRateLimiter {
         map.insert(principal.to_owned(), VecDeque::from([now]));
         Ok(())
     }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InternalSnapshotRequest {
+    account_id_base64: String,
+    expected_snapshot_sha256_base64: String,
+}
+
+#[derive(Debug, Serialize)]
+struct InternalSnapshotEvidenceResponse {
+    account_id_base64: String,
+    snapshot_sha256_base64: String,
+    exact_snapshot_cbor_base64: String,
+    device_signature_der_base64: String,
+    account_root_signature_der_base64: String,
+    device_signer_spki_der_base64: String,
+    active_root_spki_der_base64: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -349,6 +392,7 @@ pub fn router(state: WitnessServiceState) -> Router {
         .route("/health/live", get(liveness))
         .route("/v1/challenges", post(issue_challenge))
         .route("/v1/attestations", post(submit_attestation))
+        .route("/internal/v1/snapshots/current", post(load_current_snapshot_evidence))
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
         .layer(axum::middleware::map_response(no_store_response))
         .with_state(state)
@@ -367,6 +411,71 @@ pub async fn serve(
 
 async fn liveness() -> impl IntoResponse {
     (StatusCode::OK, "ok")
+}
+
+async fn load_current_snapshot_evidence(
+    State(state): State<WitnessServiceState>,
+    headers: HeaderMap,
+    Json(request): Json<InternalSnapshotRequest>,
+) -> Result<Response, ApiError> {
+    let authenticator = state.internal_authenticator.as_ref().ok_or_else(|| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "internal_authentication_unavailable",
+            "internal evidence retrieval is not enabled",
+        )
+    })?;
+    let account_bytes = decode_bounded(&request.account_id_base64, 32)?;
+    let account_id: [u8; 32] = account_bytes.try_into().map_err(|_| {
+        ApiError::new(StatusCode::BAD_REQUEST, "invalid_account_id", "account ID must be 32 bytes")
+    })?;
+    let expected_digest_bytes = decode_bounded(&request.expected_snapshot_sha256_base64, 32)?;
+    let expected_digest: [u8; 32] = expected_digest_bytes.try_into().map_err(|_| {
+        ApiError::new(StatusCode::BAD_REQUEST, "invalid_snapshot_digest", "snapshot digest must be 32 bytes")
+    })?;
+    let operator_id = authenticator
+        .authenticate_and_authorize(&headers, &account_id)
+        .map_err(|_| ApiError::new(
+            StatusCode::FORBIDDEN,
+            "internal_access_denied",
+            "internal operator is not authorized for this account",
+        ))?;
+    if operator_id.is_empty() || operator_id.len() > 256 {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "internal_access_denied",
+            "invalid internal operator identity",
+        ));
+    }
+
+    let store = Arc::clone(&state.store);
+    let evidence = task::spawn_blocking(move || {
+        let head = store.load_head(&account_id)?.ok_or_else(|| "witness head not found".to_string())?;
+        if head.snapshot_sha256 != expected_digest {
+            return Err("requested digest is not the current witness head".to_string());
+        }
+        let evidence = store
+            .load_archived_snapshot_evidence(&account_id, &expected_digest)?
+            .ok_or_else(|| "current witness head has no archived evidence".to_string())?;
+        Ok::<_, String>(evidence)
+    })
+    .await
+    .map_err(|_| ApiError::internal("archive retrieval task failed"))?
+    .map_err(|_| ApiError::new(
+        StatusCode::CONFLICT,
+        "current_evidence_unavailable",
+        "current head and archived evidence could not be matched",
+    ))?;
+
+    Ok(no_store(Json(InternalSnapshotEvidenceResponse {
+        account_id_base64: BASE64.encode(account_id),
+        snapshot_sha256_base64: BASE64.encode(expected_digest),
+        exact_snapshot_cbor_base64: BASE64.encode(evidence.exact_snapshot_cbor),
+        device_signature_der_base64: BASE64.encode(evidence.device_signature_der),
+        account_root_signature_der_base64: BASE64.encode(evidence.account_root_signature_der),
+        device_signer_spki_der_base64: BASE64.encode(evidence.device_signer_spki_der),
+        active_root_spki_der_base64: BASE64.encode(evidence.active_root_spki_der),
+    }).into_response()))
 }
 
 fn bearer_token(headers: &HeaderMap) -> Result<&str, ApiError> {
