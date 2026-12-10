@@ -130,7 +130,13 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                                                 xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
                                             }
                                         }
-                                        layerCanvas.drawPath(stroke.path.asAndroidPath(), paint)
+                                        val nativePath = stroke.path.asAndroidPath()
+                                        layerCanvas.drawPath(nativePath, paint)
+                                        val bounds = android.graphics.RectF()
+                                        nativePath.computeBounds(bounds, true)
+                                        if (bounds.width() == 0f && bounds.height() == 0f) {
+                                            layerCanvas.drawCircle(bounds.centerX(), bounds.centerY(), paint.strokeWidth / 2f, paint)
+                                        }
                                     }
                                     canvas.drawBitmap(layerBitmap, 0f, 0f, null)
                                 } finally {
@@ -439,6 +445,15 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                                     style = Stroke(width = stroke.width, cap = StrokeCap.Round, join = StrokeJoin.Round),
                                     blendMode = if (stroke.isEraser) BlendMode.Clear else BlendMode.SrcOver
                                 )
+                                val strokeBounds = stroke.path.getBounds()
+                                if (strokeBounds.width == 0f && strokeBounds.height == 0f) {
+                                    drawCircle(
+                                        color = stroke.color,
+                                        radius = stroke.width / 2f,
+                                        center = strokeBounds.center,
+                                        blendMode = if (stroke.isEraser) BlendMode.Clear else BlendMode.SrcOver
+                                    )
+                                }
                             }
                             drawContext.canvas.restore()
                         }
