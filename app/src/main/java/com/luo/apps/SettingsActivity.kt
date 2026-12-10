@@ -101,7 +101,7 @@ class SettingsActivity : ComponentActivity() {
             }
         }
         permissionSummary = buildPermissionSummary()
-        checkForUpdates()
+        // Updates are checked only when the user explicitly taps the Settings button.
     }
 
     override fun onResume() {
