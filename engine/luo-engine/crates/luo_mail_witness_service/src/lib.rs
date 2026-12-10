@@ -114,7 +114,7 @@ impl WitnessServiceState {
         policy_authorizer: Arc<dyn WitnessPolicyAuthorizer>,
         signer: Arc<dyn WitnessReceiptSigner>,
     ) -> Self {
-        Self::new_with_rate_limiter(
+        Self::new_with_providers(
             store,
             authenticator,
             trust_context,
