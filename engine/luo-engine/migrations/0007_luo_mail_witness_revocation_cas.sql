@@ -20,6 +20,19 @@ BEGIN
         RETURN FALSE;
     END IF;
 
+    FOR previous_offset IN 33..octet_length(p_previous) BY 32 LOOP
+        IF substring(p_previous FROM previous_offset - 32 FOR 32) >=
+           substring(p_previous FROM previous_offset FOR 32) THEN
+            RETURN FALSE;
+        END IF;
+    END LOOP;
+    FOR next_offset IN 33..octet_length(p_next) BY 32 LOOP
+        IF substring(p_next FROM next_offset - 32 FOR 32) >=
+           substring(p_next FROM next_offset FOR 32) THEN
+            RETURN FALSE;
+        END IF;
+    END LOOP;
+
     FOR previous_offset IN 1..octet_length(p_previous) BY 32 LOOP
         found_device := FALSE;
         FOR next_offset IN 1..octet_length(p_next) BY 32 LOOP
