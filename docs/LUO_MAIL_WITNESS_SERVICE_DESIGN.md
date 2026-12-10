@@ -218,7 +218,11 @@ pinned witness operators. A retrieved envelope alone MUST NOT be counted as
 freshness evidence or authorize a head transition. The route currently has no
 built-in mTLS implementation: the production authenticator and trusted
 transport edge remain deployment responsibilities and must be integration
-tested before exposure.
+tested before exposure. A hardened Nginx edge reference, including
+certificate issuer/serial mapping, header replacement, loopback-only upstream
+requirements, certificate lifecycle, and negative deployment tests, is
+provided in `docs/deployment/LUO_WITNESS_INTERNAL_MTLS_EDGE.md`. This remains a
+deployment profile, not a deployed or application-native mTLS implementation.
 
 ## Operational controls
 
