@@ -26,7 +26,9 @@ floor, witness identity, or policy.
 
 - `POST /internal/v1/snapshots/current` — returns the exact archived snapshot
   and signature evidence only when the requested digest matches the current
-  witness head. The route is disabled by default and returns
+  witness head. This endpoint is registered only by `internal_router(...)`
+  and `serve_internal(...)`; it is not present in `router(...)` or
+  `serve(...)`, even if an internal authenticator is configured. It returns
   `503 internal_authentication_unavailable` unless the host explicitly
   configures `with_internal_authenticator(...)`.
 - The internal authenticator must authorize a workload identity for the
@@ -54,10 +56,13 @@ Construct `WitnessServiceState` with:
    `sslmode=require` with native TLS certificate-chain and hostname verification.
 5. `WitnessReceiptSigner` backed by a managed HSM/KMS key.
 
-Then bind a Tokio listener and call `serve(listener, state)`. TLS termination,
+Bind the public API listener and call `serve(public_listener, state.clone())`.
+Only when the private mTLS edge and network isolation are operational, bind a
+separate private listener and call `serve_internal(internal_listener, state)`.
+Never merge `internal_router(...)` into the public router. TLS termination,
 mTLS between internal services, trusted proxy handling, deployment secrets,
-and readiness/monitoring belong to the host/deployment layer. Do not expose
-the listener directly to the public internet without that edge.
+and readiness/monitoring belong to the host/deployment layer. Neither listener
+configures TLS itself; do not expose either listener directly to the internet.
 
 ## Security boundaries and remaining work
 
