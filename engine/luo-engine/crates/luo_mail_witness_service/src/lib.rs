@@ -135,7 +135,13 @@ impl WitnessServiceState {
         rate_limiter: Arc<dyn PrincipalRateLimit>,
     ) -> Self {
         Self::new_with_providers(
-            store, authenticator, trust_context, policy_authorizer, signer, None, rate_limiter,
+            store,
+            authenticator,
+            trust_context,
+            policy_authorizer,
+            signer,
+            None,
+            rate_limiter,
         )
     }
 
