@@ -115,6 +115,10 @@ impl PostgresWitnessHeadStore {
                 8,
                 include_str!("../../../migrations/0008_luo_mail_witness_restrict_cas_function.sql"),
             ),
+            (
+                9,
+                include_str!("../../../migrations/0009_luo_mail_witness_snapshot_archive.sql"),
+            ),
         ];
 
         for (version, sql) in migrations {
