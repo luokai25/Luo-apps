@@ -22,9 +22,12 @@ class GalleryOriginAnalyzerTest {
         assertTrue(result.explanation.contains("not a verified"))
     }
 
-    @Test fun ownerAttributionTakesPriorityButKeepsAiEvidence() {
+    @Test fun aiMetadataAndSocialAppAttributionAreReportedSeparately() {
         val result = GalleryOriginAnalyzer.analyze(GalleryOriginSignals(ownerPackage = "com.instagram.android", exifSoftware = "Adobe Firefly"))
-        assertEquals("Saved by Instagram", result.label)
+        assertEquals("AI-related metadata detected", result.label)
+        assertEquals("Instagram", result.savingApp)
+        assertEquals("Instagram (Android media attribution)", result.socialPlatformHint)
+        assertEquals("adobe firefly", result.aiGenerationHint)
         assertTrue(result.evidence.any { it.contains("Adobe Firefly") })
     }
 
