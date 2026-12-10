@@ -176,9 +176,14 @@ account, generation, snapshot hash, checkpoint, challenge, and trusted time.
 
 ## Authenticated internal snapshot retrieval
 
-The service exposes `POST /internal/v1/snapshots/current` only when an
-`InternalWitnessAuthenticator` is explicitly installed. Without that
-provider the route fails closed with `503 internal_authentication_unavailable`.
+The service registers `POST /internal/v1/snapshots/current` only on the
+separate `internal_router(...)` served by `serve_internal(...)`. The public
+`router(...)` served by `serve(...)` does not register this path, regardless
+of authenticator configuration. On the internal listener, the handler fails
+closed with `503 internal_authentication_unavailable` unless an
+`InternalWitnessAuthenticator` is explicitly installed. The host must bind
+the public and internal listeners to distinct sockets and keep the internal
+listener private behind the mTLS edge.
 The request contains a 32-byte account ID and the expected 32-byte snapshot
 digest, both base64 encoded. These are selectors, not authorization claims.
 
