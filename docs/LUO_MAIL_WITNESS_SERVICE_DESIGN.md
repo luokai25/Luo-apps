@@ -86,10 +86,31 @@ snapshot or as the exact monotonic successor enforced by the normal head
 reducer. Divergent local state, stale anchors, skipped generations, and
 revocation removal are rejected.
 
+The verifier now retains a public `RootAuthorizedTrustSnapshotEvidence`
+envelope containing the exact deterministic CBOR, device signature, account
+root signature, and the two public SPKIs used during verification. This is
+necessary input for later archival and independent re-verification; it is not
+a substitute for authenticated root-history validation.
+
+The current PostgreSQL head schema stores the exact snapshot digest and
+monotonic fields, but does not yet persist that complete signed envelope.
+Therefore the production provider cannot safely reconstruct a historical
+snapshot from a head digest alone. Before a network provider is enabled, add
+immutable per-account/per-digest envelope storage and write it before or
+atomically with head advancement; verify byte-for-byte equality on duplicate
+inserts, bound every stored field, and expose retrieval only through an
+authenticated internal witness protocol. The account registry must supply the
+historical device/root trust chain needed to re-verify the archived SPKIs.
+Never treat a client-supplied envelope or an unauthenticated database export
+as authoritative.
+
 This closes the code-level bootstrap bypass, but it does not itself implement
-the network provider. The production provider must obtain fresh challenge-bound
-receipts from independently pinned and independently administered witnesses,
-verify their signatures and threshold, and return the opaque anchor. A
+the network provider. The production provider must obtain the archived signed
+head envelope, fetch fresh challenge-bound receipts from independently pinned
+and independently administered witnesses, verify their signatures and
+threshold against the same exact snapshot digest, and return the opaque
+anchor. Until immutable envelope persistence, authenticated retrieval, and
+the independent network client exist, the service must remain fail-closed. A
 provider that returns cached, client-selected, or same-operator replica
 evidence violates the contract. Until a real provider and its integration tests
 are deployed, cross-witness freshness is fail-closed rather than available.
