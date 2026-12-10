@@ -1000,10 +1000,7 @@ mod tests {
     fn trusted_proxy_authenticator_rejects_duplicate_identity_headers() {
         let account = [0x11; 32];
         let mut grants = HashMap::new();
-        grants.insert(
-            "witness/operator-a".to_string(),
-            BTreeSet::from([account]),
-        );
+        grants.insert("witness/operator-a".to_string(), BTreeSet::from([account]));
         let authenticator = TrustedProxyInternalWitnessAuthenticator::new(grants).unwrap();
 
         let mut headers = HeaderMap::new();
