@@ -478,29 +478,31 @@ impl PostgresWitnessHeadStore {
             &[&cleanup_after_seconds],
         ).map_err(db_error)?;
 
-        let row = client.query_one(
-            "INSERT INTO luo_mail_witness_principal_rate_limits
-                (principal_id, window_started, request_count)
-             VALUES ($1, clock_timestamp(), 1)
-             ON CONFLICT (principal_id) DO UPDATE SET
-                window_started = CASE
-                    WHEN luo_mail_witness_principal_rate_limits.window_started
-                         <= clock_timestamp() - make_interval(secs => $3::double precision)
-                    THEN clock_timestamp()
-                    ELSE luo_mail_witness_principal_rate_limits.window_started
-                END,
-                request_count = CASE
-                    WHEN luo_mail_witness_principal_rate_limits.window_started
-                         <= clock_timestamp() - make_interval(secs => $3::double precision)
-                    THEN 1
-                    ELSE LEAST(
-                        luo_mail_witness_principal_rate_limits.request_count + 1,
-                        $2 + 1
-                    )
-                END
-             RETURNING request_count",
-            &[&principal, &max_requests, &window_seconds],
-        ).map_err(db_error)?;
+        let row = client
+            .query_one(
+                "INSERT INTO luo_mail_witness_principal_rate_limits
+                    (principal_id, window_started, request_count)
+                 VALUES ($1, clock_timestamp(), 1)
+                 ON CONFLICT (principal_id) DO UPDATE SET
+                    window_started = CASE
+                        WHEN luo_mail_witness_principal_rate_limits.window_started
+                             <= clock_timestamp() - make_interval(secs => $3::double precision)
+                        THEN clock_timestamp()
+                        ELSE luo_mail_witness_principal_rate_limits.window_started
+                    END,
+                    request_count = CASE
+                        WHEN luo_mail_witness_principal_rate_limits.window_started
+                             <= clock_timestamp() - make_interval(secs => $3::double precision)
+                        THEN 1
+                        ELSE LEAST(
+                            luo_mail_witness_principal_rate_limits.request_count + 1,
+                            $2 + 1
+                        )
+                    END
+                 RETURNING request_count",
+                &[&principal, &max_requests, &window_seconds],
+            )
+            .map_err(db_error)?;
         let count: i64 = row.get(0);
         Ok(count <= max_requests)
     }
@@ -1307,12 +1309,15 @@ mod tests {
                 .as_nanos()
         );
         for _ in 0..12 {
-            assert!(first.check_principal_rate_limit(&principal, 12, 60).unwrap());
+            assert!(first
+                .check_principal_rate_limit(&principal, 12, 60)
+                .unwrap());
         }
         assert!(
-            !second.check_principal_rate_limit(&principal, 12, 60).unwrap(),
+            !second
+                .check_principal_rate_limit(&principal, 12, 60)
+                .unwrap(),
             "a second store instance must observe the same principal budget"
         );
     }
-
 }
