@@ -450,11 +450,7 @@ async fn submit_attestation(
         trusted_now_unix_seconds: now,
     };
     let result = task::spawn_blocking(move || {
-        store.advance_and_sign_receipt_with_signer(
-            &verified,
-            &challenge_binding,
-            signer.as_ref(),
-        )
+        store.advance_and_sign_receipt_with_signer(&verified, &challenge_binding, signer.as_ref())
     })
     .await
     .map_err(|_| ApiError::internal("witness persistence task failed"))?
