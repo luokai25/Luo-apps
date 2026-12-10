@@ -7,9 +7,9 @@
 
 use luo_mail_account_trust::{
     advance_witness_head, advance_witness_head_from_quorum_anchor,
-    sign_witness_head_receipt_with_signer, RootAuthorizedTrustSnapshot,
-    SignedWitnessHeadReceipt, WitnessAdvanceResult, WitnessHead, WitnessHeadStore,
-    WitnessQuorumFreshnessAnchor, WitnessReceiptSigner,
+    sign_witness_head_receipt_with_signer, RootAuthorizedTrustSnapshot, SignedWitnessHeadReceipt,
+    WitnessAdvanceResult, WitnessHead, WitnessHeadStore, WitnessQuorumFreshnessAnchor,
+    WitnessReceiptSigner,
 };
 use postgres::{Client, Row, Transaction};
 use postgres_native_tls::MakeTlsConnector;
