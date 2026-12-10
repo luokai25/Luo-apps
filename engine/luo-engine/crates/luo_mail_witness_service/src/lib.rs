@@ -447,7 +447,8 @@ struct ApiError {
 }
 
 impl ApiError {
-    fn new(status: StatusCode, code: &'static str, message: &'static str) -> Self {        Self {
+    fn new(status: StatusCode, code: &'static str, message: &'static str) -> Self {
+        Self {
             status,
             code,
             message,
@@ -726,7 +727,10 @@ mod bearer_header_tests {
 
     struct TestPolicyAuthorizer;
     impl WitnessPolicyAuthorizer for TestPolicyAuthorizer {
-        fn authorize_snapshot_policy(&self, _snapshot: &AccountTrustSnapshot) -> Result<(), String> {
+        fn authorize_snapshot_policy(
+            &self,
+            _snapshot: &AccountTrustSnapshot,
+        ) -> Result<(), String> {
             Err("not used by route-isolation test".into())
         }
     }
@@ -766,7 +770,9 @@ mod bearer_header_tests {
         )
         .expect("write test request");
         let mut response = String::new();
-        stream.read_to_string(&mut response).expect("read test response");
+        stream
+            .read_to_string(&mut response)
+            .expect("read test response");
         response.lines().next().unwrap_or_default().to_owned()
     }
 
@@ -1011,7 +1017,8 @@ async fn issue_challenge(
         Json(ChallengeResponse {
             challenge_base64: BASE64.encode(challenge),
             issued_at_unix_seconds: issued,
-            expires_at_unix_seconds: expires,        })
+            expires_at_unix_seconds: expires,
+        })
         .into_response(),
     ))
 }
