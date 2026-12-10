@@ -1320,4 +1320,80 @@ mod tests {
             "a second store instance must observe the same principal budget"
         );
     }
+
+    #[test]
+    fn postgres_principal_rate_limit_is_atomic_under_concurrent_requests() {
+        let Ok(connection_string) = std::env::var("LUO_WITNESS_TEST_DATABASE_URL") else {
+            return;
+        };
+        let first = std::sync::Arc::new(
+            PostgresWitnessHeadStore::connect(&connection_string).unwrap(),
+        );
+        let second = std::sync::Arc::new(
+            PostgresWitnessHeadStore::connect(&connection_string).unwrap(),
+        );
+        first.apply_migrations().unwrap();
+
+        let principal = format!(
+            "rate-limit-concurrent-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let request_count = 24;
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(request_count));
+        let handles = (0..request_count)
+            .map(|index| {
+                let store = if index % 2 == 0 {
+                    std::sync::Arc::clone(&first)
+                } else {
+                    std::sync::Arc::clone(&second)
+                };
+                let principal = principal.clone();
+                let barrier = std::sync::Arc::clone(&barrier);
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    store
+                        .check_principal_rate_limit(&principal, 12, 60)
+                        .unwrap()
+                })
+            })
+            .collect::<Vec<_>>();
+
+        let allowed = handles
+            .into_iter()
+            .map(|handle| handle.join().expect("rate-limit request thread panicked"))
+            .filter(|allowed| *allowed)
+            .count();
+        assert_eq!(
+            allowed, 12,
+            "exactly the configured budget must pass across concurrent store instances"
+        );
+    }
+
+    #[test]
+    fn postgres_principal_rate_limit_resets_after_window_expiry() {
+        let Ok(connection_string) = std::env::var("LUO_WITNESS_TEST_DATABASE_URL") else {
+            return;
+        };
+        let store = PostgresWitnessHeadStore::connect(&connection_string).unwrap();
+        store.apply_migrations().unwrap();
+
+        let principal = format!(
+            "rate-limit-expiry-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        assert!(store.check_principal_rate_limit(&principal, 1, 1).unwrap());
+        assert!(!store.check_principal_rate_limit(&principal, 1, 1).unwrap());
+
+        std::thread::sleep(std::time::Duration::from_millis(1_100));
+        assert!(
+            store.check_principal_rate_limit(&principal, 1, 1).unwrap(),
+            "the principal budget must reset after its configured window expires"
+        );
+    }
 }
