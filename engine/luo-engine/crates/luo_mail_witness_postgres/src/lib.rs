@@ -240,7 +240,7 @@ impl PostgresWitnessHeadStore {
     /// The archive is append-only. An identical retry is idempotent; the same
     /// account/digest paired with any different byte is treated as corruption
     /// or equivocation and fails closed. The digest is recomputed locally.
-    pub fn archive_snapshot_evidence(
+    fn archive_snapshot_evidence(
         &self,
         account_id: &[u8; 32],
         snapshot_sha256: &[u8; 32],
