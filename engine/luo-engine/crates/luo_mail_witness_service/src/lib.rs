@@ -447,8 +447,7 @@ struct ApiError {
 }
 
 impl ApiError {
-    fn new(status: StatusCode, code: &'static str, message: &'static str) -> Self {
-        Self {
+    fn new(status: StatusCode, code: &'static str, message: &'static str) -> Self {        Self {
             status,
             code,
             message,
@@ -705,6 +704,121 @@ fn is_valid_bearer_token(token: &str) -> bool {
 mod bearer_header_tests {
     use super::*;
 
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+
+    struct TestPrincipalAuthenticator;
+    impl PrincipalAuthenticator for TestPrincipalAuthenticator {
+        fn authenticate_bearer(&self, _token: &str) -> Result<AuthenticatedPrincipal, String> {
+            Err("not used by route-isolation test".into())
+        }
+    }
+
+    struct TestTrustContextProvider;
+    impl TrustContextProvider for TestTrustContextProvider {
+        fn load_for_principal(
+            &self,
+            _principal: &AuthenticatedPrincipal,
+        ) -> Result<AuthenticatedTrustContext, String> {
+            Err("not used by route-isolation test".into())
+        }
+    }
+
+    struct TestPolicyAuthorizer;
+    impl WitnessPolicyAuthorizer for TestPolicyAuthorizer {
+        fn authorize_snapshot_policy(&self, _snapshot: &AccountTrustSnapshot) -> Result<(), String> {
+            Err("not used by route-isolation test".into())
+        }
+    }
+
+    struct TestReceiptSigner;
+    impl WitnessReceiptSigner for TestReceiptSigner {
+        fn public_key_spki_der(&self) -> Result<Vec<u8>, String> {
+            Err("not used by route-isolation test".into())
+        }
+
+        fn sign_message_sha256_ecdsa(&self, _message: &[u8]) -> Result<Vec<u8>, String> {
+            Err("not used by route-isolation test".into())
+        }
+    }
+
+    struct TestInternalAuthenticator;
+    impl InternalWitnessAuthenticator for TestInternalAuthenticator {
+        fn authenticate_and_authorize(
+            &self,
+            _headers: &HeaderMap,
+            _account_id: &[u8; 32],
+        ) -> Result<String, String> {
+            Err("not used by route-isolation test".into())
+        }
+    }
+
+    fn request_status(address: std::net::SocketAddr, path: &str, method: &str) -> String {
+        let mut stream = TcpStream::connect(address).expect("connect to test listener");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .expect("set response timeout");
+        let body = if method == "POST" { "{}" } else { "" };
+        write!(
+            stream,
+            "{method} {path} HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\nContent-Type: application/json\\r\\nContent-Length: {}\\r\\n\\r\\n{body}",
+            body.len()
+        )
+        .expect("write test request");
+        let mut response = String::new();
+        stream.read_to_string(&mut response).expect("read test response");
+        response.lines().next().unwrap_or_default().to_owned()
+    }
+
+    #[tokio::test]
+    async fn public_and_internal_routers_reject_each_others_routes() {
+        let Ok(database_url) = std::env::var("LUO_WITNESS_TEST_DATABASE_URL") else {
+            return;
+        };
+        let store = Arc::new(PostgresWitnessHeadStore::connect(&database_url).unwrap());
+        store.apply_migrations().unwrap();
+
+        let state = WitnessServiceState::new(
+            store,
+            Arc::new(TestPrincipalAuthenticator),
+            Arc::new(TestTrustContextProvider),
+            Arc::new(TestPolicyAuthorizer),
+            Arc::new(TestReceiptSigner),
+        )
+        .with_internal_authenticator(Arc::new(TestInternalAuthenticator));
+
+        let public_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let public_address = public_listener.local_addr().unwrap();
+        let internal_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let internal_address = internal_listener.local_addr().unwrap();
+
+        let public_task = tokio::spawn(serve(public_listener, state.clone()));
+        let internal_task = tokio::spawn(serve_internal(internal_listener, state));
+
+        let public_response = tokio::task::spawn_blocking(move || {
+            request_status(public_address, "/internal/v1/snapshots/current", "POST")
+        })
+        .await
+        .unwrap();
+        let internal_response = tokio::task::spawn_blocking(move || {
+            request_status(internal_address, "/v1/challenges", "POST")
+        })
+        .await
+        .unwrap();
+
+        public_task.abort();
+        internal_task.abort();
+
+        assert!(
+            public_response.contains(" 404 "),
+            "public listener must not expose internal evidence route; got: {public_response}"
+        );
+        assert!(
+            internal_response.contains(" 404 "),
+            "internal listener must not expose public challenge route; got: {internal_response}"
+        );
+    }
+
     #[test]
     fn bearer_token_rejects_duplicate_authorization_headers() {
         let mut headers = HeaderMap::new();
@@ -897,8 +1011,7 @@ async fn issue_challenge(
         Json(ChallengeResponse {
             challenge_base64: BASE64.encode(challenge),
             issued_at_unix_seconds: issued,
-            expires_at_unix_seconds: expires,
-        })
+            expires_at_unix_seconds: expires,        })
         .into_response(),
     ))
 }
