@@ -96,6 +96,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var entries by remember { mutableStateOf<List<GalleryEntry>>(emptyList()) }
     var selected by remember { mutableStateOf<GalleryEntry?>(null) }
+    var openMediaMenuFor by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(initialUri) {
         if (initialUri != null) {
             selected = withContext(Dispatchers.IO) { galleryEntryFromUri(context.contentResolver, initialUri) }
@@ -503,6 +504,21 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                 } else selected = item
                             }) {
                                 AsyncImage(model = item.uri, contentDescription = item.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                if (!multiSelectMode) {
+                                    Surface(
+                                        modifier = Modifier.align(Alignment.TopStart).padding(5.dp).size(30.dp)
+                                            .clickable {
+                                                openMediaMenuFor = item.uri.toString()
+                                                selected = item
+                                            },
+                                        shape = RoundedCornerShape(50),
+                                        color = Color(0x99090B10)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(Icons.Rounded.MoreVert, "More actions for ${item.name}", tint = Color.White, modifier = Modifier.size(19.dp))
+                                        }
+                                    }
+                                }
                                 if (multiSelectMode) {
                                     Surface(
                                         modifier = Modifier.align(Alignment.TopStart).padding(5.dp).size(27.dp),
@@ -553,7 +569,10 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             }
         }
         selected?.let { item ->
-            var showMediaMenu by remember(item.uri) { mutableStateOf(false) }
+            var showMediaMenu by remember(item.uri) { mutableStateOf(openMediaMenuFor == item.uri.toString()) }
+            LaunchedEffect(item.uri) {
+                if (openMediaMenuFor == item.uri.toString()) openMediaMenuFor = null
+            }
             var showDetails by remember(item.uri) { mutableStateOf(false) }
             var mediaDetails by remember(item.uri) { mutableStateOf<GalleryMediaDetails?>(null) }
             LaunchedEffect(item.uri) {
@@ -575,7 +594,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                             IconButton(onClick = { showMediaMenu = true }) {
                                 Icon(Icons.Rounded.MoreVert, "More actions", tint = GallerySilver)
                             }
-                            DropdownMenu(expanded = showMediaMenu, onDismissRequest = { showMediaMenu = false }) {
+                            DropdownMenu(expanded = showMediaMenu, onDismissRequest = { showMediaMenu = false; openMediaMenuFor = null }) {
                                 DropdownMenuItem(text = { Text("Details") }, leadingIcon = { Icon(Icons.Rounded.Info, null) }, onClick = { showMediaMenu = false; showDetails = true })
                                 DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = {
                                     showMediaMenu = false
@@ -657,7 +676,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                 Text(item.album, color = GallerySilver, fontSize = 12.sp, maxLines = 1)
                             }
                             Column(horizontalAlignment = Alignment.End) {
-                                Text(if (item.video) "DURATION" else "ADDED", color = GalleryMuted, fontSize = 9.sp, letterSpacing = 1.2.sp)
+                                Text(if (item.video) "DURATION" else "CAPTURED / DATE", color = GalleryMuted, fontSize = 9.sp, letterSpacing = 1.2.sp)
                                 Text(if (item.video) galleryDuration(item.durationMs) else galleryDateLabel(item.date), color = GallerySilver, fontSize = 12.sp)
                             }
                         }
@@ -810,6 +829,9 @@ private fun loadGalleryEntries(resolver: android.content.ContentResolver): List<
             add(MediaStore.MediaColumns.DISPLAY_NAME)
             add(MediaStore.MediaColumns.DATE_ADDED)
             add(MediaStore.MediaColumns.DATE_MODIFIED)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(if (video) MediaStore.Video.VideoColumns.DATE_TAKEN else MediaStore.Images.ImageColumns.DATE_TAKEN)
+            }
             add(bucketColumn)
             if (video) add(MediaStore.Video.VideoColumns.DURATION)
         }.toTypedArray()
@@ -819,6 +841,7 @@ private fun loadGalleryEntries(resolver: android.content.ContentResolver): List<
             val nameColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
             val dateAddedColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_ADDED)
             val dateModifiedColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
+            val dateTakenColumn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) cursor.getColumnIndex(if (video) MediaStore.Video.VideoColumns.DATE_TAKEN else MediaStore.Images.ImageColumns.DATE_TAKEN) else -1
             val albumColumn = cursor.getColumnIndex(bucketColumn)
             val durationColumn = if (video) cursor.getColumnIndex(MediaStore.Video.VideoColumns.DURATION) else -1
             while (cursor.moveToNext()) {
@@ -827,6 +850,8 @@ private fun loadGalleryEntries(resolver: android.content.ContentResolver): List<
                 val name = if (nameColumn >= 0) cursor.getString(nameColumn) ?: "Media" else "Media"
                 val added = if (dateAddedColumn >= 0) cursor.getLong(dateAddedColumn) else 0L
                 val modified = if (dateModifiedColumn >= 0) cursor.getLong(dateModifiedColumn) else 0L
+                val takenMillis = if (dateTakenColumn >= 0 && !cursor.isNull(dateTakenColumn)) cursor.getLong(dateTakenColumn) else null
+                val mediaDate = galleryPreferredTimestampSeconds(takenMillis, added, modified)
                 val album = if (albumColumn >= 0) cursor.getString(albumColumn) ?: "Other" else "Other"
                 val duration = if (video && durationColumn >= 0) cursor.getLong(durationColumn) else 0L
                 result.add(
@@ -834,7 +859,7 @@ private fun loadGalleryEntries(resolver: android.content.ContentResolver): List<
                         android.content.ContentUris.withAppendedId(collection, id),
                         name,
                         video,
-                        maxOf(added, modified),
+                        mediaDate,
                         album,
                         duration
                     )
@@ -884,13 +909,19 @@ private fun galleryEntryFromUri(resolver: android.content.ContentResolver, uri: 
     var duration = 0L
     runCatching {
         val bucketColumn = if (video) MediaStore.Video.VideoColumns.BUCKET_DISPLAY_NAME else MediaStore.Images.ImageColumns.BUCKET_DISPLAY_NAME
-        val projection = arrayOf(MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATE_ADDED, bucketColumn).let { base ->
-            if (video) base + MediaStore.Video.VideoColumns.DURATION else base
-        }
+        val projection = buildList {
+            add(MediaStore.MediaColumns.DISPLAY_NAME)
+            add(MediaStore.MediaColumns.DATE_ADDED)
+            add(bucketColumn)
+            if (video) add(MediaStore.Video.VideoColumns.DURATION)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) add(if (video) MediaStore.Video.VideoColumns.DATE_TAKEN else MediaStore.Images.ImageColumns.DATE_TAKEN)
+        }.toTypedArray()
         resolver.query(uri, projection, null, null, null)?.use { cursor ->
             if (cursor.moveToFirst()) {
                 cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let { name = cursor.getString(it) ?: name }
-                cursor.getColumnIndex(MediaStore.MediaColumns.DATE_ADDED).takeIf { it >= 0 }?.let { date = cursor.getLong(it) }
+                val added = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_ADDED).takeIf { it >= 0 }?.let { cursor.getLong(it) } ?: date
+                val taken = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) cursor.getColumnIndex(if (video) MediaStore.Video.VideoColumns.DATE_TAKEN else MediaStore.Images.ImageColumns.DATE_TAKEN).takeIf { it >= 0 && !cursor.isNull(it) }?.let { cursor.getLong(it) } else null
+                date = galleryPreferredTimestampSeconds(taken, added, added)
                 cursor.getColumnIndex(bucketColumn).takeIf { it >= 0 }?.let { album = cursor.getString(it) ?: album }
                 if (video) cursor.getColumnIndex(MediaStore.Video.VideoColumns.DURATION).takeIf { it >= 0 }?.let { duration = cursor.getLong(it) }
             }
