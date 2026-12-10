@@ -38,6 +38,7 @@ class GalleryMediaOriginCoverageTest {
         assertEquals("Saved by Telegram", GalleryOriginAnalyzer.analyze(GalleryOriginSignals(ownerPackage = "org.telegram.messenger")).label)
         assertEquals("Saved by CapCut", GalleryOriginAnalyzer.analyze(GalleryOriginSignals(ownerPackage = "com.lemon.lvoverseas")).label)
         assertEquals("Saved by Google Camera", GalleryOriginAnalyzer.analyze(GalleryOriginSignals(ownerPackage = "com.google.android.GoogleCamera")).label)
+        assertEquals("Google Camera", GalleryOriginAnalyzer.appDisplayName("COM.GOOGLE.ANDROID.GOOGLECAMERA"))
     }
 
     @Test fun recognizesNewAiToolMarkersAsUnverifiedMetadataClues() {

@@ -43,7 +43,7 @@ internal object GalleryOriginAnalyzer {
         "com.adobe.psmobile" to "Adobe Photoshop Express",
         "com.android.camera" to "Android Camera",
         "com.android.camera2" to "Android Camera",
-        "com.google.android.GoogleCamera" to "Google Camera",
+        "com.google.android.googlecamera" to "Google Camera",
         "com.sec.android.app.camera" to "Samsung Camera",
         "com.oneplus.camera" to "OnePlus Camera",
         "com.oplus.camera" to "OPPO Camera",
