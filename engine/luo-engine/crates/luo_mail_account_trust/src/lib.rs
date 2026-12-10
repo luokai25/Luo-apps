@@ -1155,6 +1155,40 @@ pub fn verify_witness_quorum_freshness_anchor(
     })
 }
 
+
+/// Advance a local witness only from a quorum-certified baseline.
+///
+/// An empty database is seeded with the exact snapshot carried by the anchor.
+/// A non-empty database must already equal that exact anchor; otherwise the
+/// operator must refresh/reconcile its quorum proof before signing anything.
+/// The candidate is then processed by the ordinary monotonic successor rules.
+pub fn advance_witness_head_from_quorum_anchor(
+    store: &impl WitnessHeadStore,
+    candidate: &RootAuthorizedTrustSnapshot,
+    anchor: &WitnessQuorumFreshnessAnchor,
+) -> Result<WitnessAdvanceResult, String> {
+    let anchor_head = WitnessHead::from_verified(&anchor.snapshot);
+    let candidate_account = candidate.as_snapshot().account_id;
+    if candidate_account != anchor_head.account_id {
+        return Err("quorum freshness anchor belongs to another account".into());
+    }
+
+    match store.load_head(&anchor_head.account_id)? {
+        None => {
+            if !store.compare_and_swap(&anchor_head.account_id, None, anchor_head.clone())? {
+                return Ok(WitnessAdvanceResult::Conflict);
+            }
+        }
+        Some(current) if current != anchor_head => {
+            return Err("local witness head does not match the fresh quorum anchor".into());
+        }
+        Some(_) => {}
+    }
+
+    advance_witness_head(store, candidate)
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
