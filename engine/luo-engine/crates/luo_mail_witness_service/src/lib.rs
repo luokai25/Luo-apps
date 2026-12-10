@@ -439,6 +439,29 @@ fn authenticate(
     Ok((principal, trust))
 }
 
+fn ensure_freshness_anchor_binding(
+    anchor_account_id: &[u8; 32],
+    anchor_challenge: &[u8; 32],
+    expected_account_id: &[u8; 32],
+    expected_challenge: &[u8; 32],
+) -> Result<(), ApiError> {
+    if anchor_account_id != expected_account_id {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "freshness_anchor_account_mismatch",
+            "freshness anchor belongs to another account",
+        ));
+    }
+    if anchor_challenge != expected_challenge {
+        return Err(ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "freshness_anchor_challenge_mismatch",
+            "freshness anchor is not bound to this attestation request",
+        ));
+    }
+    Ok(())
+}
+
 fn ensure_device_not_revoked(
     revoked_devices: &std::collections::BTreeSet<[u8; 32]>,
     device_fingerprint: &[u8; 32],
@@ -593,20 +616,12 @@ async fn submit_attestation(
             "independent witness quorum freshness could not be established",
         )
     })?;
-    if anchor.snapshot().as_snapshot().account_id != trust.account_id {
-        return Err(ApiError::new(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "freshness_anchor_account_mismatch",
-            "freshness anchor belongs to another account",
-        ));
-    }
-    if anchor.challenge() != challenge {
-        return Err(ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "freshness_anchor_challenge_mismatch",
-            "freshness anchor is not bound to this attestation request",
-        ));
-    }
+    ensure_freshness_anchor_binding(
+        &anchor.snapshot().as_snapshot().account_id,
+        &anchor.challenge(),
+        &trust.account_id,
+        &challenge,
+    )?;
 
     let store = Arc::clone(&state.store);
     let signer = Arc::clone(&state.signer);
@@ -733,6 +748,28 @@ mod tests {
         assert_eq!(decode_bounded("AQID", 3).unwrap(), vec![1, 2, 3]);
         assert!(decode_bounded("AQIDBA==", 3).is_err());
         assert!(decode_bounded("not base64", 32).is_err());
+    }
+
+    #[test]
+    fn freshness_anchor_must_match_account_and_current_request_challenge() {
+        let account = [0x11; 32];
+        let other_account = [0x22; 32];
+        let challenge = [0x33; 32];
+        let other_challenge = [0x44; 32];
+
+        assert!(ensure_freshness_anchor_binding(&account, &challenge, &account, &challenge).is_ok());
+        assert_eq!(
+            ensure_freshness_anchor_binding(&other_account, &challenge, &account, &challenge)
+                .unwrap_err()
+                .code,
+            "freshness_anchor_account_mismatch"
+        );
+        assert_eq!(
+            ensure_freshness_anchor_binding(&account, &other_challenge, &account, &challenge)
+                .unwrap_err()
+                .code,
+            "freshness_anchor_challenge_mismatch"
+        );
     }
 
     #[test]
