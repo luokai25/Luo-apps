@@ -990,12 +990,38 @@ private fun readGalleryMediaDetails(resolver: android.content.ContentResolver, i
             }
         }
         extendedMetadata = listOfNotNull(extendedMetadata, readGalleryMetadataPrefix(resolver, item.uri)).joinToString(" ").takeIf { it.isNotBlank() }
+    } else {
+        extendedMetadata = readGalleryVideoMetadata(resolver, item.uri)
     }
     val origin = GalleryOriginAnalyzer.analyze(
         GalleryOriginSignals(ownerPackage = owner, fileName = item.name, relativePath = path ?: item.album, mimeType = mime, exifSoftware = software, exifDescription = description, embeddedMetadataText = extendedMetadata)
     )
     return GalleryMediaDetails(mime, size, width, height, capturedAt, cameraModel, path, owner, software, description, origin)
 }
+
+/** Reads standard container metadata for video without exposing raw values in the UI. */
+private fun readGalleryVideoMetadata(resolver: android.content.ContentResolver, uri: Uri): String? = runCatching {
+    val retriever = android.media.MediaMetadataRetriever()
+    try {
+        resolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+            retriever.setDataSource(descriptor.fileDescriptor)
+            listOf(
+                android.media.MediaMetadataRetriever.METADATA_KEY_TITLE,
+                android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST,
+                android.media.MediaMetadataRetriever.METADATA_KEY_ALBUM,
+                android.media.MediaMetadataRetriever.METADATA_KEY_AUTHOR,
+                android.media.MediaMetadataRetriever.METADATA_KEY_GENRE,
+                android.media.MediaMetadataRetriever.METADATA_KEY_DATE,
+                android.media.MediaMetadataRetriever.METADATA_KEY_WRITER,
+                android.media.MediaMetadataRetriever.METADATA_KEY_COMPOSER,
+                android.media.MediaMetadataRetriever.METADATA_KEY_COMPILATION
+            ).mapNotNull { key -> retriever.extractMetadata(key)?.takeIf { it.isNotBlank() } }
+                .joinToString(" ").takeIf { it.isNotBlank() }
+        }
+    } finally {
+        retriever.release()
+    }
+}.getOrNull()
 
 /** Reads only the leading metadata area; never loads an entire high-resolution image into memory. */
 private fun readGalleryMetadataPrefix(

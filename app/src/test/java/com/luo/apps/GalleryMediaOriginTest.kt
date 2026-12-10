@@ -90,6 +90,12 @@ class GalleryMediaOriginCoverageTest {
         assertEquals(null, result.socialPlatformHint)
     }
 
+    @Test fun recognizesAiVideoToolMarkersFromContainerMetadata() {
+        val result = GalleryOriginAnalyzer.analyze(GalleryOriginSignals(mimeType = "video/mp4", embeddedMetadataText = "title: Sora generated clip; author: OpenAI"))
+        assertEquals("AI-related metadata detected", result.label)
+        assertTrue(result.aiGenerationHint.orEmpty().contains("sora"))
+    }
+
     @Test fun doesNotGuessWhenMetadataIsMissing() {
         val result = GalleryOriginAnalyzer.analyze(GalleryOriginSignals(fileName = "IMG_20261210.jpg", mimeType = "image/jpeg"))
         assertEquals("Unknown source", result.label)
