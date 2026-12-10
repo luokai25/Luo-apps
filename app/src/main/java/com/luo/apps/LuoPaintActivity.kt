@@ -54,7 +54,7 @@ import kotlinx.coroutines.withContext
 private val PaintInk = Color(0xFF080A0E)
 private val PaintPanel = Color(0xFF171D26)
 
-private data class LuoPaintStroke(val path: Path, val color: Color, val width: Float, val isEraser: Boolean = false)
+private data class LuoPaintStroke(val path: Path, val color: Color, val width: Float, val isEraser: Boolean = false, val brushPreset: String = "Ink")
 private class LuoPaintLayer(title: String) {
     var title by mutableStateOf(title)
     val strokes = mutableStateListOf<LuoPaintStroke>()
@@ -90,6 +90,7 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
     var brushPreset by remember { mutableStateOf("Ink") }
     var showLayers by remember { mutableStateOf(false) }
     var exportBusy by remember { mutableStateOf(false) }
+    var projectMessage by remember { mutableStateOf<String?>(null) }
     var drawingSize by remember { mutableStateOf(IntSize.Zero) }
     val selectedColor = Color.hsv(hue, saturation, brightness).copy(alpha = opacity)
 
@@ -145,6 +146,13 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                 exportBusy = false
             }
         }
+    }
+
+    val saveProjectLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.luo.paint+json")) { uri ->
+        if (uri != null) { exportBusy = true; projectMessage = "Preparing project save" }
+    }
+    val openProjectLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) { exportBusy = true; projectMessage = "Preparing project open" }
     }
 
     MaterialTheme(colorScheme = darkColorScheme(
