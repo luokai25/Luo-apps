@@ -598,7 +598,7 @@ fn bearer_token(headers: &HeaderMap) -> Result<&str, ApiError> {
     })?;
     let token = value
         .strip_prefix("Bearer ")
-        .filter(|token| !token.is_empty() && token.len() <= 4096)
+        .filter(|token| is_valid_bearer_token(token))
         .ok_or_else(|| {
             ApiError::new(
                 StatusCode::UNAUTHORIZED,
@@ -607,6 +607,26 @@ fn bearer_token(headers: &HeaderMap) -> Result<&str, ApiError> {
             )
         })?;
     Ok(token)
+}
+
+/// Validate the RFC 6750 b64token grammar before passing credentials to an
+/// injected authenticator. Padding is optional and may appear only at the end.
+fn is_valid_bearer_token(token: &str) -> bool {
+    if token.is_empty() || token.len() > 4096 || !token.is_ascii() {
+        return false;
+    }
+
+    let bytes = token.as_bytes();
+    let padding_start = bytes.iter().position(|byte| *byte == b'=').unwrap_or(bytes.len());
+    let token_part = &bytes[..padding_start];
+    let padding = &bytes[padding_start..];
+
+    !token_part.is_empty()
+        && token_part.iter().all(|byte| {
+            byte.is_ascii_alphanumeric()
+                || matches!(*byte, b'-' | b'.' | b'_' | b'~' | b'+' | b'/')
+        })
+        && padding.iter().all(|byte| *byte == b'=')
 }
 
 #[cfg(test)]
@@ -635,6 +655,21 @@ mod bearer_header_tests {
             axum::http::HeaderValue::from_static("Bearer valid-token"),
         );
         assert_eq!(bearer_token(&headers).unwrap(), "valid-token");
+
+        for invalid in ["token,second", "token with-space", "token=inside", "token\\nvalue"] {
+            let value = format!("Bearer {invalid}");
+            headers.insert(
+                AUTHORIZATION,
+                axum::http::HeaderValue::from_str(&value).unwrap(),
+            );
+            assert_eq!(bearer_token(&headers).unwrap_err().code, "unauthorized");
+        }
+
+        headers.insert(
+            AUTHORIZATION,
+            axum::http::HeaderValue::from_static("Bearer token=="),
+        );
+        assert_eq!(bearer_token(&headers).unwrap(), "token==");
 
         headers.insert(
             AUTHORIZATION,
