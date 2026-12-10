@@ -32,12 +32,18 @@ class LuoAiActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme(background = Color(0xFF080B12), surface = Color(0xFF172231), primary = Color(0xFFF2F6FC))) {
                 LuoAiScreen(onBack = { finish() }, onOpen = { target ->
                     val activity = when (target) {
+                        "Gallery" -> GalleryActivity::class.java
+                        "Camera" -> CameraActivity::class.java
+                        "Music" -> MusicActivity::class.java
                         "Files" -> FilesActivity::class.java
                         "Recorder" -> RecorderActivity::class.java
                         "Planner" -> PlannerActivity::class.java
                         "Network" -> NetworkActivity::class.java
                         "Notes" -> NotesActivity::class.java
                         "Vault" -> VaultActivity::class.java
+                        "Browser" -> BrowserActivity::class.java
+                        "Mail" -> MailActivity::class.java
+                        "Paint" -> LuoPaintStudioActivity::class.java
                         else -> SettingsActivity::class.java
                     }
                     val requiresVaultLock = target == "Vault" && AppLockPrefs.hasPin(this)
@@ -86,14 +92,23 @@ private data class LuoAiAction(val title: String, val subtitle: String, val icon
 @Composable
 private fun LuoAiScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     val actions = listOf(
+        LuoAiAction("Open Gallery", "Photos, videos and albums", Icons.Rounded.PhotoLibrary, "Gallery"),
+        LuoAiAction("Open Camera", "Capture a photo or video", Icons.Rounded.CameraAlt, "Camera"),
         LuoAiAction("Browse files", "Find, preview and organize", Icons.Rounded.FolderOpen, "Files"),
+        LuoAiAction("Play music", "Your local audio library", Icons.Rounded.GraphicEq, "Music"),
         LuoAiAction("Record audio", "Capture a voice note", Icons.Rounded.Mic, "Recorder"),
         LuoAiAction("Plan your day", "Tasks and calendar", Icons.Rounded.CalendarMonth, "Planner"),
         LuoAiAction("Check your network", "Connection and device health", Icons.Rounded.Wifi, "Network"),
         LuoAiAction("Write a note", "Save an idea quickly", Icons.Rounded.StickyNote2, "Notes"),
         LuoAiAction("App protection", "Password and fingerprint", Icons.Rounded.Security, "Settings"),
-        LuoAiAction("Open private Vault", "Encrypted files, passwords and recovery", Icons.Rounded.Lock, "Vault")
+        LuoAiAction("Open private Vault", "Encrypted files, passwords and recovery", Icons.Rounded.Lock, "Vault"),
+        LuoAiAction("Browse the web", "Private tabs and downloads", Icons.Rounded.Language, "Browser"),
+        LuoAiAction("Open Luo Mail", "Drafts and attachments", Icons.Rounded.Email, "Mail"),
+        LuoAiAction("Create artwork", "Digital drawing and painting", Icons.Rounded.Brush, "Paint")
     )
+    var commandText by remember { mutableStateOf("") }
+    val commandMatches = remember(commandText) { LuoAiCommandRouter.matchingRoutes(commandText) }
+    val directRoute = remember(commandText) { LuoAiCommandRouter.route(commandText) }
     val pulse = rememberInfiniteTransition(label = "luoAssistant")
     val breathing by pulse.animateFloat(0.96f, 1.04f, infiniteRepeatable(tween(1900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "breathing")
     LuoGlassBackdrop {
@@ -115,6 +130,33 @@ private fun LuoAiScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 15.dp)) {
                         Box(Modifier.size(6.dp).background(Color(0xFF91E5B8), CircleShape))
                         Text("Works on this device · No LLM · No cloud chat", color = Color(0xFFA8B6C8), fontSize = 9.sp, modifier = Modifier.padding(start = 7.dp))
+                    }
+                }
+            }
+            LuoGlassPanel(Modifier.fillMaxWidth().padding(top = 17.dp), radius = 21.dp, subtle = true) {
+                Column(Modifier.padding(13.dp)) {
+                    Text("TELL LUO WHAT TO OPEN", color = Color(0xFFCFD9E7), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+                    OutlinedTextField(
+                        value = commandText,
+                        onValueChange = { commandText = it },
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        singleLine = true,
+                        placeholder = { Text("e.g. open Gallery, check battery, افتح الملفات", color = Color(0xFFA8B6C8), fontSize = 11.sp) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Color(0xFFA8B6C8)) },
+                        trailingIcon = { if (commandText.isNotBlank()) IconButton(onClick = { commandText = "" }) { Icon(Icons.Rounded.Close, "Clear", tint = Color(0xFFA8B6C8)) } },
+                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color(0xFFF2F6FC), unfocusedTextColor = Color(0xFFF2F6FC), focusedBorderColor = Color(0x88DDE8F5), unfocusedBorderColor = Color(0x335D7898), cursorColor = Color(0xFFF2F6FC)
+                    )
+                    if (commandText.isNotBlank()) {
+                        when {
+                            directRoute != null -> Button(onClick = { onOpen(directRoute.target) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text(directRoute.title) }
+                            commandMatches.isNotEmpty() -> Text("I found more than one match. Choose one:", color = Color(0xFFFFD78A), fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+                            else -> Text("I can open Luo apps and device tools. Try a different command.", color = Color(0xFFA8B6C8), fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+                        }
+                        if (directRoute == null) {
+                            commandMatches.forEach { route ->
+                                TextButton(onClick = { onOpen(route.target) }, modifier = Modifier.fillMaxWidth()) { Text(route.title, color = Color(0xFFE5EFFB)) }
+                            }
+                        }
                     }
                 }
             }

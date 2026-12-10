@@ -20,11 +20,11 @@ This roadmap is based on a source-level audit of the current Android modules. It
 - Provenance rule: distinguish app attribution, EXIF clues, folder/name hints, and unknown. AI-generation labels must remain qualified unless a verifiable signed provenance manifest is validated. Social apps often strip metadata.
 
 ### Luo Camera
-- Current foundation: CameraX photo/video capture, private capture recovery, basic camera controls.
+- Current foundation: CameraX photo/video capture, private capture recovery, zoom and exposure-compensation controls.
 - Next: device-capability-aware manual exposure/focus/white balance, lens switching, grid/level, timer/burst, histogram/focus peaking where supported, capture quality profiles, stabilization and metadata display. Never show controls the hardware cannot honor.
 
 ### Luo Files
-- Current foundation: Storage Access Framework, folder browsing, PDF preview, ZIP listing/extraction and file transfer helpers.
+- Current foundation: Storage Access Framework, folder browsing, paginated PDF preview, text editing, audio preview, ZIP listing/extraction and file transfer helpers.
 - Next: stronger document previews (DOCX/XLSX/PPTX/EPUB/text/code), archive create/extract for more formats, batch rename/move/copy, duplicate finder, storage analyzer, checksum/metadata panel, safer file association handling. Arbitrary executable files must never run unsandboxed.
 
 ### Luo Music
@@ -32,7 +32,7 @@ This roadmap is based on a source-level audit of the current Android modules. It
 - Next: gapless playback, crossfade, sleep timer, audio focus/resume reliability, metadata editor, lyrics, queue persistence, optional equalizer only where Android audio effects are supported.
 
 ### Luo Notes
-- Current foundation: SQLite notes, folders/search, PDF and DOCX export.
+- Current foundation: SQLite notes, folders/search, tags, checklists, templates, on-device autosave, PDF and DOCX export.
 - Next: crash-safe autosave/recovery, revision history, richer formatting, attachments, tags, handwriting/drawing, checklist templates, better document import, export previews and accessibility.
 
 ### Luo Planner / Calendar
