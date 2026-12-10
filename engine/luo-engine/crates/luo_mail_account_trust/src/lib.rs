@@ -1155,7 +1155,6 @@ pub fn verify_witness_quorum_freshness_anchor(
     })
 }
 
-
 /// Advance a local witness only from a quorum-certified baseline.
 ///
 /// An empty database is seeded with the exact snapshot carried by the anchor.
@@ -1187,7 +1186,6 @@ pub fn advance_witness_head_from_quorum_anchor(
 
     advance_witness_head(store, candidate)
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -1860,7 +1858,10 @@ mod tests {
     impl WitnessHeadStore for MemoryWitnessHeadStore {
         fn load_head(&self, account_id: &[u8; 32]) -> Result<Option<WitnessHead>, String> {
             let head = self.0.lock().map_err(|_| "poisoned".to_string())?.clone();
-            if head.as_ref().is_some_and(|value| &value.account_id != account_id) {
+            if head
+                .as_ref()
+                .is_some_and(|value| &value.account_id != account_id)
+            {
                 return Err("account mismatch".into());
             }
             Ok(head)
@@ -1889,28 +1890,47 @@ mod tests {
         let witness_b = key(32);
         let challenge = [0x33; 32];
         let pins = vec![
-            witness_a.verifying_key().to_public_key_der().unwrap().as_bytes().to_vec(),
-            witness_b.verifying_key().to_public_key_der().unwrap().as_bytes().to_vec(),
+            witness_a
+                .verifying_key()
+                .to_public_key_der()
+                .unwrap()
+                .as_bytes()
+                .to_vec(),
+            witness_b
+                .verifying_key()
+                .to_public_key_der()
+                .unwrap()
+                .as_bytes()
+                .to_vec(),
         ];
         let receipts = [&witness_a, &witness_b].map(|signer| {
-            let receipt = sign_witness_head_receipt(&baseline_head, challenge, 1_000, 1_300, signer)
-                .unwrap();
+            let receipt =
+                sign_witness_head_receipt(&baseline_head, challenge, 1_000, 1_300, signer).unwrap();
             WitnessQuorumReceipt {
                 exact_payload: receipt.exact_payload,
                 signature_der: receipt.signature_der,
-                witness_spki_der: signer.verifying_key().to_public_key_der().unwrap().as_bytes().to_vec(),
+                witness_spki_der: signer
+                    .verifying_key()
+                    .to_public_key_der()
+                    .unwrap()
+                    .as_bytes()
+                    .to_vec(),
             }
         });
         let anchor = verify_witness_quorum_freshness_anchor(
             &baseline, &receipts, &pins, 2, challenge, 1_100,
-        ).unwrap();
+        )
+        .unwrap();
 
         let empty_store = MemoryWitnessHeadStore::default();
         assert_eq!(
             advance_witness_head_from_quorum_anchor(&empty_store, &baseline, &anchor).unwrap(),
             WitnessAdvanceResult::AlreadyCurrent
         );
-        assert_eq!(empty_store.load_head(&baseline_head.account_id).unwrap(), Some(baseline_head.clone()));
+        assert_eq!(
+            empty_store.load_head(&baseline_head.account_id).unwrap(),
+            Some(baseline_head.clone())
+        );
 
         let successor = verified_candidate_with_revocation_sequence(
             2,
@@ -1929,8 +1949,11 @@ mod tests {
         divergent.snapshot_sha256 = [0x99; 32];
         *stale_or_divergent_store.0.lock().unwrap() = Some(divergent);
         assert!(advance_witness_head_from_quorum_anchor(
-            &stale_or_divergent_store, &successor, &anchor,
-        ).is_err());
+            &stale_or_divergent_store,
+            &successor,
+            &anchor,
+        )
+        .is_err());
     }
 
     #[test]
