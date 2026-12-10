@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush as ComposeBrush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -73,6 +74,7 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
     var brushSize by remember { mutableFloatStateOf(8f) }
     var opacity by remember { mutableFloatStateOf(1f) }
     var eraser by remember { mutableStateOf(false) }
+    var brushPreset by remember { mutableStateOf("Ink") }
     var showLayers by remember { mutableStateOf(false) }
     var exportBusy by remember { mutableStateOf(false) }
     var drawingSize by remember { mutableStateOf(IntSize.Zero) }
@@ -165,12 +167,39 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                         Spacer(Modifier.weight(1f))
                         Box(Modifier.size(24.dp).clip(CircleShape).background(selectedColor).border(1.dp, Color.White, CircleShape))
                     }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Pencil", "Ink", "Marker", "Airbrush").forEach { preset ->
+                            FilterChip(selected = brushPreset == preset, onClick = { brushPreset = preset; eraser = false }, label = { Text(preset) })
+                        }
+                    }
                     Text("Brush size · ${brushSize.toInt()} px", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
                     Slider(value = brushSize, onValueChange = { brushSize = it }, valueRange = 1f..64f)
                     Text("Opacity · ${(opacity * 100).toInt()}%", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
                     Slider(value = opacity, onValueChange = { opacity = it }, valueRange = 0.05f..1f)
-                    Text("Full spectrum · hue", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
-                    Slider(value = hue, onValueChange = { hue = it }, valueRange = 0f..360f)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Full spectrum · hue", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
+                        Text("${hue.toInt()}°", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
+                    }
+                    Canvas(
+                        Modifier.fillMaxWidth().height(22.dp).clip(RoundedCornerShape(11.dp))
+                            .pointerInput(Unit) {
+                                detectDragGestures(
+                                    onDragStart = { hue = (it.x / size.width * 360f).coerceIn(0f, 360f) },
+                                    onDrag = { change, _ ->
+                                        change.consume()
+                                        hue = (change.position.x / size.width * 360f).coerceIn(0f, 360f)
+                                    }
+                                )
+                            }
+                    ) {
+                        drawRect(
+                            brush = ComposeBrush.horizontalGradient(
+                                listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red)
+                            )
+                        )
+                        val markerX = size.width * (hue / 360f)
+                        drawCircle(Color.White, radius = 8.dp.toPx(), center = androidx.compose.ui.geometry.Offset(markerX, size.height / 2), style = Stroke(width = 2.dp.toPx()))
+                    }
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(0.18f, 0.32f, 0.48f, 0.64f, 0.80f, 0.94f, 1f).forEach { shade ->
                             ColorSwatch(Color.hsv(hue, saturation, shade)) { brightness = shade; eraser = false }
@@ -198,8 +227,24 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                                 onDragStart = { point ->
                                     if (activeLayer in layers.indices) {
                                         val path = Path().apply { moveTo(point.x, point.y) }
+                                        val presetWidth = when (brushPreset) {
+                                            "Pencil" -> brushSize * 0.55f
+                                            "Marker" -> brushSize * 2f
+                                            "Airbrush" -> brushSize * 3f
+                                            else -> brushSize
+                                        }
+                                        val presetAlpha = when (brushPreset) {
+                                            "Pencil" -> 0.62f
+                                            "Marker" -> 0.34f
+                                            "Airbrush" -> 0.12f
+                                            else -> 1f
+                                        }
                                         layers[activeLayer].strokes.add(
-                                            LuoPaintStroke(path, if (eraser) Color.White else selectedColor, if (eraser) brushSize * 2.4f else brushSize)
+                                            LuoPaintStroke(
+                                                path,
+                                                if (eraser) Color.White else selectedColor.copy(alpha = selectedColor.alpha * presetAlpha),
+                                                if (eraser) brushSize * 2.4f else presetWidth
+                                            )
                                         )
                                         redoStacks[activeLayer]?.clear()
                                     }
@@ -229,7 +274,7 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("Draw with touch or stylus · Add layers to build artwork", color = Color(0xFF8795A8), style = MaterialTheme.typography.labelSmall)
+                Text("Touch or stylus · Pencil, ink, marker and airbrush starting brush profiles", color = Color(0xFF8795A8), style = MaterialTheme.typography.labelSmall)
             }
         }
 
