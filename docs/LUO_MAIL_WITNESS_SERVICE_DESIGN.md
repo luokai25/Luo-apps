@@ -216,9 +216,14 @@ independently verify the envelope against authenticated historical account
 root/device state and obtain fresh, challenge-bound receipts from separately
 pinned witness operators. A retrieved envelope alone MUST NOT be counted as
 freshness evidence or authorize a head transition. The route currently has no
-built-in mTLS implementation: the production authenticator and trusted
-transport edge remain deployment responsibilities and must be integration
-tested before exposure. A hardened Nginx edge reference, including
+built-in mTLS implementation. The code now includes a
+`TrustedProxyInternalWitnessAuthenticator` adapter that accepts only a
+canonical operator identity injected by a trusted local TLS-terminating proxy
+and enforces an explicit operator-to-account allowlist. It does not validate
+certificates itself and is safe only when the Axum listener is private and
+unreachable except through the configured proxy. The production authenticator,
+certificate revocation handling, and trusted transport edge remain deployment
+responsibilities and must be integration tested before exposure. A hardened Nginx edge reference, including
 certificate issuer/serial mapping, header replacement, loopback-only upstream
 requirements, certificate lifecycle, and negative deployment tests, is
 provided in `docs/deployment/LUO_WITNESS_INTERNAL_MTLS_EDGE.md`. This remains a
