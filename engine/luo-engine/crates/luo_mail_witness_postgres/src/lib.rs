@@ -141,6 +141,12 @@ impl PostgresWitnessHeadStore {
                     "../../../migrations/0006_luo_mail_witness_revoked_device_set.sql"
                 ),
             ),
+            (
+                7,
+                include_str!(
+                    "../../../migrations/0007_luo_mail_witness_revocation_cas.sql"
+                ),
+            ),
         ];
 
         for (version, sql) in migrations {
