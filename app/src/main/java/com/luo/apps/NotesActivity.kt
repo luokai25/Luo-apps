@@ -75,7 +75,24 @@ private data class LuoNote(
     val updatedAt: Long
 )
 
-private class NotesStore(context: Context) : SQLiteOpenHelper(context, "luo_notes.db", null, 2) {
+private data class ExistingNoteContent(
+    val title: String, val body: String, val tags: String, val folder: String,
+    val tint: Int, val kind: String, val revisionAnchorAt: Long
+)
+
+private data class NoteRevision(
+    val id: Long,
+    val noteId: String,
+    val title: String,
+    val body: String,
+    val tags: String,
+    val folder: String,
+    val tint: Int,
+    val kind: String,
+    val createdAt: Long
+)
+
+private class NotesStore(context: Context) : SQLiteOpenHelper(context, "luo_notes.db", null, 3) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """CREATE TABLE notes (
@@ -89,18 +106,63 @@ private class NotesStore(context: Context) : SQLiteOpenHelper(context, "luo_note
                 archived INTEGER NOT NULL,
                 deleted INTEGER NOT NULL,
                 kind TEXT NOT NULL,
-                updated_at INTEGER NOT NULL
+                updated_at INTEGER NOT NULL,
+                revision_anchor_at INTEGER NOT NULL DEFAULT 0
             )""".trimIndent()
         )
         db.execSQL("CREATE INDEX notes_updated_idx ON notes(updated_at DESC)")
         db.execSQL("CREATE INDEX notes_flags_idx ON notes(deleted, archived, pinned)")
+        db.execSQL("""CREATE TABLE note_revisions (
+            revision_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            note_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            body TEXT NOT NULL,
+            tags TEXT NOT NULL,
+            folder TEXT NOT NULL,
+            tint INTEGER NOT NULL,
+            kind TEXT NOT NULL,
+            created_at INTEGER NOT NULL
+        )""".trimIndent())
+        db.execSQL("CREATE INDEX note_revisions_note_idx ON note_revisions(note_id, created_at DESC)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) db.execSQL("ALTER TABLE notes ADD COLUMN folder TEXT NOT NULL DEFAULT 'Personal'")
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE notes ADD COLUMN revision_anchor_at INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("UPDATE notes SET revision_anchor_at=updated_at WHERE revision_anchor_at=0")
+            db.execSQL("""CREATE TABLE note_revisions (
+                revision_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                note_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                body TEXT NOT NULL,
+                tags TEXT NOT NULL,
+                folder TEXT NOT NULL,
+                tint INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            )""".trimIndent())
+            db.execSQL("CREATE INDEX note_revisions_note_idx ON note_revisions(note_id, created_at DESC)")
+        }
     }
 
     fun save(note: LuoNote) {
+        val now = System.currentTimeMillis()
+        val previous = writableDatabase.rawQuery("SELECT title, body, tags, folder, tint, kind, revision_anchor_at FROM notes WHERE id=?", arrayOf(note.id)).use { cursor ->
+            if (cursor.moveToFirst()) ExistingNoteContent(
+                cursor.getString(0), cursor.getString(1), cursor.getString(2), cursor.getString(3),
+                cursor.getInt(4), cursor.getString(5), cursor.getLong(6)
+            ) else null
+        }
+        var revisionAnchor = previous?.revisionAnchorAt?.takeIf { it > 0L } ?: now
+        if (previous != null) {
+            val contentChanged = previous.title != note.title || previous.body != note.body || previous.tags != note.tags || previous.folder != note.folder || previous.tint != note.tint || previous.kind != note.kind
+            val hasMeaningfulContent = previous.title.isNotBlank() || previous.body.isNotBlank() || previous.tags.isNotBlank()
+            if (contentChanged && hasMeaningfulContent && now - revisionAnchor >= 120_000L) {
+                insertRevision(note.id, previous.title, previous.body, previous.tags, previous.folder, previous.tint, previous.kind, now)
+                revisionAnchor = now
+            }
+        }
         val values = ContentValues().apply {
             put("id", note.id)
             put("title", note.title)
@@ -113,8 +175,36 @@ private class NotesStore(context: Context) : SQLiteOpenHelper(context, "luo_note
             put("deleted", if (note.deleted) 1 else 0)
             put("kind", note.kind)
             put("updated_at", note.updatedAt)
+            put("revision_anchor_at", revisionAnchor)
         }
         writableDatabase.insertWithOnConflict("notes", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    private fun insertRevision(noteId: String, title: String, body: String, tags: String, folder: String, tint: Int, kind: String, createdAt: Long) {
+        val values = ContentValues().apply {
+            put("note_id", noteId); put("title", title); put("body", body); put("tags", tags)
+            put("folder", folder); put("tint", tint); put("kind", kind); put("created_at", createdAt)
+        }
+        writableDatabase.insert("note_revisions", null, values)
+        writableDatabase.execSQL("DELETE FROM note_revisions WHERE note_id=? AND revision_id NOT IN (SELECT revision_id FROM note_revisions WHERE note_id=? ORDER BY created_at DESC, revision_id DESC LIMIT 30)", arrayOf(noteId, noteId))
+    }
+
+    fun saveRevision(note: LuoNote) {
+        val now = System.currentTimeMillis()
+        val latest = readableDatabase.rawQuery("SELECT title, body, tags, folder, tint, kind FROM note_revisions WHERE note_id=? ORDER BY created_at DESC, revision_id DESC LIMIT 1", arrayOf(note.id)).use { cursor ->
+            if (cursor.moveToFirst()) listOf(cursor.getString(0), cursor.getString(1), cursor.getString(2), cursor.getString(3), cursor.getInt(4).toString(), cursor.getString(5)) else null
+        }
+        val current = listOf(note.title, note.body, note.tags, note.folder, note.tint.toString(), note.kind)
+        if (latest != current) insertRevision(note.id, note.title, note.body, note.tags, note.folder, note.tint, note.kind, now)
+        writableDatabase.execSQL("UPDATE notes SET revision_anchor_at=? WHERE id=?", arrayOf(now, note.id))
+    }
+
+    fun listRevisions(noteId: String): List<NoteRevision> {
+        val result = mutableListOf<NoteRevision>()
+        readableDatabase.rawQuery("SELECT revision_id, note_id, title, body, tags, folder, tint, kind, created_at FROM note_revisions WHERE note_id=? ORDER BY created_at DESC, revision_id DESC LIMIT 30", arrayOf(noteId)).use { cursor ->
+            while (cursor.moveToNext()) result += NoteRevision(cursor.getLong(0), cursor.getString(1), cursor.getString(2), cursor.getString(3), cursor.getString(4), cursor.getString(5), cursor.getInt(6), cursor.getString(7), cursor.getLong(8))
+        }
+        return result
     }
 
     fun create(kind: String, folder: String): LuoNote {
@@ -340,6 +430,7 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
     var draft by remember { mutableStateOf<LuoNote?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
     var pendingExportNote by remember { mutableStateOf<LuoNote?>(null) }
+    var noteRevisions by remember { mutableStateOf<List<NoteRevision>>(emptyList()) }
     var showCreateMenu by remember { mutableStateOf(false) }
     val lifecycleOwner = context as? ComponentActivity
     val latestDraft by rememberUpdatedState(draft)
@@ -601,8 +692,28 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
         } else {
             NoteEditor(
                 note = current,
+                revisions = noteRevisions,
                 onChange = ::updateDraft,
                 onBack = ::closeNote,
+                onHistory = {
+                    noteRevisions = emptyList()
+                    scope.launch { noteRevisions = withContext(Dispatchers.IO) { store.listRevisions(current.id) } }
+                },
+                onSaveVersion = {
+                    scope.launch {
+                        withContext(Dispatchers.IO) { store.saveRevision(current) }
+                        noteRevisions = withContext(Dispatchers.IO) { store.listRevisions(current.id) }
+                        Toast.makeText(context, "Version saved", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onRestore = { revision ->
+                    scope.launch {
+                        withContext(Dispatchers.IO) { store.saveRevision(current) }
+                        draft = current.copy(title = revision.title, body = revision.body, tags = revision.tags, folder = revision.folder, tint = revision.tint, kind = revision.kind, updatedAt = System.currentTimeMillis())
+                        noteRevisions = withContext(Dispatchers.IO) { store.listRevisions(current.id) }
+                        Toast.makeText(context, "Previous version restored", Toast.LENGTH_SHORT).show()
+                    }
+                },
                 onProtect = {
                     val privateText = listOf(current.title, current.tags.takeIf { it.isNotBlank() }?.let { "Tags: $it" }, current.body)
                         .filterNotNull().filter { it.isNotBlank() }.joinToString("\n\n")
@@ -725,8 +836,12 @@ private fun NoteCard(
 @Composable
 private fun NoteEditor(
     note: LuoNote,
+    revisions: List<NoteRevision>,
     onChange: ((LuoNote) -> LuoNote) -> Unit,
     onBack: () -> Unit,
+    onHistory: () -> Unit,
+    onSaveVersion: () -> Unit,
+    onRestore: (NoteRevision) -> Unit,
     onProtect: () -> Unit,
     onShare: () -> Unit,
     onExportPdf: () -> Unit,
@@ -734,6 +849,7 @@ private fun NoteEditor(
     onArchive: () -> Unit,
     onDelete: () -> Unit
 ) {
+    var historyOpen by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
             .background(NotesBg).padding(horizontal = 18.dp)
@@ -756,6 +872,8 @@ private fun NoteEditor(
                 var menuOpen by remember { mutableStateOf(false) }
                 IconButton(onClick = { menuOpen = true }) { Icon(Icons.Rounded.MoreVert, "More actions", tint = NotesText) }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(text = { Text("Save version now") }, onClick = { menuOpen = false; onSaveVersion() }, leadingIcon = { Icon(Icons.Rounded.BookmarkAdd, null) })
+                    DropdownMenuItem(text = { Text("Version history") }, onClick = { menuOpen = false; onHistory(); historyOpen = true }, leadingIcon = { Icon(Icons.Rounded.History, null) })
                     DropdownMenuItem(text = { Text("Export as PDF") }, onClick = { menuOpen = false; onExportPdf() }, leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, null) })
                     DropdownMenuItem(text = { Text("Export as Word (.docx)") }, onClick = { menuOpen = false; onExportWord() }, leadingIcon = { Icon(Icons.Rounded.Description, null) })
                     DropdownMenuItem(text = { Text(if (note.archived) "Unarchive" else "Archive") }, onClick = { menuOpen = false; onArchive() })
@@ -934,5 +1052,28 @@ private fun NoteEditor(
                 ) {}
             }
         }
+    }
+    if (historyOpen) {
+        AlertDialog(
+            onDismissRequest = { historyOpen = false },
+            title = { Text("Version history") },
+            text = {
+                if (revisions.isEmpty()) {
+                    Text("No older versions yet. Use ‘Save version now’ to keep a named point in time; automatic snapshots are created as you make meaningful edits.", color = NotesMuted)
+                } else {
+                    LazyColumn(Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(revisions, key = { it.id }) { revision ->
+                            Column(Modifier.fillMaxWidth().background(Color(0xFF171B22), RoundedCornerShape(13.dp)).padding(12.dp)) {
+                                Text(SimpleDateFormat("d MMM yyyy · HH:mm", Locale.getDefault()).format(Date(revision.createdAt)), color = NotesMuted, fontSize = 10.sp)
+                                Text(revision.title.ifBlank { "Untitled version" }, color = NotesText, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+                                Text(revision.body.take(180).ifBlank { "No body text" }, color = NotesMuted, fontSize = 11.sp, maxLines = 3, modifier = Modifier.padding(top = 4.dp))
+                                TextButton(onClick = { onRestore(revision); historyOpen = false }, modifier = Modifier.align(Alignment.End)) { Text("Restore this version") }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { historyOpen = false }) { Text("Close") } }
+        )
     }
 }

@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class GalleryOriginAnalyzerTest {
+class GalleryMediaOriginCoverageTest {
     @Test fun identifiesSnapchatFromMediaStoreOwnerAttribution() {
         val result = GalleryOriginAnalyzer.analyze(GalleryOriginSignals(ownerPackage = "com.snapchat.android"))
         assertEquals("Saved by Snapchat", result.label)
