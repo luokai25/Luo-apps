@@ -94,6 +94,8 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
     var activePlaylist by remember { mutableStateOf<String?>(null) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
     var showQueueDialog by remember { mutableStateOf(false) }
+    var showSleepTimerDialog by remember { mutableStateOf(false) }
+    var sleepTimerLabel by remember { mutableStateOf<String?>(null) }
     var showPlaylistManager by remember { mutableStateOf(false) }
     var showRenamePlaylist by remember { mutableStateOf(false) }
     var showDeletePlaylist by remember { mutableStateOf(false) }
@@ -512,6 +514,9 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                         IconButton(onClick = { showQueueDialog = true }, enabled = queueTracks.isNotEmpty()) {
                             Icon(Icons.Rounded.QueueMusic, "Open playback queue", tint = if (queueTracks.isNotEmpty()) MusicSilver else MusicMuted)
                         }
+                        IconButton(onClick = { showSleepTimerDialog = true }) {
+                            Icon(Icons.Rounded.Bedtime, "Sleep timer", tint = if (sleepTimerLabel != null) MusicSilver else MusicMuted)
+                        }
                         currentTrack?.let { track ->
                             IconButton(onClick = { toggleFavorite(track) }) {
                                 Icon(
@@ -819,6 +824,46 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                             showQueueDialog = false
                         }, enabled = queueTracks.isNotEmpty()) { Text("Clear queue") }
                     }
+                )
+            }
+            if (showSleepTimerDialog) {
+                AlertDialog(
+                    onDismissRequest = { showSleepTimerDialog = false },
+                    title = { Text("Sleep timer") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Luo Music will pause playback after the selected time, even if you leave this screen.", color = MusicMuted)
+                            MusicSleepTimerPolicy.supportedMinutes.forEach { minutes ->
+                                TextButton(
+                                    onClick = {
+                                        val duration = MusicSleepTimerPolicy.durationMillis(minutes)
+                                        if (duration != null) {
+                                            runCatching {
+                                                context.startService(Intent(context, LuoMusicService::class.java)
+                                                    .setAction(LuoMusicService.ACTION_SET_SLEEP_TIMER)
+                                                    .putExtra(LuoMusicService.EXTRA_SLEEP_TIMER_MINUTES, minutes))
+                                            }.onSuccess { sleepTimerLabel = "$minutes min" }
+                                                .onFailure { error = "Couldn't start the sleep timer. Please try again." }
+                                        }
+                                        showSleepTimerDialog = false
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Pause after $minutes minutes", modifier = Modifier.fillMaxWidth()) }
+                            }
+                            if (sleepTimerLabel != null) {
+                                TextButton(
+                                    onClick = {
+                                        runCatching { context.startService(Intent(context, LuoMusicService::class.java).setAction(LuoMusicService.ACTION_CANCEL_SLEEP_TIMER)) }
+                                            .onSuccess { sleepTimerLabel = null }
+                                            .onFailure { error = "Couldn't cancel the sleep timer." }
+                                        showSleepTimerDialog = false
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Cancel active timer") }
+                            }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { showSleepTimerDialog = false }) { Text("Close") } }
                 )
             }
             if (showCreatePlaylist) {

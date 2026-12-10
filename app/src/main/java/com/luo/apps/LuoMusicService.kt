@@ -1,5 +1,8 @@
 package com.luo.apps
 
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
@@ -14,8 +17,40 @@ import androidx.media3.session.MediaSessionService
  * playback is active.
  */
 class LuoMusicService : MediaSessionService() {
+    companion object {
+        const val ACTION_SET_SLEEP_TIMER = "com.luo.apps.music.SET_SLEEP_TIMER"
+        const val ACTION_CANCEL_SLEEP_TIMER = "com.luo.apps.music.CANCEL_SLEEP_TIMER"
+        const val EXTRA_SLEEP_TIMER_MINUTES = "sleep_timer_minutes"
+    }
+
     private var player: ExoPlayer? = null
     private var mediaSession: MediaSession? = null
+    private val timerHandler = Handler(Looper.getMainLooper())
+    private var sleepTimerTask: Runnable? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val result = super.onStartCommand(intent, flags, startId)
+        when (intent?.action) {
+            ACTION_SET_SLEEP_TIMER -> {
+                val minutes = intent.getIntExtra(EXTRA_SLEEP_TIMER_MINUTES, 0)
+                val duration = MusicSleepTimerPolicy.durationMillis(minutes)
+                if (duration != null) {
+                    cancelSleepTimer()
+                    sleepTimerTask = Runnable {
+                        player?.pause()
+                        sleepTimerTask = null
+                    }.also { timerHandler.postDelayed(it, duration) }
+                }
+            }
+            ACTION_CANCEL_SLEEP_TIMER -> cancelSleepTimer()
+        }
+        return result
+    }
+
+    private fun cancelSleepTimer() {
+        sleepTimerTask?.let(timerHandler::removeCallbacks)
+        sleepTimerTask = null
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -41,6 +76,7 @@ class LuoMusicService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        cancelSleepTimer()
         mediaSession?.let { session -> runCatching { session.release() } }
         mediaSession = null
         player?.let { exoPlayer -> runCatching { exoPlayer.release() } }
