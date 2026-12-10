@@ -12,7 +12,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -389,49 +390,51 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                 ) {
                     Canvas(
                         Modifier.fillMaxSize().onSizeChanged { drawingSize = it }.pointerInput(activeLayer, selectedColor, brushSize, eraser, brushPreset) {
-                            detectDragGestures(
-                                onDragStart = { point ->
-                                    if (activeLayer in layers.indices) {
-                                        val path = Path().apply { moveTo(point.x, point.y) }
-                                        val presetWidth = when (brushPreset) {
-                                            "Pencil" -> brushSize * 0.55f
-                                            "Marker" -> brushSize * 2f
-                                            "Airbrush" -> brushSize * 3f
-                                            else -> brushSize
-                                        }
-                                        val presetAlpha = when (brushPreset) {
-                                            "Pencil" -> 0.62f
-                                            "Marker" -> 0.34f
-                                            "Airbrush" -> 0.12f
-                                            else -> 1f
-                                        }
-                                        layers[activeLayer].strokes.add(
-                                            LuoPaintStroke(
-                                                path,
-                                                if (eraser) Color.Transparent else selectedColor.copy(alpha = selectedColor.alpha * presetAlpha),
-                                                if (eraser) brushSize * 2.4f else presetWidth,
-                                                eraser,
-                                                brushPreset
-                                            )
-                                        )
-                                        layers[activeLayer].redo.clear()
-                                    }
-                                },
-                                onDrag = { change, _ ->
-                                    change.consume()
-                                    layers.getOrNull(activeLayer)?.strokes?.let { strokes ->
-                                        val lastIndex = strokes.lastIndex
-                                        val current = strokes.getOrNull(lastIndex)
-                                        if (current != null) {
-                                            val updatedPath = Path().apply {
-                                                addPath(current.path)
-                                                lineTo(change.position.x, change.position.y)
-                                            }
-                                            strokes[lastIndex] = current.copy(path = updatedPath)
-                                        }
-                                    }
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val targetLayer = activeLayer
+                                if (targetLayer !in layers.indices) return@awaitEachGesture
+
+                                val presetWidth = when (brushPreset) {
+                                    "Pencil" -> brushSize * 0.55f
+                                    "Marker" -> brushSize * 2f
+                                    "Airbrush" -> brushSize * 3f
+                                    else -> brushSize
                                 }
-                            )
+                                val presetAlpha = when (brushPreset) {
+                                    "Pencil" -> 0.62f
+                                    "Marker" -> 0.34f
+                                    "Airbrush" -> 0.12f
+                                    else -> 1f
+                                }
+                                var currentPath = Path().apply { moveTo(down.position.x, down.position.y) }
+                                val stroke = LuoPaintStroke(
+                                    currentPath,
+                                    if (eraser) Color.Transparent else selectedColor.copy(alpha = selectedColor.alpha * presetAlpha),
+                                    if (eraser) brushSize * 2.4f else presetWidth,
+                                    eraser,
+                                    brushPreset
+                                )
+                                val targetStrokes = layers[targetLayer].strokes
+                                targetStrokes.add(stroke)
+                                val strokeIndex = targetStrokes.lastIndex
+                                layers[targetLayer].redo.clear()
+                                down.consume()
+
+                                do {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (change.position != change.previousPosition) {
+                                        currentPath = Path().apply {
+                                            addPath(currentPath)
+                                            lineTo(change.position.x, change.position.y)
+                                        }
+                                        targetStrokes[strokeIndex] = stroke.copy(path = currentPath)
+                                        change.consume()
+                                    }
+                                    if (!change.pressed) break
+                                } while (true)
+                            }
                         }
                     ) {
                         layers.filter { it.visible }.forEach { layer ->
