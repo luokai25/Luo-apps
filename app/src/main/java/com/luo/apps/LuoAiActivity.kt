@@ -144,7 +144,7 @@ private fun LuoAiScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                         placeholder = { Text("e.g. open Gallery, check battery, افتح الملفات", color = Color(0xFFA8B6C8), fontSize = 11.sp) },
                         leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Color(0xFFA8B6C8)) },
                         trailingIcon = { if (commandText.isNotBlank()) IconButton(onClick = { commandText = "" }) { Icon(Icons.Rounded.Close, "Clear", tint = Color(0xFFA8B6C8)) } },
-                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color(0xFFF2F6FC), unfocusedTextColor = Color(0xFFF2F6FC), focusedBorderColor = Color(0x88DDE8F5), unfocusedBorderColor = Color(0x335D7898), cursorColor = Color(0xFFF2F6FC)
+                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color(0xFFF2F6FC), unfocusedTextColor = Color(0xFFF2F6FC), focusedBorderColor = Color(0x88DDE8F5), unfocusedBorderColor = Color(0x335D7898), cursorColor = Color(0xFFF2F6FC))
                     )
                     if (commandText.isNotBlank()) {
                         when {
