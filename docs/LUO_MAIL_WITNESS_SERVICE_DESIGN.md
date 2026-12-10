@@ -203,8 +203,10 @@ keys and deployment identities, and must reject multiple replicas of one
 operator as separate witnesses.
 TLS termination must occur at a trusted edge that strips inbound identity
 headers and injects authenticated identity metadata over a protected
-service-to-service channel. Deployments that cannot guarantee this boundary
-must not enable the route.
+service-to-service channel. The internal Axum listener must be reachable only
+from that edge; never merge the internal router into the public router.
+Deployments that cannot guarantee this boundary must not enable the internal
+listener.
 
 After authorization, the handler reads the durable local witness head and
 requires its exact snapshot digest to equal the requested digest. It then
@@ -220,7 +222,7 @@ This endpoint is a retrieval primitive, not a quorum proof. The caller must
 independently verify the envelope against authenticated historical account
 root/device state and obtain fresh, challenge-bound receipts from separately
 pinned witness operators. A retrieved envelope alone MUST NOT be counted as
-freshness evidence or authorize a head transition. The route currently has no
+freshness evidence or authorize a head transition. The internal route currently has no
 built-in mTLS implementation. The code now includes a
 `TrustedProxyInternalWitnessAuthenticator` adapter that accepts only a
 canonical operator identity injected by a trusted local TLS-terminating proxy
