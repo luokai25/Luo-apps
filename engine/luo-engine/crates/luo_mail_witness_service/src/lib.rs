@@ -81,6 +81,7 @@ pub trait WitnessFreshnessAnchorProvider: Send + Sync + 'static {
     fn load_freshness_anchor(
         &self,
         account_id: &[u8; 32],
+        request_challenge: [u8; 32],
         trusted_now_unix_seconds: u64,
     ) -> Result<WitnessQuorumFreshnessAnchor, String>;
 }
@@ -579,8 +580,13 @@ async fn submit_attestation(
         )
     })?;
     let anchor_account_id = trust.account_id;
+    let anchor_challenge = challenge;
     let anchor = task::spawn_blocking(move || {
-        freshness_provider.load_freshness_anchor(&anchor_account_id, now)
+        freshness_provider.load_freshness_anchor(
+            &anchor_account_id,
+            anchor_challenge,
+            now,
+        )
     })
     .await
     .map_err(|_| ApiError::internal("freshness anchor task failed"))?
