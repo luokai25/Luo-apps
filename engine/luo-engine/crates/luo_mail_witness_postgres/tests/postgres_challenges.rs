@@ -123,7 +123,14 @@ fn concurrent_postgres_challenge_consumption_has_one_winner() {
     let challenge = unique_bytes();
     let (issued, expires, now) = test_window();
     setup
-        .issue_challenge(&account, &device_fingerprint, &challenge, issued, expires, now)
+        .issue_challenge(
+            &account,
+            &device_fingerprint,
+            &challenge,
+            issued,
+            expires,
+            now,
+        )
         .expect("issue challenge");
 
     let barrier = Arc::new(Barrier::new(3));
