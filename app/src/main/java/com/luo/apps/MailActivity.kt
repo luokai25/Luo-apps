@@ -1,12 +1,19 @@
 package com.luo.apps
 
 import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import java.io.IOException
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -62,6 +69,9 @@ private fun LuoMailScreen(onBack: () -> Unit) {
     var recipient by remember { mutableStateOf("") }
     var subject by remember { mutableStateOf("") }
     var body by remember { mutableStateOf("") }
+    var attachments by remember { mutableStateOf(emptyList<LuoMailAttachment>()) }
+    var originalAttachments by remember { mutableStateOf(emptyList<LuoMailAttachment>()) }
+    var attachmentError by remember { mutableStateOf<String?>(null) }
     var originalRecipient by remember { mutableStateOf("") }
     var originalSubject by remember { mutableStateOf("") }
     var originalBody by remember { mutableStateOf("") }
@@ -75,6 +85,46 @@ private fun LuoMailScreen(onBack: () -> Unit) {
     var identityLoading by remember { mutableStateOf(false) }
     var identityError by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val attachmentPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { selectedUris ->
+        if (selectedUris.isNotEmpty() && !draftOperationBusy) {
+            val existing = attachments
+            if (existing.size + selectedUris.size > LuoMailAttachmentStore.MAX_ATTACHMENTS_PER_DRAFT) {
+                attachmentError = "A draft can contain up to 10 attachments."
+            } else {
+                draftOperationBusy = true
+                attachmentError = null
+                scope.launch {
+                    try {
+                        val added = withContext(Dispatchers.IO) {
+                            val imported = mutableListOf<LuoMailAttachment>()
+                            try {
+                                selectedUris.forEach { uri ->
+                                    val name = resolveAttachmentDisplayName(context, uri)
+                                    val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                                    imported += LuoMailAttachmentStore.import(context, uri, name, mime)
+                                    val totalBytes = existing.sumOf { it.sizeBytes } + imported.sumOf { it.sizeBytes }
+                                    if (totalBytes > LuoMailAttachmentStore.MAX_TOTAL_BYTES_PER_DRAFT) {
+                                        throw IOException("A draft can contain up to 25 MB of attachments.")
+                                    }
+                                }
+                                imported.toList()
+                            } catch (error: Exception) {
+                                imported.forEach { runCatching { LuoMailAttachmentStore.delete(context, it.id) } }
+                                throw error
+                            }
+                        }
+                        attachments = existing + added
+                    } catch (error: Exception) {
+                        attachmentError = error.message ?: "Could not import the selected attachment."
+                    } finally {
+                        draftOperationBusy = false
+                    }
+                }
+            }
+        }
+    }
 
     LaunchedEffect(showServiceInfo) {
         if (showServiceInfo && deviceIdentity == null && !identityLoading) {
@@ -91,7 +141,14 @@ private fun LuoMailScreen(onBack: () -> Unit) {
 
     LaunchedEffect(context) {
         try {
-            drafts = withContext(Dispatchers.IO) { LuoMailDraftStore.load(context) }
+            val loadedDrafts = withContext(Dispatchers.IO) { LuoMailDraftStore.load(context) }
+            drafts = loadedDrafts
+            withContext(Dispatchers.IO) {
+                LuoMailAttachmentStore.deleteOrphans(
+                    context,
+                    loadedDrafts.flatMap { it.attachments }.map { it.id }.toSet()
+                )
+            }
             draftsReady = true
         } catch (_: Exception) {
             // Never replace unreadable encrypted data with an empty mailbox.
@@ -99,9 +156,22 @@ private fun LuoMailScreen(onBack: () -> Unit) {
         }
     }
 
-    val composerDirty = composing && (recipient != originalRecipient || subject != originalSubject || body != originalBody)
+    val composerDirty = composing && (
+        recipient != originalRecipient || subject != originalSubject || body != originalBody || attachments != originalAttachments
+    )
 
-    fun clearComposer() {
+    fun clearComposer(cleanupUncommittedAttachments: Boolean = true) {
+        if (cleanupUncommittedAttachments) {
+            val uncommittedIds = attachments.filter { current -> originalAttachments.none { it.id == current.id } }.map { it.id }
+            if (uncommittedIds.isNotEmpty()) {
+                scope.launch(Dispatchers.IO) {
+                    uncommittedIds.forEach { id -> runCatching { LuoMailAttachmentStore.delete(context, id) } }
+                }
+            }
+        }
+        attachments = emptyList()
+        originalAttachments = emptyList()
+        attachmentError = null
         selectedDraftId = null
         recipient = ""
         subject = ""
@@ -124,7 +194,7 @@ private fun LuoMailScreen(onBack: () -> Unit) {
         draftOperationBusy = true
         val current = drafts.toMutableList()
         val id = selectedDraftId ?: java.util.UUID.randomUUID().toString()
-        val updated = LuoMailDraft(id, recipient.trim(), subject.trim(), body, System.currentTimeMillis())
+        val updated = LuoMailDraft(id, recipient.trim(), subject.trim(), body, System.currentTimeMillis(), attachments.toList())
         val index = current.indexOfFirst { it.id == id }
         if (index >= 0) current[index] = updated else current.add(0, updated)
         val nextDrafts = current.sortedByDescending { it.updatedAt }
@@ -133,7 +203,15 @@ private fun LuoMailScreen(onBack: () -> Unit) {
                 withContext(Dispatchers.IO) { LuoMailDraftStore.save(context, nextDrafts) }
                 drafts = nextDrafts
                 section = MailSection.Drafts
-                clearComposer()
+                clearComposer(cleanupUncommittedAttachments = false)
+                scope.launch(Dispatchers.IO) {
+                    runCatching {
+                        LuoMailAttachmentStore.deleteOrphans(
+                            context,
+                            nextDrafts.flatMap { it.attachments }.map { it.id }.toSet()
+                        )
+                    }
+                }
             } catch (_: Exception) {
                 draftStorageError = true
             } finally {
@@ -184,6 +262,9 @@ private fun LuoMailScreen(onBack: () -> Unit) {
                             recipient = ""
                             subject = ""
                             body = ""
+                            attachments = emptyList()
+                            originalAttachments = emptyList()
+                            attachmentError = null
                             originalRecipient = ""
                             originalSubject = ""
                             originalBody = ""
@@ -219,6 +300,17 @@ private fun LuoMailScreen(onBack: () -> Unit) {
                         onSubjectChange = { subject = it },
                         body = body,
                         onBodyChange = { body = it },
+                        attachments = attachments,
+                        onPickAttachments = { if (!draftOperationBusy) attachmentPicker.launch(arrayOf("*/*")) },
+                        onRemoveAttachment = { id ->
+                            val removed = attachments.firstOrNull { it.id == id }
+                            attachments = attachments.filterNot { it.id == id }
+                            attachmentError = null
+                            if (removed != null && originalAttachments.none { it.id == id }) {
+                                scope.launch(Dispatchers.IO) { runCatching { LuoMailAttachmentStore.delete(context, id) } }
+                            }
+                        },
+                        attachmentError = attachmentError,
                         onSaveDraft = ::saveDraft,
                         draftSavingEnabled = draftsReady && !draftStorageError && !draftOperationBusy
                     )
@@ -267,6 +359,9 @@ private fun LuoMailScreen(onBack: () -> Unit) {
                                             recipient = draft.recipient
                                             subject = draft.subject
                                             body = draft.body
+                                            attachments = draft.attachments
+                                            originalAttachments = draft.attachments
+                                            attachmentError = null
                                             originalRecipient = draft.recipient
                                             originalSubject = draft.subject
                                             originalBody = draft.body
@@ -280,6 +375,12 @@ private fun LuoMailScreen(onBack: () -> Unit) {
                                                     try {
                                                         withContext(Dispatchers.IO) { LuoMailDraftStore.save(context, nextDrafts) }
                                                         drafts = nextDrafts
+                                                        withContext(Dispatchers.IO) {
+                                                            LuoMailAttachmentStore.deleteOrphans(
+                                                                context,
+                                                                nextDrafts.flatMap { it.attachments }.map { it.id }.toSet()
+                                                            )
+                                                        }
                                                     } catch (_: Exception) {
                                                         draftStorageError = true
                                                     } finally {
@@ -410,6 +511,10 @@ private fun ComposeMailSurface(
     onSubjectChange: (String) -> Unit,
     body: String,
     onBodyChange: (String) -> Unit,
+    attachments: List<LuoMailAttachment>,
+    onPickAttachments: () -> Unit,
+    onRemoveAttachment: (String) -> Unit,
+    attachmentError: String?,
     onSaveDraft: () -> Unit,
     draftSavingEnabled: Boolean
 ) {
@@ -441,6 +546,40 @@ private fun ComposeMailSurface(
             colors = mailFieldColors()
         )
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = onPickAttachments, enabled = draftSavingEnabled, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Rounded.AttachFile, contentDescription = null)
+                Spacer(Modifier.width(7.dp))
+                Text("Attach files")
+            }
+            Text("${attachments.size}/${LuoMailAttachmentStore.MAX_ATTACHMENTS_PER_DRAFT}", color = MailMuted, style = MaterialTheme.typography.labelSmall)
+        }
+        if (attachments.isNotEmpty()) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 116.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                attachments.forEach { attachment ->
+                    Row(
+                        Modifier.fillMaxWidth().background(MailPanel, RoundedCornerShape(10.dp)).padding(start = 10.dp, end = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.AttachFile, contentDescription = null, tint = MailMuted, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f).padding(vertical = 7.dp)) {
+                            Text(attachment.fileName, color = MailSilver, maxLines = 1, style = MaterialTheme.typography.bodySmall)
+                            Text(formatAttachmentSize(attachment.sizeBytes), color = MailMuted, style = MaterialTheme.typography.labelSmall)
+                        }
+                        IconButton(onClick = { onRemoveAttachment(attachment.id) }, enabled = draftSavingEnabled) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove attachment", tint = MailMuted)
+                        }
+                    }
+                }
+            }
+        }
+        if (attachmentError != null) {
+            Text(attachmentError, color = Color(0xFFFFC56D), style = MaterialTheme.typography.labelSmall)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedButton(onClick = onSaveDraft, enabled = draftSavingEnabled, modifier = Modifier.weight(1f)) {
                 Icon(Icons.Rounded.Drafts, contentDescription = null)
                 Spacer(Modifier.width(7.dp))
@@ -459,6 +598,23 @@ private fun ComposeMailSurface(
         }
         Text("Sending will be enabled only after secure account and delivery services are connected.", color = MailMuted, style = MaterialTheme.typography.labelSmall)
     }
+}
+
+
+private fun resolveAttachmentDisplayName(context: Context, uri: Uri): String {
+    val column = OpenableColumns.DISPLAY_NAME
+    val name = context.contentResolver.query(uri, arrayOf(column), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) cursor.getString(0) else null
+    }
+    return name?.filterNot { it.isISOControl() }?.take(255)?.trim()?.ifBlank { null }
+        ?: uri.lastPathSegment?.substringAfterLast('/')?.take(255)?.ifBlank { null }
+        ?: "attachment"
+}
+
+private fun formatAttachmentSize(bytes: Long): String = when {
+    bytes >= 1024L * 1024L -> String.format(java.util.Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0))
+    bytes >= 1024L -> String.format(java.util.Locale.ROOT, "%.0f KB", bytes / 1024.0)
+    else -> "$bytes B"
 }
 
 @Composable

@@ -25,7 +25,8 @@ internal data class LuoMailDraft(
     val recipient: String,
     val subject: String,
     val body: String,
-    val updatedAt: Long
+    val updatedAt: Long,
+    val attachments: List<LuoMailAttachment> = emptyList()
 )
 
 /**
@@ -79,6 +80,17 @@ internal object LuoMailDraftStore {
                     .put("subject", draft.subject)
                     .put("body", draft.body)
                     .put("updatedAt", draft.updatedAt)
+                    .put("attachments", JSONArray().apply {
+                        draft.attachments.forEach { attachment ->
+                            put(
+                                JSONObject()
+                                    .put("id", attachment.id)
+                                    .put("fileName", attachment.fileName)
+                                    .put("mimeType", attachment.mimeType)
+                                    .put("sizeBytes", attachment.sizeBytes)
+                            )
+                        }
+                    })
             )
         }
         val plaintext = json.toString().toByteArray(Charsets.UTF_8)
@@ -180,7 +192,33 @@ internal object LuoMailDraftStore {
                 ) {
                     throw IOException("Draft record validation failed")
                 }
-                LuoMailDraft(id, recipient, subject, body, updatedAt)
+                val attachmentArray = item.optJSONArray("attachments") ?: JSONArray()
+                if (attachmentArray.length() > LuoMailAttachmentStore.MAX_ATTACHMENTS_PER_DRAFT) {
+                    throw IOException("Draft has too many attachments")
+                }
+                val attachments = (0 until attachmentArray.length()).map { attachmentIndex ->
+                    val entry = attachmentArray.optJSONObject(attachmentIndex)
+                        ?: throw IOException("Invalid attachment metadata")
+                    val attachmentId = entry.optString("id")
+                    val fileName = entry.optString("fileName")
+                    val mimeType = entry.optString("mimeType")
+                    val sizeBytes = entry.optLong("sizeBytes", -1L)
+                    if (!attachmentId.matches(Regex("[0-9a-fA-F-]{36}")) ||
+                        fileName.isBlank() || fileName.length > 255 ||
+                        mimeType.isBlank() || mimeType.length > 255 ||
+                        mimeType.any { it.isISOControl() } ||
+                        sizeBytes !in 1L..LuoMailAttachmentStore.MAX_ATTACHMENT_BYTES
+                    ) {
+                        throw IOException("Attachment metadata validation failed")
+                    }
+                    LuoMailAttachment(attachmentId, fileName, mimeType, sizeBytes)
+                }
+                if (attachments.map { it.id }.toSet().size != attachments.size ||
+                    attachments.sumOf { it.sizeBytes } > LuoMailAttachmentStore.MAX_TOTAL_BYTES_PER_DRAFT
+                ) {
+                    throw IOException("Draft attachment limits were exceeded")
+                }
+                LuoMailDraft(id, recipient, subject, body, updatedAt, attachments)
             }
         } catch (error: JSONException) {
             throw IOException("Draft data is malformed", error)
