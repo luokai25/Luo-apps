@@ -379,12 +379,15 @@ fn decode_revoked_devices(blob: Option<Vec<u8>>) -> Result<std::collections::BTr
         return Err("stored revoked-device set has an invalid encoded length".into());
     }
     let mut devices = std::collections::BTreeSet::new();
+    let mut previous: Option<[u8; 32]> = None;
     for chunk in blob.chunks_exact(32) {
         let mut device = [0u8; 32];
         device.copy_from_slice(chunk);
-        if !devices.insert(device) {
-            return Err("stored revoked-device set contains duplicates".into());
+        if previous.is_some_and(|value| value >= device) {
+            return Err("stored revoked-device set is not strictly sorted and unique".into());
         }
+        devices.insert(device);
+        previous = Some(device);
     }
     Ok(devices)
 }
@@ -829,6 +832,22 @@ mod tests {
                 .unwrap(),
             "database time must reject a challenge after expiry even with stale caller time"
         );
+    }
+
+
+    #[test]
+    fn revoked_device_blob_requires_canonical_sorted_ids_and_fails_closed_on_legacy() {
+        let mut devices = std::collections::BTreeSet::new();
+        devices.insert([1; 32]);
+        devices.insert([2; 32]);
+        let encoded = encode_revoked_devices(&devices);
+        assert_eq!(decode_revoked_devices(Some(encoded)).unwrap(), devices);
+
+        let mut unsorted = vec![2; 32];
+        unsorted.extend_from_slice(&[1; 32]);
+        assert!(decode_revoked_devices(Some(unsorted)).is_err());
+        assert!(decode_revoked_devices(Some(vec![1; 31])).is_err());
+        assert!(decode_revoked_devices(None).is_err());
     }
 
     #[test]
