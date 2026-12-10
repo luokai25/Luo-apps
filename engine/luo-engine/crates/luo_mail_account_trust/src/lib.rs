@@ -1295,14 +1295,14 @@ mod tests {
     #[test]
     fn witness_head_never_allows_revoked_device_resurrection() {
         let store = MemoryWitnessStore::default();
-        let checkpoint_hash = [0x11; 32];
-        let initial = verified_candidate_with_revocation_sequence(1, 1, checkpoint_hash, 0, &[]);
+        let checkpoint_hash = [0u8; 32];
+        let initial = verified_candidate_with_revocation_sequence(1, 0, checkpoint_hash, 0, &[]);
         advance_witness_head(&store, &initial).unwrap();
         let revoked =
-            verified_candidate_with_revocation_sequence(2, 1, checkpoint_hash, 1, &[[0x55; 32]]);
+            verified_candidate_with_revocation_sequence(2, 0, checkpoint_hash, 1, &[[0x55; 32]]);
         advance_witness_head(&store, &revoked).unwrap();
         let resurrection =
-            verified_candidate_with_revocation_sequence(3, 1, checkpoint_hash, 2, &[]);
+            verified_candidate_with_revocation_sequence(3, 0, checkpoint_hash, 2, &[]);
         assert!(advance_witness_head(&store, &resurrection).is_err());
         assert_eq!(store.0.borrow().as_ref().unwrap().generation, 2);
         assert!(store
