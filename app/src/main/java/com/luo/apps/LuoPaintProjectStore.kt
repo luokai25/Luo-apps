@@ -8,13 +8,23 @@ import java.io.IOException
 internal data class LuoPaintProjectPoint(val x: Float, val y: Float)
 internal data class LuoPaintProjectStroke(val colorArgb: Int, val width: Float, val isEraser: Boolean, val brushPreset: String, val points: List<LuoPaintProjectPoint>)
 internal data class LuoPaintProjectLayer(val title: String, val visible: Boolean, val strokes: List<LuoPaintProjectStroke>)
-internal data class LuoPaintProject(val canvasWidth: Int, val canvasHeight: Int, val layers: List<LuoPaintProjectLayer>)
+internal data class LuoPaintProject(
+    val canvasWidth: Int,
+    val canvasHeight: Int,
+    val layers: List<LuoPaintProjectLayer>,
+    val activeLayer: Int = 0,
+    val brushSize: Float = 8f,
+    val opacity: Float = 1f,
+    val selectedColorArgb: Int = 0xFFF5F8FF.toInt(),
+    val brushPreset: String = "Ink",
+    val eraser: Boolean = false
+)
 
 /** Versioned, bounded JSON format. Uses explicit fields, never object deserialization. */
 internal object LuoPaintProjectStore {
     const val MAX_PROJECT_BYTES = 20 * 1024 * 1024
     private const val FORMAT = "LuoPaint"
-    private const val VERSION = 1
+    private const val VERSION = 2
     private const val MAX_LAYERS = 100
     private const val MAX_STROKES = 50_000
     private const val MAX_POINTS_PER_STROKE = 5_000
@@ -27,6 +37,13 @@ internal object LuoPaintProjectStore {
             .put("format", FORMAT)
             .put("version", VERSION)
             .put("canvas", JSONObject().put("width", project.canvasWidth).put("height", project.canvasHeight))
+            .put("settings", JSONObject()
+                .put("activeLayer", project.activeLayer)
+                .put("brushSize", project.brushSize.toDouble())
+                .put("opacity", project.opacity.toDouble())
+                .put("selectedColorArgb", project.selectedColorArgb)
+                .put("brushPreset", project.brushPreset)
+                .put("eraser", project.eraser))
         val layerArray = JSONArray()
         project.layers.forEach { layer ->
             val strokes = JSONArray()
@@ -47,7 +64,9 @@ internal object LuoPaintProjectStore {
         if (bytes.isEmpty() || bytes.size > MAX_PROJECT_BYTES) throw IOException("Invalid project size")
         try {
             val root = JSONObject(String(bytes, Charsets.UTF_8))
-            if (requiredString(root, "format") != FORMAT || requiredInt(root, "version") != VERSION) throw IOException("Unsupported project version")
+            if (requiredString(root, "format") != FORMAT) throw IOException("Unsupported project format")
+            val version = requiredInt(root, "version")
+            if (version !in 1..VERSION) throw IOException("Unsupported project version")
             val canvas = root.optJSONObject("canvas") ?: throw IOException("Canvas is missing")
             val array = root.optJSONArray("layers") ?: throw IOException("Layers are missing")
             if (array.length() !in 1..MAX_LAYERS) throw IOException("Invalid layer count")
@@ -81,7 +100,22 @@ internal object LuoPaintProjectStore {
                 }
                 LuoPaintProjectLayer(name, requiredBoolean(item, "visible"), strokes)
             }
-            return LuoPaintProject(requiredInt(canvas, "width"), requiredInt(canvas, "height"), layers).also(::validate)
+            val settings = root.optJSONObject("settings")
+            val project = if (version == 1) {
+                LuoPaintProject(requiredInt(canvas, "width"), requiredInt(canvas, "height"), layers)
+            } else {
+                val savedSettings = settings ?: throw IOException("Project settings are missing")
+                LuoPaintProject(
+                    requiredInt(canvas, "width"), requiredInt(canvas, "height"), layers,
+                    requiredInt(savedSettings, "activeLayer"),
+                    requiredNumber(savedSettings, "brushSize").toFloat(),
+                    requiredNumber(savedSettings, "opacity").toFloat(),
+                    requiredInt(savedSettings, "selectedColorArgb"),
+                    requiredString(savedSettings, "brushPreset"),
+                    requiredBoolean(savedSettings, "eraser")
+                )
+            }
+            return project.also(::validate)
         } catch (e: IOException) {
             throw e
         } catch (e: JSONException) {
@@ -124,6 +158,10 @@ internal object LuoPaintProjectStore {
     private fun validate(project: LuoPaintProject) {
         if (project.canvasWidth !in 1..16_384 || project.canvasHeight !in 1..16_384) throw IOException("Invalid canvas dimensions")
         if (project.layers.size !in 1..MAX_LAYERS) throw IOException("Invalid layer count")
+        if (project.activeLayer !in project.layers.indices) throw IOException("Invalid active layer")
+        if (!project.brushSize.isFinite() || project.brushSize !in 1f..64f) throw IOException("Invalid brush size")
+        if (!project.opacity.isFinite() || project.opacity !in 0.05f..1f) throw IOException("Invalid opacity")
+        if (project.brushPreset !in presets) throw IOException("Invalid brush preset")
         var strokes = 0
         var points = 0
         project.layers.forEach { layer ->
