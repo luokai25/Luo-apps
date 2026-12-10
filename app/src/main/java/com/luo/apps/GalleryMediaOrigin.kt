@@ -7,7 +7,8 @@ internal data class GalleryOriginSignals(
     val relativePath: String? = null,
     val mimeType: String? = null,
     val exifSoftware: String? = null,
-    val exifDescription: String? = null
+    val exifDescription: String? = null,
+    val embeddedMetadataText: String? = null
 )
 
 internal data class GalleryOriginResult(
@@ -18,7 +19,8 @@ internal data class GalleryOriginResult(
     val savingApp: String? = null,
     val socialPlatformHint: String? = null,
     val cameraAppHint: String? = null,
-    val aiGenerationHint: String? = null
+    val aiGenerationHint: String? = null,
+    val contentCredentialsHint: String? = null
 )
 
 /**
@@ -41,6 +43,16 @@ internal object GalleryOriginAnalyzer {
         "com.pinterest" to "Pinterest",
         "com.twitter.android" to "X",
         "com.discord" to "Discord",
+        "com.instagram.barcelona" to "Threads",
+        "com.bereal.ft" to "BeReal",
+        "com.reddit.frontpage" to "Reddit",
+        "com.facebook.orca" to "Facebook Messenger",
+        "org.thoughtcrime.securesms" to "Signal",
+        "jp.naver.line.android" to "LINE",
+        "com.tencent.mm" to "WeChat",
+        "com.viber.voip" to "Viber",
+        "com.niksoftware.snapseed" to "Snapseed",
+        "com.vsco.cam" to "VSCO",
         "com.lemon.lvoverseas" to "CapCut",
         "com.lemon.lv" to "CapCut",
         "com.canva.editor" to "Canva",
@@ -51,7 +63,12 @@ internal object GalleryOriginAnalyzer {
         "com.sec.android.app.camera" to "Samsung Camera",
         "com.oneplus.camera" to "OnePlus Camera",
         "com.oplus.camera" to "OPPO Camera",
-        "com.huawei.camera" to "Huawei Camera"
+        "com.huawei.camera" to "Huawei Camera",
+        "com.miui.camera" to "Xiaomi Camera",
+        "com.xiaomi.camera" to "Xiaomi Camera",
+        "com.motorola.camera2" to "Motorola Camera",
+        "com.lge.camera" to "LG Camera",
+        "com.vivo.camera" to "vivo Camera"
     )
     private val cameraApps = mapOf(
         "com.android.camera" to "Android Camera",
@@ -60,7 +77,12 @@ internal object GalleryOriginAnalyzer {
         "com.sec.android.app.camera" to "Samsung Camera",
         "com.oneplus.camera" to "OnePlus Camera",
         "com.oplus.camera" to "OPPO Camera",
-        "com.huawei.camera" to "Huawei Camera"
+        "com.huawei.camera" to "Huawei Camera",
+        "com.miui.camera" to "Xiaomi Camera",
+        "com.xiaomi.camera" to "Xiaomi Camera",
+        "com.motorola.camera2" to "Motorola Camera",
+        "com.lge.camera" to "LG Camera",
+        "com.vivo.camera" to "vivo Camera"
     )
     private val aiMarkers = listOf(
         "midjourney", "stable diffusion", "stablediffusion", "dall-e", "dalle",
@@ -80,6 +102,14 @@ internal object GalleryOriginAnalyzer {
         "telegram" to "Telegram",
         "pinterest" to "Pinterest",
         "discord" to "Discord",
+        "threads" to "Threads",
+        "bereal" to "BeReal",
+        "reddit" to "Reddit",
+        "messenger" to "Facebook Messenger",
+        "signal" to "Signal",
+        "line" to "LINE",
+        "wechat" to "WeChat",
+        "viber" to "Viber",
         "capcut" to "CapCut",
         "canva" to "Canva"
     )
@@ -92,7 +122,8 @@ internal object GalleryOriginAnalyzer {
         val path = signals.relativePath.orEmpty()
         val software = signals.exifSoftware.orEmpty()
         val description = signals.exifDescription.orEmpty()
-        val allText = listOf(file, path, software, description).joinToString(" ").lowercase()
+        val embeddedMetadata = signals.embeddedMetadataText.orEmpty()
+        val allText = listOf(file, path, software, description, embeddedMetadata).joinToString(" ").lowercase()
         val matchedAiMarkers = aiMarkers.filter { marker -> allText.contains(marker) }.distinct()
         val aiEvidence = matchedAiMarkers.filterNot { marker ->
             matchedAiMarkers.any { broader -> broader.length > marker.length && broader.contains(marker) }
@@ -109,17 +140,34 @@ internal object GalleryOriginAnalyzer {
             "com.pinterest" -> "Pinterest"
             "com.twitter.android" -> "X"
             "com.discord" -> "Discord"
+            "com.instagram.barcelona" -> "Threads"
+            "com.bereal.ft" -> "BeReal"
+            "com.reddit.frontpage" -> "Reddit"
+            "com.facebook.orca" -> "Facebook Messenger"
+            "org.thoughtcrime.securesms" -> "Signal"
+            "jp.naver.line.android" -> "LINE"
+            "com.tencent.mm" -> "WeChat"
+            "com.viber.voip" -> "Viber"
             else -> null
         }
         val social = socialMarkers.entries.firstOrNull { allText.contains(it.key) }
         val socialHint = ownerSocialApp?.let { "$it (Android media attribution)" }
             ?: social?.let { "Possible ${it.value} (filename or metadata hint)" }
         val aiHint = aiEvidence.takeIf { it.isNotEmpty() }?.joinToString(", ")
+        val hasContentCredentials = listOf("c2pa", "contentcredentials", "content credentials").any { allText.contains(it) }
+        val hasIptcAiDeclaration = listOf("trainedalgorithmicmedia", "compositewithtrainedalgorithmicmedia", "algorithmicmedia").any { allText.contains(it) }
+        val credentialsHint = when {
+            hasIptcAiDeclaration -> "Content credentials declare algorithmic media (metadata clue)"
+            hasContentCredentials -> "C2PA / Content Credentials metadata detected; inspect the credential for creator and edit history"
+            else -> null
+        }
         val ownerEvidence = if (ownerApp != null) listOf("Android media attribution: $ownerApp") else emptyList()
         val extraEvidence = buildList {
             if (software.isNotBlank()) add("EXIF software: ${software.take(100)}")
             if (description.isNotBlank()) add("Embedded description: ${description.take(100)}")
             if (aiEvidence.isNotEmpty()) add("AI-related marker(s): ${aiEvidence.joinToString()}")
+            if (credentialsHint != null) add(credentialsHint)
+            if (embeddedMetadata.isNotBlank()) add("Extended embedded metadata inspected (XMP / IPTC / Content Credentials)")
             if (ownerApp != null) add("Saved by app: $ownerApp")
             if (cameraApp != null) add("Camera app attribution: $cameraApp")
             if (ownerSocialApp != null) add("Social platform attribution: $ownerSocialApp")
@@ -152,7 +200,8 @@ internal object GalleryOriginAnalyzer {
             savingApp = ownerApp,
             socialPlatformHint = socialHint,
             cameraAppHint = cameraApp,
-            aiGenerationHint = aiHint
+            aiGenerationHint = aiHint,
+            contentCredentialsHint = credentialsHint
         )
 
     }

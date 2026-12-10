@@ -59,6 +59,37 @@ class GalleryMediaOriginCoverageTest {
         assertTrue(result.explanation.contains("not a verified"))
     }
 
+    @Test fun detectsAiToolMarkersInsideExtendedXmpMetadata() {
+        val result = GalleryOriginAnalyzer.analyze(GalleryOriginSignals(embeddedMetadataText = "<xmp:CreatorTool>ComfyUI / Stable Diffusion XL</xmp:CreatorTool>"))
+        assertEquals("AI-related metadata detected", result.label)
+        assertTrue(result.aiGenerationHint.orEmpty().contains("comfyui"))
+    }
+
+    @Test fun detectsContentCredentialsWithoutCallingThemProofOfAiGeneration() {
+        val result = GalleryOriginAnalyzer.analyze(GalleryOriginSignals(embeddedMetadataText = "c2pa manifest: content credentials"))
+        assertEquals("C2PA / Content Credentials metadata detected; inspect the credential for creator and edit history", result.contentCredentialsHint)
+        assertEquals("Unknown source", result.label)
+    }
+
+    @Test fun recognizesIptcAlgorithmicMediaDeclarationSeparately() {
+        val result = GalleryOriginAnalyzer.analyze(GalleryOriginSignals(embeddedMetadataText = "Iptc4xmpExt:DigitalSourceType=trainedAlgorithmicMedia"))
+        assertTrue(result.contentCredentialsHint.orEmpty().contains("algorithmic media"))
+    }
+
+    @Test fun recognizesAdditionalSocialAppsFromMediaStoreAttribution() {
+        assertEquals("Saved by Threads", GalleryOriginAnalyzer.analyze(GalleryOriginSignals(ownerPackage = "com.instagram.barcelona")).label)
+        assertEquals("Saved by BeReal", GalleryOriginAnalyzer.analyze(GalleryOriginSignals(ownerPackage = "com.bereal.ft")).label)
+        assertEquals("Saved by Reddit", GalleryOriginAnalyzer.analyze(GalleryOriginSignals(ownerPackage = "com.reddit.frontpage")).label)
+        assertEquals("Saved by Signal", GalleryOriginAnalyzer.analyze(GalleryOriginSignals(ownerPackage = "org.thoughtcrime.securesms")).label)
+    }
+
+    @Test fun recognizesXiaomiCameraAttributionSeparatelyFromSocialApps() {
+        val result = GalleryOriginAnalyzer.analyze(GalleryOriginSignals(ownerPackage = "com.miui.camera"))
+        assertEquals("Saved by Xiaomi Camera", result.label)
+        assertEquals("Xiaomi Camera", result.cameraAppHint)
+        assertEquals(null, result.socialPlatformHint)
+    }
+
     @Test fun doesNotGuessWhenMetadataIsMissing() {
         val result = GalleryOriginAnalyzer.analyze(GalleryOriginSignals(fileName = "IMG_20261210.jpg", mimeType = "image/jpeg"))
         assertEquals("Unknown source", result.label)

@@ -712,6 +712,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                 GalleryDetailRow("SOCIAL PLATFORM", details.origin.socialPlatformHint ?: "No platform marker found")
                                 GalleryDetailRow("CAMERA APP", details.origin.cameraAppHint ?: "Not recorded")
                                 GalleryDetailRow("AI GENERATION SIGNAL", details.origin.aiGenerationHint ?: "No AI metadata marker found · not proof either way")
+                                GalleryDetailRow("CONTENT CREDENTIALS", details.origin.contentCredentialsHint ?: "No C2PA / Content Credentials marker found")
                                 if (!details.cameraModel.isNullOrBlank()) GalleryDetailRow("CAMERA DEVICE", details.cameraModel)
                                 if (!details.exifSoftware.isNullOrBlank()) GalleryDetailRow("CREATOR SOFTWARE", details.exifSoftware)
                                 if (!details.exifDescription.isNullOrBlank()) GalleryDetailRow("DESCRIPTION", details.exifDescription)
@@ -939,6 +940,7 @@ private fun readGalleryMediaDetails(resolver: android.content.ContentResolver, i
     var owner: String? = null
     var software: String? = null
     var description: String? = null
+    var extendedMetadata: String? = null
     var capturedAt: String? = null
     var cameraModel: String? = null
     runCatching {
@@ -977,16 +979,43 @@ private fun readGalleryMediaDetails(resolver: android.content.ContentResolver, i
                 val exif = ExifInterface(stream)
                 software = exif.getAttribute(ExifInterface.TAG_SOFTWARE)
                 description = exif.getAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION)
+                val creatorFields = listOf(
+                    exif.getAttribute(ExifInterface.TAG_ARTIST),
+                    exif.getAttribute(ExifInterface.TAG_COPYRIGHT),
+                    exif.getAttribute(ExifInterface.TAG_USER_COMMENT)
+                ).filterNotNull().filter { it.isNotBlank() }
+                if (creatorFields.isNotEmpty()) extendedMetadata = creatorFields.joinToString(" ")
                 cameraModel = listOfNotNull(exif.getAttribute(ExifInterface.TAG_MAKE), exif.getAttribute(ExifInterface.TAG_MODEL)).joinToString(" ").takeIf { it.isNotBlank() }
                 capturedAt = exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) ?: capturedAt
             }
         }
+        extendedMetadata = listOfNotNull(extendedMetadata, readGalleryMetadataPrefix(resolver, item.uri)).joinToString(" ").takeIf { it.isNotBlank() }
     }
     val origin = GalleryOriginAnalyzer.analyze(
-        GalleryOriginSignals(ownerPackage = owner, fileName = item.name, relativePath = path ?: item.album, mimeType = mime, exifSoftware = software, exifDescription = description)
+        GalleryOriginSignals(ownerPackage = owner, fileName = item.name, relativePath = path ?: item.album, mimeType = mime, exifSoftware = software, exifDescription = description, embeddedMetadataText = extendedMetadata)
     )
     return GalleryMediaDetails(mime, size, width, height, capturedAt, cameraModel, path, owner, software, description, origin)
 }
+
+/** Reads only the leading metadata area; never loads an entire high-resolution image into memory. */
+private fun readGalleryMetadataPrefix(
+    resolver: android.content.ContentResolver,
+    uri: Uri,
+    maxBytes: Int = 2 * 1024 * 1024
+): String? = runCatching {
+    resolver.openInputStream(uri)?.use { input ->
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        var remaining = maxBytes
+        while (remaining > 0) {
+            val read = input.read(buffer, 0, minOf(buffer.size, remaining))
+            if (read <= 0) break
+            output.write(buffer, 0, read)
+            remaining -= read
+        }
+        String(output.toByteArray(), Charsets.ISO_8859_1)
+    }
+}.getOrNull()
 
 private fun galleryFileSize(bytes: Long): String = when {
     bytes < 1024L -> "$bytes B"
