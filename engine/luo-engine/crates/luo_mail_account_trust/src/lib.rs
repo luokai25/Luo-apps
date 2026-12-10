@@ -1003,7 +1003,7 @@ pub fn verify_witness_head_receipt(
     }
     if expected.trusted_now_unix_seconds == 0
         || receipt.issued_at_unix_seconds > expected.trusted_now_unix_seconds.saturating_add(300)
-        || expected.trusted_now_unix_seconds > receipt.expires_at_unix_seconds
+        || expected.trusted_now_unix_seconds >= receipt.expires_at_unix_seconds
     {
         return Err("witness receipt is expired or has an untrusted issue time".into());
     }
@@ -1108,8 +1108,13 @@ pub fn verify_witness_quorum_freshness_anchor(
     challenge: [u8; 32],
     trusted_now_unix_seconds: u64,
 ) -> Result<WitnessQuorumFreshnessAnchor, String> {
-    if threshold == 0 || threshold > pinned_witness_spki_der.len() || challenge == [0; 32] {
-        return Err("witness quorum threshold or challenge is invalid".into());
+    if threshold == 0
+        || threshold > pinned_witness_spki_der.len()
+        || pinned_witness_spki_der.len() > 64
+        || receipts.len() > pinned_witness_spki_der.len()
+        || challenge == [0; 32]
+    {
+        return Err("witness quorum size, threshold, or challenge is invalid".into());
     }
     let mut pinned = std::collections::BTreeSet::new();
     for spki in pinned_witness_spki_der {
@@ -1517,6 +1522,13 @@ mod tests {
         };
         let challenge = [17; 32];
         let signed = sign_witness_head_receipt(&head, challenge, 2_000, 2_300, &witness).unwrap();
+        assert!(verify_witness_head_receipt(
+            &signed.exact_payload,
+            &signed.signature_der,
+            witness_spki.as_bytes(),
+            &receipt_expectation(&head, challenge, 2_300),
+        )
+        .is_err());
         assert!(verify_witness_head_receipt(
             &signed.exact_payload,
             &signed.signature_der,
