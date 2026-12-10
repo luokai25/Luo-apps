@@ -1113,12 +1113,32 @@ mod tests {
         checkpoint_hash: [u8; 32],
         revoked_devices: &[[u8; 32]],
     ) -> Vec<u8> {
+        snapshot_with_revocation_sequence(
+            account,
+            root_fingerprint,
+            generation,
+            checkpoint_sequence,
+            checkpoint_hash,
+            0,
+            revoked_devices,
+        )
+    }
+
+    fn snapshot_with_revocation_sequence(
+        account: [u8; 32],
+        root_fingerprint: [u8; 32],
+        generation: u64,
+        checkpoint_sequence: u64,
+        checkpoint_hash: [u8; 32],
+        revocation_sequence: u64,
+        revoked_devices: &[[u8; 32]],
+    ) -> Vec<u8> {
         let value = Value::Map(vec![
             (Value::from(1u64), Value::from(2u64)),
             (Value::from(2u64), Value::Bytes(account.to_vec())),
             (Value::from(3u64), Value::Bytes(root_fingerprint.to_vec())),
             (Value::from(4u64), Value::from(0u64)),
-            (Value::from(5u64), Value::from(0u64)),
+            (Value::from(5u64), Value::from(revocation_sequence)),
             (Value::from(6u64), Value::from(generation)),
             (Value::from(7u64), Value::from(checkpoint_sequence)),
             (Value::from(8u64), Value::Bytes(checkpoint_hash.to_vec())),
@@ -1144,18 +1164,35 @@ mod tests {
         checkpoint_hash: [u8; 32],
         revoked_devices: &[[u8; 32]],
     ) -> RootAuthorizedTrustSnapshot {
+        verified_candidate_with_revocation_sequence(
+            generation,
+            checkpoint_sequence,
+            checkpoint_hash,
+            0,
+            revoked_devices,
+        )
+    }
+
+    fn verified_candidate_with_revocation_sequence(
+        generation: u64,
+        checkpoint_sequence: u64,
+        checkpoint_hash: [u8; 32],
+        revocation_sequence: u64,
+        revoked_devices: &[[u8; 32]],
+    ) -> RootAuthorizedTrustSnapshot {
         let device = key(1);
         let root = key(2);
         let device_spki = device.verifying_key().to_public_key_der().unwrap();
         let root_spki = root.verifying_key().to_public_key_der().unwrap();
         let account = [0x44; 32];
         let root_fingerprint: [u8; 32] = Sha256::digest(root_spki.as_bytes()).into();
-        let bytes = snapshot(
+        let bytes = snapshot_with_revocation_sequence(
             account,
             root_fingerprint,
             generation,
             checkpoint_sequence,
             checkpoint_hash,
+            revocation_sequence,
             revoked_devices,
         );
         let device_message =
@@ -1259,11 +1296,29 @@ mod tests {
     fn witness_head_never_allows_revoked_device_resurrection() {
         let store = MemoryWitnessStore::default();
         let checkpoint_hash = [0x11; 32];
-        let initial = verified_candidate(1, 0, checkpoint_hash, &[]);
+        let initial = verified_candidate_with_revocation_sequence(
+            1,
+            1,
+            checkpoint_hash,
+            0,
+            &[],
+        );
         advance_witness_head(&store, &initial).unwrap();
-        let revoked = verified_candidate(2, 1, checkpoint_hash, &[[0x55; 32]]);
+        let revoked = verified_candidate_with_revocation_sequence(
+            2,
+            1,
+            checkpoint_hash,
+            1,
+            &[[0x55; 32]],
+        );
         advance_witness_head(&store, &revoked).unwrap();
-        let resurrection = verified_candidate(3, 2, checkpoint_hash, &[]);
+        let resurrection = verified_candidate_with_revocation_sequence(
+            3,
+            1,
+            checkpoint_hash,
+            2,
+            &[],
+        );
         assert!(advance_witness_head(&store, &resurrection).is_err());
         assert_eq!(store.0.borrow().as_ref().unwrap().generation, 2);
         assert!(store
