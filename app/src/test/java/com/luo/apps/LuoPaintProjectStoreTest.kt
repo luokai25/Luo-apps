@@ -66,7 +66,7 @@ class LuoPaintProjectStoreTest {
     @Test
     fun rejectsStringPointCoordinates() {
         val original = String(LuoPaintProjectStore.encode(sample()), Charsets.UTF_8)
-        val changed = original.replace("[12.0,24.0]", "[\"12.0\",24.0]")
+        val changed = original.replace("[[12,24]", "[[\"12\",24]")
         assertNotEquals(original, changed)
         assertThrows(IOException::class.java) {
             LuoPaintProjectStore.decode(changed.toByteArray(Charsets.UTF_8))
