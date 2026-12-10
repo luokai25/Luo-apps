@@ -73,7 +73,7 @@ class LuoPaintProjectStoreTest {
         val legacy = sample().copy(layers = sample().layers.map { it.copy(opacity = 1f) })
         val versionThree = String(LuoPaintProjectStore.encode(legacy), Charsets.UTF_8)
             .replace("\"version\":4", "\"version\":3")
-            .replace(Regex(",\"opacity\":1\.0(?=,\"strokes\")"), "")
+            .replace(",\"opacity\":1.0,\"strokes\"", ",\"strokes\"")
         assertEquals(legacy, LuoPaintProjectStore.decode(versionThree.toByteArray(Charsets.UTF_8)))
     }
 
