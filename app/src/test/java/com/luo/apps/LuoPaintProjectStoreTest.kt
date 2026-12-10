@@ -2,6 +2,7 @@ package com.luo.apps
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 import java.io.IOException
 
@@ -36,7 +37,7 @@ class LuoPaintProjectStoreTest {
     fun rejectsUnknownVersion() {
         val original = String(LuoPaintProjectStore.encode(sample()), Charsets.UTF_8)
         val changed = original.replace("\"version\":1", "\"version\":99")
-        assert(changed != original)
+        assertNotEquals(original, changed)
         assertThrows(IOException::class.java) {
             LuoPaintProjectStore.decode(changed.toByteArray(Charsets.UTF_8))
         }

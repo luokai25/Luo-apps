@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Redo
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Undo
@@ -160,7 +161,11 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                     LuoPaintProjectLayer(layer.title, layer.visible, layer.strokes.map { stroke ->
                         val triples = stroke.path.asAndroidPath().approximate(0.5f).asList().chunked(3).filter { it.size == 3 }
                         val points = triples.map { LuoPaintProjectPoint(it[1], it[2]) }
-                        LuoPaintProjectStroke(stroke.color.toArgb(), stroke.width, stroke.isEraser, stroke.brushPreset, points)
+                        val safePoints = if (points.size <= 5_000) points else {
+                            val stride = (points.size + 4_998) / 4_999
+                            points.filterIndexed { index, _ -> index % stride == 0 }.take(4_999) + points.last()
+                        }
+                        LuoPaintProjectStroke(stroke.color.toArgb(), stroke.width, stroke.isEraser, stroke.brushPreset, safePoints)
                     })
                 }
             )
@@ -271,7 +276,7 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                             onClick = { openProjectLauncher.launch(arrayOf("application/json", "application/vnd.luo.paint+json", "application/octet-stream")) },
                             enabled = !exportBusy
                         ) {
-                            Icon(Icons.Rounded.Layers, contentDescription = "Open project")
+                            Icon(Icons.Rounded.FolderOpen, contentDescription = "Open project")
                         }
                         IconButton(
                             onClick = { saveProjectLauncher.launch("Luo-Paint-project.luopaint") },
