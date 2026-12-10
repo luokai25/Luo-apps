@@ -1071,7 +1071,6 @@ pub fn verify_root_authorized_trust_snapshot(
     Ok(RootAuthorizedTrustSnapshot { device_snapshot })
 }
 
-
 /// A detached receipt plus the public key claimed by its sender.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WitnessQuorumReceipt {
@@ -1858,8 +1857,14 @@ mod tests {
         .unwrap();
         assert_eq!(anchor.witness_fingerprints().len(), 2);
         assert!(verify_witness_quorum_freshness_anchor(
-            &candidate, &[a.clone()], &pins, 2, challenge, 1_100
-        ).is_err());
+            &candidate,
+            &[a.clone()],
+            &pins,
+            2,
+            challenge,
+            1_100,
+        )
+        .is_err());
         assert!(verify_witness_quorum_freshness_anchor(
             &candidate, &[a.clone(), a.clone()], &pins, 2, challenge, 1_100
         ).is_err());
@@ -1876,8 +1881,14 @@ mod tests {
                 .to_vec(),
         };
         assert!(verify_witness_quorum_freshness_anchor(
-            &candidate, &[a, unpinned], &pins, 2, challenge, 1_100
-        ).is_err());
+            &candidate,
+            &[a, unpinned],
+            &pins,
+            2,
+            challenge,
+            1_100,
+        )
+        .is_err());
     }
 
 }
