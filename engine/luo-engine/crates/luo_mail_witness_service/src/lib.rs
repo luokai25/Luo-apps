@@ -14,11 +14,10 @@ use axum::{
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use luo_mail_account_trust::{
     verify_root_authorized_trust_snapshot, AccountTrustSnapshot,
-    RootAuthorizedTrustSnapshotVerificationContext, WitnessQuorumFreshnessAnchor,
-    WitnessReceiptSigner,
+    RootAuthorizedTrustSnapshotVerificationContext, WitnessHeadStore,
+    WitnessQuorumFreshnessAnchor, WitnessReceiptSigner,
 };
 use luo_mail_witness_postgres::{PostgresWitnessHeadStore, WitnessReceiptAdvance};
-use luo_mail_account_trust::WitnessHeadStore;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, VecDeque},
@@ -392,7 +391,10 @@ pub fn router(state: WitnessServiceState) -> Router {
         .route("/health/live", get(liveness))
         .route("/v1/challenges", post(issue_challenge))
         .route("/v1/attestations", post(submit_attestation))
-        .route("/internal/v1/snapshots/current", post(load_current_snapshot_evidence))
+        .route(
+            "/internal/v1/snapshots/current",
+            post(load_current_snapshot_evidence),
+        )
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
         .layer(axum::middleware::map_response(no_store_response))
         .with_state(state)
