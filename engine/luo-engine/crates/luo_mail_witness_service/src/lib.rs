@@ -582,11 +582,7 @@ async fn submit_attestation(
     let anchor_account_id = trust.account_id;
     let anchor_challenge = challenge;
     let anchor = task::spawn_blocking(move || {
-        freshness_provider.load_freshness_anchor(
-            &anchor_account_id,
-            anchor_challenge,
-            now,
-        )
+        freshness_provider.load_freshness_anchor(&anchor_account_id, anchor_challenge, now)
     })
     .await
     .map_err(|_| ApiError::internal("freshness anchor task failed"))?
