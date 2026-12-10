@@ -344,19 +344,21 @@ fn decode_revoked_devices(
         "legacy witness head has no durable revoked-device set; authenticated rebootstrap required"
             .to_string()
     })?;
-    if blob.len() > 256 * 32 || blob.len() % 32 != 0 {
+    if blob.len() > 256 * 32 {
+        return Err("stored revoked-device set has an invalid encoded length".into());
+    }
+    let (chunks, remainder) = blob.as_chunks::<32>();
+    if !remainder.is_empty() {
         return Err("stored revoked-device set has an invalid encoded length".into());
     }
     let mut devices = std::collections::BTreeSet::new();
     let mut previous: Option<[u8; 32]> = None;
-    for chunk in blob.chunks_exact(32) {
-        let mut device = [0u8; 32];
-        device.copy_from_slice(chunk);
-        if previous.is_some_and(|value| value >= device) {
+    for device in chunks {
+        if previous.is_some_and(|value| value >= *device) {
             return Err("stored revoked-device set is not strictly sorted and unique".into());
         }
-        devices.insert(device);
-        previous = Some(device);
+        devices.insert(*device);
+        previous = Some(*device);
     }
     Ok(devices)
 }
