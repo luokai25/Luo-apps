@@ -336,16 +336,19 @@ fn authenticate(
             "invalid principal",
         ));
     }
-    state.rate_limiter.check(&principal.id).map_err(|error| match error {
-        PrincipalRateLimitError::Limited => ApiError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            "rate_limited",
-            "request rate limit exceeded",
-        ),
-        PrincipalRateLimitError::Unavailable => {
-            ApiError::internal("rate limiter unavailable")
-        }
-    })?;
+    state
+        .rate_limiter
+        .check(&principal.id)
+        .map_err(|error| match error {
+            PrincipalRateLimitError::Limited => ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "rate_limited",
+                "request rate limit exceeded",
+            ),
+            PrincipalRateLimitError::Unavailable => {
+                ApiError::internal("rate limiter unavailable")
+            }
+        })?;
     let trust = state
         .trust_context
         .load_for_principal(&principal)
