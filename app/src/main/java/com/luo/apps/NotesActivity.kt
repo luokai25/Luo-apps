@@ -850,6 +850,30 @@ private fun NoteEditor(
     onDelete: () -> Unit
 ) {
     var historyOpen by remember { mutableStateOf(false) }
+    val editHistory = remember(note.id) { NoteUndoHistory<LuoNote>() }
+    var canUndo by remember(note.id) { mutableStateOf(false) }
+    var canRedo by remember(note.id) { mutableStateOf(false) }
+    fun changeNote(change: (LuoNote) -> LuoNote) {
+        val next = change(note)
+        if (next != note) {
+            editHistory.record(note, System.currentTimeMillis())
+            canUndo = editHistory.canUndo
+            canRedo = editHistory.canRedo
+            onChange { next }
+        }
+    }
+    fun undoNote() {
+        val previous = editHistory.undo(note) ?: return
+        canUndo = editHistory.canUndo
+        canRedo = editHistory.canRedo
+        onChange { previous }
+    }
+    fun redoNote() {
+        val next = editHistory.redo(note) ?: return
+        canUndo = editHistory.canUndo
+        canRedo = editHistory.canRedo
+        onChange { next }
+    }
     Column(
         Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
             .background(NotesBg).padding(horizontal = 18.dp)
@@ -865,13 +889,15 @@ private fun NoteEditor(
             }
             IconButton(onClick = onProtect) { Icon(Icons.Rounded.Lock, "Encrypt a copy in Luo Vault", tint = NotesText) }
             IconButton(onClick = onShare) { Icon(Icons.Rounded.Share, "Share note", tint = NotesText) }
-            IconButton(onClick = { onChange { it.copy(pinned = !it.pinned) } }) {
+            IconButton(onClick = { changeNote { it.copy(pinned = !it.pinned) } }) {
                 Icon(Icons.Rounded.PushPin, "Pin note", tint = if (note.pinned) Color(0xFFFFD66B) else NotesMuted)
             }
             Box {
                 var menuOpen by remember { mutableStateOf(false) }
                 IconButton(onClick = { menuOpen = true }) { Icon(Icons.Rounded.MoreVert, "More actions", tint = NotesText) }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(text = { Text("Undo") }, onClick = { menuOpen = false; undoNote() }, enabled = canUndo, leadingIcon = { Icon(Icons.Rounded.Undo, null) })
+                    DropdownMenuItem(text = { Text("Redo") }, onClick = { menuOpen = false; redoNote() }, enabled = canRedo, leadingIcon = { Icon(Icons.Rounded.Redo, null) })
                     DropdownMenuItem(text = { Text("Save version now") }, onClick = { menuOpen = false; onSaveVersion() }, leadingIcon = { Icon(Icons.Rounded.BookmarkAdd, null) })
                     DropdownMenuItem(text = { Text("Version history") }, onClick = { menuOpen = false; onHistory(); historyOpen = true }, leadingIcon = { Icon(Icons.Rounded.History, null) })
                     DropdownMenuItem(text = { Text("Export as PDF") }, onClick = { menuOpen = false; onExportPdf() }, leadingIcon = { Icon(Icons.Rounded.PictureAsPdf, null) })
@@ -882,14 +908,14 @@ private fun NoteEditor(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 12.dp)) {
-            FilterChip(selected = note.kind == "NOTE", onClick = { onChange { it.copy(kind = "NOTE") } }, label = { Text("Note") })
-            FilterChip(selected = note.kind == "CHECKLIST", onClick = { onChange { it.copy(kind = "CHECKLIST") } }, label = { Text("Checklist") })
+            FilterChip(selected = note.kind == "NOTE", onClick = { changeNote { it.copy(kind = "NOTE") } }, label = { Text("Note") })
+            FilterChip(selected = note.kind == "CHECKLIST", onClick = { changeNote { it.copy(kind = "CHECKLIST") } }, label = { Text("Checklist") })
             Spacer(Modifier.weight(1f))
             Text(if (note.kind == "CHECKLIST") "TASK LIST" else "QUICK NOTE", color = NotesMuted, fontSize = 9.sp, modifier = Modifier.align(Alignment.CenterVertically))
         }
         OutlinedTextField(
             value = note.title,
-            onValueChange = { value -> onChange { it.copy(title = value) } },
+            onValueChange = { value -> changeNote { it.copy(title = value) } },
             modifier = Modifier.fillMaxWidth(),
             placeholder = { Text("Title", color = NotesMuted) },
             textStyle = androidx.compose.ui.text.TextStyle(color = NotesText, fontSize = 24.sp, fontWeight = FontWeight.SemiBold),
@@ -950,7 +976,7 @@ private fun NoteEditor(
                                 val lines = note.body.lines().toMutableList()
                                 val prefix = if (checkedNow) "[x] " else "[ ] "
                                 lines[index] = prefix + label
-                                onChange { it.copy(body = lines.joinToString("\n")) }
+                                changeNote { it.copy(body = lines.joinToString("\n")) }
                             },
                             colors = CheckboxDefaults.colors(
                                 checkedColor = NotesText,
@@ -963,7 +989,7 @@ private fun NoteEditor(
                             onValueChange = { value ->
                                 val lines = note.body.lines().toMutableList()
                                 lines[index] = (if (checked) "[x] " else "[ ] ") + value
-                                onChange { it.copy(body = lines.joinToString("\n")) }
+                                changeNote { it.copy(body = lines.joinToString("\n")) }
                             },
                             modifier = Modifier.weight(1f),
                             singleLine = true,
@@ -986,7 +1012,7 @@ private fun NoteEditor(
         } else {
             OutlinedTextField(
                 value = note.body,
-                onValueChange = { value -> onChange { it.copy(body = value) } },
+                onValueChange = { value -> changeNote { it.copy(body = value) } },
                 modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 4.dp),
                 placeholder = { Text("Start writing…", color = NotesMuted) },
                 textStyle = androidx.compose.ui.text.TextStyle(color = NotesText, fontSize = 16.sp, lineHeight = 25.sp),
@@ -1000,7 +1026,7 @@ private fun NoteEditor(
         }
         if (note.kind == "CHECKLIST") {
             TextButton(
-                onClick = { onChange { it.copy(body = it.body + if (it.body.isBlank()) "[ ] " else "\n[ ] ") } },
+                onClick = { changeNote { it.copy(body = it.body + if (it.body.isBlank()) "[ ] " else "\n[ ] ") } },
                 modifier = Modifier.align(Alignment.Start)
             ) {
                 Icon(Icons.Rounded.Add, null)
@@ -1010,7 +1036,7 @@ private fun NoteEditor(
         }
         OutlinedTextField(
             value = note.folder,
-            onValueChange = { value -> onChange { it.copy(folder = value.trimStart()) } },
+            onValueChange = { value -> changeNote { it.copy(folder = value.trimStart()) } },
             modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
             singleLine = true,
             placeholder = { Text("Folder · e.g. Work, Ideas, Personal", color = NotesMuted) },
@@ -1023,7 +1049,7 @@ private fun NoteEditor(
         )
         OutlinedTextField(
             value = note.tags,
-            onValueChange = { value -> onChange { it.copy(tags = value) } },
+            onValueChange = { value -> changeNote { it.copy(tags = value) } },
             modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
             singleLine = true,
             placeholder = { Text("Tags · comma separated", color = NotesMuted) },
@@ -1042,7 +1068,7 @@ private fun NoteEditor(
             Text("COLOR", color = NotesMuted, fontSize = 9.sp, letterSpacing = 1.5.sp)
             NoteTints.forEach { tint ->
                 Surface(
-                    modifier = Modifier.size(27.dp).clip(RoundedCornerShape(50)).clickable { onChange { it.copy(tint = tint) } },
+                    modifier = Modifier.size(27.dp).clip(RoundedCornerShape(50)).clickable { changeNote { it.copy(tint = tint) } },
                     color = Color(tint),
                     shape = RoundedCornerShape(50),
                     border = androidx.compose.foundation.BorderStroke(
@@ -1067,7 +1093,10 @@ private fun NoteEditor(
                                 Text(SimpleDateFormat("d MMM yyyy · HH:mm", Locale.getDefault()).format(Date(revision.createdAt)), color = NotesMuted, fontSize = 10.sp)
                                 Text(revision.title.ifBlank { "Untitled version" }, color = NotesText, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
                                 Text(revision.body.take(180).ifBlank { "No body text" }, color = NotesMuted, fontSize = 11.sp, maxLines = 3, modifier = Modifier.padding(top = 4.dp))
-                                TextButton(onClick = { onRestore(revision); historyOpen = false }, modifier = Modifier.align(Alignment.End)) { Text("Restore this version") }
+                                TextButton(onClick = { editHistory.clear()
+                                canUndo = false
+                                canRedo = false
+                                onRestore(revision); historyOpen = false }, modifier = Modifier.align(Alignment.End)) { Text("Restore this version") }
                             }
                         }
                     }
