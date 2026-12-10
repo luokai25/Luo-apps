@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -425,18 +426,24 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                                 val targetStrokes = layers[targetLayer].strokes
                                 targetStrokes.add(stroke)
                                 val strokeIndex = targetStrokes.lastIndex
+                                var activeStroke = stroke
                                 layers[targetLayer].redo.clear()
                                 down.consume()
 
                                 do {
                                     val event = awaitPointerEvent()
                                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    // Undo, layer deletion, or a replacement stroke may mutate this
+                                    // list while the pointer is still down. Never overwrite that edit.
+                                    if (targetStrokes.getOrNull(strokeIndex) !== activeStroke) break
                                     if (change.position != change.previousPosition) {
                                         currentPath = Path().apply {
                                             addPath(currentPath)
                                             lineTo(change.position.x, change.position.y)
                                         }
-                                        targetStrokes[strokeIndex] = stroke.copy(path = currentPath)
+                                        val updatedStroke = activeStroke.copy(path = currentPath)
+                                        targetStrokes[strokeIndex] = updatedStroke
+                                        activeStroke = updatedStroke
                                         change.consume()
                                     }
                                     if (!change.pressed) break
