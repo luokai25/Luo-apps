@@ -182,7 +182,13 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                         }
                         LuoPaintProjectStroke(stroke.color.toArgb(), stroke.width, stroke.isEraser, stroke.brushPreset, safePoints)
                     })
-                }
+                },
+                activeLayer = activeLayer.coerceIn(0, layers.lastIndex),
+                brushSize = brushSize,
+                opacity = opacity,
+                selectedColorArgb = selectedColor.toArgb(),
+                brushPreset = brushPreset,
+                eraser = eraser
             )
             scope.launch {
                 try {
@@ -243,7 +249,16 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                     }
                     layers.clear()
                     layers.addAll(restored)
-                    activeLayer = 0
+                    activeLayer = project.activeLayer.coerceIn(0, layers.lastIndex)
+                    brushSize = project.brushSize
+                    opacity = project.opacity
+                    brushPreset = project.brushPreset
+                    eraser = project.eraser
+                    val restoredHsv = FloatArray(3)
+                    android.graphics.Color.colorToHSV(project.selectedColorArgb, restoredHsv)
+                    hue = restoredHsv[0]
+                    saturation = restoredHsv[1]
+                    brightness = restoredHsv[2]
                     showLayers = false
                     projectMessage = "Project opened"
                 } catch (error: Exception) {
