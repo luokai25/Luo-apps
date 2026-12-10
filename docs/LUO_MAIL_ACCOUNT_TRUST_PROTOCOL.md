@@ -491,9 +491,16 @@ A second PostgreSQL migration, `0002_luo_mail_witness_head_cas.sql`, now adds an
 
 ### PostgreSQL adapter implementation and local verification
 
-The `luo_mail_witness_postgres` workspace crate now implements `WitnessHeadStore` using a PostgreSQL client protected by a process mutex and database transactions. Existing heads are selected `FOR UPDATE`; updates compare the full expected in-memory head and then use the expected generation plus exact snapshot digest as the SQL CAS token. Initial enrollment is a conditional insert at generation 1. The adapter parses unsigned 64-bit counters from PostgreSQL `NUMERIC` text to avoid signed-`BIGINT` overflow, rejects malformed digest lengths, and requires `sslmode=verify-full` with native TLS certificate/hostname validation. Schema application is explicit through `apply_migrations()`, not automatic at service startup.
+The `luo_mail_witness_postgres` workspace crate now implements `WitnessHeadStore` using a PostgreSQL client protected by a process mutex and database transactions. Existing heads are selected `FOR UPDATE`; updates compare the full expected in-memory head and then use the expected generation plus exact snapshot digest as the SQL CAS token. Initial enrollment is a conditional insert at generation 1. The adapter parses unsigned 64-bit counters from PostgreSQL `NUMERIC` text to avoid signed-`BIGINT` overflow, rejects malformed digest lengths, and requires `sslmode=require` with a native-TLS connector that validates the certificate chain and hostname. Schema application is explicit through `apply_migrations()`, not automatic at service startup.
 
 Local verification on the repository checkout: workspace `cargo fmt --all -- --check` passed; `cargo test -p luo_mail_witness_postgres` passed (2 unit tests); `cargo test -p luo_mail_account_trust` passed (10 unit tests). These tests compile the adapter and exercise its pure transition validation, but they do not connect to a live PostgreSQL server, execute the migrations, test crash durability, or exercise concurrent database transactions. No CI run has yet been confirmed for the latest commit. The HTTP witness service, independent witness receipt signing, quorum protocol, and deployment remain outstanding.
+
+
+### Durable monotonic revocation history
+
+The witness head now stores both the domain-separated SHA-256 digest and the complete sorted set of revoked 32-byte device IDs. Each accepted transition must preserve the previous set as a subset of the next set, even when the revocation sequence increases. A newer revocation sequence can add revoked devices; it can never resurrect one by omission. The PostgreSQL adapter serializes this set as a bounded canonical byte sequence, rejects unsorted, duplicate, oversized, malformed, or digest-mismatched data, and verifies the replacement digest before every CAS.
+
+Migrations `0006_luo_mail_witness_revoked_device_set.sql` and `0007_luo_mail_witness_revocation_cas.sql` add the durable set and apply the same monotonic subset rule to the database-side CAS function. Existing rows are deliberately left with a NULL set because their prior digest cannot be reversed into the original device IDs. Such rows fail closed during head loading and require an operator-controlled rebootstrap from an independently authenticated root-authorized snapshot; silently treating them as an empty set would be unsafe. Tests cover attempted resurrection, valid additions, canonical encoding, and legacy NULL handling.
 
 
 ### Challenge-bound witness-head receipts
