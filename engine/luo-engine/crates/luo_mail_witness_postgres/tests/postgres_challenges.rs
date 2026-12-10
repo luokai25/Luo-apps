@@ -45,7 +45,14 @@ fn postgres_challenge_is_account_and_device_bound_and_single_use() {
     let challenge = unique_bytes();
     let (issued, expires, now) = test_window();
     store
-        .issue_challenge(&account, &device_fingerprint, &challenge, issued, expires, now)
+        .issue_challenge(
+            &account,
+            &device_fingerprint,
+            &challenge,
+            issued,
+            expires,
+            now,
+        )
         .expect("issue challenge");
 
     assert!(!store
