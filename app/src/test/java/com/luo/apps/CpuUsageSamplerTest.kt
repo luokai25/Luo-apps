@@ -22,9 +22,9 @@ class CpuUsageSamplerTest {
     }
 
     @Test fun includesIoWaitAsIdleTime() {
-        val previous = CpuTicks(100, 50)
-        val current = CpuTicks(200, 150)
-        assertEquals(50f, CpuUsageSampler.usagePercent(previous, current)!!, 0.001f)
+        val previous = CpuUsageSampler.parse("cpu 10 0 0 40 10 0 0 0")!!
+        val current = CpuUsageSampler.parse("cpu 20 0 0 70 20 0 0 0")!!
+        assertEquals(20f, CpuUsageSampler.usagePercent(previous, current)!!, 0.001f)
     }
 
     @Test fun rejectsCounterResetAndZeroDelta() {

@@ -218,7 +218,7 @@ private fun LuoNetworkScreen(onBack: () -> Unit, snapshot: () -> DeviceSnapshot)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 10.dp)) {
                     MetricTile("CPU LOAD", if (data.cpuPercent >= 0f) String.format(Locale.getDefault(), "%.0f%%", data.cpuPercent) else "—", "System-wide · /proc/stat", Icons.Rounded.DeveloperBoard, Modifier.weight(1f))
                     val storagePercent = if (data.storageTotal > 0L) (data.storageUsed * 100L / data.storageTotal).toInt().coerceIn(0, 100) else -1
-                    MetricTile("STORAGE", if (data.storageTotal > 0L) formatBytes(data.storageUsed) else "—", if (storagePercent >= 0) "$storagePercent% of " + formatBytes(data.storageTotal) else "Unavailable", Icons.Rounded.Storage, Modifier.weight(1f))
+                    MetricTile("INTERNAL STORAGE", if (data.storageTotal > 0L) formatBytes(data.storageUsed) else "—", if (storagePercent >= 0) "$storagePercent% of " + formatBytes(data.storageTotal) else "Unavailable", Icons.Rounded.Storage, Modifier.weight(1f))
                 }
             }
             item {
