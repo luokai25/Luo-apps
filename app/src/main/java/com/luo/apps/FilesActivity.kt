@@ -111,6 +111,9 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     var previewLoading by remember { mutableStateOf(false) }
     var pdfPreview by remember { mutableStateOf<PdfPreviewState?>(null) }
     var previewJob by remember { mutableStateOf<Job?>(null) }
+    var hashJob by remember { mutableStateOf<Job?>(null) }
+    var hashLoading by remember { mutableStateOf(false) }
+    var hashDialog by remember { mutableStateOf<String?>(null) }
     fun clearPdfPreview() {
         val old = pdfPreview
         pdfPreview = null
@@ -143,6 +146,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
             audioPlaying = false
             audioPreparing = false
             previewJob?.cancel()
+            hashJob?.cancel()
             pdfPreview?.bitmap?.let { if (!it.isRecycled) it.recycle() }
             pdfPreview = null
         }
@@ -305,6 +309,10 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     fun preview(row: LuoFileRow) {
         previewJob?.cancel()
         previewJob = null
+        hashJob?.cancel()
+        hashJob = null
+        hashLoading = false
+        hashDialog = null
         clearPdfPreview()
         // Never leave the previous preview's decoder/audio session running when switching files.
         runCatching { audioPlayer?.release() }
@@ -529,7 +537,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     previewTarget?.let { target ->
         val imagePreview = (target.type ?: "").startsWith("image/") || target.name?.substringAfterLast('.', "")?.lowercase() in imageExtensions
         AlertDialog(
-            onDismissRequest = { previewJob?.cancel(); previewJob = null; runCatching { audioPlayer?.release() }; audioPlayer = null; audioPlaying = false; audioPreparing = false; previewTarget = null; previewText = null; clearPdfPreview() },
+            onDismissRequest = { previewJob?.cancel(); previewJob = null; hashJob?.cancel(); hashJob = null; hashLoading = false; runCatching { audioPlayer?.release() }; audioPlayer = null; audioPlaying = false; audioPreparing = false; previewTarget = null; previewText = null; clearPdfPreview() },
             title = { Text(target.name ?: "Preview", maxLines = 1) },
             text = {
                 if (imagePreview) {
@@ -625,24 +633,56 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                 }
             },
             confirmButton = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (target.name?.substringAfterLast('.', "")?.equals("zip", true) == true) TextButton(onClick = {
-                        val destination = currentFolder
-                        if (destination != null) work { extractZipSafely(context, target, destination) }
-                        previewTarget = null; previewText = null
-                    }) { Text("Extract here") }
-                    if (target.name?.substringAfterLast('.', "")?.lowercase() in textExtensions &&
-                        previewText != null && !previewText.orEmpty().contains("[Preview limited")) {
-                        TextButton(onClick = {
-                            editorTarget = target
-                            editorContent = previewText.orEmpty()
-                            editorOpen = true
-                        }) { Text("Edit text") }
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (target.name?.substringAfterLast('.', "")?.equals("zip", true) == true) TextButton(onClick = {
+                            val destination = currentFolder
+                            if (destination != null) work { extractZipSafely(context, target, destination) }
+                            previewTarget = null; previewText = null
+                        }) { Text("Extract here") }
+                        if (target.name?.substringAfterLast('.', "")?.lowercase() in textExtensions &&
+                            previewText != null && !previewText.orEmpty().contains("[Preview limited")) {
+                            TextButton(onClick = {
+                                editorTarget = target
+                                editorContent = previewText.orEmpty()
+                                editorOpen = true
+                            }) { Text("Edit text") }
+                        }
+                        if (externalOpenAvailable) TextButton(onClick = { launchExternalFile(context, target) }) { Text("Open with another app") }
+                        TextButton(onClick = { previewJob?.cancel(); previewJob = null; hashJob?.cancel(); hashJob = null; hashLoading = false; audioPlayer?.release(); audioPlayer = null; audioPlaying = false; previewTarget = null; previewText = null; clearPdfPreview(); externalOpenAvailable = false }) { Text("Close") }
                     }
-                    if (externalOpenAvailable) TextButton(onClick = { launchExternalFile(context, target) }) { Text("Open with another app") }
-                    TextButton(onClick = { previewJob?.cancel(); previewJob = null; audioPlayer?.release(); audioPlayer = null; audioPlaying = false; previewTarget = null; previewText = null; clearPdfPreview(); externalOpenAvailable = false }) { Text("Close") }
+                    TextButton(enabled = !hashLoading, onClick = {
+                        hashJob?.cancel()
+                        hashLoading = true
+                        hashJob = scope.launch {
+                            try {
+                                hashDialog = calculateFileSha256(context, target)
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (error: Exception) {
+                                Toast.makeText(context, "SHA-256 failed: ${error.localizedMessage ?: "read error"}", Toast.LENGTH_LONG).show()
+                            } finally {
+                                hashLoading = false
+                            }
+                        }
+                    }) { Text(if (hashLoading) "Hashing…" else "Calculate SHA-256") }
                 }
             }
+        )
+    }
+    hashDialog?.let { hash ->
+        AlertDialog(
+            onDismissRequest = { hashDialog = null },
+            title = { Text("SHA-256 checksum") },
+            text = { Text(hash, color = FilesSilver, fontSize = 12.sp) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("SHA-256", hash))
+                    Toast.makeText(context, "SHA-256 copied", Toast.LENGTH_SHORT).show()
+                }) { Text("Copy") }
+            },
+            dismissButton = { TextButton(onClick = { hashDialog = null }) { Text("Close") } }
         )
     }
     if (editorOpen && editorTarget != null) {
@@ -742,6 +782,26 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     renameTarget?.let { target -> AlertDialog(onDismissRequest = { renameTarget = null }, title = { Text("Rename item") }, text = { OutlinedTextField(renameValue, { renameValue = it }, singleLine = true) }, confirmButton = {
         TextButton(onClick = { val name = renameValue.trim(); if (name.isNotEmpty()) work { if (!target.renameTo(name)) error("Rename isn't supported by this provider") }; renameTarget = null }) { Text("Rename") }
     }, dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Cancel") } }) }
+}
+
+/** Calculates SHA-256 in bounded memory and checks cancellation between chunks. */
+private suspend fun calculateFileSha256(context: android.content.Context, file: DocumentFile): String = withContext(Dispatchers.IO) {
+    val digest = Sha256Digest()
+    val input = if (file.uri.scheme == "file") {
+        File(file.uri.path ?: error("Missing file path")).inputStream()
+    } else {
+        context.contentResolver.openInputStream(file.uri) ?: error("Cannot read file")
+    }
+    input.use { stream ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val read = stream.read(buffer)
+            if (read < 0) break
+            if (read > 0) digest.update(buffer, 0, read)
+        }
+    }
+    digest.finishHex()
 }
 
 private fun listZipEntries(context: android.content.Context, file: DocumentFile): String {
