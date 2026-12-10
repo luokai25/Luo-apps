@@ -345,9 +345,7 @@ fn authenticate(
                 "rate_limited",
                 "request rate limit exceeded",
             ),
-            PrincipalRateLimitError::Unavailable => {
-                ApiError::internal("rate limiter unavailable")
-            }
+            PrincipalRateLimitError::Unavailable => ApiError::internal("rate limiter unavailable"),
         })?;
     let trust = state
         .trust_context
