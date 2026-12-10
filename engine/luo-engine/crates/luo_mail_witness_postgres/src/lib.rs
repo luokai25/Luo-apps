@@ -12,6 +12,7 @@ use luo_mail_account_trust::{
 };
 use postgres::{Client, Row, Transaction};
 use postgres_native_tls::MakeTlsConnector;
+use sha2::{Digest, Sha256};
 use std::sync::{Mutex, MutexGuard};
 
 /// Result of committing a head and, only afterward, signing its receipt.
@@ -358,7 +359,26 @@ fn decode_revoked_devices(blob: Option<Vec<u8>>) -> Result<std::collections::BTr
     Ok(devices)
 }
 
+fn revoked_devices_digest(devices: &std::collections::BTreeSet<[u8; 32]>) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(b"LUO-WITNESS-REVOKED-DEVICES-v1");
+    for device in devices {
+        hasher.update(device);
+    }
+    hasher.finalize().into()
+}
+
 fn decode_head(row: &Row) -> Result<WitnessHead, String> {
+    let revoked_devices = decode_revoked_devices(
+        row.try_get("revoked_devices_blob").map_err(db_error)?,
+    )?;
+    let revoked_devices_sha256 = fixed_digest(
+        row.try_get("revoked_devices_sha256").map_err(db_error)?,
+        "revoked_devices_sha256",
+    )?;
+    if revoked_devices_digest(&revoked_devices) != revoked_devices_sha256 {
+        return Err("stored revoked-device set does not match its authenticated digest".into());
+    }
     Ok(WitnessHead {
         account_id: fixed_digest(row.try_get("account_id").map_err(db_error)?, "account_id")?,
         generation: parse_counter(row.try_get("generation").map_err(db_error)?, "generation")?,
@@ -386,13 +406,8 @@ fn decode_head(row: &Row) -> Result<WitnessHead, String> {
             row.try_get("revocation_sequence").map_err(db_error)?,
             "revocation_sequence",
         )?,
-        revoked_devices_sha256: fixed_digest(
-            row.try_get("revoked_devices_sha256").map_err(db_error)?,
-            "revoked_devices_sha256",
-        )?,
-        revoked_devices: decode_revoked_devices(
-            row.try_get("revoked_devices_blob").map_err(db_error)?,
-        )?,
+        revoked_devices_sha256,
+        revoked_devices,
         witness_policy_epoch: parse_counter(
             row.try_get("witness_policy_epoch").map_err(db_error)?,
             "witness_policy_epoch",
@@ -607,6 +622,11 @@ impl WitnessHeadStore for PostgresWitnessHeadStore {
     ) -> Result<bool, String> {
         if replacement.account_id != *account_id {
             return Err("replacement account ID does not match CAS key".into());
+        }
+        if revoked_devices_digest(&replacement.revoked_devices)
+            != replacement.revoked_devices_sha256
+        {
+            return Err("replacement revoked-device set does not match its digest".into());
         }
 
         let mut client = self.lock_client()?;
