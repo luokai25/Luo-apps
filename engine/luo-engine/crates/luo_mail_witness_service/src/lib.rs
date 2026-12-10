@@ -60,6 +60,19 @@ pub trait TrustContextProvider: Send + Sync + 'static {
     ) -> Result<AuthenticatedTrustContext, String>;
 }
 
+/// Production deployments should inject a shared limiter (for example Redis or
+/// an API-gateway-backed implementation) so multiple service instances enforce
+/// one principal/IP budget. Errors must fail closed.
+pub trait PrincipalRateLimit: Send + Sync + 'static {
+    fn check(&self, principal: &str) -> Result<(), PrincipalRateLimitError>;
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PrincipalRateLimitError {
+    Limited,
+    Unavailable,
+}
+
 /// Enforces this operator's locally pinned/authorized witness-policy state.
 ///
 /// A root-authorized snapshot authenticates what the account root asserted;
@@ -77,7 +90,7 @@ pub struct WitnessServiceState {
     pub trust_context: Arc<dyn TrustContextProvider>,
     pub policy_authorizer: Arc<dyn WitnessPolicyAuthorizer>,
     pub signer: Arc<dyn WitnessReceiptSigner>,
-    rate_limiter: Arc<PrincipalRateLimiter>,
+    rate_limiter: Arc<dyn PrincipalRateLimit>,
 }
 
 impl WitnessServiceState {
@@ -88,13 +101,32 @@ impl WitnessServiceState {
         policy_authorizer: Arc<dyn WitnessPolicyAuthorizer>,
         signer: Arc<dyn WitnessReceiptSigner>,
     ) -> Self {
+        Self::new_with_rate_limiter(
+            store,
+            authenticator,
+            trust_context,
+            policy_authorizer,
+            signer,
+            Arc::new(PrincipalRateLimiter::default()),
+        )
+    }
+
+    /// Construct the service with a shared production rate-limit backend.
+    pub fn new_with_rate_limiter(
+        store: Arc<PostgresWitnessHeadStore>,
+        authenticator: Arc<dyn PrincipalAuthenticator>,
+        trust_context: Arc<dyn TrustContextProvider>,
+        policy_authorizer: Arc<dyn WitnessPolicyAuthorizer>,
+        signer: Arc<dyn WitnessReceiptSigner>,
+        rate_limiter: Arc<dyn PrincipalRateLimit>,
+    ) -> Self {
         Self {
             store,
             authenticator,
             trust_context,
             policy_authorizer,
             signer,
-            rate_limiter: Arc::new(PrincipalRateLimiter::default()),
+            rate_limiter,
         }
     }
 }
@@ -104,13 +136,13 @@ struct PrincipalRateLimiter {
     requests: Mutex<HashMap<String, VecDeque<Instant>>>,
 }
 
-impl PrincipalRateLimiter {
-    fn check(&self, principal: &str) -> Result<(), ApiError> {
+impl PrincipalRateLimit for PrincipalRateLimiter {
+    fn check(&self, principal: &str) -> Result<(), PrincipalRateLimitError> {
         let now = Instant::now();
         let mut map = self
             .requests
             .lock()
-            .map_err(|_| ApiError::internal("rate limiter unavailable"))?;
+            .map_err(|_| PrincipalRateLimitError::Unavailable)?;
 
         if let Some(queue) = map.get_mut(principal) {
             while queue
@@ -120,11 +152,7 @@ impl PrincipalRateLimiter {
                 queue.pop_front();
             }
             if queue.len() >= RATE_LIMIT_REQUESTS {
-                return Err(ApiError::new(
-                    StatusCode::TOO_MANY_REQUESTS,
-                    "rate_limited",
-                    "request rate limit exceeded",
-                ));
+                return Err(PrincipalRateLimitError::Limited);
             }
             queue.push_back(now);
             return Ok(());
@@ -144,11 +172,7 @@ impl PrincipalRateLimiter {
             });
         }
         if map.len() >= 10_000 {
-            return Err(ApiError::new(
-                StatusCode::TOO_MANY_REQUESTS,
-                "rate_limited",
-                "witness is at its active-principal rate-limit capacity",
-            ));
+            return Err(PrincipalRateLimitError::Limited);
         }
 
         map.insert(principal.to_owned(), VecDeque::from([now]));
@@ -312,7 +336,16 @@ fn authenticate(
             "invalid principal",
         ));
     }
-    state.rate_limiter.check(&principal.id)?;
+    state.rate_limiter.check(&principal.id).map_err(|error| match error {
+        PrincipalRateLimitError::Limited => ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "rate_limited",
+            "request rate limit exceeded",
+        ),
+        PrincipalRateLimitError::Unavailable => {
+            ApiError::internal("rate limiter unavailable")
+        }
+    })?;
     let trust = state
         .trust_context
         .load_for_principal(&principal)
