@@ -206,7 +206,17 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                                 },
                                 onDrag = { change, _ ->
                                     change.consume()
-                                    layers.getOrNull(activeLayer)?.strokes?.lastOrNull()?.path?.lineTo(change.position.x, change.position.y)
+                                    layers.getOrNull(activeLayer)?.strokes?.let { strokes ->
+                                        val lastIndex = strokes.lastIndex
+                                        val current = strokes.getOrNull(lastIndex)
+                                        if (current != null) {
+                                            val updatedPath = Path().apply {
+                                                addPath(current.path)
+                                                lineTo(change.position.x, change.position.y)
+                                            }
+                                            strokes[lastIndex] = current.copy(path = updatedPath)
+                                        }
+                                    }
                                 }
                             )
                         }
