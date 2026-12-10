@@ -87,6 +87,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
     private fun openApp(app: LuoApp) {
         val target = when (app) {
             LuoApp.Gallery -> GalleryActivity::class.java
