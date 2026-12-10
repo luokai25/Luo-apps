@@ -498,8 +498,7 @@ fn validate_internal_operator_id(operator_id: &str) -> Result<(), ApiError> {
     let valid = !operator_id.is_empty()
         && operator_id.len() <= 256
         && operator_id.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric()
-                || matches!(byte, b':' | b'/' | b'.' | b'_' | b'-')
+            byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'/' | b'.' | b'_' | b'-')
         });
     if valid {
         Ok(())
