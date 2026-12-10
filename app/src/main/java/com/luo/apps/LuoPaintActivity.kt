@@ -95,10 +95,6 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                     runCatching {
                         val bitmap = Bitmap.createBitmap(1600, 2200, Bitmap.Config.ARGB_8888)
                         val canvas = android.graphics.Canvas(bitmap)
-                        canvas.drawColor(android.graphics.Color.WHITE)
-                        if (sourceSize.width > 0 && sourceSize.height > 0) {
-                            canvas.scale(1600f / sourceSize.width, 2200f / sourceSize.height)
-                        }
                         snapshot.forEach { (visible, strokes) ->
                             if (visible) {
                                 // Render each layer in isolation so erasing never punches through
