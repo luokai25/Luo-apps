@@ -106,52 +106,59 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
             val snapshot = layers.map { layer -> layer.visible to layer.strokes.toList() }
             val sourceSize = drawingSize
             scope.launch {
-                withContext(Dispatchers.IO) {
-                    runCatching {
-                        val bitmap = Bitmap.createBitmap(1600, 2200, Bitmap.Config.ARGB_8888)
-                        val canvas = android.graphics.Canvas(bitmap)
-                        snapshot.forEach { (visible, strokes) ->
-                            if (visible) {
-                                // Render each layer in isolation so erasing never punches through
-                                // content on lower layers.
-                                val layerBitmap = Bitmap.createBitmap(1600, 2200, Bitmap.Config.ARGB_8888)
-                                try {
-                                    val layerCanvas = android.graphics.Canvas(layerBitmap)
-                                    if (sourceSize.width > 0 && sourceSize.height > 0) {
-                                        layerCanvas.scale(1600f / sourceSize.width, 2200f / sourceSize.height)
-                                    }
-                                    strokes.forEach { stroke ->
-                                        val paint = NativePaint(NativePaint.ANTI_ALIAS_FLAG).apply {
-                                            color = stroke.color.toArgb()
-                                            style = NativePaint.Style.STROKE
-                                            strokeWidth = stroke.width * 2f
-                                            strokeCap = NativePaint.Cap.ROUND
-                                            strokeJoin = NativePaint.Join.ROUND
-                                            if (stroke.isEraser) {
-                                                xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+                try {
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val bitmap = Bitmap.createBitmap(1600, 2200, Bitmap.Config.ARGB_8888)
+                            try {
+                                val canvas = android.graphics.Canvas(bitmap)
+                                snapshot.forEach { (visible, strokes) ->
+                                    if (visible) {
+                                        // Keep erasing local to this layer.
+                                        val layerBitmap = Bitmap.createBitmap(1600, 2200, Bitmap.Config.ARGB_8888)
+                                        try {
+                                            val layerCanvas = android.graphics.Canvas(layerBitmap)
+                                            if (sourceSize.width > 0 && sourceSize.height > 0) {
+                                                layerCanvas.scale(1600f / sourceSize.width, 2200f / sourceSize.height)
                                             }
-                                        }
-                                        val nativePath = stroke.path.asAndroidPath()
-                                        layerCanvas.drawPath(nativePath, paint)
-                                        val bounds = android.graphics.RectF()
-                                        nativePath.computeBounds(bounds, true)
-                                        if (bounds.width() == 0f && bounds.height() == 0f) {
-                                            layerCanvas.drawCircle(bounds.centerX(), bounds.centerY(), paint.strokeWidth / 2f, paint)
+                                            strokes.forEach { stroke ->
+                                                val paint = NativePaint(NativePaint.ANTI_ALIAS_FLAG).apply {
+                                                    color = stroke.color.toArgb()
+                                                    style = NativePaint.Style.STROKE
+                                                    strokeWidth = stroke.width * 2f
+                                                    strokeCap = NativePaint.Cap.ROUND
+                                                    strokeJoin = NativePaint.Join.ROUND
+                                                    if (stroke.isEraser) {
+                                                        xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+                                                    }
+                                                }
+                                                val nativePath = stroke.path.asAndroidPath()
+                                                layerCanvas.drawPath(nativePath, paint)
+                                                val bounds = android.graphics.RectF()
+                                                nativePath.computeBounds(bounds, true)
+                                                if (bounds.width() == 0f && bounds.height() == 0f) {
+                                                    paint.style = NativePaint.Style.FILL
+                                                    layerCanvas.drawCircle(bounds.centerX(), bounds.centerY(), paint.strokeWidth / 2f, paint)
+                                                }
+                                            }
+                                            canvas.drawBitmap(layerBitmap, 0f, 0f, null)
+                                        } finally {
+                                            layerBitmap.recycle()
                                         }
                                     }
-                                    canvas.drawBitmap(layerBitmap, 0f, 0f, null)
-                                } finally {
-                                    layerBitmap.recycle()
                                 }
+                                context.contentResolver.openOutputStream(uri)?.use { output ->
+                                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+                                } ?: error("Unable to open export destination")
+                            } finally {
+                                bitmap.recycle()
                             }
                         }
-                        context.contentResolver.openOutputStream(uri)?.use { output ->
-                            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
-                        } ?: error("Unable to open export destination")
-                        bitmap.recycle()
                     }
+                    projectMessage = result.fold({ "PNG exported · 1600 × 2200" }, { it.message ?: "Could not export PNG" })
+                } finally {
+                    exportBusy = false
                 }
-                exportBusy = false
             }
         }
     }
