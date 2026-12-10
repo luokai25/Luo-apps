@@ -46,9 +46,13 @@ production trust registry, a permissive policy authorizer, or a software-key
 production signer. It cannot be deployed as a production witness until those
 interfaces are implemented and independently reviewed.
 
-The in-process rate limiter is per principal and per process; production
-deployment needs shared/distributed rate limits and IP-level controls at the
-trusted edge. Add integration tests against real TLS PostgreSQL for concurrent
+The default in-process rate limiter is per principal and per process and
+is suitable only for local development or single-process testing. Multi-instance
+production deployments MUST use
+`WitnessServiceState::new_with_rate_limiter` with a shared implementation of
+`PrincipalRateLimit` (for example, Redis-backed atomic limits), plus IP-level
+controls at the trusted edge. Backend failures fail closed with service
+unavailable. Add integration tests against real TLS PostgreSQL for concurrent
 challenge replay, CAS races, migration upgrade, transaction aborts, and
 read-after-write behavior. Add HSM/KMS conformance and failover tests, backup
 restore reconciliation, and independent-operator quorum evidence before
