@@ -465,7 +465,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                                     }.padding(horizontal = 12.dp, vertical = 11.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x332D3948)), contentAlignment = Alignment.Center) {
+                                Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x333B3E44)), contentAlignment = Alignment.Center) {
                                     Icon(if (currentTrack?.uri == item.uri && playing) Icons.Rounded.GraphicEq else Icons.Rounded.MusicNote, null, tint = MusicSilver)
                                 }
                                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -504,7 +504,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
             LuoGlassPanel(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp), radius = 24.dp) {
                 Column(Modifier.padding(horizontal = 15.dp, vertical = 13.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(Color(0xFF667C96), Color(0xFF1B2532)))), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(Color(0xFF73777F), Color(0xFF202124)))), contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.GraphicEq, null, tint = MusicSilver, modifier = Modifier.size(24.dp))
                         }
                         Column(Modifier.weight(1f).padding(start = 11.dp)) {

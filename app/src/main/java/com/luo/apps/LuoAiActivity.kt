@@ -83,7 +83,7 @@ fun LuoAiAvatar(modifier: Modifier = Modifier) {
         // O is the eye, with a soft breathing pupil.
         val center = androidx.compose.ui.geometry.Offset(w * .65f, h * .29f)
         drawCircle(white, radius = w * .115f, center = center, style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke * .72f))
-        drawCircle(Color(0xFF9CC8F5), radius = w * .045f * eyeScale, center = center)
+        drawCircle(Color(0xFFE2E4E8), radius = w * .045f * eyeScale, center = center)
     }
 }
 
@@ -144,7 +144,7 @@ private fun LuoAiScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                         placeholder = { Text("e.g. open Gallery, check battery, افتح الملفات", color = Color(0xFFA8B6C8), fontSize = 11.sp) },
                         leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Color(0xFFA8B6C8)) },
                         trailingIcon = { if (commandText.isNotBlank()) IconButton(onClick = { commandText = "" }) { Icon(Icons.Rounded.Close, "Clear", tint = Color(0xFFA8B6C8)) } },
-                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color(0xFFF2F6FC), unfocusedTextColor = Color(0xFFF2F6FC), focusedBorderColor = Color(0x88DDE8F5), unfocusedBorderColor = Color(0x335D7898), cursorColor = Color(0xFFF2F6FC))
+                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color(0xFFF2F6FC), unfocusedTextColor = Color(0xFFF2F6FC), focusedBorderColor = Color(0x88DDE8F5), unfocusedBorderColor = Color(0x336D7179), cursorColor = Color(0xFFF2F6FC))
                     )
                     if (commandText.isNotBlank()) {
                         when {

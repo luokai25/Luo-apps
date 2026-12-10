@@ -490,7 +490,7 @@ private fun ServiceStatusCard(onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         color = Color(0xFF292B30),
         shape = RoundedCornerShape(18.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x447F9AB8))
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x44C6C9CF))
     ) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(9.dp).background(Color(0xFFFFC56D), RoundedCornerShape(50)))
@@ -498,7 +498,7 @@ private fun ServiceStatusCard(onClick: () -> Unit) {
                 Text("Luo Mail security setup", fontWeight = FontWeight.SemiBold, color = MailSilver)
                 Text("Encrypted drafts and device identity · Messaging is not live yet", color = MailMuted, style = MaterialTheme.typography.bodySmall)
             }
-            Text("Details", color = Color(0xFFB8CBE2), style = MaterialTheme.typography.labelMedium)
+            Text("Details", color = Color(0xFFC6C9CF), style = MaterialTheme.typography.labelMedium)
         }
     }
 }
@@ -652,7 +652,7 @@ private fun EmptyMailboxState(title: String, description: String) {
     ) {
         Surface(shape = RoundedCornerShape(24.dp), color = MailPanel) {
             Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Inbox, contentDescription = null, tint = Color(0xFFB8C8DA), modifier = Modifier.size(34.dp))
+                Icon(Icons.Rounded.Inbox, contentDescription = null, tint = Color(0xFFC6C9CF), modifier = Modifier.size(34.dp))
             }
         }
         Spacer(Modifier.height(18.dp))

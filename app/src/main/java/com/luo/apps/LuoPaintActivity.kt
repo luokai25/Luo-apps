@@ -578,7 +578,7 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                 Spacer(Modifier.height(8.dp))
                 Box(
                     Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(18.dp))
-                        .background(Color.White).border(1.dp, Color(0x557F91A8), RoundedCornerShape(18.dp))
+                        .background(Color.White).border(1.dp, Color(0x55AEB2BA), RoundedCornerShape(18.dp))
                 ) {
                     Canvas(
                         Modifier.fillMaxSize().onSizeChanged { drawingSize = it }.pointerInput(activeLayer, selectedColor, brushSize, eraser, brushPreset, strokeStabilizer) {

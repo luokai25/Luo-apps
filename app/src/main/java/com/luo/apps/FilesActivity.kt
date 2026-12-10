@@ -505,7 +505,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                             if (selected.isNotEmpty()) selected = if (chosen) selected - key else selected + key
                             else if (row.folder) { folderStack = folderStack + (currentUri ?: rootUri!!); currentUri = row.file.uri; selected = emptySet() }
                             else preview(row)
-                        }, shape = RoundedCornerShape(17.dp), color = if (chosen) Color(0x553F526B) else Color(0x99171B22), border = BorderStroke(1.dp, Color(0x1FFFFFFF))) {
+                        }, shape = RoundedCornerShape(17.dp), color = if (chosen) Color(0x554F535B) else Color(0x99171B22), border = BorderStroke(1.dp, Color(0x1FFFFFFF))) {
                             Row(Modifier.padding(horizontal = 13.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(if (row.folder) Icons.Rounded.Folder else fileIcon(row.name), null, tint = FilesSilver, modifier = Modifier.size(25.dp))
                                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {

@@ -312,7 +312,7 @@ private fun CalendarMonthCard(
                             Box(Modifier.weight(1f).padding(2.dp).aspectRatio(1f).background(if (selected) PlannerSilver else Color.Transparent, CircleShape).clickable { onSelectDay(day) }, contentAlignment = Alignment.Center) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                                     Text(number.toString(), color = if (selected) PlannerBg else PlannerSilver, fontSize = 11.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
-                                    if (hasTasks) Box(Modifier.padding(top = 2.dp).size(3.dp).background(if (selected) PlannerBg else Color(0xFF9CB8D8), CircleShape))
+                                    if (hasTasks) Box(Modifier.padding(top = 2.dp).size(3.dp).background(if (selected) PlannerBg else Color(0xFFD6D8DD), CircleShape))
                                 }
                             }
                         } else Spacer(Modifier.weight(1f).padding(2.dp).aspectRatio(1f))
