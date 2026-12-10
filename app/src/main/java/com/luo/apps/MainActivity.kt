@@ -1,19 +1,9 @@
 package com.luo.apps
 
 import android.content.Intent
-import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.core.content.FileProvider
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -87,130 +77,16 @@ private enum class LuoApp(val title: String, val icon: ImageVector) {
 }
 
 class MainActivity : ComponentActivity() {
-    private var availableUpdate by mutableStateOf<ReleaseInfo?>(null)
-    private var updateBusy by mutableStateOf(false)
-    private var updateError by mutableStateOf<String?>(null)
-    private var verifiedUpdateFile: File? = null
-    private var awaitingInstallPermission = false
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             LuoTheme {
                 Box(Modifier.fillMaxSize()) {
                     LuoHome(onOpen = ::openApp)
-                    availableUpdate?.let { release ->
-                        AlertDialog(
-                            onDismissRequest = { if (!updateBusy) availableUpdate = null },
-                            title = { Text("Luo Apps update available") },
-                            text = {
-                                Column {
-                                    Text("Version ${release.version} is ready.")
-                                    if (release.notes.isNotBlank()) {
-                                        Spacer(Modifier.height(10.dp))
-                                        Text(release.notes.take(1200))
-                                    }
-                                    if (updateBusy) {
-                                        Spacer(Modifier.height(14.dp))
-                                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                                        Text("Downloading and verifying the update…")
-                                    }
-                                }
-                            },
-                            confirmButton = {
-                                Button(enabled = !updateBusy, onClick = { downloadAndInstall(release) }) {
-                                    Text(if (updateBusy) "Please wait…" else "Update Luo Apps")
-                                }
-                            },
-                            dismissButton = {
-                                TextButton(enabled = !updateBusy, onClick = { availableUpdate = null }) {
-                                    Text("No thanks")
-                                }
-                            }
-                        )
-                    }
-                    updateError?.let { message ->
-                        AlertDialog(
-                            onDismissRequest = { updateError = null },
-                            title = { Text("Update could not start") },
-                            text = { Text(message) },
-                            confirmButton = {
-                                TextButton(onClick = { updateError = null }) { Text("OK") }
-                            }
-                        )
-                    }
+
                 }
             }
         }
-        checkForUpdates()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (awaitingInstallPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && packageManager.canRequestPackageInstalls()) {
-            awaitingInstallPermission = false
-            installVerifiedUpdate()
-        }
-    }
-
-    private fun checkForUpdates() {
-        lifecycleScope.launch {
-            val release = runCatching {
-                withContext(Dispatchers.IO) { UpdateManager.check(this@MainActivity) }
-            }.getOrNull()
-            if (!isFinishing && !isDestroyed && release != null) availableUpdate = release
-        }
-    }
-
-    private fun downloadAndInstall(release: ReleaseInfo) {
-        if (updateBusy) return
-        lifecycleScope.launch {
-            updateBusy = true
-            try {
-                verifiedUpdateFile = withContext(Dispatchers.IO) {
-                    UpdateManager.download(this@MainActivity, release)
-                }
-                availableUpdate = null
-                requestInstallPermissionOrInstall()
-            } catch (error: Exception) {
-                updateError = error.message ?: "The update could not be downloaded or verified."
-            } finally {
-                updateBusy = false
-            }
-        }
-    }
-
-    private fun requestInstallPermissionOrInstall() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
-            awaitingInstallPermission = true
-            startActivity(
-                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
-            )
-            return
-        }
-        installVerifiedUpdate()
-    }
-
-    private fun installVerifiedUpdate() {
-        val apk = verifiedUpdateFile ?: return
-        if (!apk.isFile || apk.length() < 100_000L) {
-            updateError = "The verified update file is no longer available. Please download it again."
-            verifiedUpdateFile = null
-            return
-        }
-        try {
-            val uri = FileProvider.getUriForFile(this, "$packageName.provider", apk)
-            val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            startActivity(installIntent)
-            verifiedUpdateFile = null
-        } catch (error: Exception) {
-            updateError = error.message ?: "Android could not open the package installer."
-        }
-    }
-
     private fun openApp(app: LuoApp) {
         val target = when (app) {
             LuoApp.Gallery -> GalleryActivity::class.java
