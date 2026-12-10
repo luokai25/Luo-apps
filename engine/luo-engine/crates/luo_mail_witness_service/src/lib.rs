@@ -14,8 +14,8 @@ use axum::{
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use luo_mail_account_trust::{
     verify_root_authorized_trust_snapshot, AccountTrustSnapshot,
-    RootAuthorizedTrustSnapshotVerificationContext, WitnessHeadStore,
-    WitnessQuorumFreshnessAnchor, WitnessReceiptSigner,
+    RootAuthorizedTrustSnapshotVerificationContext, WitnessHeadStore, WitnessQuorumFreshnessAnchor,
+    WitnessReceiptSigner,
 };
 use luo_mail_witness_postgres::{PostgresWitnessHeadStore, WitnessReceiptAdvance};
 use serde::{Deserialize, Serialize};
