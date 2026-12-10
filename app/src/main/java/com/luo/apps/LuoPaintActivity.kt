@@ -87,7 +87,7 @@ class LuoPaintActivity : ComponentActivity() {
         val projectUri = intent.getStringExtra(EXTRA_PROJECT_URI)?.let(Uri::parse)
         val imageUri = intent.getStringExtra(EXTRA_SOURCE_IMAGE_URI)?.let(Uri::parse)
             ?: intent.data.takeUnless { projectUri != null }
-        setContent { LuoPaintScreen(onBack = ::finish, initialImageUri = imageUri, initialProjectUri = projectUri) }
+        setContent { LuoGlassBackdrop { LuoPaintScreen(onBack = ::finish, initialImageUri = imageUri, initialProjectUri = projectUri) } }
     }
 }
 
@@ -434,13 +434,13 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
         onBackground = Color(0xFFE8EDF5), onSurface = Color(0xFFE8EDF5)
     )) {
         Scaffold(
-            containerColor = PaintInk,
+            containerColor = Color.Transparent,
             topBar = {
                 TopAppBar(
                     title = {
                         Column {
                             Text("Luo Paint", style = MaterialTheme.typography.titleLarge)
-                            Text("Digital studio", color = Color(0xFF9AA8BA), fontSize = 11.sp)
+                            Text("Digital studio", color = Color(0xFFAEB1B8), fontSize = 11.sp)
                         }
                     },
                     navigationIcon = {
@@ -510,11 +510,11 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                                     FilterChip(selected = brushPreset == preset, onClick = { brushPreset = preset; eraser = false }, label = { Text(preset) })
                                 }
                             }
-                            Text("Brush size · ${brushSize.toInt()} px", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
+                            Text("Brush size · ${brushSize.toInt()} px", color = Color(0xFFC6C9CF), style = MaterialTheme.typography.labelSmall)
                             Slider(value = brushSize, onValueChange = { brushSize = it }, valueRange = 1f..64f)
-                            Text("Opacity · ${(opacity * 100).toInt()}%", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
+                            Text("Opacity · ${(opacity * 100).toInt()}%", color = Color(0xFFC6C9CF), style = MaterialTheme.typography.labelSmall)
                             Slider(value = opacity, onValueChange = { opacity = it }, valueRange = 0.05f..1f)
-                            Text("Stroke stabilizer · ${(strokeStabilizer * 100).toInt()}%", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
+                            Text("Stroke stabilizer · ${(strokeStabilizer * 100).toInt()}%", color = Color(0xFFC6C9CF), style = MaterialTheme.typography.labelSmall)
                             Slider(value = strokeStabilizer, onValueChange = { strokeStabilizer = it }, valueRange = 0f..0.9f)
                         }
                         "Color" -> {
@@ -534,8 +534,8 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                             }
                             if (hexColorError) Text("Enter a valid #RRGGBB or #AARRGGBB color.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Full spectrum · hue", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
-                                Text("${hue.toInt()}°", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
+                                Text("Full spectrum · hue", color = Color(0xFFC6C9CF), style = MaterialTheme.typography.labelSmall)
+                                Text("${hue.toInt()}°", color = Color(0xFFC6C9CF), style = MaterialTheme.typography.labelSmall)
                             }
                             Canvas(Modifier.fillMaxWidth().height(22.dp).clip(RoundedCornerShape(11.dp)).pointerInput(Unit) {
                                 detectDragGestures(
@@ -553,11 +553,11 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                             }
                         }
                         "Layers" -> {
-                            Text("${layers.size} layers · ${layers.sumOf { it.strokes.size }} strokes", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.bodySmall)
+                            Text("${layers.size} layers · ${layers.sumOf { it.strokes.size }} strokes", color = Color(0xFFC6C9CF), style = MaterialTheme.typography.bodySmall)
                             Button(onClick = { showLayers = true }, modifier = Modifier.fillMaxWidth()) { Text("Open layer manager") }
                         }
                         "Photo" -> {
-                            Text(if (sourcePhotoBitmap == null) "Import a photo from Luo Gallery to turn it into a painting." else "${photoStyle} finish · original photo preserved" , color = Color(0xFFB8C4D3), style = MaterialTheme.typography.bodySmall)
+                            Text(if (sourcePhotoBitmap == null) "Import a photo from Luo Gallery to turn it into a painting." else "${photoStyle} finish · original photo preserved" , color = Color(0xFFC6C9CF), style = MaterialTheme.typography.bodySmall)
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = { photoPickerLauncher.launch(arrayOf("image/*")) }, enabled = !photoBusy, modifier = Modifier.weight(1f)) { Text("Import photo") }
                                 Button(onClick = { showPhotoStudio = true }, enabled = sourcePhotoBitmap != null && !photoBusy, modifier = Modifier.weight(1f)) { Text("Painting studio") }
@@ -569,10 +569,10 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp, vertical = 8.dp)) {
                 projectMessage?.let { message ->
-                    Text(message, color = Color(0xFFB8C8DA), style = MaterialTheme.typography.labelSmall)
+                    Text(message, color = Color(0xFFC6C9CF), style = MaterialTheme.typography.labelSmall)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("CANVAS · 1600 × 2200 export", color = Color(0xFF93A3B8), style = MaterialTheme.typography.labelSmall)
+                    Text("CANVAS · 1600 × 2200 export", color = Color(0xFF9DA1A9), style = MaterialTheme.typography.labelSmall)
                     Text(layers.getOrNull(activeLayer)?.title ?: "Layer", color = Color(0xFFB9C8DA), style = MaterialTheme.typography.labelSmall)
                 }
                 Spacer(Modifier.height(8.dp))
@@ -677,7 +677,7 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("Touch or stylus · Pencil, ink, marker and airbrush starting brush profiles", color = Color(0xFF8795A8), style = MaterialTheme.typography.labelSmall)
+                Text("Touch or stylus · Pencil, ink, marker and airbrush starting brush profiles", color = Color(0xFF92969E), style = MaterialTheme.typography.labelSmall)
             }
         }
 
@@ -687,7 +687,7 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                 title = { Text("Photo to Painting Studio") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Choose a painterly finish. Your original photo stays untouched.", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.bodySmall)
+                        Text("Choose a painterly finish. Your original photo stays untouched.", color = Color(0xFFC6C9CF), style = MaterialTheme.typography.bodySmall)
                         (if (compareOriginal) sourcePhotoBitmap else photoBitmap)?.let { preview ->
                             Image(bitmap = preview.asImageBitmap(), contentDescription = if (compareOriginal) "Original photo preview" else "Painting preview", modifier = Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Fit)
                         }
@@ -700,11 +700,11 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                                 FilterChip(selected = photoStyle == style, onClick = { photoStyle = style; compareOriginal = false }, enabled = !photoBusy, label = { Text(style) })
                             }
                         }
-                        Text("Painting strength · ${(photoStrength * 100).toInt()}%", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelMedium)
+                        Text("Painting strength · ${(photoStrength * 100).toInt()}%", color = Color(0xFFC6C9CF), style = MaterialTheme.typography.labelMedium)
                         Slider(value = photoStrength, onValueChange = { photoStrength = it }, valueRange = 0.15f..1f, enabled = !photoBusy)
                         if (photoBusy) {
                             LinearProgressIndicator(Modifier.fillMaxWidth())
-                            Text("Creating your painting on this device…", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
+                            Text("Creating your painting on this device…", color = Color(0xFFC6C9CF), style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 },
@@ -727,7 +727,7 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                 title = { Text("Layer manager") },
                 text = {
                     Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("The last layer in the list is the topmost layer.", color = Color(0xFF9AA8BA), style = MaterialTheme.typography.bodySmall)
+                        Text("The last layer in the list is the topmost layer.", color = Color(0xFFAEB1B8), style = MaterialTheme.typography.bodySmall)
                         layers.forEachIndexed { index, layer ->
                             Surface(color = if (activeLayer == index) Color(0xFF293647) else Color(0xFF202833), shape = RoundedCornerShape(12.dp)) {
                                 Column(Modifier.fillMaxWidth().padding(8.dp)) {
@@ -735,14 +735,14 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                                         RadioButton(selected = activeLayer == index, onClick = { activeLayer = index })
                                         Column(Modifier.weight(1f)) {
                                             Text(layer.title, style = MaterialTheme.typography.bodyMedium)
-                                            Text("${(layer.opacity * 100).toInt()}% opacity · ${layer.strokes.size} strokes", color = Color(0xFF9AA8BA), style = MaterialTheme.typography.labelSmall)
+                                            Text("${(layer.opacity * 100).toInt()}% opacity · ${layer.strokes.size} strokes", color = Color(0xFFAEB1B8), style = MaterialTheme.typography.labelSmall)
                                         }
                                         Checkbox(checked = layer.visible, onCheckedChange = { layer.visible = it })
                                     }
                                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                        Text("Opacity", color = Color(0xFF9AA8BA), style = MaterialTheme.typography.labelSmall)
+                                        Text("Opacity", color = Color(0xFFAEB1B8), style = MaterialTheme.typography.labelSmall)
                                         Slider(value = layer.opacity, onValueChange = { layer.opacity = it }, valueRange = 0f..1f, modifier = Modifier.weight(1f))
-                                        Text("${(layer.opacity * 100).toInt()}%", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
+                                        Text("${(layer.opacity * 100).toInt()}%", color = Color(0xFFC6C9CF), style = MaterialTheme.typography.labelSmall)
                                     }
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                                         TextButton(enabled = index < layers.lastIndex, onClick = {

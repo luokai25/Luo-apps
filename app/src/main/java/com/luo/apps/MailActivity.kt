@@ -55,7 +55,7 @@ private enum class MailSection(val label: String) {
 class MailActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { LuoMailScreen(onBack = ::finish) }
+        setContent { LuoGlassBackdrop { LuoMailScreen(onBack = ::finish) } }
     }
 }
 
@@ -228,11 +228,11 @@ private fun LuoMailScreen(onBack: () -> Unit) {
             onPrimary = MailInk,
             onBackground = MailSilver,
             onSurface = MailSilver,
-            secondary = Color(0xFF9EB5D1)
+            secondary = Color(0xFFBFC2C8)
         )
     ) {
         Scaffold(
-            containerColor = MailInk,
+            containerColor = Color.Transparent,
             topBar = {
                 TopAppBar(
                     title = {
@@ -330,8 +330,8 @@ private fun LuoMailScreen(onBack: () -> Unit) {
                                         Surface(
                                             modifier = Modifier.weight(1f).clickable { section = item },
                                             shape = RoundedCornerShape(14.dp),
-                                            color = if (selected) Color(0xFF303A49) else MailPanel,
-                                            border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) Color(0xFF8094AE) else Color(0x22FFFFFF))
+                                            color = if (selected) Color(0xFF34363B) else MailPanel,
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) Color(0xFFB9BDC5) else Color(0x22FFFFFF))
                                         ) {
                                             Column(Modifier.padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                                 Icon(sectionIcon(item), contentDescription = null, tint = if (selected) MailSilver else MailMuted)
@@ -488,7 +488,7 @@ private fun LuoMailScreen(onBack: () -> Unit) {
 private fun ServiceStatusCard(onClick: () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        color = Color(0xFF202B38),
+        color = Color(0xFF292B30),
         shape = RoundedCornerShape(18.dp),
         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x447F9AB8))
     ) {
@@ -619,8 +619,8 @@ private fun formatAttachmentSize(bytes: Long): String = when {
 
 @Composable
 private fun mailFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = Color(0xFF9DB2CC),
-    unfocusedBorderColor = Color(0xFF46515F),
+    focusedBorderColor = Color(0xFFCFD2D8),
+    unfocusedBorderColor = Color(0xFF656970),
     focusedLabelColor = MailSilver,
     unfocusedLabelColor = MailMuted,
     focusedTextColor = MailSilver,
