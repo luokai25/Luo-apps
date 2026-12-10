@@ -13,6 +13,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -40,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.geometry.Offset
@@ -114,6 +116,7 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
     var photoStyle by remember { mutableStateOf(LuoPhotoPaintingProcessor.OIL) }
     var photoStrength by remember { mutableFloatStateOf(0.78f) }
     var showPhotoStudio by remember { mutableStateOf(false) }
+    var compareOriginal by remember { mutableStateOf(false) }
     var activeToolPanel by remember { mutableStateOf("Brush") }
     var photoBusy by remember { mutableStateOf(false) }
     val selectedColor = Color.hsv(hue, saturation, brightness).copy(alpha = opacity)
@@ -128,6 +131,7 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                 activeToolPanel = "Photo"
                 val converted = withContext(Dispatchers.Default) { stylizePaintBitmap(decoded, photoStyle, photoStrength) }
                 photoBitmap = converted
+                compareOriginal = false
                 showPhotoStudio = true
                 projectMessage = "Photo converted to ${photoStyle.lowercase()} painting · refine the style or start drawing"
             } catch (error: Exception) {
@@ -143,6 +147,7 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
         scope.launch {
             try {
                 photoBitmap = withContext(Dispatchers.Default) { stylizePaintBitmap(source, photoStyle, photoStrength) }
+                compareOriginal = false
                 projectMessage = "${photoStyle} painting applied"
                 showPhotoStudio = false
             } catch (error: Exception) {
@@ -662,6 +667,13 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Choose a painterly finish. Your original photo stays untouched.", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.bodySmall)
+                        (if (compareOriginal) sourcePhotoBitmap else photoBitmap)?.let { preview ->
+                            Image(bitmap = preview.asImageBitmap(), contentDescription = if (compareOriginal) "Original photo preview" else "Painting preview", modifier = Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Fit)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = compareOriginal, onClick = { compareOriginal = true }, label = { Text("Original") })
+                            FilterChip(selected = !compareOriginal, onClick = { compareOriginal = false }, label = { Text("Painting preview") })
+                        }
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             LuoPhotoPaintingProcessor.styles.forEach { style ->
                                 FilterChip(selected = photoStyle == style, onClick = { photoStyle = style }, enabled = !photoBusy, label = { Text(style) })
