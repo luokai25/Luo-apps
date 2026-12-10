@@ -72,9 +72,20 @@ jobs:
 
       - name: Build debug APK
         run: gradle assembleDebug
+      - name: Build installable preview release APK
+        env:
+          LUO_PREVIEW_DEBUG_SIGNING: "true"
+          LUO_VERSION_NAME: "1.0.${{ github.run_number }}"
+        run: gradle assembleRelease
+      - name: Prepare preview APK checksum
+        run: |
+          cd app/build/outputs/apk/release
+          sha256sum app-release.apk > Luo-Apps-preview.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: Luo-Apps-${{ github.run_number }}
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Luo-Apps-preview-${{ github.run_number }}
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/apk/release/Luo-Apps-preview.sha256
           if-no-files-found: error
           retention-days: 14
