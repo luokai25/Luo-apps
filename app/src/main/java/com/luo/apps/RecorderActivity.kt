@@ -51,6 +51,7 @@ class RecorderActivity : ComponentActivity() {
     private var player: MediaPlayer? = null
     private var recording by mutableStateOf(false)
     private var elapsed by mutableLongStateOf(0L)
+    private var waveform by mutableStateOf<List<Float>>(emptyList())
     private var recordings by mutableStateOf<List<RecordingItem>>(emptyList())
     private var playingUri by mutableStateOf<android.net.Uri?>(null)
     private var activePlayerUri by mutableStateOf<android.net.Uri?>(null)
@@ -64,9 +65,13 @@ class RecorderActivity : ComponentActivity() {
         loadRecordings()
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = RecorderBg, surface = Color(0xFF171B22), primary = RecorderText)) {
-                LuoRecorderScreen(recording, elapsed, recordings, playingUri, preparingUri,
+                LuoRecorderScreen(recording, elapsed, waveform, recordings, playingUri, preparingUri,
                     onBack = { finish() },
-                    onTick = { elapsed += 250L },
+                    onTick = {
+                        elapsed += 250L
+                        val amplitude = runCatching { recorder?.maxAmplitude ?: 0 }.getOrDefault(0)
+                        waveform = (waveform + normalizeRecorderAmplitude(amplitude)).takeLast(64)
+                    },
                     onRecord = {
                         if (recording) stopRecording()
                         else if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startRecording()
@@ -118,6 +123,7 @@ class RecorderActivity : ComponentActivity() {
             next.start()
             startedAt = System.currentTimeMillis()
             elapsed = 0
+            waveform = emptyList()
             recording = true
         }.onFailure {
             runCatching { createdRecorder?.release() }
@@ -279,7 +285,7 @@ class RecorderActivity : ComponentActivity() {
 }
 
 @Composable
-private fun LuoRecorderScreen(recording: Boolean, elapsed: Long, recordings: List<RecordingItem>, playing: android.net.Uri?, preparing: android.net.Uri?,
+private fun LuoRecorderScreen(recording: Boolean, elapsed: Long, waveform: List<Float>, recordings: List<RecordingItem>, playing: android.net.Uri?, preparing: android.net.Uri?,
     onBack: () -> Unit, onTick: () -> Unit, onRecord: () -> Unit, onPlay: (RecordingItem) -> Unit, onDelete: (RecordingItem) -> Unit, onRename: (RecordingItem, String) -> Unit) {
     var renameItem by remember { mutableStateOf<RecordingItem?>(null) }
     var renameText by remember { mutableStateOf("") }
@@ -302,6 +308,21 @@ private fun LuoRecorderScreen(recording: Boolean, elapsed: Long, recordings: Lis
                     }
                     Text(if (recording) "RECORDING" else "READY TO RECORD", color = if (recording) Color(0xFFFF858C) else RecorderMuted, fontSize = 11.sp, letterSpacing = 2.sp, modifier = Modifier.padding(top = 22.dp))
                     Text(formatRecordingTime(elapsed), color = RecorderText, fontSize = 38.sp, fontWeight = FontWeight.Light, modifier = Modifier.padding(top = 6.dp))
+                    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(48.dp).padding(top = 8.dp)) {
+                        val count = waveform.size.coerceAtLeast(1)
+                        val slot = size.width / count
+                        waveform.forEachIndexed { index, level ->
+                            val barHeight = (size.height * level.coerceIn(0f, 1f)).coerceAtLeast(2.dp.toPx())
+                            val x = slot * index + slot / 2f
+                            drawLine(
+                                color = if (recording) Color(0xFFFF737B) else Color(0xFF9BAFC6),
+                                start = androidx.compose.ui.geometry.Offset(x, (size.height - barHeight) / 2f),
+                                end = androidx.compose.ui.geometry.Offset(x, (size.height + barHeight) / 2f),
+                                strokeWidth = (slot * 0.55f).coerceAtLeast(2.dp.toPx()),
+                                cap = androidx.compose.ui.graphics.StrokeCap.Round
+                            )
+                        }
+                    }
                     Button(onClick = onRecord, modifier = Modifier.fillMaxWidth().padding(top = 22.dp).height(54.dp), shape = RoundedCornerShape(18.dp), colors = ButtonDefaults.buttonColors(containerColor = if (recording) Color(0xFFFF737B) else RecorderText, contentColor = RecorderBg)) {
                         Icon(if (recording) Icons.Rounded.Stop else Icons.Rounded.FiberManualRecord, null)
                         Spacer(Modifier.width(9.dp))
