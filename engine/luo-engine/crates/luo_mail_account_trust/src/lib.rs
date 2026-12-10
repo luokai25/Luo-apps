@@ -1255,6 +1255,20 @@ mod tests {
         );
     }
 
+
+    #[test]
+    fn witness_head_never_allows_revoked_device_resurrection() {
+        let store = MemoryWitnessStore::default();
+        let initial = verified_candidate(1, 0, [0; 32], &[]);
+        advance_witness_head(&store, &initial).unwrap();
+        let revoked = verified_candidate(2, 1, [0; 32], &[[0x55; 32]]);
+        advance_witness_head(&store, &revoked).unwrap();
+        let resurrection = verified_candidate(3, 2, [0; 32], &[]);
+        assert!(advance_witness_head(&store, &resurrection).is_err());
+        assert_eq!(store.0.borrow().as_ref().unwrap().generation, 2);
+        assert!(store.0.borrow().as_ref().unwrap().revoked_devices.contains(&[0x55; 32]));
+    }
+
     #[test]
     fn witness_head_rejects_revoked_device_change_without_sequence_advance() {
         let store = MemoryWitnessStore::default();
