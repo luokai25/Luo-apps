@@ -1646,6 +1646,12 @@ mod tests {
         assert_eq!(verified.as_snapshot().generation, 1);
         let expected_snapshot_hash: [u8; 32] = Sha256::digest(&bytes).into();
         assert_eq!(verified.exact_snapshot_sha256(), &expected_snapshot_hash);
+        let evidence = verified.evidence();
+        assert_eq!(evidence.exact_snapshot_cbor, bytes);
+        assert_eq!(evidence.device_signature_der, device_signature);
+        assert_eq!(evidence.account_root_signature_der, root_signature);
+        assert_eq!(evidence.device_signer_spki_der, device_spki.as_bytes());
+        assert_eq!(evidence.active_root_spki_der, root_spki.as_bytes());
     }
 
     #[test]
