@@ -496,7 +496,7 @@ impl PostgresWitnessHeadStore {
                         THEN 1
                         ELSE LEAST(
                             luo_mail_witness_principal_rate_limits.request_count + 1,
-                            $2 + 1
+                            $2::bigint + 1::bigint
                         )
                     END
                  RETURNING request_count",
