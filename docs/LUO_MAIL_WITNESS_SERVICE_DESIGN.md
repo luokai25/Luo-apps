@@ -73,7 +73,9 @@ challenge; receipts for a different challenge, even if still within their
 nominal expiry window, cannot satisfy this request. The opaque anchor retains
 the challenge that its signatures actually covered, and the HTTP handler
 independently compares it with the current request challenge before allowing
-the PostgreSQL head transition. Attestation fails closed
+the PostgreSQL head transition. The PostgreSQL adapter repeats this binding
+check at its public quorum-anchor entry point before consuming the challenge,
+so bypassing the HTTP handler cannot weaken the invariant. Attestation fails closed
 with `freshness_anchor_unavailable` unless this provider is configured and
 returns a freshly verified `WitnessQuorumFreshnessAnchor` for the
 authenticated account. The PostgreSQL adapter consumes the single-use challenge, seeds an
