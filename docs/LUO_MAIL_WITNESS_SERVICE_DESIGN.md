@@ -34,15 +34,15 @@ authentic. Those facts come from the server-side trust-context provider.
 
 The witness head reducer enforces monotonic generation, checkpoint, root
 rotation, revocation, and policy-hash progression against this witness's
-The durable head stores the complete sorted revoked-device set as well as its
- domain-separated digest. Every new head must preserve the previous set as a
- subset; sequence advancement permits additions only, never removals. Migrations
- 0006 and 0007 add the bounded canonical encoding and enforce the same rule in
- the database CAS function. Legacy rows without the exact set are rejected on
- load and require authenticated operator rebootstrap; they are never treated as
- an empty set.
-durable prior head. A quorum is formed only from receipts from separately
-pinned witness identities and separately administered failure domains.
+durable prior head. The durable head stores the complete sorted set of revoked
+device signing-key fingerprints as well as its domain-separated digest. Every
+new head must preserve the previous set as a subset; sequence advancement
+permits additions only, never removals. Migrations 0006 and 0007 add the
+bounded canonical encoding and enforce the same rule in the database CAS
+function. Legacy rows without the exact set are rejected on load and require
+authenticated operator rebootstrap; they are never treated as an empty set.
+A quorum is formed only from receipts from separately pinned witness
+identities and separately administered failure domains.
 
 ## HTTP contract
 
@@ -74,9 +74,13 @@ The request contains only:
 The request MUST NOT choose the account, active root, device identity,
 generation floor, witness key, or policy. The service authenticates the
 principal again, reloads current server-side trust context, verifies both
-signatures, and calls `advance_and_sign_receipt_with_signer()`. Challenge
-consumption atomically checks the same device fingerprint captured at issuance,
-so a challenge cannot be transferred to another device in the same account.
+signatures, and rejects the attestation if the authenticated submitter's
+device signing-key fingerprint appears in the snapshot's revoked-device set.
+It then calls `advance_and_sign_receipt_with_signer()`. Challenge consumption
+atomically checks the same device fingerprint captured at issuance, so a
+challenge cannot be transferred to another device in the same account. The
+witness head's monotonic subset rule also prevents a later snapshot from
+silently removing any previously accepted revocation.
 
 The adapter consumes the challenge once, advances the witness head with
 transactional compare-and-swap, commits, reads back the exact committed head,
@@ -134,8 +138,10 @@ account, generation, snapshot hash, checkpoint, challenge, and trusted time.
 ## Current implementation status
 
 The Rust trust verifier, PostgreSQL monotonic-head adapter, versioned
-migrations, server-issued single-use challenge persistence, and abstract
-HSM/KMS signing interface are implemented in the repository. The Axum HTTP
-service, production authentication and trust-context providers, concrete
-HSM/KMS integration, independent witness deployments, and the complete
-production verification matrix remain future implementation work.
+migrations, server-issued single-use challenge persistence, abstract HSM/KMS
+signing interface, and Axum HTTP service/router are implemented in the
+repository. The HTTP service still requires production authentication and
+trust-context provider implementations, a concrete shared rate limiter,
+concrete HSM/KMS integration, independent witness deployments, and the
+complete production verification matrix. The default in-process limiter is
+development-only and is not safe as the sole limiter across multiple instances.
