@@ -3,6 +3,7 @@ package com.luo.apps
 import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -61,6 +62,10 @@ private fun LuoMailScreen(onBack: () -> Unit) {
     var recipient by remember { mutableStateOf("") }
     var subject by remember { mutableStateOf("") }
     var body by remember { mutableStateOf("") }
+    var originalRecipient by remember { mutableStateOf("") }
+    var originalSubject by remember { mutableStateOf("") }
+    var originalBody by remember { mutableStateOf("") }
+    var showLeaveComposerDialog by remember { mutableStateOf(false) }
     var drafts by remember { mutableStateOf(emptyList<LuoMailDraft>()) }
     var draftsReady by remember { mutableStateOf(false) }
     var draftStorageError by remember { mutableStateOf(false) }
@@ -94,13 +99,25 @@ private fun LuoMailScreen(onBack: () -> Unit) {
         }
     }
 
+    val composerDirty = composing && (recipient != originalRecipient || subject != originalSubject || body != originalBody)
+
     fun clearComposer() {
         selectedDraftId = null
         recipient = ""
         subject = ""
         body = ""
+        originalRecipient = ""
+        originalSubject = ""
+        originalBody = ""
+        showLeaveComposerDialog = false
         composing = false
     }
+
+    fun requestLeaveComposer() {
+        if (composerDirty) showLeaveComposerDialog = true else clearComposer()
+    }
+
+    BackHandler(enabled = composing) { requestLeaveComposer() }
 
     fun saveDraft() {
         if (!draftsReady || draftStorageError || draftOperationBusy) return
@@ -147,7 +164,7 @@ private fun LuoMailScreen(onBack: () -> Unit) {
                         }
                     },
                     navigationIcon = {
-                        IconButton(onClick = if (composing) ::clearComposer else onBack) {
+                        IconButton(onClick = if (composing) ::requestLeaveComposer else onBack) {
                             Icon(if (composing) Icons.Rounded.ArrowBack else Icons.Rounded.Mail, contentDescription = "Back")
                         }
                     },
@@ -167,6 +184,9 @@ private fun LuoMailScreen(onBack: () -> Unit) {
                             recipient = ""
                             subject = ""
                             body = ""
+                            originalRecipient = ""
+                            originalSubject = ""
+                            originalBody = ""
                             composing = true
                         },
                         containerColor = MailSilver,
@@ -247,6 +267,9 @@ private fun LuoMailScreen(onBack: () -> Unit) {
                                             recipient = draft.recipient
                                             subject = draft.subject
                                             body = draft.body
+                                            originalRecipient = draft.recipient
+                                            originalSubject = draft.subject
+                                            originalBody = draft.body
                                             composing = true
                                         },
                                         onDelete = {
@@ -293,6 +316,28 @@ private fun LuoMailScreen(onBack: () -> Unit) {
                     }
                 }
             }
+        }
+
+        if (showLeaveComposerDialog) {
+            AlertDialog(
+                onDismissRequest = { showLeaveComposerDialog = false },
+                title = { Text("Save changes to this draft?") },
+                text = { Text("You have unsaved changes. Save them before leaving, discard them, or keep editing.") },
+                confirmButton = {
+                    TextButton(onClick = ::saveDraft, enabled = draftsReady && !draftStorageError && !draftOperationBusy) {
+                        Text("Save draft")
+                    }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = ::clearComposer) { Text("Discard") }
+                        TextButton(onClick = { showLeaveComposerDialog = false }) { Text("Keep editing") }
+                    }
+                },
+                containerColor = MailPanel,
+                titleContentColor = MailSilver,
+                textContentColor = MailMuted
+            )
         }
 
         if (showServiceInfo) {
