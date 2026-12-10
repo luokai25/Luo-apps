@@ -707,19 +707,23 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                     ) { proControls = !proControls }
                 }
                 if (proControls) {
-                    val supportedExposure = camera?.cameraInfo?.exposureState?.exposureCompensationRange
-                    val evMinimum = supportedExposure?.lower?.toFloat() ?: -3f
-                    val evMaximum = supportedExposure?.upper?.toFloat() ?: 3f
+                    val exposureState = camera?.cameraInfo?.exposureState
+                    val supportedExposure = exposureState?.exposureCompensationRange
+                    val evMinimum = supportedExposure?.lower?.toFloat() ?: 0f
+                    val evMaximum = supportedExposure?.upper?.toFloat() ?: 0f
+                    val sliderRange = if (evMinimum < evMaximum) evMinimum..evMaximum else -1f..1f
+                    val exposureStep = exposureState?.exposureCompensationStep
+                    val exposureEv = exposureStep?.let { cameraExposureIndexToEv(exposure, it.numerator, it.denominator) } ?: 0f
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("EV", color = CamMuted, fontSize = 10.sp)
                         Slider(
-                            value = exposure.toFloat().coerceIn(evMinimum, evMaximum),
+                            value = exposure.toFloat().coerceIn(sliderRange.start, sliderRange.endInclusive),
                             onValueChange = { exposure = it.toInt() },
-                            valueRange = evMinimum..evMaximum,
-                            enabled = supportedExposure != null,
+                            valueRange = sliderRange,
+                            enabled = supportedExposure != null && evMinimum < evMaximum,
                             modifier = Modifier.weight(1f)
                         )
-                        Text(if (exposure > 0) "+" + exposure else exposure.toString(), color = CamText, fontSize = 11.sp)
+                        Text("%+.1f EV".format(exposureEv), color = CamText, fontSize = 11.sp)
                     }
                 }
                 Text(status + " · TAP TO FOCUS", color = CamMuted, fontSize = 8.sp, letterSpacing = 1.sp,

@@ -93,7 +93,10 @@ internal object GalleryOriginAnalyzer {
         val software = signals.exifSoftware.orEmpty()
         val description = signals.exifDescription.orEmpty()
         val allText = listOf(file, path, software, description).joinToString(" ").lowercase()
-        val aiEvidence = aiMarkers.filter { marker -> allText.contains(marker) }.distinct()
+        val matchedAiMarkers = aiMarkers.filter { marker -> allText.contains(marker) }.distinct()
+        val aiEvidence = matchedAiMarkers.filterNot { marker ->
+            matchedAiMarkers.any { broader -> broader.length > marker.length && broader.contains(marker) }
+        }
         val ownerApp = knownApps[owner]
         val cameraApp = cameraApps[owner]
         val ownerSocialApp = when (owner) {
