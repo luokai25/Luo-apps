@@ -84,12 +84,19 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
     var brightness by remember { mutableFloatStateOf(0.96f) }
     var brushSize by remember { mutableFloatStateOf(8f) }
     var opacity by remember { mutableFloatStateOf(1f) }
+    var hexColorText by remember { mutableStateOf("#FFF5F8FF") }
+    var hexColorError by remember { mutableStateOf(false) }
     var eraser by remember { mutableStateOf(false) }
     var brushPreset by remember { mutableStateOf("Ink") }
     var showLayers by remember { mutableStateOf(false) }
     var exportBusy by remember { mutableStateOf(false) }
     var drawingSize by remember { mutableStateOf(IntSize.Zero) }
     val selectedColor = Color.hsv(hue, saturation, brightness).copy(alpha = opacity)
+
+    LaunchedEffect(selectedColor) {
+        hexColorText = String.format(java.util.Locale.ROOT, "#%08X", selectedColor.toArgb())
+        hexColorError = false
+    }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
         if (uri != null) {
             exportBusy = true
@@ -200,6 +207,27 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                     Slider(value = brushSize, onValueChange = { brushSize = it }, valueRange = 1f..64f)
                     Text("Opacity · ${(opacity * 100).toInt()}%", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
                     Slider(value = opacity, onValueChange = { opacity = it }, valueRange = 0.05f..1f)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = hexColorText, onValueChange = { if (it.length <= 9) hexColorText = it; hexColorError = false }, modifier = Modifier.weight(1f), singleLine = true, label = { Text("HEX color") }, placeholder = { Text("#RRGGBB / #AARRGGBB") }, isError = hexColorError)
+                        Button(onClick = {
+                            val candidate = hexColorText.trim().let { if (it.startsWith("#")) it else "#$it" }
+                            val valid = candidate.matches(Regex("#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?"))
+                            val parsed = if (valid) runCatching { android.graphics.Color.parseColor(candidate) }.getOrNull() else null
+                            if (parsed == null) {
+                                hexColorError = true
+                            } else {
+                                val hsv = FloatArray(3)
+                                android.graphics.Color.colorToHSV(parsed, hsv)
+                                hue = hsv[0]
+                                saturation = hsv[1]
+                                brightness = hsv[2]
+                                opacity = android.graphics.Color.alpha(parsed) / 255f
+                                eraser = false
+                                hexColorError = false
+                            }
+                        }) { Text("Apply") }
+                    }
+                    if (hexColorError) Text("Enter a valid #RRGGBB or #AARRGGBB color.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Full spectrum · hue", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
                         Text("${hue.toInt()}°", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
