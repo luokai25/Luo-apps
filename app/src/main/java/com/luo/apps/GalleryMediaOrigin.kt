@@ -14,7 +14,11 @@ internal data class GalleryOriginResult(
     val label: String,
     val confidence: String,
     val explanation: String,
-    val evidence: List<String> = emptyList()
+    val evidence: List<String> = emptyList(),
+    val savingApp: String? = null,
+    val socialPlatformHint: String? = null,
+    val cameraAppHint: String? = null,
+    val aiGenerationHint: String? = null
 )
 
 /**
@@ -41,6 +45,15 @@ internal object GalleryOriginAnalyzer {
         "com.lemon.lv" to "CapCut",
         "com.canva.editor" to "Canva",
         "com.adobe.psmobile" to "Adobe Photoshop Express",
+        "com.android.camera" to "Android Camera",
+        "com.android.camera2" to "Android Camera",
+        "com.google.android.googlecamera" to "Google Camera",
+        "com.sec.android.app.camera" to "Samsung Camera",
+        "com.oneplus.camera" to "OnePlus Camera",
+        "com.oplus.camera" to "OPPO Camera",
+        "com.huawei.camera" to "Huawei Camera"
+    )
+    private val cameraApps = mapOf(
         "com.android.camera" to "Android Camera",
         "com.android.camera2" to "Android Camera",
         "com.google.android.googlecamera" to "Google Camera",
@@ -82,44 +95,62 @@ internal object GalleryOriginAnalyzer {
         val allText = listOf(file, path, software, description).joinToString(" ").lowercase()
         val aiEvidence = aiMarkers.filter { marker -> allText.contains(marker) }.distinct()
         val ownerApp = knownApps[owner]
+        val cameraApp = cameraApps[owner]
+        val ownerSocialApp = when (owner) {
+            "com.snapchat.android" -> "Snapchat"
+            "com.instagram.android" -> "Instagram"
+            "com.facebook.katana" -> "Facebook"
+            "com.whatsapp" -> "WhatsApp"
+            "com.zhiliaoapp.musically" -> "TikTok"
+            "org.telegram.messenger" -> "Telegram"
+            "com.pinterest" -> "Pinterest"
+            "com.twitter.android" -> "X"
+            "com.discord" -> "Discord"
+            else -> null
+        }
+        val social = socialMarkers.entries.firstOrNull { allText.contains(it.key) }
+        val socialHint = ownerSocialApp?.let { "$it (Android media attribution)" }
+            ?: social?.let { "Possible ${it.value} (filename or metadata hint)" }
+        val aiHint = aiEvidence.takeIf { it.isNotEmpty() }?.joinToString(", ")
         val ownerEvidence = if (ownerApp != null) listOf("Android media attribution: $ownerApp") else emptyList()
         val extraEvidence = buildList {
             if (software.isNotBlank()) add("EXIF software: ${software.take(100)}")
             if (description.isNotBlank()) add("Embedded description: ${description.take(100)}")
             if (aiEvidence.isNotEmpty()) add("AI-related marker(s): ${aiEvidence.joinToString()}")
+            if (ownerApp != null) add("Saved by app: $ownerApp")
+            if (cameraApp != null) add("Camera app attribution: $cameraApp")
+            if (ownerSocialApp != null) add("Social platform attribution: $ownerSocialApp")
         }
 
-        if (ownerApp != null) {
-            return GalleryOriginResult(
-                label = "Saved by $ownerApp",
-                confidence = "App attribution",
-                explanation = "Android's media index attributes this file to $ownerApp. This identifies the saving app, not necessarily the original creator.",
-                evidence = ownerEvidence + extraEvidence
-            )
-        }
-        if (aiEvidence.isNotEmpty()) {
-            return GalleryOriginResult(
+        val base = when {
+            aiEvidence.isNotEmpty() -> GalleryOriginResult(
                 label = "AI-related metadata detected",
                 confidence = "Metadata clue",
-                explanation = "Embedded text or file metadata contains an AI-tool marker. This is not a verified AI-generation certificate and can be missing or edited.",
-                evidence = extraEvidence
+                explanation = "Embedded text or file metadata contains an AI-tool marker. This is not a verified AI-generation certificate and can be missing or edited."
             )
-        }
-        val social = socialMarkers.entries.firstOrNull { allText.contains(it.key) }
-        if (social != null) {
-            return GalleryOriginResult(
+            ownerApp != null -> GalleryOriginResult(
+                label = "Saved by $ownerApp",
+                confidence = "App attribution",
+                explanation = "Android's media index attributes this file to $ownerApp. This identifies the saving app, not necessarily the original creator."
+            )
+            social != null -> GalleryOriginResult(
                 label = "Possible ${social.value} media",
                 confidence = "Filename or metadata hint",
-                explanation = "A filename, folder, or embedded metadata mentions ${social.value}; the app of origin cannot be confirmed from this clue alone.",
-                evidence = extraEvidence + listOf("Matched marker: ${social.key}")
+                explanation = "A filename, folder, or embedded metadata mentions ${social.value}; the app of origin cannot be confirmed from this clue alone."
             )
+            path.contains("screenshot", true) || file.contains("screenshot", true) || path.contains("screen recordings", true) ->
+                GalleryOriginResult("Screenshot or screen capture", "Folder or filename hint", "The storage path or filename suggests a screenshot or screen recording.")
+            path.contains("dcim/camera", true) || path.contains("camera/", true) ->
+                GalleryOriginResult("Camera folder", "Folder hint", "The file is stored in a camera folder. This does not prove which camera app captured it.")
+            else -> GalleryOriginResult("Unknown source", "No reliable signal", "The available metadata does not identify the originating app or whether the image was AI-generated.")
         }
-        if (path.contains("screenshot", true) || file.contains("screenshot", true) || path.contains("screen recordings", true)) {
-            return GalleryOriginResult("Screenshot or screen capture", "Folder or filename hint", "The storage path or filename suggests a screenshot or screen recording.", extraEvidence)
-        }
-        if (path.contains("dcim/camera", true) || path.contains("camera/", true)) {
-            return GalleryOriginResult("Camera folder", "Folder hint", "The file is stored in a camera folder. This does not prove which camera app captured it.", extraEvidence)
-        }
-        return GalleryOriginResult("Unknown source", "No reliable signal", "The available metadata does not identify the originating app or whether the image was AI-generated.", extraEvidence)
+        return base.copy(
+            evidence = ownerEvidence + extraEvidence,
+            savingApp = ownerApp,
+            socialPlatformHint = socialHint,
+            cameraAppHint = cameraApp,
+            aiGenerationHint = aiHint
+        )
+
     }
 }

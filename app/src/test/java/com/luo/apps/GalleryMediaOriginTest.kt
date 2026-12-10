@@ -22,10 +22,21 @@ class GalleryMediaOriginCoverageTest {
         assertTrue(result.explanation.contains("not a verified"))
     }
 
-    @Test fun ownerAttributionTakesPriorityButKeepsAiEvidence() {
+    @Test fun savingAppAndAiGenerationSignalRemainIndependent() {
         val result = GalleryOriginAnalyzer.analyze(GalleryOriginSignals(ownerPackage = "com.instagram.android", exifSoftware = "Adobe Firefly"))
-        assertEquals("Saved by Instagram", result.label)
+        assertEquals("AI-related metadata detected", result.label)
+        assertEquals("Instagram", result.savingApp)
+        assertEquals("Instagram (Android media attribution)", result.socialPlatformHint)
+        assertEquals("adobe firefly", result.aiGenerationHint)
         assertTrue(result.evidence.any { it.contains("Adobe Firefly") })
+    }
+
+    @Test fun cameraAppIsNotConfusedWithSocialOrAiOrigin() {
+        val result = GalleryOriginAnalyzer.analyze(GalleryOriginSignals(ownerPackage = "com.google.android.GoogleCamera"))
+        assertEquals("Google Camera", result.savingApp)
+        assertEquals("Google Camera", result.cameraAppHint)
+        assertEquals(null, result.socialPlatformHint)
+        assertEquals(null, result.aiGenerationHint)
     }
 
     @Test fun identifiesScreenshotFolderAsHint() {

@@ -689,8 +689,11 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                 GalleryDetailRow("RESOLUTION", if (details.width > 0 && details.height > 0) "${details.width} × ${details.height}" else "Unavailable")
                                 GalleryDetailRow("DATE CAPTURED", details.capturedAt ?: "Not recorded")
                                 GalleryDetailRow("SAVED IN", details.relativePath ?: item.album)
-                                GalleryDetailRow("SAVED BY APP", details.ownerPackage?.let { GalleryOriginAnalyzer.appDisplayName(it) ?: it } ?: "Not recorded")
-                                if (!details.cameraModel.isNullOrBlank()) GalleryDetailRow("CAMERA", details.cameraModel)
+                                GalleryDetailRow("SAVED BY APP", details.origin.savingApp ?: details.ownerPackage?.let { GalleryOriginAnalyzer.appDisplayName(it) ?: it } ?: "Not recorded")
+                                GalleryDetailRow("SOCIAL PLATFORM", details.origin.socialPlatformHint ?: "No platform marker found")
+                                GalleryDetailRow("CAMERA APP", details.origin.cameraAppHint ?: "Not recorded")
+                                GalleryDetailRow("AI GENERATION SIGNAL", details.origin.aiGenerationHint ?: "No AI metadata marker found · not proof either way")
+                                if (!details.cameraModel.isNullOrBlank()) GalleryDetailRow("CAMERA DEVICE", details.cameraModel)
                                 if (!details.exifSoftware.isNullOrBlank()) GalleryDetailRow("CREATOR SOFTWARE", details.exifSoftware)
                                 if (!details.exifDescription.isNullOrBlank()) GalleryDetailRow("DESCRIPTION", details.exifDescription)
                                 details.origin.evidence.forEach { evidence -> Text("• $evidence", color = GalleryMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp)) }
