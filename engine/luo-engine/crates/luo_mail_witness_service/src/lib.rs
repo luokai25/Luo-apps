@@ -757,7 +757,9 @@ mod tests {
         let challenge = [0x33; 32];
         let other_challenge = [0x44; 32];
 
-        assert!(ensure_freshness_anchor_binding(&account, &challenge, &account, &challenge).is_ok());
+        assert!(
+            ensure_freshness_anchor_binding(&account, &challenge, &account, &challenge).is_ok()
+        );
         assert_eq!(
             ensure_freshness_anchor_binding(&other_account, &challenge, &account, &challenge)
                 .unwrap_err()
