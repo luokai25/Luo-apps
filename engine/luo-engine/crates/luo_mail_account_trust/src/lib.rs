@@ -1089,7 +1089,9 @@ pub struct WitnessQuorumFreshnessAnchor {
 }
 
 impl WitnessQuorumFreshnessAnchor {
-    pub fn snapshot(&self) -> &RootAuthorizedTrustSnapshot { &self.snapshot }
+    pub fn snapshot(&self) -> &RootAuthorizedTrustSnapshot {
+        &self.snapshot
+    }
     pub fn witness_fingerprints(&self) -> &std::collections::BTreeSet<[u8; 32]> {
         &self.witness_fingerprints
     }
@@ -1128,7 +1130,10 @@ pub fn verify_witness_quorum_freshness_anchor(
     let mut accepted = std::collections::BTreeSet::new();
     for item in receipts {
         let receipt = verify_witness_head_receipt(
-            &item.exact_payload, &item.signature_der, &item.witness_spki_der, &expected,
+            &item.exact_payload,
+            &item.signature_der,
+            &item.witness_spki_der,
+            &expected,
         )?;
         if !pinned.contains(&receipt.witness_fingerprint) {
             return Err("receipt signer is not independently pinned".into());
@@ -1140,7 +1145,10 @@ pub fn verify_witness_quorum_freshness_anchor(
     if accepted.len() < threshold {
         return Err("fresh witness receipt threshold was not met".into());
     }
-    Ok(WitnessQuorumFreshnessAnchor { snapshot: snapshot.clone(), witness_fingerprints: accepted })
+    Ok(WitnessQuorumFreshnessAnchor {
+        snapshot: snapshot.clone(),
+        witness_fingerprints: accepted,
+    })
 }
 
 #[cfg(test)]
@@ -1811,19 +1819,31 @@ mod tests {
         let spki_b = witness_b.verifying_key().to_public_key_der().unwrap();
         let challenge = [0x33; 32];
         let signed = |signer: &SigningKey| {
-            let receipt = sign_witness_head_receipt(&head, challenge, 1_000, 1_300, signer).unwrap();
+            let receipt =
+                sign_witness_head_receipt(&head, challenge, 1_000, 1_300, signer).unwrap();
             WitnessQuorumReceipt {
                 exact_payload: receipt.exact_payload,
                 signature_der: receipt.signature_der,
-                witness_spki_der: signer.verifying_key().to_public_key_der().unwrap().as_bytes().to_vec(),
+                witness_spki_der: signer
+                    .verifying_key()
+                    .to_public_key_der()
+                    .unwrap()
+                    .as_bytes()
+                    .to_vec(),
             }
         };
         let a = signed(&witness_a);
         let b = signed(&witness_b);
         let pins = vec![spki_a.as_bytes().to_vec(), spki_b.as_bytes().to_vec()];
         let anchor = verify_witness_quorum_freshness_anchor(
-            &candidate, &[a.clone(), b.clone()], &pins, 2, challenge, 1_100
-        ).unwrap();
+            &candidate,
+            &[a.clone(), b.clone()],
+            &pins,
+            2,
+            challenge,
+            1_100,
+        )
+        .unwrap();
         assert_eq!(anchor.witness_fingerprints().len(), 2);
         assert!(verify_witness_quorum_freshness_anchor(
             &candidate, &[a.clone()], &pins, 2, challenge, 1_100
@@ -1836,7 +1856,12 @@ mod tests {
         let unpinned = WitnessQuorumReceipt {
             exact_payload: receipt.exact_payload,
             signature_der: receipt.signature_der,
-            witness_spki_der: impostor.verifying_key().to_public_key_der().unwrap().as_bytes().to_vec(),
+            witness_spki_der: impostor
+                .verifying_key()
+                .to_public_key_der()
+                .unwrap()
+                .as_bytes()
+                .to_vec(),
         };
         assert!(verify_witness_quorum_freshness_anchor(
             &candidate, &[a, unpinned], &pins, 2, challenge, 1_100
