@@ -65,16 +65,27 @@ snapshot must be at least as new as that quorum-certified head and must preserve
 its complete revoked-device set. If the proof cannot be obtained, the witness
 fails closed and does not issue a receipt.
 
-The current service API has a server-side `minimum_generation` input, but
-that scalar alone is NOT a complete cross-witness freshness proof: it does not
-carry a quorum-certified snapshot digest or the complete revocation-set
-baseline. The current implementation therefore provides per-witness
-monotonicity and local revocation enforcement, not automatic real-time
-revocation propagation between independent witnesses. Production bootstrap
-and restored-node admission remain blocked until a quorum-verified freshness
-anchor (including the exact head digest and revocation set) is implemented and
-enforced by the trust-context/bootstrap boundary. Do not describe the current
-service as providing global instantaneous revocation.
+The service now has an explicit `WitnessFreshnessAnchorProvider`
+injection point. Attestation fails closed with
+`freshness_anchor_unavailable` unless this provider is configured and returns
+a freshly verified `WitnessQuorumFreshnessAnchor` for the authenticated
+account. The PostgreSQL adapter consumes the single-use challenge, seeds an
+empty local head only from the exact snapshot carried by that anchor, and
+requires a non-empty local head to equal the fresh anchor exactly before
+processing the candidate. The candidate is then accepted only as the same
+snapshot or as the exact monotonic successor enforced by the normal head
+reducer. Divergent local state, stale anchors, skipped generations, and
+revocation removal are rejected.
+
+This closes the code-level bootstrap bypass, but it does not itself implement
+the network provider. The production provider must obtain fresh challenge-bound
+receipts from independently pinned and independently administered witnesses,
+verify their signatures and threshold, and return the opaque anchor. A
+provider that returns cached, client-selected, or same-operator replica
+evidence violates the contract. Until a real provider and its integration tests
+are deployed, cross-witness freshness is fail-closed rather than available.
+Do not describe the current service as providing global instantaneous
+revocation.
 
 A witness that is offline during a revocation may continue to possess an older
 locally accepted head. Clients must enforce a freshness policy over witness
@@ -181,7 +192,8 @@ The Rust trust verifier, PostgreSQL monotonic-head adapter, versioned
 migrations, server-issued single-use challenge persistence, abstract HSM/KMS
 signing interface, and Axum HTTP service/router are implemented in the
 repository. The HTTP service still requires production authentication and
-trust-context provider implementations, a concrete shared rate limiter,
+trust-context provider implementations, a concrete `WitnessFreshnessAnchorProvider`
+backed by independently pinned operators, a concrete shared rate limiter,
 concrete HSM/KMS integration, independent witness deployments, and the
 complete production verification matrix. The default in-process limiter is
 development-only and is not safe as the sole limiter across multiple instances.
