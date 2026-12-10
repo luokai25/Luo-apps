@@ -1912,7 +1912,13 @@ mod tests {
         );
         assert_eq!(empty_store.load_head(&baseline_head.account_id).unwrap(), Some(baseline_head.clone()));
 
-        let successor = verified_candidate(2, 2, [0x56; 32], &[[0x77; 32], [0x78; 32]]);
+        let successor = verified_candidate_with_revocation_sequence(
+            2,
+            2,
+            [0x56; 32],
+            1,
+            &[[0x77; 32], [0x78; 32]],
+        );
         assert_eq!(
             advance_witness_head_from_quorum_anchor(&empty_store, &successor, &anchor).unwrap(),
             WitnessAdvanceResult::Advanced
