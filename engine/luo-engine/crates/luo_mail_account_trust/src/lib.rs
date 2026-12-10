@@ -615,7 +615,15 @@ pub fn verify_device_signed_trust_snapshot(
 /// exact snapshot bytes, including the complete revoked-device set and all
 /// monotonic counters; a device signature alone is insufficient for witness
 /// bootstrap or witness-head advancement.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// The evidence is retained separately so a witness can archive and later
+/// re-verify the exact signed envelope.
+#[derive(Debug, Clone)]
+pub struct RootAuthorizedTrustSnapshot {
+    device_snapshot: DeviceSignedTrustSnapshot,
+    evidence: RootAuthorizedTrustSnapshotEvidence,
+}
+
 /// Exact public verification material retained for independent witness
 /// archival and later re-verification. These fields contain public data only.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -625,12 +633,6 @@ pub struct RootAuthorizedTrustSnapshotEvidence {
     pub account_root_signature_der: Vec<u8>,
     pub device_signer_spki_der: Vec<u8>,
     pub active_root_spki_der: Vec<u8>,
-}
-
-#[derive(Debug, Clone)]
-pub struct RootAuthorizedTrustSnapshot {
-    device_snapshot: DeviceSignedTrustSnapshot,
-    evidence: RootAuthorizedTrustSnapshotEvidence,
 }
 
 impl RootAuthorizedTrustSnapshot {
