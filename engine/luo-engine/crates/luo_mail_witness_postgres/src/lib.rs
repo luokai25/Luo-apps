@@ -6,9 +6,10 @@
 //! witness quorum.
 
 use luo_mail_account_trust::{
-    advance_witness_head, sign_witness_head_receipt_with_signer, RootAuthorizedTrustSnapshot,
+    advance_witness_head, advance_witness_head_from_quorum_anchor,
+    sign_witness_head_receipt_with_signer, RootAuthorizedTrustSnapshot,
     SignedWitnessHeadReceipt, WitnessAdvanceResult, WitnessHead, WitnessHeadStore,
-    WitnessReceiptSigner,
+    WitnessQuorumFreshnessAnchor, WitnessReceiptSigner,
 };
 use postgres::{Client, Row, Transaction};
 use postgres_native_tls::MakeTlsConnector;
@@ -267,6 +268,55 @@ impl PostgresWitnessHeadStore {
             return Err("witness challenge has already been consumed".into());
         }
         let outcome = advance_witness_head(self, candidate)?;
+        let already_current = match outcome {
+            WitnessAdvanceResult::Conflict => return Ok(WitnessReceiptAdvance::Conflict),
+            WitnessAdvanceResult::Advanced => false,
+            WitnessAdvanceResult::AlreadyCurrent => true,
+        };
+        let expected_snapshot_hash = candidate.exact_snapshot_sha256();
+        let committed_head = self
+            .load_head(&candidate.as_snapshot().account_id)?
+            .ok_or_else(|| "witness head missing after successful CAS".to_string())?;
+        if committed_head.generation != candidate.as_snapshot().generation
+            || &committed_head.snapshot_sha256 != expected_snapshot_hash
+        {
+            return Err("witness head changed before receipt signing".into());
+        }
+        let receipt = sign_witness_head_receipt_with_signer(
+            &committed_head,
+            challenge.challenge,
+            challenge.issued_at_unix_seconds,
+            challenge.expires_at_unix_seconds,
+            witness_signer,
+        )?;
+        Ok(if already_current {
+            WitnessReceiptAdvance::AlreadyCurrentWithReceipt(receipt)
+        } else {
+            WitnessReceiptAdvance::AdvancedWithReceipt(receipt)
+        })
+    }
+
+    /// Consume a challenge, establish the exact quorum-certified baseline,
+    /// advance only from that baseline, commit, read back, then sign.
+    pub fn advance_and_sign_receipt_with_quorum_anchor(
+        &self,
+        candidate: &RootAuthorizedTrustSnapshot,
+        anchor: &WitnessQuorumFreshnessAnchor,
+        challenge: &WitnessChallengeBinding,
+        witness_signer: &dyn WitnessReceiptSigner,
+    ) -> Result<WitnessReceiptAdvance, String> {
+        let account_id = &candidate.as_snapshot().account_id;
+        if !self.consume_challenge(
+            account_id,
+            &challenge.device_fingerprint,
+            &challenge.challenge,
+            challenge.issued_at_unix_seconds,
+            challenge.expires_at_unix_seconds,
+            challenge.trusted_now_unix_seconds,
+        )? {
+            return Err("witness challenge has already been consumed".into());
+        }
+        let outcome = advance_witness_head_from_quorum_anchor(self, candidate, anchor)?;
         let already_current = match outcome {
             WitnessAdvanceResult::Conflict => return Ok(WitnessReceiptAdvance::Conflict),
             WitnessAdvanceResult::Advanced => false,
