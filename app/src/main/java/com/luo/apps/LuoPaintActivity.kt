@@ -754,8 +754,9 @@ private fun ColorSwatch(color: Color, onClick: () -> Unit) {
 
 private fun decodePaintImage(context: android.content.Context, uri: Uri): Bitmap {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    val boundsStream = context.contentResolver.openInputStream(uri)
         ?: throw java.io.IOException("Unable to open selected photo")
+    boundsStream.use { BitmapFactory.decodeStream(it, null, bounds) }
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw java.io.IOException("Selected file is not a supported image")
     var sample = 1
     while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600 ||
