@@ -18,7 +18,7 @@ internal object LuoPaintProjectStore {
     private const val MAX_LAYERS = 100
     private const val MAX_STROKES = 50_000
     private const val MAX_POINTS_PER_STROKE = 5_000
-    private const val MAX_TOTAL_POINTS = 1_000_000
+    private const val MAX_TOTAL_POINTS = 250_000
     private val presets = setOf("Pencil", "Ink", "Marker", "Airbrush")
 
     fun encode(project: LuoPaintProject): ByteArray {
@@ -72,8 +72,8 @@ internal object LuoPaintProjectStore {
                     val points = (0 until pts.length()).map { pi ->
                         val pair = pts.optJSONArray(pi) ?: throw IOException("Invalid point")
                         if (pair.length() != 2) throw IOException("Invalid point pair")
-                        val x = pair.optDouble(0, Double.NaN).toFloat()
-                        val y = pair.optDouble(1, Double.NaN).toFloat()
+                        val x = requiredNumber(pair, 0).toFloat()
+                        val y = requiredNumber(pair, 1).toFloat()
                         if (!x.isFinite() || !y.isFinite() || x !in -32768f..32768f || y !in -32768f..32768f) throw IOException("Point outside bounds")
                         LuoPaintProjectPoint(x, y)
                     }
@@ -82,9 +82,19 @@ internal object LuoPaintProjectStore {
                 LuoPaintProjectLayer(name, requiredBoolean(item, "visible"), strokes)
             }
             return LuoPaintProject(requiredInt(canvas, "width"), requiredInt(canvas, "height"), layers).also(::validate)
+        } catch (e: IOException) {
+            throw e
         } catch (e: JSONException) {
             throw IOException("Malformed Luo Paint project", e)
+        } catch (e: RuntimeException) {
+            throw IOException("Malformed Luo Paint project", e)
         }
+    }
+
+    private fun requiredNumber(array: JSONArray, index: Int): Double {
+        val value = array.opt(index)
+        val number = value as? Number ?: throw IOException("Missing or invalid point coordinate")
+        return number.toDouble().takeIf { it.isFinite() } ?: throw IOException("Invalid point coordinate")
     }
 
     private fun requiredString(obj: JSONObject, key: String): String {
