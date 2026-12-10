@@ -48,6 +48,25 @@ class LuoPaintProjectStoreTest {
     }
 
     @Test
+    fun roundTripsEmbeddedRasterArtwork() {
+        val encoded = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/pXcAAAAASUVORK5CYII="
+        val project = sample().copy(baseImagePngBase64 = encoded, sourceImagePngBase64 = encoded)
+        assertEquals(project, LuoPaintProjectStore.decode(LuoPaintProjectStore.encode(project)))
+    }
+
+    @Test
+    fun rejectsMalformedEmbeddedRasterArtwork() {
+        val invalid = sample().copy(baseImagePngBase64 = "not base64!")
+        assertThrows(IOException::class.java) { LuoPaintProjectStore.encode(invalid) }
+    }
+
+    @Test
+    fun readsVersionTwoProjectsWithoutRasterFields() {
+        val versionTwo = String(LuoPaintProjectStore.encode(sample()), Charsets.UTF_8).replace("\"version\":3", "\"version\":2")
+        assertEquals(sample(), LuoPaintProjectStore.decode(versionTwo.toByteArray(Charsets.UTF_8)))
+    }
+
+    @Test
     fun rejectsInvalidActiveLayerInWorkspaceSettings() {
         val invalid = sample().copy(activeLayer = 9)
         assertThrows(IOException::class.java) {
@@ -66,7 +85,7 @@ class LuoPaintProjectStoreTest {
     @Test
     fun rejectsUnknownVersion() {
         val original = String(LuoPaintProjectStore.encode(sample()), Charsets.UTF_8)
-        val changed = original.replace("\"version\":2", "\"version\":99")
+        val changed = original.replace("\"version\":3", "\"version\":99")
         assertNotEquals(original, changed)
         assertThrows(IOException::class.java) {
             LuoPaintProjectStore.decode(changed.toByteArray(Charsets.UTF_8))

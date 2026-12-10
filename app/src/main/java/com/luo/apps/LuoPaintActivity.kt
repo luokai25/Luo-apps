@@ -1,6 +1,8 @@
 package com.luo.apps
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.graphics.Paint as NativePaint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
@@ -23,6 +25,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Redo
@@ -34,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.geometry.Offset
@@ -48,6 +53,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -66,15 +72,20 @@ private class LuoPaintLayer(title: String) {
 }
 
 class LuoPaintActivity : ComponentActivity() {
+    companion object {
+        const val EXTRA_PROJECT_URI = "com.luo.apps.paint.PROJECT_URI"
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { LuoPaintScreen(onBack = ::finish) }
+        val projectUri = intent.getStringExtra(EXTRA_PROJECT_URI)?.let(Uri::parse)
+        val imageUri = intent.data.takeUnless { projectUri != null }
+        setContent { LuoPaintScreen(onBack = ::finish, initialImageUri = imageUri, initialProjectUri = projectUri) }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LuoPaintScreen(onBack: () -> Unit) {
+private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, initialProjectUri: Uri? = null) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val layers = remember { mutableStateListOf(LuoPaintLayer("Layer 1")) }
@@ -95,7 +106,52 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
     var exportBusy by remember { mutableStateOf(false) }
     var projectMessage by remember { mutableStateOf<String?>(null) }
     var drawingSize by remember { mutableStateOf(IntSize.Zero) }
+    var sourcePhotoBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var photoBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var photoStyle by remember { mutableStateOf(LuoPhotoPaintingProcessor.OIL) }
+    var photoStrength by remember { mutableFloatStateOf(0.78f) }
+    var showPhotoStudio by remember { mutableStateOf(false) }
+    var photoBusy by remember { mutableStateOf(false) }
     val selectedColor = Color.hsv(hue, saturation, brightness).copy(alpha = opacity)
+
+    fun importPhoto(uri: Uri) {
+        if (photoBusy) return
+        photoBusy = true
+        scope.launch {
+            try {
+                val decoded = withContext(Dispatchers.IO) { decodePaintImage(context, uri) }
+                sourcePhotoBitmap = decoded
+                val converted = withContext(Dispatchers.Default) { stylizePaintBitmap(decoded, photoStyle, photoStrength) }
+                photoBitmap = converted
+                showPhotoStudio = true
+                projectMessage = "Photo converted to ${photoStyle.lowercase()} painting · refine the style or start drawing"
+            } catch (error: Exception) {
+                projectMessage = error.message ?: "Could not import this image"
+            } finally { photoBusy = false }
+        }
+    }
+
+    fun applyPhotoStyle() {
+        val source = sourcePhotoBitmap ?: return
+        if (photoBusy) return
+        photoBusy = true
+        scope.launch {
+            try {
+                photoBitmap = withContext(Dispatchers.Default) { stylizePaintBitmap(source, photoStyle, photoStrength) }
+                projectMessage = "${photoStyle} painting applied"
+                showPhotoStudio = false
+            } catch (error: Exception) {
+                projectMessage = error.message ?: "Painting conversion failed"
+            } finally { photoBusy = false }
+        }
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            importPhoto(uri)
+        }
+    }
 
     LaunchedEffect(selectedColor) {
         hexColorText = String.format(java.util.Locale.ROOT, "#%08X", selectedColor.toArgb())
@@ -106,6 +162,7 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
             exportBusy = true
             val snapshot = layers.map { layer -> layer.visible to layer.strokes.toList() }
             val sourceSize = drawingSize
+            val backgroundSnapshot = photoBitmap
             scope.launch {
                 try {
                     val result = withContext(Dispatchers.IO) {
@@ -113,6 +170,8 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                             val bitmap = Bitmap.createBitmap(1600, 2200, Bitmap.Config.ARGB_8888)
                             try {
                                 val canvas = android.graphics.Canvas(bitmap)
+                                canvas.drawColor(android.graphics.Color.WHITE)
+                                backgroundSnapshot?.let { drawPaintBitmapFitted(canvas, it, 1600, 2200) }
                                 snapshot.forEach { (visible, strokes) ->
                                     if (visible) {
                                         // Keep erasing local to this layer.
@@ -169,6 +228,8 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
     ) { uri ->
         if (uri != null) {
             exportBusy = true
+            val rasterSnapshot = photoBitmap
+            val sourceRasterSnapshot = sourcePhotoBitmap
             val snapshot = LuoPaintProject(
                 drawingSize.width.coerceAtLeast(1),
                 drawingSize.height.coerceAtLeast(1),
@@ -193,7 +254,15 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
             scope.launch {
                 try {
                     withContext(Dispatchers.IO) {
-                        val bytes = LuoPaintProjectStore.encode(snapshot)
+                        fun encodeRaster(bitmap: Bitmap?): String? = bitmap?.let {
+                            val output = java.io.ByteArrayOutputStream()
+                            check(it.compress(Bitmap.CompressFormat.PNG, 100, output)) { "Could not encode raster artwork" }
+                            java.util.Base64.getEncoder().encodeToString(output.toByteArray())
+                        }
+                        val rasterBase64 = encodeRaster(rasterSnapshot)
+                        val sourceBase64 = encodeRaster(sourceRasterSnapshot)
+                        val completeSnapshot = snapshot.copy(baseImagePngBase64 = rasterBase64, sourceImagePngBase64 = sourceBase64)
+                        val bytes = LuoPaintProjectStore.encode(completeSnapshot)
                         context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
                             ?: throw java.io.IOException("Unable to open project destination")
                     }
@@ -259,6 +328,14 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                     hue = restoredHsv[0]
                     saturation = restoredHsv[1]
                     brightness = restoredHsv[2]
+                    photoBitmap = project.baseImagePngBase64?.let { encoded ->
+                        val rasterBytes = java.util.Base64.getDecoder().decode(encoded)
+                        BitmapFactory.decodeByteArray(rasterBytes, 0, rasterBytes.size)
+                    }
+                    sourcePhotoBitmap = project.sourceImagePngBase64?.let { encoded ->
+                        val rasterBytes = java.util.Base64.getDecoder().decode(encoded)
+                        BitmapFactory.decodeByteArray(rasterBytes, 0, rasterBytes.size)
+                    } ?: photoBitmap
                     showLayers = false
                     projectMessage = "Project opened"
                 } catch (error: Exception) {
@@ -268,6 +345,65 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                 }
             }
         }
+    }
+
+    LaunchedEffect(initialImageUri) {
+        initialImageUri?.let { importPhoto(it) }
+    }
+    LaunchedEffect(initialProjectUri) {
+        val uri = initialProjectUri ?: return@LaunchedEffect
+        exportBusy = true
+        try {
+            val project = withContext(Dispatchers.IO) {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+                    val output = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > LuoPaintProjectStore.MAX_PROJECT_BYTES) throw java.io.IOException("Project exceeds 20 MB")
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                } ?: throw java.io.IOException("Unable to read project")
+                LuoPaintProjectStore.decode(bytes)
+            }
+            val targetWidth = drawingSize.width.takeIf { it > 0 } ?: project.canvasWidth
+            val targetHeight = drawingSize.height.takeIf { it > 0 } ?: project.canvasHeight
+            val sx = targetWidth.toFloat() / project.canvasWidth
+            val sy = targetHeight.toFloat() / project.canvasHeight
+            val restored = project.layers.map { saved ->
+                LuoPaintLayer(saved.title).apply {
+                    visible = saved.visible
+                    saved.strokes.forEach { item ->
+                        val path = Path()
+                        item.points.forEachIndexed { index, point ->
+                            val x = point.x * sx; val y = point.y * sy
+                            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        }
+                        strokes.add(LuoPaintStroke(path, Color(item.colorArgb), item.width * ((sx + sy) / 2f), item.isEraser, item.brushPreset))
+                    }
+                }
+            }
+            layers.clear(); layers.addAll(restored)
+            activeLayer = project.activeLayer.coerceIn(0, layers.lastIndex)
+            brushSize = project.brushSize; opacity = project.opacity; brushPreset = project.brushPreset; eraser = project.eraser
+            val hsv = FloatArray(3); android.graphics.Color.colorToHSV(project.selectedColorArgb, hsv)
+            hue = hsv[0]; saturation = hsv[1]; brightness = hsv[2]
+            photoBitmap = project.baseImagePngBase64?.let { encoded ->
+                val bytes = java.util.Base64.getDecoder().decode(encoded)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }
+            sourcePhotoBitmap = project.sourceImagePngBase64?.let { encoded ->
+                val bytes = java.util.Base64.getDecoder().decode(encoded)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            } ?: photoBitmap
+            projectMessage = "Project opened · raster artwork and layers restored"
+        } catch (error: Exception) {
+            projectMessage = error.message ?: "Could not open project"
+        } finally { exportBusy = false }
     }
 
     MaterialTheme(colorScheme = darkColorScheme(
@@ -290,6 +426,12 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                         }
                     },
                     actions = {
+                        IconButton(onClick = { photoPickerLauncher.launch(arrayOf("image/*")) }, enabled = !exportBusy && !photoBusy) {
+                            Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = "Import photo from Luo Gallery")
+                        }
+                        IconButton(onClick = { showPhotoStudio = true }, enabled = sourcePhotoBitmap != null && !photoBusy) {
+                            Icon(Icons.Rounded.AutoFixHigh, contentDescription = "Photo to painting studio")
+                        }
                         IconButton(onClick = {
                             layers.getOrNull(activeLayer)?.strokes?.lastOrNull()?.let {
                                 layers[activeLayer].strokes.removeAt(layers[activeLayer].strokes.lastIndex)
@@ -466,6 +608,13 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                             }
                         }
                     ) {
+                        photoBitmap?.let { bitmap ->
+                            val image = bitmap.asImageBitmap()
+                            val scale = minOf(size.width / bitmap.width.toFloat(), size.height / bitmap.height.toFloat())
+                            val dstWidth = (bitmap.width * scale).toInt().coerceAtLeast(1)
+                            val dstHeight = (bitmap.height * scale).toInt().coerceAtLeast(1)
+                            drawImage(image, dstOffset = IntOffset((size.width.toInt() - dstWidth) / 2, (size.height.toInt() - dstHeight) / 2), dstSize = IntSize(dstWidth, dstHeight))
+                        }
                         layers.filter { it.visible }.forEach { layer ->
                             // An isolated offscreen layer makes BlendMode.Clear local to this
                             // paint layer rather than erasing the canvas or lower layers.
@@ -494,6 +643,39 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 Text("Touch or stylus · Pencil, ink, marker and airbrush starting brush profiles", color = Color(0xFF8795A8), style = MaterialTheme.typography.labelSmall)
             }
+        }
+
+        if (showPhotoStudio) {
+            AlertDialog(
+                onDismissRequest = { if (!photoBusy) showPhotoStudio = false },
+                title = { Text("Photo to Painting Studio") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Choose a painterly finish. Your original photo stays untouched.", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.bodySmall)
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            LuoPhotoPaintingProcessor.styles.forEach { style ->
+                                FilterChip(selected = photoStyle == style, onClick = { photoStyle = style }, enabled = !photoBusy, label = { Text(style) })
+                            }
+                        }
+                        Text("Painting strength · ${(photoStrength * 100).toInt()}%", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelMedium)
+                        Slider(value = photoStrength, onValueChange = { photoStrength = it }, valueRange = 0.15f..1f, enabled = !photoBusy)
+                        if (photoBusy) {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                            Text("Creating your painting on this device…", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = sourcePhotoBitmap != null && !photoBusy, onClick = { applyPhotoStyle() }) { Text("Apply painting") }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(enabled = sourcePhotoBitmap != null && !photoBusy, onClick = { photoBitmap = sourcePhotoBitmap; showPhotoStudio = false }) { Text("Use original") }
+                        TextButton(enabled = !photoBusy, onClick = { showPhotoStudio = false }) { Text("Close") }
+                    }
+                },
+                containerColor = PaintPanel
+            )
         }
 
         if (showLayers) {
@@ -567,4 +749,33 @@ private fun ColorSwatch(color: Color, onClick: () -> Unit) {
         color = color,
         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x88FFFFFF))
     ) {}
+}
+
+
+private fun decodePaintImage(context: android.content.Context, uri: Uri): Bitmap {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        ?: throw java.io.IOException("Unable to open selected photo")
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw java.io.IOException("Selected file is not a supported image")
+    var sample = 1
+    while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600 ||
+        (bounds.outWidth.toLong() / sample) * (bounds.outHeight.toLong() / sample) > LuoPhotoPaintingProcessor.MAX_PIXELS) sample *= 2
+    val options = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
+    return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        ?: throw java.io.IOException("Could not decode selected photo")
+}
+
+private fun stylizePaintBitmap(source: Bitmap, style: String, strength: Float): Bitmap {
+    val pixels = IntArray(source.width * source.height)
+    source.getPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
+    val result = LuoPhotoPaintingProcessor.process(pixels, source.width, source.height, style, strength)
+    return Bitmap.createBitmap(result, source.width, source.height, Bitmap.Config.ARGB_8888)
+}
+
+private fun drawPaintBitmapFitted(canvas: android.graphics.Canvas, bitmap: Bitmap, width: Int, height: Int) {
+    val scale = minOf(width.toFloat() / bitmap.width, height.toFloat() / bitmap.height)
+    val targetWidth = bitmap.width * scale; val targetHeight = bitmap.height * scale
+    val left = (width - targetWidth) / 2f; val top = (height - targetHeight) / 2f
+    val paint = NativePaint(NativePaint.FILTER_BITMAP_FLAG or NativePaint.ANTI_ALIAS_FLAG)
+    canvas.drawBitmap(bitmap, null, android.graphics.RectF(left, top, left + targetWidth, top + targetHeight), paint)
 }

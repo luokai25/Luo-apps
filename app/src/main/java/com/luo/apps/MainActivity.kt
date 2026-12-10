@@ -226,7 +226,7 @@ class MainActivity : ComponentActivity() {
             LuoApp.Vault -> VaultActivity::class.java
             LuoApp.Browser -> BrowserActivity::class.java
             LuoApp.Mail -> MailActivity::class.java
-            LuoApp.Paint -> LuoPaintActivity::class.java
+            LuoApp.Paint -> LuoPaintStudioActivity::class.java
         }
         val requiresVaultLock = app == LuoApp.Vault && AppLockPrefs.hasPin(this)
         if (app != LuoApp.Settings && (AppLockPrefs.isEnabled(this) || requiresVaultLock)) {

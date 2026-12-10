@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -632,6 +633,22 @@ private fun LuoGalleryScreen(onClose: () -> Unit) {
                                 Text("Edit photo")
                             }
                         }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            selected = null
+                            context.startActivity(Intent(context, LuoPaintActivity::class.java).apply {
+                                data = item.uri
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            })
+                        },
+                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(50.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x66D5DDE8))
+                    ) {
+                        Icon(Icons.Rounded.Brush, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Open in Luo Paint · create a painting")
                     }
                     OutlinedButton(
                         onClick = { deleteConfirmation = item },

@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
+import java.util.Base64
 
 internal data class LuoPaintProjectPoint(val x: Float, val y: Float)
 internal data class LuoPaintProjectStroke(val colorArgb: Int, val width: Float, val isEraser: Boolean, val brushPreset: String, val points: List<LuoPaintProjectPoint>)
@@ -17,14 +18,16 @@ internal data class LuoPaintProject(
     val opacity: Float = 1f,
     val selectedColorArgb: Int = 0xFFF5F8FF.toInt(),
     val brushPreset: String = "Ink",
-    val eraser: Boolean = false
+    val eraser: Boolean = false,
+    val baseImagePngBase64: String? = null,
+    val sourceImagePngBase64: String? = null
 )
 
 /** Versioned, bounded JSON format. Uses explicit fields, never object deserialization. */
 internal object LuoPaintProjectStore {
     const val MAX_PROJECT_BYTES = 20 * 1024 * 1024
     private const val FORMAT = "LuoPaint"
-    private const val VERSION = 2
+    private const val VERSION = 3
     private const val MAX_LAYERS = 100
     private const val MAX_STROKES = 50_000
     private const val MAX_POINTS_PER_STROKE = 5_000
@@ -55,6 +58,8 @@ internal object LuoPaintProjectStore {
             }
             layerArray.put(JSONObject().put("name", layer.title).put("visible", layer.visible).put("strokes", strokes))
         }
+        project.baseImagePngBase64?.let { root.put("rasterBase64", it) }
+        project.sourceImagePngBase64?.let { root.put("sourceRasterBase64", it) }
         val bytes = root.put("layers", layerArray).toString().toByteArray(Charsets.UTF_8)
         if (bytes.size > MAX_PROJECT_BYTES) throw IOException("Project exceeds 20 MB")
         return bytes
@@ -112,7 +117,9 @@ internal object LuoPaintProjectStore {
                     requiredNumber(savedSettings, "opacity").toFloat(),
                     requiredInt(savedSettings, "selectedColorArgb"),
                     requiredString(savedSettings, "brushPreset"),
-                    requiredBoolean(savedSettings, "eraser")
+                    requiredBoolean(savedSettings, "eraser"),
+                    if (version >= 3) root.optString("rasterBase64", "").takeIf { it.isNotEmpty() } else null,
+                    if (version >= 3) root.optString("sourceRasterBase64", "").takeIf { it.isNotEmpty() } else null
                 )
             }
             return project.also(::validate)
@@ -162,6 +169,16 @@ internal object LuoPaintProjectStore {
         if (!project.brushSize.isFinite() || project.brushSize !in 1f..64f) throw IOException("Invalid brush size")
         if (!project.opacity.isFinite() || project.opacity !in 0.05f..1f) throw IOException("Invalid opacity")
         if (project.brushPreset !in presets) throw IOException("Invalid brush preset")
+        var embeddedRasterBytes = 0L
+        listOfNotNull(project.baseImagePngBase64, project.sourceImagePngBase64).forEach { encoded ->
+            if (encoded.isBlank() || encoded.length > 16_000_000) throw IOException("Embedded painting image is too large")
+            val decoded = try { Base64.getDecoder().decode(encoded) } catch (_: IllegalArgumentException) { throw IOException("Invalid embedded painting image") }
+            if (decoded.size < 8 || !decoded.copyOfRange(0, 8).contentEquals(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))) {
+                throw IOException("Embedded artwork is not a valid PNG")
+            }
+            embeddedRasterBytes += decoded.size
+            if (embeddedRasterBytes > 12L * 1024 * 1024) throw IOException("Combined embedded artwork exceeds 12 MB")
+        }
         var strokes = 0
         var points = 0
         project.layers.forEach { layer ->

@@ -25,6 +25,7 @@
             </intent-filter>
         </service>
         <activity android:name=".LuoPaintActivity" android:exported="false" />
+        <activity android:name=".LuoPaintStudioActivity" android:exported="false" />
         <activity android:name=".MailActivity" android:exported="false" />
         <activity android:name=".BrowserActivity" android:exported="false" />
         <activity android:name=".VaultBrowserActivity" android:exported="false" />
