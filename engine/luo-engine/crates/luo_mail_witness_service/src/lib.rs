@@ -492,10 +492,15 @@ async fn load_current_snapshot_evidence(
 }
 
 fn validate_internal_operator_id(operator_id: &str) -> Result<(), ApiError> {
+    // Restrict identifiers to a stable ASCII alphabet. Unicode lookalikes,
+    // invisible formatting characters, whitespace and control bytes can make
+    // operator audit records ambiguous across registries and log pipelines.
     let valid = !operator_id.is_empty()
         && operator_id.len() <= 256
-        && operator_id.trim() == operator_id
-        && !operator_id.chars().any(char::is_control);
+        && operator_id.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric()
+                || matches!(byte, b':' | b'/' | b'.' | b'_' | b'-')
+        });
     if valid {
         Ok(())
     } else {
@@ -888,6 +893,8 @@ mod tests {
         assert!(validate_internal_operator_id(" witness-one").is_err());
         assert!(validate_internal_operator_id("witness-one ").is_err());
         assert!(validate_internal_operator_id("witness\\none").is_err());
+        assert!(validate_internal_operator_id("witness-οne").is_err());
+        assert!(validate_internal_operator_id("witness@one").is_err());
         assert!(validate_internal_operator_id(&"x".repeat(257)).is_err());
         assert!(validate_internal_operator_id(&"x".repeat(256)).is_ok());
     }
