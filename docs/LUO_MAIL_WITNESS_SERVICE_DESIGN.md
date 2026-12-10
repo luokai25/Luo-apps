@@ -66,10 +66,14 @@ its complete revoked-device set. If the proof cannot be obtained, the witness
 fails closed and does not issue a receipt.
 
 The service now has an explicit `WitnessFreshnessAnchorProvider`
-injection point. Attestation fails closed with
-`freshness_anchor_unavailable` unless this provider is configured and returns
-a freshly verified `WitnessQuorumFreshnessAnchor` for the authenticated
-account. The PostgreSQL adapter consumes the single-use challenge, seeds an
+injection point. Its method receives the authenticated account ID, the exact
+single-use challenge issued for the current attestation request, and trusted
+server time. It must obtain and verify the quorum receipts against that exact
+challenge; receipts for a different challenge, even if still within their
+nominal expiry window, cannot satisfy this request. Attestation fails closed
+with `freshness_anchor_unavailable` unless this provider is configured and
+returns a freshly verified `WitnessQuorumFreshnessAnchor` for the
+authenticated account. The PostgreSQL adapter consumes the single-use challenge, seeds an
 empty local head only from the exact snapshot carried by that anchor, and
 requires a non-empty local head to equal the fresh anchor exactly before
 processing the candidate. The candidate is then accepted only as the same
