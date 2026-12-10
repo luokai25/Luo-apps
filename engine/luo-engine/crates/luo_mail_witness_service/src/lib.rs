@@ -14,7 +14,8 @@ use axum::{
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use luo_mail_account_trust::{
     verify_root_authorized_trust_snapshot, AccountTrustSnapshot,
-    RootAuthorizedTrustSnapshotVerificationContext, WitnessReceiptSigner,
+    RootAuthorizedTrustSnapshotVerificationContext, WitnessQuorumFreshnessAnchor,
+    WitnessReceiptSigner,
 };
 use luo_mail_witness_postgres::{PostgresWitnessHeadStore, WitnessReceiptAdvance};
 use serde::{Deserialize, Serialize};
@@ -73,6 +74,17 @@ pub enum PrincipalRateLimitError {
     Unavailable,
 }
 
+/// Supplies a freshly verified quorum anchor from independently operated
+/// witnesses. Implementations must fetch/verify pinned receipts and must not
+/// return a cached or client-selected baseline.
+pub trait WitnessFreshnessAnchorProvider: Send + Sync + 'static {
+    fn load_freshness_anchor(
+        &self,
+        account_id: &[u8; 32],
+        trusted_now_unix_seconds: u64,
+    ) -> Result<WitnessQuorumFreshnessAnchor, String>;
+}
+
 /// Enforces this operator's locally pinned/authorized witness-policy state.
 ///
 /// A root-authorized snapshot authenticates what the account root asserted;
@@ -90,6 +102,7 @@ pub struct WitnessServiceState {
     pub trust_context: Arc<dyn TrustContextProvider>,
     pub policy_authorizer: Arc<dyn WitnessPolicyAuthorizer>,
     pub signer: Arc<dyn WitnessReceiptSigner>,
+    freshness_anchor_provider: Option<Arc<dyn WitnessFreshnessAnchorProvider>>,
     rate_limiter: Arc<dyn PrincipalRateLimit>,
 }
 
@@ -107,6 +120,7 @@ impl WitnessServiceState {
             trust_context,
             policy_authorizer,
             signer,
+            None,
             Arc::new(PrincipalRateLimiter::default()),
         )
     }
@@ -120,12 +134,70 @@ impl WitnessServiceState {
         signer: Arc<dyn WitnessReceiptSigner>,
         rate_limiter: Arc<dyn PrincipalRateLimit>,
     ) -> Self {
+        Self::new_with_providers(
+            store, authenticator, trust_context, policy_authorizer, signer, None, rate_limiter,
+        )
+    }
+
+    /// Construct a witness that can admit/bootstrap heads only through a
+    /// fresh quorum anchor. The provider must be backed by independent pins.
+    pub fn new_with_freshness_provider(
+        store: Arc<PostgresWitnessHeadStore>,
+        authenticator: Arc<dyn PrincipalAuthenticator>,
+        trust_context: Arc<dyn TrustContextProvider>,
+        policy_authorizer: Arc<dyn WitnessPolicyAuthorizer>,
+        signer: Arc<dyn WitnessReceiptSigner>,
+        freshness_anchor_provider: Arc<dyn WitnessFreshnessAnchorProvider>,
+    ) -> Self {
+        Self::new_with_providers(
+            store,
+            authenticator,
+            trust_context,
+            policy_authorizer,
+            signer,
+            Some(freshness_anchor_provider),
+            Arc::new(PrincipalRateLimiter::default()),
+        )
+    }
+
+    /// Production constructor with both a quorum-freshness provider and a
+    /// shared rate-limit backend.
+    pub fn new_with_rate_limiter_and_freshness_provider(
+        store: Arc<PostgresWitnessHeadStore>,
+        authenticator: Arc<dyn PrincipalAuthenticator>,
+        trust_context: Arc<dyn TrustContextProvider>,
+        policy_authorizer: Arc<dyn WitnessPolicyAuthorizer>,
+        signer: Arc<dyn WitnessReceiptSigner>,
+        freshness_anchor_provider: Arc<dyn WitnessFreshnessAnchorProvider>,
+        rate_limiter: Arc<dyn PrincipalRateLimit>,
+    ) -> Self {
+        Self::new_with_providers(
+            store,
+            authenticator,
+            trust_context,
+            policy_authorizer,
+            signer,
+            Some(freshness_anchor_provider),
+            rate_limiter,
+        )
+    }
+
+    fn new_with_providers(
+        store: Arc<PostgresWitnessHeadStore>,
+        authenticator: Arc<dyn PrincipalAuthenticator>,
+        trust_context: Arc<dyn TrustContextProvider>,
+        policy_authorizer: Arc<dyn WitnessPolicyAuthorizer>,
+        signer: Arc<dyn WitnessReceiptSigner>,
+        freshness_anchor_provider: Option<Arc<dyn WitnessFreshnessAnchorProvider>>,
+        rate_limiter: Arc<dyn PrincipalRateLimit>,
+    ) -> Self {
         Self {
             store,
             authenticator,
             trust_context,
             policy_authorizer,
             signer,
+            freshness_anchor_provider,
             rate_limiter,
         }
     }
@@ -493,6 +565,34 @@ async fn submit_attestation(
             )
         })?;
 
+    let freshness_provider = state.freshness_anchor_provider.clone().ok_or_else(|| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "freshness_anchor_unavailable",
+            "witness has no configured independent quorum-freshness provider",
+        )
+    })?;
+    let anchor_account_id = trust.account_id;
+    let anchor = task::spawn_blocking(move || {
+        freshness_provider.load_freshness_anchor(&anchor_account_id, now)
+    })
+    .await
+    .map_err(|_| ApiError::internal("freshness anchor task failed"))?
+    .map_err(|_| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "freshness_anchor_unavailable",
+            "independent witness quorum freshness could not be established",
+        )
+    })?;
+    if anchor.snapshot().as_snapshot().account_id != trust.account_id {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "freshness_anchor_account_mismatch",
+            "freshness anchor belongs to another account",
+        ));
+    }
+
     let store = Arc::clone(&state.store);
     let signer = Arc::clone(&state.signer);
     let challenge_binding = luo_mail_witness_postgres::WitnessChallengeBinding {
@@ -503,7 +603,12 @@ async fn submit_attestation(
         trusted_now_unix_seconds: now,
     };
     let result = task::spawn_blocking(move || {
-        store.advance_and_sign_receipt_with_signer(&verified, &challenge_binding, signer.as_ref())
+        store.advance_and_sign_receipt_with_quorum_anchor(
+            &verified,
+            &anchor,
+            &challenge_binding,
+            signer.as_ref(),
+        )
     })
     .await
     .map_err(|_| ApiError::internal("witness persistence task failed"))?
