@@ -174,6 +174,42 @@ The response returns the exact receipt payload and DER signature. Clients
 verify both against a separately pinned witness SPKI and their expected
 account, generation, snapshot hash, checkpoint, challenge, and trusted time.
 
+## Authenticated internal snapshot retrieval
+
+The service exposes `POST /internal/v1/snapshots/current` only when an
+`InternalWitnessAuthenticator` is explicitly installed. Without that
+provider the route fails closed with `503 internal_authentication_unavailable`.
+The request contains a 32-byte account ID and the expected 32-byte snapshot
+digest, both base64 encoded. These are selectors, not authorization claims.
+
+The authenticator must validate a workload identity from a mutually
+authenticated transport (prefer mTLS with certificate-to-operator mapping) and
+authorize that operator for the requested account. It must not trust a
+caller-provided operator name or an arbitrary forwarded identity header.
+TLS termination must occur at a trusted edge that strips inbound identity
+headers and injects authenticated identity metadata over a protected
+service-to-service channel. Deployments that cannot guarantee this boundary
+must not enable the route.
+
+After authorization, the handler reads the durable local witness head and
+requires its exact snapshot digest to equal the requested digest. It then
+loads the immutable evidence envelope by account and digest. Missing head,
+digest mismatch, or missing archive evidence returns a conflict and no
+partial evidence. The response contains only public verification material:
+exact snapshot CBOR, both signatures, and the device/root public SPKIs. It
+never returns private signing material, bearer credentials, or a receipt.
+All responses use `Cache-Control: no-store`; request bodies remain bounded
+by the service limit, and database operations run off the async executor.
+
+This endpoint is a retrieval primitive, not a quorum proof. The caller must
+independently verify the envelope against authenticated historical account
+root/device state and obtain fresh, challenge-bound receipts from separately
+pinned witness operators. A retrieved envelope alone MUST NOT be counted as
+freshness evidence or authorize a head transition. The route currently has no
+built-in mTLS implementation: the production authenticator and trusted
+transport edge remain deployment responsibilities and must be integration
+tested before exposure.
+
 ## Operational controls
 
 - TLS 1.3 at the public edge; authenticated service-to-service transport for
