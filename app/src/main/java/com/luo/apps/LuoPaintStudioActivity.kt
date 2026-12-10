@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -24,7 +25,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush as UiBrush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,11 +71,16 @@ class LuoPaintStudioActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PaintStudioHome(onNewCanvas: () -> Unit, onPhoto: () -> Unit, onProject: () -> Unit) {
-    Scaffold(containerColor = StudioBg, topBar = {
-        TopAppBar(title = { Column { Text("Luo Paint", color = StudioSilver); Text("Creative studio", color = StudioMuted, fontSize = 11.sp) } }, colors = TopAppBarDefaults.topAppBarColors(containerColor = StudioBg))
+    Scaffold(containerColor = Color.Transparent, topBar = {
+        TopAppBar(title = { Column { Text("Luo Paint", color = StudioSilver); Text("Creative studio", color = StudioMuted, fontSize = 11.sp) } }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent))
     }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = Color(0xFF202A38)) {
+        Column(
+            Modifier.fillMaxSize().background(UiBrush.verticalGradient(listOf(Color(0xFF111923), StudioBg, Color(0xFF050609))))
+                .padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Surface(Modifier.fillMaxWidth().shadow(22.dp, RoundedCornerShape(28.dp)), shape = RoundedCornerShape(28.dp),
+                color = Color(0xB8202A38), border = BorderStroke(1.dp, Color(0x33E8EDF5))) {
                 Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("YOUR CREATIVE SPACE", color = Color(0xFFB6C5D8), fontSize = 10.sp, letterSpacing = 2.sp)
                     Text("Turn ideas into art.", color = StudioSilver, fontSize = 29.sp)
@@ -85,7 +93,7 @@ private fun PaintStudioHome(onNewCanvas: () -> Unit, onPhoto: () -> Unit, onProj
             }
             Text("START CREATING", color = StudioMuted, fontSize = 10.sp, letterSpacing = 2.sp)
             StudioActionCard(Icons.Rounded.Brush, "New canvas", "Open the full drawing workspace with layers, brushes and color tools.", onNewCanvas)
-            StudioActionCard(Icons.Rounded.Image, "Photo to painting", "Choose an image from Luo Gallery and convert it into an oil, watercolor, sketch or illustration finish.", onPhoto)
+            StudioActionCard(Icons.Rounded.Image, "Photo to painting", "Explore eight finishes: Oil, Watercolor, Sketch, Illustration, Anime, Pastel, Charcoal and Pixel Art.", onPhoto)
             StudioActionCard(Icons.Rounded.FolderOpen, "Open a project", "Continue an editable .luopaint project, including its embedded artwork layer.", onProject)
             Text("Your source photo is preserved. Conversion runs on this device; exported artwork stays under your control.", color = StudioMuted, fontSize = 11.sp)
         }
@@ -94,9 +102,13 @@ private fun PaintStudioHome(onNewCanvas: () -> Unit, onPhoto: () -> Unit, onProj
 
 @Composable
 private fun StudioActionCard(icon: ImageVector, title: String, description: String, onClick: () -> Unit) {
-    Surface(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).clickable(onClick = onClick), color = StudioPanel, shape = RoundedCornerShape(22.dp)) {
+    Surface(
+        Modifier.fillMaxWidth().shadow(14.dp, RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp)).clickable(onClick = onClick),
+        color = Color(0xB8171D26), shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, Color(0x22E8EDF5))
+    ) {
         Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF293647)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(UiBrush.linearGradient(listOf(Color(0xFF394A60), Color(0xFF202A38)))), contentAlignment = Alignment.Center) {
                 Icon(icon, contentDescription = null, tint = StudioSilver, modifier = Modifier.size(25.dp))
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

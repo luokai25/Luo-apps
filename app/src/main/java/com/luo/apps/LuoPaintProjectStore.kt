@@ -8,7 +8,7 @@ import java.util.Base64
 
 internal data class LuoPaintProjectPoint(val x: Float, val y: Float)
 internal data class LuoPaintProjectStroke(val colorArgb: Int, val width: Float, val isEraser: Boolean, val brushPreset: String, val points: List<LuoPaintProjectPoint>)
-internal data class LuoPaintProjectLayer(val title: String, val visible: Boolean, val strokes: List<LuoPaintProjectStroke>)
+internal data class LuoPaintProjectLayer(val title: String, val visible: Boolean, val strokes: List<LuoPaintProjectStroke>, val opacity: Float = 1f)
 internal data class LuoPaintProject(
     val canvasWidth: Int,
     val canvasHeight: Int,
@@ -27,7 +27,7 @@ internal data class LuoPaintProject(
 internal object LuoPaintProjectStore {
     const val MAX_PROJECT_BYTES = 20 * 1024 * 1024
     private const val FORMAT = "LuoPaint"
-    private const val VERSION = 3
+    private const val VERSION = 4
     private const val MAX_LAYERS = 100
     private const val MAX_STROKES = 50_000
     private const val MAX_POINTS_PER_STROKE = 5_000
@@ -56,7 +56,7 @@ internal object LuoPaintProjectStore {
                 strokes.put(JSONObject().put("colorArgb", stroke.colorArgb).put("width", stroke.width.toDouble())
                     .put("eraser", stroke.isEraser).put("brush", stroke.brushPreset).put("points", points))
             }
-            layerArray.put(JSONObject().put("name", layer.title).put("visible", layer.visible).put("strokes", strokes))
+            layerArray.put(JSONObject().put("name", layer.title).put("visible", layer.visible).put("opacity", layer.opacity.toDouble()).put("strokes", strokes))
         }
         project.baseImagePngBase64?.let { root.put("rasterBase64", it) }
         project.sourceImagePngBase64?.let { root.put("sourceRasterBase64", it) }
@@ -103,7 +103,8 @@ internal object LuoPaintProjectStore {
                     }
                     LuoPaintProjectStroke(requiredInt(s, "colorArgb"), width, requiredBoolean(s, "eraser"), brush, points)
                 }
-                LuoPaintProjectLayer(name, requiredBoolean(item, "visible"), strokes)
+                val layerOpacity = if (item.has("opacity")) requiredNumber(item, "opacity").toFloat() else 1f
+                LuoPaintProjectLayer(name, requiredBoolean(item, "visible"), strokes, layerOpacity)
             }
             val settings = root.optJSONObject("settings")
             val project = if (version == 1) {
@@ -183,6 +184,7 @@ internal object LuoPaintProjectStore {
         var points = 0
         project.layers.forEach { layer ->
             if (layer.title.isBlank() || layer.title.length > 48) throw IOException("Invalid layer name")
+            if (!layer.opacity.isFinite() || layer.opacity !in 0f..1f) throw IOException("Invalid layer opacity")
             strokes += layer.strokes.size
             if (strokes > MAX_STROKES) throw IOException("Too many strokes")
             layer.strokes.forEach { stroke ->

@@ -74,6 +74,7 @@ private class LuoPaintLayer(title: String) {
     val strokes = mutableStateListOf<LuoPaintStroke>()
     val redo = mutableListOf<LuoPaintStroke>()
     var visible by mutableStateOf(true)
+    var opacity by mutableFloatStateOf(1f)
 }
 
 class LuoPaintActivity : ComponentActivity() {
@@ -172,7 +173,7 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
         if (uri != null) {
             exportBusy = true
-            val snapshot = layers.map { layer -> layer.visible to layer.strokes.toList() }
+            val snapshot = layers.map { layer -> Triple(layer.visible, layer.opacity, layer.strokes.toList()) }
             val sourceSize = drawingSize
             val backgroundSnapshot = photoBitmap
             scope.launch {
@@ -184,8 +185,8 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                                 val canvas = android.graphics.Canvas(bitmap)
                                 canvas.drawColor(android.graphics.Color.WHITE)
                                 backgroundSnapshot?.let { drawPaintBitmapFitted(canvas, it, 1600, 2200) }
-                                snapshot.forEach { (visible, strokes) ->
-                                    if (visible) {
+                                snapshot.forEach { (visible, layerOpacity, strokes) ->
+                                    if (visible && layerOpacity > 0f) {
                                         // Keep erasing local to this layer.
                                         val layerBitmap = Bitmap.createBitmap(1600, 2200, Bitmap.Config.ARGB_8888)
                                         try {
@@ -217,7 +218,8 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                                                     layerCanvas.drawCircle(bounds.centerX(), bounds.centerY(), paint.strokeWidth / 2f, paint)
                                                 }
                                             }
-                                            canvas.drawBitmap(layerBitmap, 0f, 0f, null)
+                                            val compositePaint = NativePaint(NativePaint.ANTI_ALIAS_FLAG).apply { alpha = (layerOpacity.coerceIn(0f, 1f) * 255f).toInt() }
+                                            canvas.drawBitmap(layerBitmap, 0f, 0f, compositePaint)
                                         } finally {
                                             layerBitmap.recycle()
                                         }
@@ -258,7 +260,7 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                             points.filterIndexed { index, _ -> index % stride == 0 }.take(4_999) + points.last()
                         }
                         LuoPaintProjectStroke(stroke.color.toArgb(), stroke.width, stroke.isEraser, stroke.brushPreset, safePoints)
-                    })
+                    }, layer.opacity)
                 },
                 activeLayer = activeLayer.coerceIn(0, layers.lastIndex),
                 brushSize = brushSize,
@@ -321,6 +323,7 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                     val restored = project.layers.map { saved ->
                         LuoPaintLayer(saved.title).apply {
                             visible = saved.visible
+                            opacity = saved.opacity
                             saved.strokes.forEach { item ->
                                 val path = Path()
                                 item.points.forEachIndexed { index, point ->
@@ -393,6 +396,7 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
             val restored = project.layers.map { saved ->
                 LuoPaintLayer(saved.title).apply {
                     visible = saved.visible
+                    opacity = saved.opacity
                     saved.strokes.forEach { item ->
                         val path = Path()
                         item.points.forEachIndexed { index, point ->
@@ -635,7 +639,7 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                         layers.filter { it.visible }.forEach { layer ->
                             // An isolated offscreen layer makes BlendMode.Clear local to this
                             // paint layer rather than erasing the canvas or lower layers.
-                            drawContext.canvas.saveLayer(Rect(Offset.Zero, size), Paint())
+                            drawContext.canvas.saveLayer(Rect(Offset.Zero, size), Paint().apply { alpha = layer.opacity.coerceIn(0f, 1f) })
                             layer.strokes.forEach { stroke ->
                                 drawPath(
                                     stroke.path,
@@ -716,9 +720,14 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                                         RadioButton(selected = activeLayer == index, onClick = { activeLayer = index })
                                         Column(Modifier.weight(1f)) {
                                             Text(layer.title, style = MaterialTheme.typography.bodyMedium)
-                                            Text(if (layer.visible) "Visible · ${layer.strokes.size} strokes" else "Hidden · ${layer.strokes.size} strokes", color = Color(0xFF9AA8BA), style = MaterialTheme.typography.labelSmall)
+                                            Text("${(layer.opacity * 100).toInt()}% opacity · ${layer.strokes.size} strokes", color = Color(0xFF9AA8BA), style = MaterialTheme.typography.labelSmall)
                                         }
                                         Checkbox(checked = layer.visible, onCheckedChange = { layer.visible = it })
+                                    }
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Opacity", color = Color(0xFF9AA8BA), style = MaterialTheme.typography.labelSmall)
+                                        Slider(value = layer.opacity, onValueChange = { layer.opacity = it }, valueRange = 0f..1f, modifier = Modifier.weight(1f))
+                                        Text("${(layer.opacity * 100).toInt()}%", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelSmall)
                                     }
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                                         TextButton(enabled = index < layers.lastIndex, onClick = {

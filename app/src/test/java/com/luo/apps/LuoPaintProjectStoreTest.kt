@@ -14,6 +14,7 @@ class LuoPaintProjectStoreTest {
             LuoPaintProjectLayer(
                 title = "Background",
                 visible = false,
+                opacity = 0.35f,
                 strokes = listOf(
                     LuoPaintProjectStroke(
                         colorArgb = 0xFF123456.toInt(),
@@ -24,12 +25,12 @@ class LuoPaintProjectStoreTest {
                     )
                 )
             ),
-            LuoPaintProjectLayer("Ink", true, emptyList())
+            LuoPaintProjectLayer("Ink", true, emptyList(), 0.82f)
         )
     )
 
     @Test
-    fun roundTripsLayerOrderVisibilityAndStrokeProperties() {
+    fun roundTripsLayerOrderVisibilityOpacityAndStrokeProperties() {
         assertEquals(sample(), LuoPaintProjectStore.decode(LuoPaintProjectStore.encode(sample())))
     }
 
@@ -62,8 +63,26 @@ class LuoPaintProjectStoreTest {
 
     @Test
     fun readsVersionTwoProjectsWithoutRasterFields() {
-        val versionTwo = String(LuoPaintProjectStore.encode(sample()), Charsets.UTF_8).replace("\"version\":3", "\"version\":2")
+        val versionTwo = String(LuoPaintProjectStore.encode(sample()), Charsets.UTF_8).replace("\"version\":4", "\"version\":2")
         assertEquals(sample(), LuoPaintProjectStore.decode(versionTwo.toByteArray(Charsets.UTF_8)))
+    }
+
+
+    @Test
+    fun readsVersionThreeProjectsWithDefaultLayerOpacity() {
+        val legacy = sample().copy(layers = sample().layers.map { it.copy(opacity = 1f) })
+        val versionThree = String(LuoPaintProjectStore.encode(legacy), Charsets.UTF_8)
+            .replace("\"version\":4", "\"version\":3")
+            .replace(Regex(",\"opacity\":1\.0(?=,\"strokes\")"), "")
+        assertEquals(legacy, LuoPaintProjectStore.decode(versionThree.toByteArray(Charsets.UTF_8)))
+    }
+
+    @Test
+    fun rejectsInvalidLayerOpacity() {
+        val invalid = sample().copy(layers = sample().layers.mapIndexed { index, layer ->
+            if (index == 0) layer.copy(opacity = 1.5f) else layer
+        })
+        assertThrows(IOException::class.java) { LuoPaintProjectStore.encode(invalid) }
     }
 
     @Test
@@ -85,7 +104,7 @@ class LuoPaintProjectStoreTest {
     @Test
     fun rejectsUnknownVersion() {
         val original = String(LuoPaintProjectStore.encode(sample()), Charsets.UTF_8)
-        val changed = original.replace("\"version\":3", "\"version\":99")
+        val changed = original.replace("\"version\":4", "\"version\":99")
         assertNotEquals(original, changed)
         assertThrows(IOException::class.java) {
             LuoPaintProjectStore.decode(changed.toByteArray(Charsets.UTF_8))
