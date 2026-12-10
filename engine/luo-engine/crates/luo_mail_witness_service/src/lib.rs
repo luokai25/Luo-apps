@@ -604,6 +604,13 @@ async fn submit_attestation(
             "freshness anchor belongs to another account",
         ));
     }
+    if anchor.challenge() != challenge {
+        return Err(ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "freshness_anchor_challenge_mismatch",
+            "freshness anchor is not bound to this attestation request",
+        ));
+    }
 
     let store = Arc::clone(&state.store);
     let signer = Arc::clone(&state.signer);
