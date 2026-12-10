@@ -267,6 +267,18 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                         IconButton(onClick = { showLayers = true }) {
                             Icon(Icons.Rounded.Layers, contentDescription = "Layers")
                         }
+                        IconButton(
+                            onClick = { openProjectLauncher.launch(arrayOf("application/json", "application/vnd.luo.paint+json", "application/octet-stream")) },
+                            enabled = !exportBusy
+                        ) {
+                            Icon(Icons.Rounded.Layers, contentDescription = "Open project")
+                        }
+                        IconButton(
+                            onClick = { saveProjectLauncher.launch("Luo-Paint-project.luopaint") },
+                            enabled = !exportBusy
+                        ) {
+                            Icon(Icons.Rounded.SaveAlt, contentDescription = "Save project")
+                        }
                         IconButton(onClick = { exportLauncher.launch("Luo-Paint-${System.currentTimeMillis()}.png") }, enabled = !exportBusy) {
                             Icon(Icons.Rounded.SaveAlt, contentDescription = "Export PNG")
                         }
@@ -352,6 +364,9 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
             }
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                projectMessage?.let { message ->
+                    Text(message, color = Color(0xFFB8C8DA), style = MaterialTheme.typography.labelSmall)
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("CANVAS · 1600 × 2200 export", color = Color(0xFF93A3B8), style = MaterialTheme.typography.labelSmall)
                     Text(layers.getOrNull(activeLayer)?.title ?: "Layer", color = Color(0xFFB9C8DA), style = MaterialTheme.typography.labelSmall)
@@ -384,7 +399,8 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                                                 path,
                                                 if (eraser) Color.Transparent else selectedColor.copy(alpha = selectedColor.alpha * presetAlpha),
                                                 if (eraser) brushSize * 2.4f else presetWidth,
-                                                eraser
+                                                eraser,
+                                                brushPreset
                                             )
                                         )
                                         layers[activeLayer].redo.clear()
