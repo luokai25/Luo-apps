@@ -3,6 +3,8 @@ package com.luo.apps
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.media.ExifInterface
+import android.graphics.Matrix
 import android.content.Intent
 import android.graphics.Paint as NativePaint
 import android.graphics.PorterDuff
@@ -676,7 +678,7 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                         }
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             LuoPhotoPaintingProcessor.styles.forEach { style ->
-                                FilterChip(selected = photoStyle == style, onClick = { photoStyle = style }, enabled = !photoBusy, label = { Text(style) })
+                                FilterChip(selected = photoStyle == style, onClick = { photoStyle = style; compareOriginal = false }, enabled = !photoBusy, label = { Text(style) })
                             }
                         }
                         Text("Painting strength · ${(photoStrength * 100).toInt()}%", color = Color(0xFFB8C4D3), style = MaterialTheme.typography.labelMedium)
@@ -784,8 +786,24 @@ private fun decodePaintImage(context: android.content.Context, uri: Uri): Bitmap
     while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600 ||
         (bounds.outWidth.toLong() / sample) * (bounds.outHeight.toLong() / sample) > LuoPhotoPaintingProcessor.MAX_PIXELS) sample *= 2
     val options = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
-    return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+    val decoded = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
         ?: throw java.io.IOException("Could not decode selected photo")
+    val orientation = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }
+            ?: ExifInterface.ORIENTATION_NORMAL
+    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+    val matrix = Matrix()
+    when (orientation) {
+        ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.setScale(-1f, 1f)
+        ExifInterface.ORIENTATION_ROTATE_180 -> matrix.setRotate(180f)
+        ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.setScale(1f, -1f)
+        ExifInterface.ORIENTATION_TRANSPOSE -> { matrix.setRotate(90f); matrix.postScale(-1f, 1f) }
+        ExifInterface.ORIENTATION_ROTATE_90 -> matrix.setRotate(90f)
+        ExifInterface.ORIENTATION_TRANSVERSE -> { matrix.setRotate(-90f); matrix.postScale(-1f, 1f) }
+        ExifInterface.ORIENTATION_ROTATE_270 -> matrix.setRotate(270f)
+        else -> return decoded
+    }
+    return Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true).also { if (it !== decoded) decoded.recycle() }
 }
 
 private fun stylizePaintBitmap(source: Bitmap, style: String, strength: Float): Bitmap {
