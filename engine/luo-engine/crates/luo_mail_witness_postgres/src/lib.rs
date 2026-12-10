@@ -471,7 +471,7 @@ impl PostgresWitnessHeadStore {
         }
 
         let mut client = self.lock_client()?;
-        let cleanup_after_seconds = window_seconds.saturating_mul(10);
+        let cleanup_after_seconds = window_seconds.saturating_mul(10) as f64;
         client.execute(
             "DELETE FROM luo_mail_witness_principal_rate_limits
              WHERE window_started < clock_timestamp() - make_interval(secs => $1::double precision)",
@@ -500,7 +500,7 @@ impl PostgresWitnessHeadStore {
                         )
                     END
                  RETURNING request_count",
-                &[&principal, &max_requests, &window_seconds],
+                &[&principal, &max_requests, &(window_seconds as f64)],
             )
             .map_err(db_error)?;
         let count: i64 = row.get(0);
