@@ -94,7 +94,7 @@ protection against unauthenticated traffic.
   does not prove that the proxy boundary is correctly deployed.
 - Keep this route disabled until the network boundary, certificate lifecycle,
   revocation behavior, and mandatory deployment tests in
-  [the internal mTLS edge profile](../../../docs/deployment/LUO_WITNESS_INTERNAL_MTLS_EDGE.md)
+  [the internal mTLS edge profile](../../../../docs/deployment/LUO_WITNESS_INTERNAL_MTLS_EDGE.md)
   are implemented and verified. Never expose the Axum listener directly.
 
 ## Host integration and production gates
