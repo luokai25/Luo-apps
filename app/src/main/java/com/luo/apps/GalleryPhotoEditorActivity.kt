@@ -141,6 +141,7 @@ class GalleryPhotoEditorActivity : ComponentActivity() {
         }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = EditorBackground, surface = Color(0xFF171B22), primary = EditorSilver)) {
+                LuoGlassBackdrop {
                 LuoEditorScreen(
                     source = source,
                     onBack = { finish() },
@@ -157,6 +158,7 @@ class GalleryPhotoEditorActivity : ComponentActivity() {
                         finish()
                     }
                 )
+                }
             }
         }
     }

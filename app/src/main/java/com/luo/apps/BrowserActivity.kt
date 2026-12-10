@@ -437,11 +437,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
         activeTab.webView?.goBack()
     }
 
-    Box(
-        Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(Color(0xFF17283A), BrowserInk, Color(0xFF07090E)))
-        )
-    ) {
+    LuoGlassBackdrop {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
