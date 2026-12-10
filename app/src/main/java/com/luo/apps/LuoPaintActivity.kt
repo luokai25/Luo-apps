@@ -2,6 +2,8 @@ package com.luo.apps
 
 import android.graphics.Bitmap
 import android.graphics.Paint as NativePaint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -27,7 +29,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush as ComposeBrush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -47,7 +53,7 @@ import kotlinx.coroutines.withContext
 private val PaintInk = Color(0xFF080A0E)
 private val PaintPanel = Color(0xFF171D26)
 
-private data class LuoPaintStroke(val path: Path, val color: Color, val width: Float)
+private data class LuoPaintStroke(val path: Path, val color: Color, val width: Float, val isEraser: Boolean = false)
 private class LuoPaintLayer(val title: String) {
     val strokes = mutableStateListOf<LuoPaintStroke>()
     var visible by mutableStateOf(true)
@@ -93,16 +99,33 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                         if (sourceSize.width > 0 && sourceSize.height > 0) {
                             canvas.scale(1600f / sourceSize.width, 2200f / sourceSize.height)
                         }
-                        snapshot.filter { it.first }.forEach { (_, strokes) ->
-                            strokes.forEach { stroke ->
-                                val paint = NativePaint(NativePaint.ANTI_ALIAS_FLAG).apply {
-                                    color = stroke.color.toArgb()
-                                    style = NativePaint.Style.STROKE
-                                    strokeWidth = stroke.width * 2f
-                                    strokeCap = NativePaint.Cap.ROUND
-                                    strokeJoin = NativePaint.Join.ROUND
+                        snapshot.forEach { (visible, strokes) ->
+                            if (visible) {
+                                // Render each layer in isolation so erasing never punches through
+                                // content on lower layers.
+                                val layerBitmap = Bitmap.createBitmap(1600, 2200, Bitmap.Config.ARGB_8888)
+                                try {
+                                    val layerCanvas = android.graphics.Canvas(layerBitmap)
+                                    if (sourceSize.width > 0 && sourceSize.height > 0) {
+                                        layerCanvas.scale(1600f / sourceSize.width, 2200f / sourceSize.height)
+                                    }
+                                    strokes.forEach { stroke ->
+                                        val paint = NativePaint(NativePaint.ANTI_ALIAS_FLAG).apply {
+                                            color = stroke.color.toArgb()
+                                            style = NativePaint.Style.STROKE
+                                            strokeWidth = stroke.width * 2f
+                                            strokeCap = NativePaint.Cap.ROUND
+                                            strokeJoin = NativePaint.Join.ROUND
+                                            if (stroke.isEraser) {
+                                                xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+                                            }
+                                        }
+                                        layerCanvas.drawPath(stroke.path.asAndroidPath(), paint)
+                                    }
+                                    canvas.drawBitmap(layerBitmap, 0f, 0f, null)
+                                } finally {
+                                    layerBitmap.recycle()
                                 }
-                                canvas.drawPath(stroke.path.asAndroidPath(), paint)
                             }
                         }
                         context.contentResolver.openOutputStream(uri)?.use { output ->
@@ -222,7 +245,7 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                         .background(Color.White).border(1.dp, Color(0x557F91A8), RoundedCornerShape(18.dp))
                 ) {
                     Canvas(
-                        Modifier.fillMaxSize().onSizeChanged { drawingSize = it }.pointerInput(activeLayer, selectedColor, brushSize, eraser) {
+                        Modifier.fillMaxSize().onSizeChanged { drawingSize = it }.pointerInput(activeLayer, selectedColor, brushSize, eraser, brushPreset) {
                             detectDragGestures(
                                 onDragStart = { point ->
                                     if (activeLayer in layers.indices) {
@@ -242,8 +265,9 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                                         layers[activeLayer].strokes.add(
                                             LuoPaintStroke(
                                                 path,
-                                                if (eraser) Color.White else selectedColor.copy(alpha = selectedColor.alpha * presetAlpha),
-                                                if (eraser) brushSize * 2.4f else presetWidth
+                                                if (eraser) Color.Transparent else selectedColor.copy(alpha = selectedColor.alpha * presetAlpha),
+                                                if (eraser) brushSize * 2.4f else presetWidth,
+                                                eraser
                                             )
                                         )
                                         redoStacks[activeLayer]?.clear()
@@ -267,9 +291,18 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                         }
                     ) {
                         layers.filter { it.visible }.forEach { layer ->
+                            // An isolated offscreen layer makes BlendMode.Clear local to this
+                            // paint layer rather than erasing the canvas or lower layers.
+                            drawContext.canvas.saveLayer(Rect(Offset.Zero, size), Paint())
                             layer.strokes.forEach { stroke ->
-                                drawPath(stroke.path, stroke.color, style = Stroke(width = stroke.width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                                drawPath(
+                                    stroke.path,
+                                    stroke.color,
+                                    style = Stroke(width = stroke.width, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                                    blendMode = if (stroke.isEraser) BlendMode.Clear else BlendMode.SrcOver
+                                )
                             }
+                            drawContext.canvas.restore()
                         }
                     }
                 }
