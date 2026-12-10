@@ -180,6 +180,12 @@ pub struct WitnessServiceState {
 }
 
 impl WitnessServiceState {
+    /// Development/test constructor with a process-local rate limiter.
+    ///
+    /// Do not use this constructor as the sole rate-limit control in a
+    /// multi-instance or production deployment. Production hosts must use
+    /// `new_with_rate_limiter_and_freshness_provider(...)` with a shared,
+    /// fail-closed limiter backend.
     pub fn new(
         store: Arc<PostgresWitnessHeadStore>,
         authenticator: Arc<dyn PrincipalAuthenticator>,
@@ -218,8 +224,13 @@ impl WitnessServiceState {
         )
     }
 
-    /// Construct a witness that can admit/bootstrap heads only through a
-    /// fresh quorum anchor. The provider must be backed by independent pins.
+    /// Development/test constructor with a fresh quorum provider and a
+    /// process-local rate limiter.
+    ///
+    /// The provider must be backed by independently pinned operators. This
+    /// constructor is not sufficient for production or multi-instance use:
+    /// use `new_with_rate_limiter_and_freshness_provider(...)` with a shared,
+    /// fail-closed limiter backend.
     pub fn new_with_freshness_provider(
         store: Arc<PostgresWitnessHeadStore>,
         authenticator: Arc<dyn PrincipalAuthenticator>,
@@ -239,8 +250,16 @@ impl WitnessServiceState {
         )
     }
 
-    /// Production constructor with both a quorum-freshness provider and a
-    /// shared rate-limit backend.
+    /// Production-oriented constructor with both a quorum-freshness provider
+    /// and a shared rate-limit backend.
+    ///
+    /// The supplied limiter must be shared across every replica serving the
+    /// same principal/account budget and must fail closed when unavailable.
+    /// The freshness provider must verify challenge-bound receipts from
+    /// independently pinned and independently administered witnesses.
+    /// Authentication, trust-context, policy authorization, signer, database
+    /// roles, and the private internal-listener boundary must also be supplied
+    /// and operated securely by the deployment host.
     pub fn new_with_rate_limiter_and_freshness_provider(
         store: Arc<PostgresWitnessHeadStore>,
         authenticator: Arc<dyn PrincipalAuthenticator>,
