@@ -305,6 +305,9 @@ impl PostgresWitnessHeadStore {
         challenge: &WitnessChallengeBinding,
         witness_signer: &dyn WitnessReceiptSigner,
     ) -> Result<WitnessReceiptAdvance, String> {
+        if anchor.challenge() != challenge.challenge {
+            return Err("freshness anchor is not bound to the consumed request challenge".into());
+        }
         let account_id = &candidate.as_snapshot().account_id;
         if !self.consume_challenge(
             account_id,
