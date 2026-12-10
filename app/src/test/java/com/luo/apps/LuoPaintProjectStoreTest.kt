@@ -66,7 +66,7 @@ class LuoPaintProjectStoreTest {
     @Test
     fun rejectsUnknownVersion() {
         val original = String(LuoPaintProjectStore.encode(sample()), Charsets.UTF_8)
-        val changed = original.replace("\"version\":1", "\"version\":99")
+        val changed = original.replace("\"version\":2", "\"version\":99")
         assertNotEquals(original, changed)
         assertThrows(IOException::class.java) {
             LuoPaintProjectStore.decode(changed.toByteArray(Charsets.UTF_8))
