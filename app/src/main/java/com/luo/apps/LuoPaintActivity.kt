@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -317,7 +318,7 @@ private fun LuoPaintScreen(onBack: () -> Unit) {
                 title = { Text("Layer manager") },
                 text = {
                     Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Top of the list is the topmost layer.", color = Color(0xFF9AA8BA), style = MaterialTheme.typography.bodySmall)
+                        Text("The last layer in the list is the topmost layer.", color = Color(0xFF9AA8BA), style = MaterialTheme.typography.bodySmall)
                         layers.forEachIndexed { index, layer ->
                             Surface(color = if (activeLayer == index) Color(0xFF293647) else Color(0xFF202833), shape = RoundedCornerShape(12.dp)) {
                                 Column(Modifier.fillMaxWidth().padding(8.dp)) {
