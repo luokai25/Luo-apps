@@ -1997,6 +1997,7 @@ mod tests {
             1_100,
         )
         .unwrap();
+        assert_eq!(anchor.challenge(), challenge);
         assert_eq!(anchor.witness_fingerprints().len(), 2);
         assert!(verify_witness_quorum_freshness_anchor(
             &candidate,
