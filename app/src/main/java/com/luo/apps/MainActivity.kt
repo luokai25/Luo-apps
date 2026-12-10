@@ -81,9 +81,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             LuoTheme {
-                Box(Modifier.fillMaxSize()) {
+                LuoGlassBackdrop {
                     LuoHome(onOpen = ::openApp)
-
                 }
             }
         }
@@ -156,7 +155,7 @@ private fun LuoHome(onOpen: (LuoApp) -> Unit) {
     BoxWithConstraints(
         Modifier.fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .background(Brush.linearGradient(listOf(Color(0xFF202124), Ink, Color(0xFF08090C))))
+            .background(Color.Transparent)
             .pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoomChange, _ ->
                     rotation = (rotation + pan.x * 0.62f) % 360f
@@ -267,14 +266,16 @@ private fun AppOrb(
                 onClick = onClick
             ),
         shape = CircleShape,
-        color = if (pressed) Color(0x66FFFFFF) else Color(0x381C1D20),
-        border = BorderStroke(1.dp, if (pressed) Color(0xCCFFFFFF) else Color(0x88FFFFFF)),
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, Brush.linearGradient(listOf(Color(0xCCFFFFFF), Color(0x557A7E86), Color(0x99FFFFFF), Color(0x4471747B)))),
         shadowElevation = if (pressed) 12.dp else 22.dp
     ) {
         Box(
-            Modifier.background(Brush.linearGradient(listOf(Color(0x55FFFFFF), Color(0x12000000), Color(0x267E838B)))),
+            Modifier.background(Brush.linearGradient(listOf(Color(0x557A7E86), Color(0x4023262B), Color(0xAA08090C), Color(0x38777C85)))),
             contentAlignment = Alignment.Center
         ) {
+            Box(Modifier.matchParentSize().padding(2.dp).border(1.dp, Brush.verticalGradient(listOf(Color(0x66FFFFFF), Color(0x08FFFFFF), Color(0x447E838B))), CircleShape))
+            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth(0.62f).height(1.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, Color(0xAAFFFFFF), Color.Transparent))))
             if (app == LuoApp.Ai) LuoAiAvatar(Modifier.size(size * 0.52f))
             else Icon(app.icon, contentDescription = app.title, tint = Silver, modifier = Modifier.size(size * 0.40f))
         }
