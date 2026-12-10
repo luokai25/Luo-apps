@@ -20,7 +20,7 @@ use luo_mail_account_trust::{
 use luo_mail_witness_postgres::{PostgresWitnessHeadStore, WitnessReceiptAdvance};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{BTreeSet, HashMap, VecDeque},
     sync::{Arc, Mutex},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -84,6 +84,61 @@ pub trait InternalWitnessAuthenticator: Send + Sync + 'static {
         headers: &HeaderMap,
         account_id: &[u8; 32],
     ) -> Result<String, String>;
+}
+
+/// Account-scoped adapter for a trusted local TLS-terminating proxy.
+///
+/// SECURITY: this adapter trusts `X-Luo-Verified-Operator` only when the
+/// application listener is reachable exclusively through a proxy that
+/// validates client certificates, overwrites this header on every request,
+/// and is the only process able to reach the loopback/private upstream.
+/// Never use this adapter on a public or otherwise directly reachable listener.
+pub struct TrustedProxyInternalWitnessAuthenticator {
+    operator_accounts: HashMap<String, BTreeSet<[u8; 32]>>,
+}
+
+impl TrustedProxyInternalWitnessAuthenticator {
+    /// Build an explicit operator-to-account allowlist. Empty identities,
+    /// zero account IDs, and operators without any account grants are rejected.
+    pub fn new(
+        operator_accounts: HashMap<String, BTreeSet<[u8; 32]>>,
+    ) -> Result<Self, String> {
+        if operator_accounts.is_empty() {
+            return Err("internal operator allowlist must not be empty".into());
+        }
+        for (operator, accounts) in &operator_accounts {
+            if validate_internal_operator_id(operator).is_err() {
+                return Err("internal operator allowlist contains an invalid identity".into());
+            }
+            if accounts.is_empty() || accounts.iter().any(|id| id.iter().all(|byte| *byte == 0)) {
+                return Err("internal operator grants must contain nonzero account IDs".into());
+            }
+        }
+        Ok(Self { operator_accounts })
+    }
+}
+
+impl InternalWitnessAuthenticator for TrustedProxyInternalWitnessAuthenticator {
+    fn authenticate_and_authorize(
+        &self,
+        headers: &HeaderMap,
+        account_id: &[u8; 32],
+    ) -> Result<String, String> {
+        let operator = headers
+            .get("x-luo-verified-operator")
+            .and_then(|value| value.to_str().ok())
+            .ok_or_else(|| "trusted proxy operator identity is missing or invalid".to_string())?;
+        validate_internal_operator_id(operator)
+            .map_err(|_| "trusted proxy operator identity is malformed".to_string())?;
+        let accounts = self
+            .operator_accounts
+            .get(operator)
+            .ok_or_else(|| "trusted proxy operator is not registered".to_string())?;
+        if !accounts.contains(account_id) {
+            return Err("trusted proxy operator is not authorized for this account".into());
+        }
+        Ok(operator.to_owned())
+    }
 }
 
 /// Supplies a freshly verified quorum anchor from independently operated
@@ -896,6 +951,66 @@ mod tests {
         assert!(validate_internal_operator_id("witness@one").is_err());
         assert!(validate_internal_operator_id(&"x".repeat(257)).is_err());
         assert!(validate_internal_operator_id(&"x".repeat(256)).is_ok());
+    }
+
+    #[test]
+    fn trusted_proxy_authenticator_requires_allowlisted_identity_and_account() {
+        let account_a = [0x11; 32];
+        let account_b = [0x22; 32];
+        let mut grants = HashMap::new();
+        grants.insert(
+            "witness/operator-a".to_string(),
+            BTreeSet::from([account_a]),
+        );
+        let authenticator = TrustedProxyInternalWitnessAuthenticator::new(grants).unwrap();
+
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "x-luo-verified-operator",
+            axum::http::HeaderValue::from_static("witness/operator-a"),
+        );
+        assert_eq!(
+            authenticator
+                .authenticate_and_authorize(&headers, &account_a)
+                .unwrap(),
+            "witness/operator-a"
+        );
+        assert!(authenticator
+            .authenticate_and_authorize(&headers, &account_b)
+            .is_err());
+
+        headers.insert(
+            "x-luo-verified-operator",
+            axum::http::HeaderValue::from_static("witness/operator-b"),
+        );
+        assert!(authenticator
+            .authenticate_and_authorize(&headers, &account_a)
+            .is_err());
+        headers.remove("x-luo-verified-operator");
+        assert!(authenticator
+            .authenticate_and_authorize(&headers, &account_a)
+            .is_err());
+    }
+
+    #[test]
+    fn trusted_proxy_authenticator_rejects_ambiguous_allowlist_configuration() {
+        let mut invalid_identity = HashMap::new();
+        invalid_identity.insert(
+            "witness@operator-a".to_string(),
+            BTreeSet::from([[0x11; 32]]),
+        );
+        assert!(TrustedProxyInternalWitnessAuthenticator::new(invalid_identity).is_err());
+
+        let mut empty_grant = HashMap::new();
+        empty_grant.insert("witness/operator-a".to_string(), BTreeSet::new());
+        assert!(TrustedProxyInternalWitnessAuthenticator::new(empty_grant).is_err());
+
+        let mut zero_account = HashMap::new();
+        zero_account.insert(
+            "witness/operator-a".to_string(),
+            BTreeSet::from([[0; 32]]),
+        );
+        assert!(TrustedProxyInternalWitnessAuthenticator::new(zero_account).is_err());
     }
 
     #[test]
