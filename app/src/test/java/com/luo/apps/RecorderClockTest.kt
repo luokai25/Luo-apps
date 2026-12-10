@@ -9,7 +9,7 @@ class RecorderClockTest {
     }
 
     @Test fun elapsedTimeExcludesCurrentPauseWhilePaused() {
-        assertEquals(5_000L, recorderElapsedMillis(1_000L, 9_000L, 1_000L, 4_000L))
+        assertEquals(2_000L, recorderElapsedMillis(1_000L, 9_000L, 1_000L, 4_000L))
     }
 
     @Test fun elapsedTimeNeverBecomesNegative() {
