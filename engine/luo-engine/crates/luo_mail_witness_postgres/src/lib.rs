@@ -263,22 +263,25 @@ impl PostgresWitnessHeadStore {
             ],
         ).map_err(db_error)?;
 
-        let stored = client.query_one(
-            "SELECT exact_snapshot_cbor, device_signature_der,
+        let stored = client
+            .query_one(
+                "SELECT exact_snapshot_cbor, device_signature_der,
                     account_root_signature_der, device_signer_spki_der,
                     active_root_spki_der
              FROM luo_mail_witness_snapshot_archive
              WHERE account_id = $1 AND snapshot_sha256 = $2",
-            &[&&account_id[..], &&snapshot_sha256[..]],
-        ).map_err(db_error)?;
-        let exact_match =
-            stored.get::<_, Vec<u8>>(0) == evidence.exact_snapshot_cbor
+                &[&&account_id[..], &&snapshot_sha256[..]],
+            )
+            .map_err(db_error)?;
+        let exact_match = stored.get::<_, Vec<u8>>(0) == evidence.exact_snapshot_cbor
             && stored.get::<_, Vec<u8>>(1) == evidence.device_signature_der
             && stored.get::<_, Vec<u8>>(2) == evidence.account_root_signature_der
             && stored.get::<_, Vec<u8>>(3) == evidence.device_signer_spki_der
             && stored.get::<_, Vec<u8>>(4) == evidence.active_root_spki_der;
         if !exact_match {
-            return Err("immutable witness archive digest collision or conflicting evidence".into());
+            return Err(
+                "immutable witness archive digest collision or conflicting evidence".into(),
+            );
         }
         Ok(())
     }
@@ -290,15 +293,19 @@ impl PostgresWitnessHeadStore {
         snapshot_sha256: &[u8; 32],
     ) -> Result<Option<RootAuthorizedTrustSnapshotEvidence>, String> {
         let mut client = self.lock_client()?;
-        let row = client.query_opt(
-            "SELECT exact_snapshot_cbor, device_signature_der,
+        let row = client
+            .query_opt(
+                "SELECT exact_snapshot_cbor, device_signature_der,
                     account_root_signature_der, device_signer_spki_der,
                     active_root_spki_der
              FROM luo_mail_witness_snapshot_archive
              WHERE account_id = $1 AND snapshot_sha256 = $2",
-            &[&&account_id[..], &&snapshot_sha256[..]],
-        ).map_err(db_error)?;
-        let Some(row) = row else { return Ok(None); };
+                &[&&account_id[..], &&snapshot_sha256[..]],
+            )
+            .map_err(db_error)?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
         let evidence = RootAuthorizedTrustSnapshotEvidence {
             exact_snapshot_cbor: row.get(0),
             device_signature_der: row.get(1),
@@ -451,10 +458,15 @@ fn validate_archive_evidence(
     }
     for (name, signature) in [
         ("device", evidence.device_signature_der.as_slice()),
-        ("account root", evidence.account_root_signature_der.as_slice()),
+        (
+            "account root",
+            evidence.account_root_signature_der.as_slice(),
+        ),
     ] {
         if !(8..=72).contains(&signature.len()) {
-            return Err(format!("archived {name} signature length outside P-256 DER bounds"));
+            return Err(format!(
+                "archived {name} signature length outside P-256 DER bounds"
+            ));
         }
     }
     for (name, spki) in [
@@ -462,7 +474,9 @@ fn validate_archive_evidence(
         ("active root", evidence.active_root_spki_der.as_slice()),
     ] {
         if spki.is_empty() || spki.len() > 512 {
-            return Err(format!("archived {name} SPKI length outside profile bounds"));
+            return Err(format!(
+                "archived {name} SPKI length outside profile bounds"
+            ));
         }
     }
     let actual: [u8; 32] = Sha256::digest(&evidence.exact_snapshot_cbor).into();
@@ -884,16 +898,24 @@ mod tests {
         };
         let digest: [u8; 32] = Sha256::digest(&evidence.exact_snapshot_cbor).into();
 
-        store.archive_snapshot_evidence(&account_id, &digest, &evidence).unwrap();
-        store.archive_snapshot_evidence(&account_id, &digest, &evidence).unwrap();
+        store
+            .archive_snapshot_evidence(&account_id, &digest, &evidence)
+            .unwrap();
+        store
+            .archive_snapshot_evidence(&account_id, &digest, &evidence)
+            .unwrap();
         assert_eq!(
-            store.load_archived_snapshot_evidence(&account_id, &digest).unwrap(),
+            store
+                .load_archived_snapshot_evidence(&account_id, &digest)
+                .unwrap(),
             Some(evidence.clone())
         );
 
         let mut conflict = evidence;
         conflict.device_signature_der[0] ^= 0x55;
-        assert!(store.archive_snapshot_evidence(&account_id, &digest, &conflict).is_err());
+        assert!(store
+            .archive_snapshot_evidence(&account_id, &digest, &conflict)
+            .is_err());
         assert_eq!(
             store.load_archived_snapshot_evidence(&account_id, &digest).unwrap(),
             Some(RootAuthorizedTrustSnapshotEvidence {
