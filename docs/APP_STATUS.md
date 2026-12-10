@@ -1,6 +1,6 @@
 # Luo Apps — Application Status
 
-All development work stays on the `main` branch. Luo Apps currently contains eleven native Android app experiences inside one icon-only launcher.
+All development work stays on the `main` branch. Luo Apps currently contains fourteen native Android app experiences inside one icon-only launcher.
 
 ## Luo Motion Launcher
 
@@ -10,7 +10,7 @@ All development work stays on the `main` branch. Luo Apps currently contains ele
 - Pinch to zoom the app field.
 - Icons respond with depth, scale, ambient motion, spring feedback and haptics.
 - Safe drawing insets keep the field clear of system bars and display cutouts.
-- Eleven app icons: Gallery, Camera, Music, Notes, Files, Planner, Settings, Recorder, Network, AI and Vault.
+- Fourteen app icons: Gallery, Camera, Music, Notes, Files, Planner, Settings, Recorder, Network, AI, Vault, Browser, Mail and Paint.
 
 ## Luo Gallery + Photo Studio
 
@@ -352,3 +352,23 @@ Luo Apps is designed for the full declared Android support range, not one handse
 - Migrated signed device identity record Base64 handling to the standard JVM codec and required canonical encoded public keys/signatures.
 - Added JVM-generated P-256 tests for valid signed device records and possession challenge responses, plus tampering, expiry, malformed encoding and alternate-padding rejection.
 - These tests cover cryptographic primitives only; account enrollment, recovery, revocation, authenticated transport and E2EE remain unimplemented.
+
+## Luo Paint — first drawing studio milestone
+
+- Added a dedicated native drawing activity and icon-only launcher entry.
+- Touch/stylus drag drawing on a white canvas with rounded strokes.
+- Brush and eraser tools, adjustable brush width and opacity.
+- Full 0–360° hue selection with saturation and value variation swatches.
+- Multiple independently selectable layers with visibility toggles.
+- Per-layer undo and redo.
+- PNG export through Android's document picker at 1600 × 2200 pixels, scaling the current canvas drawing to the export dimensions.
+- This is the first usable drawing foundation, not yet a complete professional digital-art suite. Pressure-sensitive brush dynamics, pencil/ink/airbrush presets, blend modes, selection/transforms, shapes, text, gradients, symmetry, reference images, animation, project files and stylus-button support remain future milestones.
+- Export, drawing performance, stylus behavior and memory use still require emulator and physical-device testing across the API 26–35 support range.
+
+## Luo Mail — ongoing server security work
+
+- The witness service exposes separate public and internal routers; the internal evidence route is intentionally absent from the public router.
+- Internal operator authentication is an injected boundary and the trusted-proxy adapter requires a single allowlisted identity with account-scoped authorization. The deployment must still enforce mTLS at a trusted edge and isolate the internal listener from direct public access.
+- A PostgreSQL-backed principal rate limiter is implemented with fail-closed behavior; production must wire it into every service replica and provide concrete identity, trust-context, policy, signer and quorum-freshness providers.
+- Added a real TCP listener route-isolation integration test for the public and internal endpoints. The latest CI run exposed Rust formatting differences before Clippy/tests could execute; the route-isolation test is not yet verified green.
+- Cross-user messaging remains disabled. The existing native app still provides encrypted local drafts and device identity primitives only; production E2EE, account enrollment, peer discovery, authenticated transport and delivery acknowledgements remain release blockers.
