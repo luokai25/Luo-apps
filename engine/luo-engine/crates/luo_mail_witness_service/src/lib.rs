@@ -452,13 +452,7 @@ async fn load_current_snapshot_evidence(
                 "internal operator is not authorized for this account",
             )
         })?;
-    if operator_id.is_empty() || operator_id.len() > 256 {
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "internal_access_denied",
-            "invalid internal operator identity",
-        ));
-    }
+    validate_internal_operator_id(&operator_id)?;
 
     let store = Arc::clone(&state.store);
     let evidence = task::spawn_blocking(move || {
@@ -495,6 +489,22 @@ async fn load_current_snapshot_evidence(
         })
         .into_response(),
     ))
+}
+
+fn validate_internal_operator_id(operator_id: &str) -> Result<(), ApiError> {
+    let valid = !operator_id.is_empty()
+        && operator_id.len() <= 256
+        && operator_id.trim() == operator_id
+        && !operator_id.chars().any(char::is_control);
+    if valid {
+        Ok(())
+    } else {
+        Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "internal_access_denied",
+            "invalid internal operator identity",
+        ))
+    }
 }
 
 fn bearer_token(headers: &HeaderMap) -> Result<&str, ApiError> {
@@ -869,6 +879,17 @@ mod tests {
             "account_id":"client-controlled"
         }"#;
         assert!(serde_json::from_str::<AttestationRequest>(body).is_err());
+    }
+
+    #[test]
+    fn internal_operator_identity_must_be_bounded_and_unambiguous() {
+        assert!(validate_internal_operator_id("spiffe://luo.example/witness/one").is_ok());
+        assert!(validate_internal_operator_id("").is_err());
+        assert!(validate_internal_operator_id(" witness-one").is_err());
+        assert!(validate_internal_operator_id("witness-one ").is_err());
+        assert!(validate_internal_operator_id("witness\\none").is_err());
+        assert!(validate_internal_operator_id(&"x".repeat(257)).is_err());
+        assert!(validate_internal_operator_id(&"x".repeat(256)).is_ok());
     }
 
     #[test]
