@@ -892,4 +892,70 @@ mod tests {
         valid_addition.revoked_devices_sha256 = [11; 32];
         assert!(validate_transition(&previous, &valid_addition).is_ok());
     }
+    #[test]
+    fn postgres_witness_head_persists_revocations_and_rejects_resurrection() {
+        let Ok(connection_string) = std::env::var("LUO_WITNESS_TEST_DATABASE_URL") else {
+            return;
+        };
+        let store = PostgresWitnessHeadStore::connect(&connection_string).unwrap();
+        store.apply_migrations().unwrap();
+
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+            .to_be_bytes();
+        let mut account_id = [0u8; 32];
+        for index in 0..32 {
+            account_id[index] = seed[index % seed.len()] ^ (index as u8).wrapping_mul(29);
+        }
+        let revoked_devices = std::collections::BTreeSet::new();
+        let initial = WitnessHead {
+            account_id,
+            generation: 1,
+            snapshot_sha256: [0x31; 32],
+            checkpoint_sequence: 0,
+            checkpoint_sha256: [0; 32],
+            active_root_fingerprint: [0x41; 32],
+            rotation_sequence: 0,
+            revocation_sequence: 0,
+            revoked_devices_sha256: revoked_devices_digest(&revoked_devices),
+            revoked_devices,
+            witness_policy_epoch: 1,
+            witness_policy_effective_checkpoint_sequence: 0,
+            witness_policy_sha256: [0x51; 32],
+        };
+        assert!(store.compare_and_swap(&account_id, None, initial).unwrap());
+
+        let previous = store.load_head(&account_id).unwrap().unwrap();
+        assert!(previous.revoked_devices.is_empty());
+        let mut revoked = previous.clone();
+        revoked.generation += 1;
+        revoked.snapshot_sha256 = [0x32; 32];
+        revoked.revocation_sequence += 1;
+        revoked.revoked_devices.insert([0xAA; 32]);
+        revoked.revoked_devices_sha256 = revoked_devices_digest(&revoked.revoked_devices);
+        assert!(store
+            .compare_and_swap(&account_id, Some(&previous), revoked)
+            .unwrap());
+
+        let stored = store.load_head(&account_id).unwrap().unwrap();
+        assert!(stored.revoked_devices.contains(&[0xAA; 32]));
+        let mut resurrection = stored.clone();
+        resurrection.generation += 1;
+        resurrection.snapshot_sha256 = [0x33; 32];
+        resurrection.revocation_sequence += 1;
+        resurrection.revoked_devices.clear();
+        resurrection.revoked_devices_sha256 = revoked_devices_digest(&resurrection.revoked_devices);
+        assert!(store
+            .compare_and_swap(&account_id, Some(&stored), resurrection)
+            .is_err());
+        assert!(store
+            .load_head(&account_id)
+            .unwrap()
+            .unwrap()
+            .revoked_devices
+            .contains(&[0xAA; 32]));
+    }
+
 }
