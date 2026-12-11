@@ -1,0 +1,197 @@
+package com.luo.apps
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
+import java.nio.charset.StandardCharsets
+import java.util.Base64
+
+/**
+ * Strict, short-lived QR invitation envelope for the first Luo Share LAN protocol.
+ *
+ * This is only a schema/validation layer. It does not create sockets, authenticate
+ * a peer, or make an invitation trustworthy. Callers must additionally bind every
+ * endpoint to the active Android Network before connecting or listening.
+ */
+internal data class LuoShareEndpoint(val address: String, val port: Int)
+
+internal data class LuoShareInvitation(
+    val sessionId: String,
+    val secret: String,
+    val endpoints: List<LuoShareEndpoint>,
+    val certificateSha256: String,
+    val expiresAtEpochSeconds: Long,
+    val capabilities: List<String>,
+    val version: Int = PROTOCOL_VERSION
+) {
+    fun validate(nowEpochSeconds: Long, isOnActiveNetwork: (InetAddress) -> Boolean) {
+        require(version == PROTOCOL_VERSION) { "Unsupported Luo Share protocol version" }
+        require(decodeBase64Url(sessionId, SESSION_ID_BYTES).size == SESSION_ID_BYTES) { "Invalid session id" }
+        require(decodeBase64Url(secret, SECRET_BYTES).size == SECRET_BYTES) { "Invalid invitation secret" }
+        require(certificateSha256.matches(Regex("^[0-9a-f]{64}$"))) { "Invalid certificate fingerprint" }
+        require(expiresAtEpochSeconds > nowEpochSeconds) { "Invitation expired" }
+        require(expiresAtEpochSeconds <= nowEpochSeconds + MAX_INVITATION_LIFETIME_SECONDS) { "Invitation lifetime too long" }
+        require(endpoints.isNotEmpty() && endpoints.size <= MAX_ENDPOINTS) { "Invalid endpoint count" }
+        endpoints.forEach { endpoint ->
+            require(endpoint.port in 1..65535) { "Invalid endpoint port" }
+            val parsed = parseNumericAddress(endpoint.address)
+            require(isPrivateLanAddress(parsed)) { "Endpoint is not a private LAN address" }
+            require(isOnActiveNetwork(parsed)) { "Endpoint is not on the active network" }
+        }
+        require(capabilities.size <= MAX_CAPABILITIES) { "Too many capabilities" }
+        require(capabilities.all { it.matches(Regex("^[a-z0-9][a-z0-9._-]{0,31}$")) }) { "Invalid capability" }
+        require(capabilities.distinct().size == capabilities.size) { "Duplicate capability" }
+    }
+
+    fun encode(): String {
+        val root = JSONObject()
+            .put("v", version)
+            .put("sid", sessionId)
+            .put("secret", secret)
+            .put("cert_sha256", certificateSha256)
+            .put("expires_at", expiresAtEpochSeconds)
+        val endpointArray = JSONArray()
+        endpoints.forEach { endpoint ->
+            endpointArray.put(JSONObject().put("address", endpoint.address).put("port", endpoint.port))
+        }
+        val capsArray = JSONArray()
+        capabilities.forEach(capsArray::put)
+        root.put("endpoints", endpointArray).put("caps", capsArray)
+        return root.toString().also {
+            require(it.toByteArray(StandardCharsets.UTF_8).size <= MAX_PAYLOAD_BYTES) { "Invitation payload too large" }
+        }
+    }
+
+    companion object {
+        const val PROTOCOL_VERSION = 1
+        const val MAX_PAYLOAD_BYTES = 2048
+        const val MAX_INVITATION_LIFETIME_SECONDS = 120L
+        const val MAX_ENDPOINTS = 4
+        const val MAX_CAPABILITIES = 8
+        private const val SESSION_ID_BYTES = 16
+        private const val SECRET_BYTES = 32
+        private val ROOT_KEYS = setOf("v", "sid", "secret", "endpoints", "cert_sha256", "expires_at", "caps")
+
+        fun decode(
+            payload: String,
+            nowEpochSeconds: Long,
+            isOnActiveNetwork: (InetAddress) -> Boolean
+        ): LuoShareInvitation {
+            require(payload.toByteArray(StandardCharsets.UTF_8).size <= MAX_PAYLOAD_BYTES) { "Invitation payload too large" }
+            require(hasUniqueTopLevelKeys(payload)) { "Duplicate invitation field" }
+            val root = JSONObject(payload)
+            require(root.keySet() == ROOT_KEYS) { "Unexpected or missing invitation fields" }
+            val endpointArray = root.getJSONArray("endpoints")
+            require(endpointArray.length() in 1..MAX_ENDPOINTS) { "Invalid endpoint count" }
+            val endpoints = (0 until endpointArray.length()).map { index ->
+                val item = endpointArray.getJSONObject(index)
+                require(item.keySet() == setOf("address", "port")) { "Unexpected endpoint fields" }
+                LuoShareEndpoint(item.getString("address"), item.getInt("port"))
+            }
+            val capsArray = root.getJSONArray("caps")
+            require(capsArray.length() <= MAX_CAPABILITIES) { "Too many capabilities" }
+            val caps = (0 until capsArray.length()).map { capsArray.getString(it) }
+            val invitation = LuoShareInvitation(
+                sessionId = root.getString("sid"),
+                secret = root.getString("secret"),
+                endpoints = endpoints,
+                certificateSha256 = root.getString("cert_sha256"),
+                expiresAtEpochSeconds = root.getLong("expires_at"),
+                capabilities = caps,
+                version = root.getInt("v")
+            )
+            invitation.validate(nowEpochSeconds, isOnActiveNetwork)
+            return invitation
+        }
+
+        private fun decodeBase64Url(value: String, expectedBytes: Int): ByteArray {
+            require(value.matches(Regex("^[A-Za-z0-9_-]+$"))) { "Invalid base64url value" }
+            val decoded = Base64.getUrlDecoder().decode(value)
+            require(decoded.size == expectedBytes) { "Invalid encoded value length" }
+            require(Base64.getUrlEncoder().withoutPadding().encodeToString(decoded) == value) { "Non-canonical base64url value" }
+            return decoded
+        }
+
+        private fun parseNumericAddress(value: String): InetAddress {
+            require(value.isNotBlank() && !value.contains('%') && !value.contains('/') && !value.contains(' ')) {
+                "Invalid numeric endpoint address"
+            }
+            if (value.contains(':')) {
+                require(value.matches(Regex("^[0-9A-Fa-f:.]+$"))) { "Endpoint must be a numeric IPv6 address" }
+                return InetAddress.getByName(value).also {
+                    require(it is Inet6Address) { "Invalid IPv6 endpoint" }
+                }
+            }
+            val parts = value.split('.')
+            require(parts.size == 4 && parts.all { part ->
+                part.isNotEmpty() && part.length <= 3 && part.all(Char::isDigit) &&
+                    (part.length == 1 || part[0] != '0') && part.toIntOrNull() in 0..255
+            }) { "Endpoint must be a numeric IPv4 address" }
+            return InetAddress.getByAddress(parts.map { it.toInt().toByte() }.toByteArray())
+        }
+
+        private fun isPrivateLanAddress(address: InetAddress): Boolean = when (address) {
+            is Inet4Address -> {
+                val bytes = address.address.map { it.toInt() and 0xff }
+                val a = bytes[0]
+                val b = bytes[1]
+                !address.isAnyLocalAddress && !address.isLoopbackAddress && !address.isMulticastAddress &&
+                    (a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168) ||
+                        (a == 169 && b == 254))
+            }
+            is Inet6Address -> {
+                val first = address.address[0].toInt() and 0xff
+                !address.isAnyLocalAddress && !address.isLoopbackAddress && !address.isMulticastAddress &&
+                    (address.isLinkLocalAddress || (first and 0xfe) == 0xfc)
+            }
+            else -> false
+        }
+
+        /**
+         * Detect duplicate decoded keys at the root object before JSONObject can
+         * collapse them. Nested objects and string contents are deliberately ignored.
+         */
+        private fun hasUniqueTopLevelKeys(json: String): Boolean {
+            val seen = mutableSetOf<String>()
+            var index = 0
+            var objectDepth = 0
+            var arrayDepth = 0
+            while (index < json.length) {
+                val ch = json[index]
+                if (ch == '"') {
+                    val start = index
+                    index++
+                    var escaped = false
+                    while (index < json.length) {
+                        val current = json[index++]
+                        if (escaped) escaped = false
+                        else if (current == '\\\\') escaped = true
+                        else if (current == '"') break
+                    }
+                    if (objectDepth == 1 && arrayDepth == 0) {
+                        var lookahead = index
+                        while (lookahead < json.length && json[lookahead].isWhitespace()) lookahead++
+                        if (lookahead < json.length && json[lookahead] == ':') {
+                            val token = json.substring(start, index)
+                            val key = JSONTokener(token).nextValue() as? String ?: return false
+                            if (!seen.add(key)) return false
+                        }
+                    }
+                    continue
+                }
+                when (ch) {
+                    '{' -> objectDepth++
+                    '}' -> objectDepth--
+                    '[' -> arrayDepth++
+                    ']' -> arrayDepth--
+                }
+                if (objectDepth < 0 || arrayDepth < 0) return false
+                index++
+            }
+            return objectDepth == 0 && arrayDepth == 0
+        }
+    }
+}
