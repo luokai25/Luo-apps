@@ -34,9 +34,6 @@ import androidx.camera.video.VideoRecordEvent
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
 import androidx.camera.view.PreviewView
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.ui.input.pointer.pointerInput
 import java.util.concurrent.TimeUnit
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -626,11 +623,18 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                             when (direction) {
                                 LuoMotionSwipe.UP -> showQuickControls = true
                                 LuoMotionSwipe.DOWN -> showQuickControls = false
-                                LuoMotionSwipe.LEFT, LuoMotionSwipe.RIGHT -> {
-                                    if (recording == null) {
-                                        facing = if (facing == CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
+                                LuoMotionSwipe.LEFT -> {
+                                    if (recording == null && facing != CameraSelector.LENS_FACING_FRONT) {
+                                        facing = CameraSelector.LENS_FACING_FRONT
                                         zoom = 1f
-                                        status = "SWITCHING CAMERA"
+                                        status = "SWITCHING TO FRONT CAMERA"
+                                    }
+                                }
+                                LuoMotionSwipe.RIGHT -> {
+                                    if (recording == null && facing != CameraSelector.LENS_FACING_BACK) {
+                                        facing = CameraSelector.LENS_FACING_BACK
+                                        zoom = 1f
+                                        status = "SWITCHING TO REAR CAMERA"
                                     }
                                 }
                             }
