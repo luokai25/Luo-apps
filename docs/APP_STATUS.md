@@ -30,7 +30,7 @@ All development work stays on the `main` branch. Luo Apps currently contains fou
 - Added a shared Jetpack Compose gesture foundation in `LuoMotion.kt`: directional swipes, long press, tap/double tap, pinch and circular-gesture recognition.
 - Luo Camera uses tap-to-focus, double-tap zoom reset, pinch zoom, swipe up/down for advanced controls, swipe left/right for front/rear camera selection, long press for advanced controls, and circular gestures for zoom adjustment.
 - Camera's default view has been simplified: lens emulation, flash, zoom presets, OEM photo modes, document scan and advanced settings are now in one scrollable contextual panel opened by swipe-up, long-press or the compact top control. The main surface keeps the preview, capture, gallery review and photo/video mode switch.
-- Luo Gallery supports pinch-to-adjust grid density (2–6 columns) and long-press to enter multi-select.
+- Luo Gallery supports pinch-to-adjust grid density (2–6 columns), long-press to enter multi-select, and left-swipe to reveal share/more actions with right-swipe dismissal.
 - Luo Files supports left-swipe to reveal favorite/share/select actions, right-swipe to dismiss the contextual row, and long-press to select; vertical list scrolling is not consumed by the horizontal-only gesture mapping.
 - Luo Notes cards now open their existing contextual action menu on long-press as well as through the visible More control.
 - Luo Music long-presses a track to share it through Luo Share without adding another permanent row button.
