@@ -34,6 +34,20 @@ class CameraEmulationCatalogTest {
         assertTrue(names.contains("Rolleiflex 2.8F"))
     }
 
+    @Test fun catalogCoversClassicInstantAndModernDigitalCameras() {
+        val names = CameraEmulationCatalog.profiles.map { it.cameraName }
+        assertTrue(names.contains("Kodak Retina IIIC"))
+        assertTrue(names.contains("Canon P"))
+        assertTrue(names.contains("Asahi Pentax Spotmatic"))
+        assertTrue(names.contains("Mamiya C330"))
+        assertTrue(names.contains("Polaroid SX-70"))
+        assertTrue(names.contains("Olympus OM-1"))
+        assertTrue(names.contains("Nikon F3"))
+        assertTrue(names.contains("Fujifilm X100"))
+        assertTrue(names.contains("Sony Cyber-shot RX100"))
+        assertTrue(CameraEmulationCatalog.profiles.size >= 29)
+    }
+
     @Test fun lookupUsesStableProfileId() {
         assertNotNull(CameraEmulationCatalog.find("leica-m3"))
         assertNull(CameraEmulationCatalog.find("unknown-camera"))
