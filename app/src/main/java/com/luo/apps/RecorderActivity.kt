@@ -337,6 +337,7 @@ private fun LuoRecorderScreen(recording: Boolean, paused: Boolean, elapsed: Long
     onBack: () -> Unit, onTick: () -> Unit, onPauseResume: () -> Unit, onRecord: () -> Unit, onPlay: (RecordingItem) -> Unit, onDelete: (RecordingItem) -> Unit, onRename: (RecordingItem, String) -> Unit, onShare: (RecordingItem) -> Unit) {
     var renameItem by remember { mutableStateOf<RecordingItem?>(null) }
     var renameText by remember { mutableStateOf("") }
+    var swipedRecordingKey by remember { mutableStateOf<String?>(null) }
     val pulse = rememberInfiniteTransition(label = "recorderPulse")
     val pulseScale by pulse.animateFloat(1f, 1.055f, infiniteRepeatable(tween(1050), RepeatMode.Reverse), label = "recordingPulse")
     LaunchedEffect(recording, paused) { while (recording && !paused) { delay(250); onTick() } }
@@ -398,16 +399,46 @@ private fun LuoRecorderScreen(recording: Boolean, paused: Boolean, elapsed: Long
             LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
                 items(recordings, key = { it.uri.toString() }) { item ->
                     LuoGlassPanel(Modifier.fillMaxWidth(), radius = 17.dp, subtle = true) {
-                        Row(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { onPlay(item) }) { if (preparing == item.uri) CircularProgressIndicator(Modifier.size(25.dp), strokeWidth = 2.dp, color = RecorderText)
-                                else Icon(if (playing == item.uri) Icons.Rounded.PauseCircle else Icons.Rounded.PlayCircle, "Play", tint = RecorderText, modifier = Modifier.size(30.dp)) }
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .luoMotionGestures(
+                                    swipeDirections = setOf(LuoMotionSwipe.LEFT, LuoMotionSwipe.RIGHT),
+                                    onSwipe = { direction ->
+                                        swipedRecordingKey = if (direction == LuoMotionSwipe.LEFT) item.uri.toString() else null
+                                    },
+                                    onLongPress = { onShare(item) }
+                                )
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(onClick = { onPlay(item) }) {
+                                if (preparing == item.uri) CircularProgressIndicator(Modifier.size(25.dp), strokeWidth = 2.dp, color = RecorderText)
+                                else Icon(if (playing == item.uri) Icons.Rounded.PauseCircle else Icons.Rounded.PlayCircle, "Play", tint = RecorderText, modifier = Modifier.size(30.dp))
+                            }
                             Column(Modifier.weight(1f).padding(start = 5.dp)) {
                                 Text(item.title, color = RecorderText, fontWeight = FontWeight.Medium, maxLines = 1)
                                 Text(SimpleDateFormat("d MMM · HH:mm", Locale.getDefault()).format(Date(item.date)) + " · " + formatRecordingTime(item.duration), color = RecorderMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
                             }
-                            IconButton(onClick = { onShare(item) }) { Icon(Icons.Rounded.Share, "Share recording", tint = RecorderMuted) }
-                            IconButton(onClick = { renameItem = item; renameText = item.title.removeSuffix(".m4a") }) { Icon(Icons.Rounded.Edit, "Rename", tint = RecorderMuted) }
-                            IconButton(onClick = { onDelete(item) }) { Icon(Icons.Rounded.DeleteOutline, "Delete", tint = RecorderMuted) }
+                            if (swipedRecordingKey == item.uri.toString()) {
+                                IconButton(onClick = { onShare(item); swipedRecordingKey = null }) {
+                                    Icon(Icons.Rounded.Share, "Share recording", tint = RecorderText)
+                                }
+                                IconButton(onClick = {
+                                    renameItem = item
+                                    renameText = item.title.removeSuffix(".m4a")
+                                    swipedRecordingKey = null
+                                }) { Icon(Icons.Rounded.Edit, "Rename", tint = RecorderMuted) }
+                                IconButton(onClick = { onDelete(item); swipedRecordingKey = null }) {
+                                    Icon(Icons.Rounded.DeleteOutline, "Delete", tint = RecorderMuted)
+                                }
+                                IconButton(onClick = { swipedRecordingKey = null }) {
+                                    Icon(Icons.Rounded.Close, "Close recording actions", tint = RecorderMuted)
+                                }
+                            } else {
+                                IconButton(onClick = { swipedRecordingKey = item.uri.toString() }) {
+                                    Icon(Icons.Rounded.MoreHoriz, "Recording actions", tint = RecorderMuted)
+                                }
+                            }
                         }
                     }
                 }
