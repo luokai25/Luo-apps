@@ -22,7 +22,7 @@ The supplied project is an offline scanner hosted in a WebView, with native Andr
 
 - Live camera capture, automatic page detection, perspective crop, A4/Letter snapping.
 - Single/multi-page capture, review grid, reorder, delete, filters, PDF export, sharing, and a local library. The current Luo Apps scanner already covers capture/import, manual corner adjustment, five basic filters, up to 12 pages, reorder/remove, and PDF export, but does not yet match the source's full organizer/library.
-- Blur detection and retake suggestions — not yet present in the current native scanner.
+- Blur detection and retake suggestions — now ported as a bounded native sharpness estimate with a non-blocking retake warning; JVM tests cover crisp, softened and blank-page cases, pending the latest Android CI run.
 - Before/after comparison — not yet present in the current native scanner.
 - Uneven-lighting correction, yellow-paper white balance, paper whitening that preserves handwriting — the current Magic filter is simpler and should not be described as equivalent.
 - Best-effort finger/edge/background cleanup and book-gutter shadow flattening — not yet ported to the current native scanner.
@@ -106,7 +106,7 @@ These are source-level checks, not Android device tests or proof of every format
 ### Stage B — Luo PDF in Luo Apps
 
 - Continue the existing native scanner rather than importing the old WebView host. Port and validate source algorithms individually against deterministic fixtures.
-- Complete scanner quality features: blur/retake warning, before/after review, illumination flattening, yellow-paper correction, finger/edge cleanup, document classification, book-spread split and RTL/LTR order.
+- Complete scanner quality features: before/after review, illumination flattening, yellow-paper correction, finger/edge cleanup, document classification, book-spread split and RTL/LTR order. The first blur/retake warning port is implemented; validate it in CI and on physical devices before release.
 - Add drag-gesture reorder, page rotation/duplicate, scan resume/recovery, and a richer document library without duplicating the existing Files PDF engine.
 - Add existing-PDF page import, annotation, Arabic/English OCR, and full-text library search in separate tested milestones.
 - Keep Phase 6 curved-page correction marked as future work until implemented and tested.
@@ -128,4 +128,4 @@ These are source-level checks, not Android device tests or proof of every format
 
 ## Current status
 
-The scanner and PDF subset are already native features in Luo Apps; the current milestone adds page reordering to the scanner organizer. The supplied legacy WebView hosts remain excluded because of their broad file access, file-URL origin, JavaScript bridge surface, and legacy storage permissions. The next scanner work is a feature-parity port with reliable detector fixtures, while Luo Converter remains a separate route/engine integration. The converter source has not yet been imported into the Android app.
+The scanner and PDF subset are already native features in Luo Apps; the scanner organizer supports page reordering, and the first native blur/retake warning has been added with bounded image analysis. The latest Android CI run must pass before this quality milestone is considered verified. The supplied legacy WebView hosts remain excluded because of their broad file access, file-URL origin, JavaScript bridge surface, and legacy storage permissions. The next scanner work is a feature-parity port with reliable detector fixtures, while Luo Converter remains a separate route/engine integration. The converter source has not yet been imported into the Android app.
