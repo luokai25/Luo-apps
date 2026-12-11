@@ -753,8 +753,8 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                                 )
                                 val features = activeCapability?.let {
                                     buildList {
-                                        if (it.supportsRaw) add("RAW")
-                                        if (it.supportsManualSensor) add("Manual")
+                                        if (it.supportsRaw) add("RAW-capable")
+                                        if (it.supportsManualSensor) add("Manual sensor")
                                         if (it.supportsOpticalStabilization) add("OIS")
                                         if (it.supportsVideoStabilization) add("Video stabilization")
                                         if (it.hasFlash) add("Flash")
