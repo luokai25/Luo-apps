@@ -78,7 +78,6 @@ class DocumentScanActivity : ComponentActivity() {
     }
 }
 
-@Composable
 private fun decodeScanBitmap(context: android.content.Context, uri: Uri, maxEdge: Int = 2200): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
