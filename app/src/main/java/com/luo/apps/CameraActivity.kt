@@ -735,14 +735,19 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                     }
                 }
                 if (mode == "PHOTO") {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        listOf("OFF" to null, "AUTO" to ExtensionMode.AUTO, "HDR" to ExtensionMode.HDR, "NIGHT" to ExtensionMode.NIGHT, "BOKEH" to ExtensionMode.BOKEH).forEach { (label, value) ->
-                            val selected = selectedExtensionMode == value
-                            Surface(onClick = { if (recording == null) selectedExtensionMode = value }, enabled = recording == null,
-                                shape = RoundedCornerShape(18.dp), color = if (selected) Color(0xFFE9EDF4) else Color(0x66080A0E)) {
-                                Text(label, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp), color = if (selected) CamBg else CamMuted, fontSize = 9.sp, letterSpacing = 0.7.sp)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                            listOf("OFF" to null, "AUTO" to ExtensionMode.AUTO, "HDR" to ExtensionMode.HDR, "NIGHT" to ExtensionMode.NIGHT, "BOKEH" to ExtensionMode.BOKEH).forEach { (label, value) ->
+                                val selected = selectedExtensionMode == value
+                                Surface(onClick = { if (recording == null) selectedExtensionMode = value }, enabled = recording == null,
+                                    shape = RoundedCornerShape(18.dp), color = if (selected) Color(0xFFE9EDF4) else Color(0x66080A0E)) {
+                                    Text(label, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp), color = if (selected) CamBg else CamMuted, fontSize = 9.sp, letterSpacing = 0.7.sp)
+                                }
                             }
                         }
+                    } else {
+                        Text("OEM PHOTO MODES REQUIRE ANDROID 13+", color = CamMuted, fontSize = 8.sp, letterSpacing = 0.8.sp,
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
                 }
                 Spacer(Modifier.height(14.dp))
