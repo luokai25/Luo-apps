@@ -722,6 +722,7 @@ internal fun cameraExposureEvLabel(index: Int, stepEv: Float): String {
     if (!stepEv.isFinite() || stepEv <= 0f) return "0.0 EV"
     val value = index * stepEv
     if (!value.isFinite()) return "0.0 EV"
+    if (kotlin.math.abs(value) < 0.0001f) return "0.0 EV"
     return String.format(java.util.Locale.US, "%+.1f EV", value)
 }
 
