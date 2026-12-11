@@ -23,6 +23,11 @@ import kotlin.math.max
 internal enum class LuoMotionSwipe { LEFT, RIGHT, UP, DOWN }
 internal enum class LuoMotionCircle { CLOCKWISE, COUNTER_CLOCKWISE }
 
+internal fun isLuoMotionSwipeAllowed(
+    direction: LuoMotionSwipe,
+    allowedDirections: Set<LuoMotionSwipe>?
+): Boolean = allowedDirections == null || direction in allowedDirections
+
 private fun motionDistance(x: Float, y: Float): Float = sqrt(x * x + y * y)
 
 internal fun normalizeLuoMotionAngle(delta: Float): Float {
@@ -129,7 +134,7 @@ internal fun Modifier.luoMotionGestures(
                                     if (totalY > 0f) LuoMotionSwipe.DOWN else LuoMotionSwipe.UP
                                 }
                                 val swipeAllowed = latestOnSwipe.value != null &&
-                                    (swipeDirections == null || swipeDirection in swipeDirections)
+                                    isLuoMotionSwipeAllowed(swipeDirection, swipeDirections)
                                 if ((swipeAllowed || latestOnCircularGesture.value != null) &&
                                     motionDistance(totalX, totalY) > viewConfiguration.touchSlop
                                 ) {
@@ -166,7 +171,7 @@ internal fun Modifier.luoMotionGestures(
                                 if (totalY > 0f) LuoMotionSwipe.DOWN else LuoMotionSwipe.UP
                             }
                             if (motionDistance(totalX, totalY) > threshold &&
-                                (swipeDirections == null || direction in swipeDirections)
+                                isLuoMotionSwipeAllowed(direction, swipeDirections)
                             ) {
                                 latestOnSwipe.value?.invoke(direction)
                             }
