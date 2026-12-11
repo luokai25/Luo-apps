@@ -56,6 +56,12 @@ A small app-internal API accepts content URIs and metadata from Gallery, Camera,
 - Provide explicit pause, resume, cancel and retry actions.
 - Keep a normal Android Sharesheet escape hatch.
 
+## Current implementation status
+
+- **Implemented:** shared Android hand-off API for content URIs and text; safe temporary read grants; multi-item ClipData; MIME validation; bounded item count; app integrations in Camera, Gallery, Files, Notes, Recorder, Music, Planner and Browser.
+- **Not implemented:** QR pairing, device discovery, authenticated Luo-to-Luo network transport, resumable peer transfers, transfer history UI and desktop receiver.
+- The current Android Sharesheet path is a compatibility hand-off, not a claim that Nearby Luo transfer is available.
+
 ## Delivery phases
 
 1. Define URI-based share API and secure session protocol.
