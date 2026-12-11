@@ -8,6 +8,7 @@ import android.os.Environment
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.pdf.PdfRenderer
+import android.media.MediaMetadataRetriever
 import android.os.ParcelFileDescriptor
 import android.provider.Settings
 import android.provider.DocumentsContract
@@ -71,6 +72,7 @@ class FilesActivity : ComponentActivity() {
 private data class LuoFileRow(val file: DocumentFile, val name: String, val folder: Boolean, val size: Long)
 private data class PdfPreviewState(val bitmap: Bitmap, val page: Int, val pageCount: Int)
 private val imageExtensions = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif")
+private val convertibleImageExtensions = setOf("jpg", "jpeg", "png", "webp", "bmp")
 private val videoExtensions = setOf("mp4", "m4v", "3gp", "3g2", "webm", "mkv", "mov", "avi", "ts", "mts", "m2ts", "ogv")
 private val audioExtensions = setOf("mp3", "m4a", "aac", "wav", "ogg", "flac", "amr", "opus", "aiff", "aif", "mid", "midi", "wma")
 private val textExtensions = setOf("txt", "md", "csv", "tsv", "json", "xml", "html", "htm", "log", "ini", "yaml", "yml", "properties", "rtf", "kt", "java", "js", "ts", "css", "py", "sh", "sql", "gradle", "toml", "conf", "cfg", "srt", "vtt")
@@ -91,6 +93,59 @@ private fun convertLuoImage(context: android.content.Context, source: DocumentFi
         if (!saved) output.delete()
         return saved
     } finally { bitmap.recycle() }
+}
+
+
+private fun uniqueConvertedName(destination: DocumentFile, base: String, suffix: String): String {
+    var name = "$base.$suffix"; var index = 2
+    while (destination.findFile(name) != null) { name = "$base ($index).$suffix"; index++ }
+    return name
+}
+
+private fun convertLuoPdfToImages(context: android.content.Context, source: DocumentFile, destination: DocumentFile, format: String, quality: Int): Int {
+    val descriptor = context.contentResolver.openFileDescriptor(source.uri, "r") ?: return 0
+    val renderer = PdfRenderer(descriptor)
+    var converted = 0
+    val stem = (source.name ?: "Document").substringBeforeLast('.', "Document").ifBlank { "Document" }
+    try {
+        for (index in 0 until renderer.pageCount) {
+            val page = renderer.openPage(index)
+            val scale = minOf(2.2f, 1800f / maxOf(page.width, page.height).toFloat())
+            val width = (page.width * scale).toInt().coerceAtLeast(1)
+            val height = (page.height * scale).toInt().coerceAtLeast(1)
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            try {
+                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                val png = format.equals("png", true)
+                val webp = format.equals("webp", true)
+                val suffix = if (png) "png" else if (webp) "webp" else "jpg"
+                val mime = if (png) "image/png" else if (webp) "image/webp" else "image/jpeg"
+                val name = uniqueConvertedName(destination, "$stem-page-${index + 1}", suffix)
+                val output = destination.createFile(mime, name) ?: continue
+                val saved = context.contentResolver.openOutputStream(output.uri, "w")?.use {
+                    bitmap.compress(if (png) Bitmap.CompressFormat.PNG else if (webp) Bitmap.CompressFormat.WEBP else Bitmap.CompressFormat.JPEG, quality.coerceIn(55, 100), it)
+                } ?: false
+                if (saved) converted++ else output.delete()
+            } finally { bitmap.recycle(); page.close() }
+        }
+    } finally { renderer.close(); descriptor.close() }
+    return converted
+}
+
+private fun convertLuoVideoFrame(context: android.content.Context, source: DocumentFile, destination: DocumentFile): Boolean {
+    val retriever = MediaMetadataRetriever()
+    try {
+        retriever.setDataSource(context, source.uri)
+        val bitmap = retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return false
+        try {
+            val stem = (source.name ?: "Video").substringBeforeLast('.', "Video").ifBlank { "Video" }
+            val output = destination.createFile("image/jpeg", uniqueConvertedName(destination, "$stem-frame", "jpg")) ?: return false
+            val saved = context.contentResolver.openOutputStream(output.uri, "w")?.use { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) } ?: false
+            if (!saved) output.delete()
+            return saved
+        } finally { bitmap.recycle() }
+    } finally { runCatching { retriever.release() } }
 }
 
 private fun formatFileSize(bytes: Long): String {
@@ -481,7 +536,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                         IconButton(onClick = {
                             val chosen = visible.filter { it.file.uri.toString() in selected && !it.folder }
                             if (chosen.isEmpty()) Toast.makeText(context, "Select image files to convert.", Toast.LENGTH_SHORT).show()
-                            else if (chosen.any { it.name.substringAfterLast('.', "").lowercase() !in imageExtensions }) Toast.makeText(context, "This conversion path currently supports images; more Luo Converter engines are next.", Toast.LENGTH_LONG).show()
+                            else if (chosen.any { row -> val ext = row.name.substringAfterLast('.', "").lowercase(); ext !in convertibleImageExtensions && ext != "pdf" && ext !in videoExtensions }) Toast.makeText(context, "Some selected formats do not have a conversion engine yet. Select images, PDFs, or videos.", Toast.LENGTH_LONG).show()
                             else convertDialog = true
                         }) { Icon(Icons.Rounded.AutoFixHigh, "Convert selected images", tint = FilesSilver) }
                         IconButton(onClick = { visible.firstOrNull { it.file.uri.toString() in selected }?.let { renameTarget = it.file; renameValue = it.name } }) { Icon(Icons.Rounded.Edit, "Rename", tint = FilesSilver) }
@@ -775,13 +830,19 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     if (convertDialog) {
         AlertDialog(
             onDismissRequest = { convertDialog = false },
-            title = { Text("Convert images") },
+            title = { Text("Luo Converter") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Convert ${selected.size} selected image(s). Original files remain unchanged.", color = FilesMuted)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val chosenRows = visible.filter { it.file.uri.toString() in selected && !it.folder }
+                    val imageCount = chosenRows.count { it.name.substringAfterLast('.', "").lowercase() in convertibleImageExtensions }
+                    val pdfCount = chosenRows.count { it.name.substringAfterLast('.', "").equals("pdf", true) }
+                    val videoCount = chosenRows.count { it.name.substringAfterLast('.', "").lowercase() in videoExtensions }
+                    Text("$imageCount image(s) · $pdfCount PDF(s) · $videoCount video(s). Originals are preserved.", color = FilesMuted)
+                    if (imageCount > 0) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("jpg", "png", "webp").forEach { format -> FilterChip(selected = convertFormat == format, onClick = { convertFormat = format }, label = { Text(format.uppercase()) }) }
                     }
+                    if (pdfCount > 0) Text("PDF pages will be exported as ${convertFormat.uppercase()} images.", color = FilesMuted, fontSize = 11.sp)
+                    if (videoCount > 0) Text("A representative frame from each video will be exported as JPG.", color = FilesMuted, fontSize = 11.sp)
                     if (convertFormat != "png") {
                         Text("Quality · ${convertQuality.toInt()}%", color = FilesMuted)
                         Slider(value = convertQuality, onValueChange = { convertQuality = it }, valueRange = 55f..100f)
@@ -795,9 +856,17 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                 val folder = currentFolder
                 if (folder != null && chosen.isNotEmpty()) work {
                     var ok = 0
-                    chosen.forEach { row -> if (convertLuoImage(context, row.file, folder, convertFormat, convertQuality.toInt())) ok++ }
-                    if (ok != chosen.size) throw IllegalStateException("Converted $ok of ${chosen.size}. Unreadable files were left unchanged.")
-                    withContext(Dispatchers.Main) { Toast.makeText(context, "$ok images converted to ${convertFormat.uppercase()}", Toast.LENGTH_LONG).show() }
+                    var expected = 0
+                    chosen.forEach { row ->
+                        val ext = row.name.substringAfterLast('.', "").lowercase()
+                        when {
+                            ext in convertibleImageExtensions -> { expected++; if (convertLuoImage(context, row.file, folder, convertFormat, convertQuality.toInt())) ok++ }
+                            ext == "pdf" -> { val pages = convertLuoPdfToImages(context, row.file, folder, convertFormat, convertQuality.toInt()); ok += pages; expected += pages }
+                            ext in videoExtensions -> { expected++; if (convertLuoVideoFrame(context, row.file, folder)) ok++ }
+                        }
+                    }
+                    if (ok != expected || ok == 0) throw IllegalStateException("Converted $ok of $expected output(s). Unsupported or unreadable files were left unchanged.")
+                    withContext(Dispatchers.Main) { Toast.makeText(context, "$ok converted output(s) saved beside originals", Toast.LENGTH_LONG).show() }
                 }
             }) { Text("Convert") } },
             dismissButton = { TextButton(onClick = { convertDialog = false }) { Text("Cancel") } }
