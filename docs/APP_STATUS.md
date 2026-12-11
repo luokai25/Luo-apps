@@ -69,7 +69,9 @@ All development work stays on the `main` branch. Luo Apps currently contains fou
 - Multi-page sessions support up to 12 pages, per-page removal, clearing the session, and PDF export to Documents/Luo Apps/Scans.
 - Output dimensions are capped at 2,200 px on the longest edge and 4 million pixels per page; a session is capped at 24 million retained pixels to reduce memory pressure.
 - Page thumbnails now expose explicit left/right reorder controls; the exported PDF follows the displayed page order.
-- Not yet ported from the supplied Luo PDF source: blur/retake warnings, before/after comparison, advanced illumination/white-balance cleanup, finger/edge removal, document classification, book-spread splitting with RTL/LTR order, OCR, annotations, and true curved-page dewarping.
+- Added a bounded, offline sharpness estimate (maximum 900 px analysis edge) for captured and imported pages. Low-confidence blank/low-detail pages are left unclassified; likely blur produces a non-blocking retake suggestion.
+- Added deterministic JVM coverage for crisp edges, softened edges, blank pages, and invalid sharpness input. The new Android CI run is still pending; do not treat these tests as green until that run completes.
+- Remaining source parity work: before/after comparison, advanced illumination/white-balance cleanup, finger/edge removal, document classification, book-spread splitting with RTL/LTR order, OCR, annotations, and true curved-page dewarping.
 - Scanner detector accuracy still needs dedicated deterministic native test fixtures and physical-device validation.
 
 ## Luo Music
