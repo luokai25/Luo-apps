@@ -8,7 +8,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,6 +29,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -155,12 +164,7 @@ private fun LuoShareScreen(
                 Icon(Icons.Rounded.Security, contentDescription = "Private transfers", tint = ShareBlue)
             }
         }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Send anything.", color = ShareText, fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
-                Text("Photos, folders, videos, apps, documents and unknown file types. Luo Share streams files instead of loading them into memory.", color = ShareMuted, fontSize = 14.sp, lineHeight = 21.sp)
-            }
-        }
+        item { ShareHeroCard(fileCount = selected.size, totalBytes = selected.mapNotNull { it.size }.fold(0L) { total, size -> if (Long.MAX_VALUE - total < size) Long.MAX_VALUE else total + size }) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 ShareModeChip("Nearby", Icons.Rounded.Bluetooth, activeTab == "nearby") { activeTab = "nearby" }
@@ -173,14 +177,14 @@ private fun LuoShareScreen(
                 "nearby" -> ShareInfoCard(
                     icon = Icons.Rounded.BluetoothSearching,
                     title = "Nearby transfer",
-                    body = "Planned: pair both phones with a short-lived QR invitation and matching security code. Use the fastest available local link, with Bluetooth Classic as the offline fallback.",
-                    status = "Nearby transport is being integrated"
+                    body = "Pair two phones with a short-lived QR invitation and a matching security code. Luo Share will choose the fastest verified local transport, with Bluetooth Classic as an offline fallback.",
+                    status = "Secure pairing is in validation"
                 )
                 "anywhere" -> ShareInfoCard(
                     icon = Icons.Rounded.Public,
                     title = "Send anywhere",
-                    body = "Remote transfers need a secure relay/signalling service so two phones can connect across different networks. Transfers will be encrypted, resumable and invitation-based.",
-                    status = "Internet relay service required"
+                    body = "Send to another person across different networks using an expiring invitation. The remote service must relay encrypted chunks only, with clear retention and quota rules.",
+                    status = "Remote service not deployed yet"
                 )
                 else -> ShareInfoCard(
                     icon = Icons.Rounded.QrCodeScanner,
@@ -253,6 +257,63 @@ private fun LuoShareScreen(
         item {
             Text(notice, color = ShareMuted, fontSize = 11.sp)
             Text("No arbitrary app file-size cap • bounded-memory streaming core • file names treated as untrusted input", color = ShareMuted, fontSize = 10.sp, lineHeight = 15.sp)
+        }
+    }
+}
+
+@Composable
+private fun ShareHeroCard(fileCount: Int, totalBytes: Long) {
+    val motion = rememberInfiniteTransition(label = "shareHero")
+    val halo by motion.animateFloat(
+        initialValue = 0.22f,
+        targetValue = 0.52f,
+        animationSpec = infiniteRepeatable(tween(2400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "halo"
+    )
+    Box(
+        Modifier.fillMaxWidth()
+            .background(
+                Brush.linearGradient(listOf(Color(0xFF172A43), Color(0xFF101722), Color(0xFF0B1019))),
+                RoundedCornerShape(28.dp)
+            )
+            .border(1.dp, ShareBlue.copy(alpha = 0.22f), RoundedCornerShape(28.dp))
+            .padding(20.dp)
+    ) {
+        Box(
+            Modifier.align(Alignment.TopEnd).size(118.dp)
+                .background(ShareBlue.copy(alpha = halo * 0.12f), CircleShape)
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(color = ShareBlue.copy(alpha = 0.13f), shape = RoundedCornerShape(50)) {
+                    Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Bolt, null, tint = ShareBlue, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("LUO TRANSFER", color = ShareBlue, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                Icon(Icons.Rounded.Shield, null, tint = ShareBlue.copy(alpha = 0.8f), modifier = Modifier.size(19.dp))
+            }
+            Text("Your files.\nYour connection.", color = ShareText, fontSize = 29.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                "One place for nearby and worldwide transfers — designed for large files, privacy and control.",
+                color = ShareMuted, fontSize = 12.sp, lineHeight = 18.sp
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ShareMetricPill(Icons.Rounded.InsertDriveFile, "$fileCount selected")
+                ShareMetricPill(Icons.Rounded.Storage, if (fileCount == 0) "Ready when you are" else formatShareSize(totalBytes))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShareMetricPill(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String) {
+    Surface(color = Color.White.copy(alpha = 0.055f), shape = RoundedCornerShape(50), border = BorderStroke(1.dp, Color.White.copy(alpha = 0.07f))) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(icon, null, tint = ShareBlue, modifier = Modifier.size(13.dp))
+            Text(label, color = ShareText, fontSize = 10.sp)
         }
     }
 }
