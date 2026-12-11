@@ -4,11 +4,12 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
-import kotlin.math.hypot
+import kotlin.math.sqrt
 import kotlin.math.max
 
 /**
@@ -23,8 +24,9 @@ internal enum class LuoMotionCircle { CLOCKWISE, COUNTER_CLOCKWISE }
 internal fun normalizeLuoMotionAngle(delta: Float): Float {
     if (!delta.isFinite()) return 0f
     var normalized = delta
-    while (normalized > PI) normalized -= (2f * PI).toFloat()
-    while (normalized < -PI) normalized += (2f * PI).toFloat()
+    val pi = PI.toFloat()
+    while (normalized > pi) normalized -= 2f * pi
+    while (normalized < -pi) normalized += 2f * pi
     return normalized
 }
 
@@ -56,6 +58,8 @@ internal fun Modifier.luoMotionGestures(
     enabled: Boolean = true,
     onSwipe: (LuoMotionSwipe) -> Unit = {},
     onLongPress: () -> Unit = {},
+    onTap: (Offset) -> Unit = {},
+    onDoubleTap: () -> Unit = {},
     onPinch: (Float) -> Unit = {},
     onCircularGesture: (LuoMotionCircle) -> Unit = {}
 ): Modifier {
@@ -63,8 +67,6 @@ internal fun Modifier.luoMotionGestures(
 
     return this
         .pointerInput(enabled, onSwipe, onCircularGesture) {
-            var startX = 0f
-            var startY = 0f
             var totalX = 0f
             var totalY = 0f
             var initialRadius = 0f
@@ -74,13 +76,11 @@ internal fun Modifier.luoMotionGestures(
 
             detectDragGestures(
                 onDragStart = { start ->
-                    startX = start.x
-                    startY = start.y
                     totalX = 0f
                     totalY = 0f
                     val centerX = size.width / 2f
                     val centerY = size.height / 2f
-                    initialRadius = hypot(start.x - centerX, start.y - centerY)
+                    initialRadius = sqrt((start.x - centerX) * (start.x - centerX) + (start.y - centerY) * (start.y - centerY))
                     previousAngle = atan2(start.y - centerY, start.x - centerX)
                     angleTravel = 0f
                     radialDrift = 0f
@@ -110,15 +110,19 @@ internal fun Modifier.luoMotionGestures(
 
                 val centerX = size.width / 2f
                 val centerY = size.height / 2f
-                val currentRadius = hypot(change.position.x - centerX, change.position.y - centerY)
+                val currentRadius = sqrt((change.position.x - centerX) * (change.position.x - centerX) + (change.position.y - centerY) * (change.position.y - centerY))
                 radialDrift = max(radialDrift, abs(currentRadius - initialRadius))
                 val currentAngle = atan2(change.position.y - centerY, change.position.x - centerX)
                 angleTravel += normalizeLuoMotionAngle(currentAngle - previousAngle)
                 previousAngle = currentAngle
             }
         }
-        .pointerInput(enabled, onLongPress) {
-            detectTapGestures(onLongPress = { onLongPress() })
+        .pointerInput(enabled, onLongPress, onTap, onDoubleTap) {
+            detectTapGestures(
+                onTap = onTap,
+                onDoubleTap = { onDoubleTap() },
+                onLongPress = { onLongPress() }
+            )
         }
         .pointerInput(enabled, onPinch) {
             detectTransformGestures(panZoomLock = true) { _, _, zoomChange, _ ->
