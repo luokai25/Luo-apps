@@ -33,6 +33,7 @@ All development work stays on the `main` branch. Luo Apps currently contains fou
 - Luo Gallery supports pinch-to-adjust grid density (2–6 columns) and long-press to enter multi-select.
 - Luo Files supports left-swipe to reveal favorite/share/select actions, right-swipe to dismiss the contextual row, and long-press to select; vertical list scrolling is not consumed by the horizontal-only gesture mapping.
 - Scroll surfaces do not consume one-finger drags when no swipe action is configured; this keeps normal gallery scrolling intact.
+- Added a shared, restrained open/close window-animation theme for Luo activities: short fade, slight scale and subtle translation. Android's system animation settings remain authoritative.
 - CameraX zoom limits remain authoritative; camera switching is blocked during recording and uses the existing capability-aware bind/fallback flow.
 - JVM tests cover angle normalization and circular-gesture classification; device-level touch behavior still requires verification.
 - Android CI and physical-device gesture validation are still required; this milestone is not yet declared device-verified.
