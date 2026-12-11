@@ -23,7 +23,7 @@ The supplied project is an offline scanner hosted in a WebView, with native Andr
 - Live camera capture, automatic page detection, perspective crop, A4/Letter snapping.
 - Single/multi-page capture, review grid, reorder, delete, filters, PDF export, sharing, and a local library. The current Luo Apps scanner already covers capture/import, manual corner adjustment, five basic filters, up to 12 pages, reorder/remove, and PDF export, but does not yet match the source's full organizer/library.
 - Blur detection and retake suggestions — now ported as a bounded native sharpness estimate with a non-blocking retake warning; JVM tests cover crisp, softened and blank-page cases, and Android CI #386 passed unit tests, emulator instrumentation, APK build and artifact upload. Physical-device threshold validation remains outstanding.
-- Before/after comparison — not yet present in the current native scanner.
+- Processed-page preview — now available on demand before adding a page. It renders the selected corners and filter off the UI thread, displays the actual perspective-cropped output in a modal preview, and recycles the temporary bitmap when dismissed. Preview rendering blocks page replacement/addition while its source bitmap is in use; Android CI validation is pending.
 - Uneven-lighting correction, yellow-paper white balance, paper whitening that preserves handwriting — the current Magic filter is simpler and should not be described as equivalent.
 - Best-effort finger/edge/background cleanup and book-gutter shadow flattening — not yet ported to the current native scanner.
 - Document classification for books, receipts, IDs, business cards, whiteboards, and documents — not yet ported.
