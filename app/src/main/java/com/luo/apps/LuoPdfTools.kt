@@ -107,6 +107,23 @@ private fun savePdfToolOutput(context: Context, folder: DocumentFile, temp: File
 private const val LUO_PDF_COMPRESS_MAX_PAGES = 100
 private const val LUO_PDF_COMPRESS_MAX_EDGE = 1600
 private const val LUO_PDF_COMPRESS_DPI = 120
+private const val LUO_PDF_COMPRESS_MAX_TOTAL_PIXELS = 48_000_000L
+
+internal data class LuoPdfRasterDimensions(val width: Int, val height: Int) {
+    val pixels: Long get() = width.toLong() * height.toLong()
+}
+
+internal fun calculateLuoPdfRasterDimensions(sourceWidth: Int, sourceHeight: Int): LuoPdfRasterDimensions {
+    require(sourceWidth > 0 && sourceHeight > 0) { "PDF contains an invalid page size." }
+    val scale = minOf(
+        LUO_PDF_COMPRESS_DPI / 72f,
+        LUO_PDF_COMPRESS_MAX_EDGE.toFloat() / maxOf(sourceWidth, sourceHeight)
+    )
+    return LuoPdfRasterDimensions(
+        (sourceWidth * scale).toInt().coerceAtLeast(1),
+        (sourceHeight * scale).toInt().coerceAtLeast(1)
+    )
+}
 
 /**
  * Creates a smaller, image-based copy of a PDF at 120 DPI.
@@ -121,19 +138,20 @@ private fun compressLuoPdfRaster(input: File, output: File) {
                 "PDF compression supports up to $LUO_PDF_COMPRESS_MAX_PAGES pages per file."
             }
             val result = PdfDocument()
+            var totalRasterPixels = 0L
             try {
                 for (index in 0 until renderer.pageCount) {
                     val sourcePage = renderer.openPage(index)
                     try {
                         val sourceWidth = sourcePage.width
                         val sourceHeight = sourcePage.height
-                        require(sourceWidth > 0 && sourceHeight > 0) { "PDF contains an invalid page size." }
-                        val scale = minOf(
-                            LUO_PDF_COMPRESS_DPI / 72f,
-                            LUO_PDF_COMPRESS_MAX_EDGE.toFloat() / maxOf(sourceWidth, sourceHeight)
-                        )
-                        val bitmapWidth = (sourceWidth * scale).toInt().coerceAtLeast(1)
-                        val bitmapHeight = (sourceHeight * scale).toInt().coerceAtLeast(1)
+                        val dimensions = calculateLuoPdfRasterDimensions(sourceWidth, sourceHeight)
+                        totalRasterPixels += dimensions.pixels
+                        require(totalRasterPixels <= LUO_PDF_COMPRESS_MAX_TOTAL_PIXELS) {
+                            "PDF is too large to rasterize safely on this device. Try a smaller page range or split the document first."
+                        }
+                        val bitmapWidth = dimensions.width
+                        val bitmapHeight = dimensions.height
                         val bitmap = Bitmap.createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.RGB_565)
                         try {
                             bitmap.eraseColor(Color.WHITE)
