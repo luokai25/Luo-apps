@@ -34,6 +34,10 @@ class LuoDocumentEdgeDetectorTest {
         assertEquals(52f / height, corners[0].second, .03f)
         assertEquals(257f / width, corners[1].first, .03f)
         assertEquals(347f / height, corners[2].second, .03f)
+
+        val highQuality = assertNotNullAndReturn(LuoDocumentEdgeDetector.detectGrayHQ(pixels, width, height))
+        assertEquals(4, highQuality.corners.size)
+        assertEquals(42f / width, highQuality.corners[0].first, .03f)
     }
 
     @Test fun rejectsSceneWithoutDocumentEdges() {

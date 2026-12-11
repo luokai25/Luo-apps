@@ -29,16 +29,20 @@ internal object LuoDocumentEdgeDetector {
             val c = pixels[i]; (((c ushr 16 and 255) * 77 + (c ushr 8 and 255) * 150 + (c and 255) * 29) ushr 8).toByte()
         }
         pixels.fill(0)
-        val factor = min(1.0, coarseSide.toDouble() / max(rw, rh))
-        val cw = max(8, (rw * factor).roundToInt()); val ch = max(8, (rh * factor).roundToInt())
-        val coarse = if (factor >= .999) gray else downscale(gray, rw, rh, cw, ch)
+        return detectGrayHQ(gray, rw, rh, coarseSide)
+    }
+
+    internal fun detectGrayHQ(gray: ByteArray, width: Int, height: Int, coarseSide: Int = 300): Result? {
+        if (gray.size != width * height || width < 80 || height < 80) return null
+        val factor = min(1.0, coarseSide.toDouble() / max(width, height))
+        val cw = max(8, (width * factor).roundToInt()); val ch = max(8, (height * factor).roundToInt())
+        val coarse = if (factor >= .999) gray else downscale(gray, width, height, cw, ch)
         val found = detectGray(coarse, cw, ch) ?: return null
-        val sx = rw.toDouble() / cw; val sy = rh.toDouble() / ch
+        val sx = width.toDouble() / cw; val sy = height.toDouble() / ch
         val coarseQuad = found.points.map { Point(it.x * sx, it.y * sy) }.toTypedArray()
-        val blurred = blur(gray, rw, rh, 2)
-        val fullEdges = edges(blurred, rw, rh)
-        val refined = order(refine(fullEdges.values, rw, rh, coarseQuad))
-        return Result(refined.map { (it.x / rw).toFloat().coerceIn(0f, 1f) to (it.y / rh).toFloat().coerceIn(0f, 1f) }, found.score.toFloat(), found.support)
+        val fullEdges = edges(blur(gray, width, height, 2), width, height)
+        val refined = order(refine(fullEdges.values, width, height, coarseQuad))
+        return Result(refined.map { (it.x / width).toFloat().coerceIn(0f, 1f) to (it.y / height).toFloat().coerceIn(0f, 1f) }, found.score.toFloat(), found.support)
     }
 
     internal fun detectGrayCorners(gray: ByteArray, width: Int, height: Int): List<Pair<Float, Float>>? {
