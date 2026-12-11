@@ -47,9 +47,10 @@ internal object LuoScanSharpness {
         require(width >= 3 && height >= 3 && gray.size == width * height) {
             "Invalid grayscale image dimensions."
         }
+        val analysisScale = min(1.0, MAX_ANALYSIS_EDGE.toDouble() / max(width, height))
+        val fullWidth = max(3, (width * analysisScale).toInt())
+        val fullHeight = max(3, (height * analysisScale).toInt())
         val full = downscaleToMaxEdge(gray, width, height, MAX_ANALYSIS_EDGE)
-        val fullWidth = min(width, MAX_ANALYSIS_EDGE)
-        val fullHeight = min(height, MAX_ANALYSIS_EDGE)
         val halfWidth = max(3, fullWidth / 2)
         val halfHeight = max(3, fullHeight / 2)
         val half = downscale(full, fullWidth, fullHeight, halfWidth, halfHeight)
@@ -101,7 +102,6 @@ internal object LuoScanSharpness {
     /** Mean gradient magnitude of the strongest 4% of interior pixels. */
     private fun topMean(gray: ByteArray, width: Int, height: Int): Float {
         val histogram = IntArray(512)
-        val magnitudes = FloatArray((width - 2) * (height - 2))
         var count = 0
         for (y in 1 until height - 1) {
             for (x in 1 until width - 1) {
@@ -111,7 +111,7 @@ internal object LuoScanSharpness {
                 val gy = ((gray[index + width].toInt() and 255) -
                     (gray[index - width].toInt() and 255)) * 0.5f
                 val magnitude = hypot(gx.toDouble(), gy.toDouble()).toFloat() * 0.5f
-                magnitudes[count++] = magnitude
+                count++
                 histogram[magnitude.toInt().coerceIn(0, 511)]++
             }
         }
