@@ -71,10 +71,10 @@ class DocumentScanLogicTest {
         val gray = ByteArray(width * height)
         for (y in 0 until height) {
             for (x in 0 until width) {
-                val base = if ((x / 12) % 2 == 0) 24 else 232
-                val left = if (x > 0) (if (((x - 1) / 12) % 2 == 0) 24 else 232) else base
-                val right = if (x < width - 1) (if (((x + 1) / 12) % 2 == 0) 24 else 232) else base
-                gray[y * width + x] = ((left + 2 * base + right + 2) / 4).toByte()
+                val blurred = (maxOf(0, x - 2)..minOf(width - 1, x + 2)).sumOf { sampleX ->
+                    if ((sampleX / 12) % 2 == 0) 24 else 232
+                } / 5
+                gray[y * width + x] = blurred.toByte()
             }
         }
 
