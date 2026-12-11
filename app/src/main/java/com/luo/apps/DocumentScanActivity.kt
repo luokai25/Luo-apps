@@ -157,7 +157,18 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
     var processing by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var cameraError by remember { mutableStateOf<String?>(null) }
+    var sharpness by remember { mutableStateOf<LuoScanSharpness.Result?>(null) }
     val scope = rememberCoroutineScope()
+
+    fun analyzeSharpness(source: Bitmap) {
+        sharpness = null
+        scope.launch(Dispatchers.Default) {
+            val result = runCatching { LuoScanSharpness.analyzeBitmap(source) }.getOrNull()
+            withContext(Dispatchers.Main) {
+                if (currentBitmap === source) sharpness = result
+            }
+        }
+    }
     BackHandler(enabled = processing || saving) { }
 
     fun autoDetect(source: Bitmap? = currentBitmap) {
@@ -183,7 +194,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
         if (uri != null) scope.launch(Dispatchers.IO) {
             val decoded = runCatching { decodeScanBitmap(context, uri) }.getOrNull()
             withContext(Dispatchers.Main) {
-                if (decoded != null) { currentBitmap?.recycle(); currentBitmap = decoded; corners = listOf(Offset(.04f,.04f),Offset(.96f,.04f),Offset(.96f,.96f),Offset(.04f,.96f)); autoDetect(decoded) }
+                if (decoded != null) { currentBitmap?.recycle(); currentBitmap = decoded; sharpness = null; corners = listOf(Offset(.04f,.04f),Offset(.96f,.04f),Offset(.96f,.96f),Offset(.04f,.96f)); analyzeSharpness(decoded); autoDetect(decoded) }
                 else Toast.makeText(context, "This image could not be opened.", Toast.LENGTH_SHORT).show()
             }
         }
@@ -218,9 +229,13 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
                 file.delete()
                 currentBitmap?.recycle()
                 currentBitmap = bitmap
+                sharpness = null
                 corners = listOf(Offset(.04f,.04f),Offset(.96f,.04f),Offset(.96f,.96f),Offset(.04f,.96f))
                 capturing = false
-                if (bitmap != null) autoDetect(bitmap)
+                if (bitmap != null) {
+                    analyzeSharpness(bitmap)
+                    autoDetect(bitmap)
+                }
                 if (bitmap == null) Toast.makeText(context, "Couldn't read captured image.", Toast.LENGTH_SHORT).show()
             }
             override fun onError(exception: ImageCaptureException) {
@@ -261,6 +276,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
             pages.add(processed)
             source.recycle()
             currentBitmap = null
+            sharpness = null
             corners = listOf(Offset(.04f,.04f),Offset(.96f,.04f),Offset(.96f,.96f),Offset(.04f,.96f))
             Toast.makeText(context, "Page added · ${pages.size} total", Toast.LENGTH_SHORT).show()
         }
@@ -342,6 +358,26 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
                     Spacer(Modifier.width(8.dp))
                     TextButton(onClick = { corners = listOf(Offset(.04f,.04f),Offset(.96f,.04f),Offset(.96f,.96f),Offset(.04f,.96f)) }, enabled = !detecting) { Text("Reset") }
                 }
+                if (sharpness?.known == true && sharpness?.blurry == true) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        color = ComposeColor(0xFF35291B),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.WarningAmber, null, tint = ComposeColor(0xFFFFC477), modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "This photo may be blurry. Retaking it could improve the PDF.",
+                                color = ComposeColor(0xFFFFD9A6),
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
                 Text("Drag a corner for precise adjustment", color = ScanMuted, fontSize = 11.sp, modifier = Modifier.padding(6.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                     listOf("orig" to "Original", "magic" to "Magic", "gray" to "Gray", "bw" to "B&W", "adaptive" to "Adaptive").forEach { (id,label) ->
@@ -349,7 +385,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { currentBitmap?.recycle(); currentBitmap = null }, enabled = !detecting && !saving && !processing, modifier = Modifier.weight(1f)) { Text("Retake") }
+                    OutlinedButton(onClick = { currentBitmap?.recycle(); currentBitmap = null; sharpness = null }, enabled = !detecting && !saving && !processing, modifier = Modifier.weight(1f)) { Text("Retake") }
                     Button(onClick = { addPage() }, enabled = !detecting && !saving && !processing, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = ScanText, contentColor = ScanBg)) {
                         if (processing) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.Add, null)
                         Spacer(Modifier.width(6.dp))
