@@ -218,7 +218,11 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         return@runCatching
                     }
                     val usePreview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
-                    val useCapture = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).setFlashMode(flash).build()
+                    val useCapture = ImageCapture.Builder()
+                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                        .setJpegQuality(100)
+                        .setFlashMode(flash)
+                        .build()
                     val recorder = Recorder.Builder()
                         .setQualitySelector(QualitySelector.fromOrderedList(listOf(Quality.FHD, Quality.HD, Quality.SD)))
                         .build()
