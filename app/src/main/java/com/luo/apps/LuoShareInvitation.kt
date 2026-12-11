@@ -128,7 +128,7 @@ internal data class LuoShareInvitation(
             val parts = value.split('.')
             require(parts.size == 4 && parts.all { part ->
                 part.isNotEmpty() && part.length <= 3 && part.all(Char::isDigit) &&
-                    (part.length == 1 || part[0] != '0') && part.toIntOrNull() in 0..255
+                    (part.length == 1 || part[0] != '0') && part.toIntOrNull()?.let { it in 0..255 } == true
             }) { "Endpoint must be a numeric IPv4 address" }
             return InetAddress.getByAddress(parts.map { it.toInt().toByte() }.toByteArray())
         }
