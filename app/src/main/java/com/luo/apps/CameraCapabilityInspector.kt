@@ -117,6 +117,16 @@ internal object CameraCapabilityInspector {
         }.getOrDefault(emptyList())
     }
 
+    @SuppressLint("MissingPermission")
+    fun inspectCamera(context: Context, cameraId: String): CameraCapabilitySnapshot? {
+        val manager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return null
+        return runCatching {
+            val characteristics = manager.getCameraCharacteristics(cameraId)
+            val facing = characteristics.get(CameraCharacteristics.LENS_FACING) ?: return null
+            inspect(context, facing).firstOrNull { it.cameraId == cameraId }
+        }.getOrNull()
+    }
+
     fun lensFacingFor(selector: Int): Int = when (selector) {
         CameraSelector.LENS_FACING_FRONT -> CameraCharacteristics.LENS_FACING_FRONT
         else -> CameraCharacteristics.LENS_FACING_BACK
