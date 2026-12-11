@@ -626,16 +626,46 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                             val chosen = visible.filter { it.file.uri.toString() in selected && !it.folder }
                             val folder = currentFolder
                             if (folder != null && chosen.isNotEmpty()) work {
-                                val zip = folder.createFile("application/zip", "Luo-Archive-" + System.currentTimeMillis() + ".zip") ?: error("Could not create archive")
-                                context.contentResolver.openOutputStream(zip.uri)?.use { output ->
-                                    ZipOutputStream(output).use { stream ->
-                                        chosen.forEach { row ->
-                                            stream.putNextEntry(ZipEntry(row.name))
-                                            context.contentResolver.openInputStream(row.file.uri)?.use { it.copyTo(stream) } ?: error("Could not read " + row.name)
-                                            stream.closeEntry()
+                                require(chosen.size <= 2000) { "An archive can contain up to 2,000 selected files." }
+                                val zip = folder.createFile("application/zip", "Luo-Archive-" + System.currentTimeMillis() + ".zip")
+                                    ?: error("Could not create archive")
+                                try {
+                                    val output = context.contentResolver.openOutputStream(zip.uri)
+                                        ?: error("Could not write archive")
+                                    output.use { raw ->
+                                        ZipOutputStream(raw).use { stream ->
+                                            val usedNames = mutableSetOf<String>()
+                                            var totalBytes = 0L
+                                            val buffer = ByteArray(64 * 1024)
+                                            chosen.forEach { row ->
+                                                currentCoroutineContext().ensureActive()
+                                                val entryName = uniqueZipEntryName(row.name, usedNames)
+                                                stream.putNextEntry(ZipEntry(entryName))
+                                                val input = context.contentResolver.openInputStream(row.file.uri)
+                                                    ?: error("Could not read ${row.name}")
+                                                input.use { source ->
+                                                    var fileBytes = 0L
+                                                    while (true) {
+                                                        currentCoroutineContext().ensureActive()
+                                                        val read = source.read(buffer)
+                                                        if (read < 0) break
+                                                        if (read == 0) continue
+                                                        fileBytes += read
+                                                        totalBytes += read
+                                                        require(fileBytes <= 100L * 1024 * 1024 && totalBytes <= 500L * 1024 * 1024) {
+                                                            "Archive creation limit reached (100 MB per file, 500 MB total)."
+                                                        }
+                                                        stream.write(buffer, 0, read)
+                                                    }
+                                                }
+                                                stream.closeEntry()
+                                            }
                                         }
                                     }
-                                } ?: error("Could not write archive")
+                                } catch (failure: Throwable) {
+                                    runCatching { zip.delete() }
+                                    throw failure
+                                }
                             }
                         }) { Icon(Icons.Rounded.FolderZip, "Create ZIP", tint = FilesSilver) }
                     }

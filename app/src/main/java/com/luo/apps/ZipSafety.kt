@@ -99,3 +99,29 @@ internal fun readZipEntryLimited(zip: java.util.zip.ZipInputStream, maxBytes: In
     }
     return output.toByteArray()
 }
+
+
+/**
+ * Returns a safe, portable, unique flat ZIP entry name. ZIPs created by Luo
+ * Files contain selected files (not folder trees), so path separators are
+ * rejected rather than interpreted as archive directories.
+ */
+internal fun uniqueZipEntryName(originalName: String, usedNames: MutableSet<String>): String {
+    val parts = normalizeZipEntryPath(originalName)
+    require(parts.size == 1 && !originalName.endsWith('/') && !originalName.endsWith('\\')) {
+        "Only a single safe file name can be added to this archive"
+    }
+    val original = parts.single()
+    val dot = original.lastIndexOf('.').takeIf { it > 0 }
+    val base = if (dot == null) original else original.substring(0, dot)
+    val extension = if (dot == null) "" else original.substring(dot)
+    var candidate = original
+    var suffix = 2
+    while (!usedNames.add(candidate.lowercase(java.util.Locale.ROOT))) {
+        candidate = "$base ($suffix)$extension"
+        suffix++
+        require(suffix <= 100_000) { "Too many duplicate archive file names" }
+    }
+    return candidate
+}
+

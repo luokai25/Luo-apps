@@ -92,4 +92,25 @@ class ZipSafetyTest {
         }
     }
 
+    @Test fun uniqueZipNamesResolveDuplicatesWithoutLosingExtensions() {
+        val used = mutableSetOf<String>()
+        assertEquals("photo.jpg", uniqueZipEntryName("photo.jpg", used))
+        assertEquals("photo (2).jpg", uniqueZipEntryName("photo.jpg", used))
+        assertEquals("PHOTO (3).JPG", uniqueZipEntryName("PHOTO.JPG", used))
+        assertEquals("README (2)", uniqueZipEntryName("README", used))
+    }
+
+    @Test fun uniqueZipNamesRejectTraversalAndNestedPaths() {
+        val used = mutableSetOf<String>()
+        assertThrows(IllegalArgumentException::class.java) {
+            uniqueZipEntryName("../secret.txt", used)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            uniqueZipEntryName("folder/file.txt", used)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            uniqueZipEntryName("C:\\private.txt", used)
+        }
+    }
+
 }
