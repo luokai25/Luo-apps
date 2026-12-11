@@ -25,6 +25,14 @@ All development work stays on the `main` branch. Luo Apps currently contains fou
 - Integrated editing: Original/Mono/Warm looks, exposure, contrast, saturation, rotation, crop presets, draggable crop framing, undo/redo and JPEG export.
 - Edited photos are saved into Pictures/Luo Apps and returned to the Gallery view.
 
+## Luo Motion
+
+- Added a shared Jetpack Compose gesture foundation in `LuoMotion.kt`: directional swipes, long press, tap/double tap, pinch and circular-gesture recognition.
+- First adopter is Luo Camera: tap-to-focus, double-tap zoom reset, pinch zoom, swipe up/down for advanced controls, swipe left/right for front/rear camera selection, long press for advanced controls, and circular gestures for zoom adjustment.
+- CameraX zoom limits remain authoritative; camera switching is blocked during recording and uses the existing capability-aware bind/fallback flow.
+- JVM tests cover angle normalization and circular gesture classification.
+- Android CI and physical-device gesture validation are still required; this milestone is not yet declared device-verified.
+
 ## Luo Camera
 
 - CameraX live viewfinder with photo and video capture.
