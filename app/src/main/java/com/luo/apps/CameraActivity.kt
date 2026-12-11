@@ -264,6 +264,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         return@runCatching
                     }
                     provider.unbindAll()
+                    // OEM processing is enabled only when the exact use-case combination is supported.
                     val requestedExtension = selectedExtensionMode.takeIf { mode == "PHOTO" }
                     val extensionConfig = runCatching {
                         val manager = extensionsManager
