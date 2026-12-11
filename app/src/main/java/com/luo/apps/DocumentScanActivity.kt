@@ -145,6 +145,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
     var filter by remember { mutableStateOf("magic") }
     var capturing by remember { mutableStateOf(false) }
     var detecting by remember { mutableStateOf(false) }
+    var processing by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var cameraError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -221,22 +222,38 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
 
     fun addPage() {
         val source = currentBitmap ?: return
-        if (saving) return
+        if (saving || processing || detecting) return
         if (pages.size >= 12) { Toast.makeText(context, "A scan can contain up to 12 pages. Export this PDF, then start another scan.", Toast.LENGTH_LONG).show(); return }
-        val processed = runCatching { perspectiveCrop(source, corners, filter) }.getOrNull()
-        if (processed == null) { Toast.makeText(context, "Couldn't process this page. Adjust the corners and retry.", Toast.LENGTH_LONG).show(); return }
-        val usedPixels = pages.sumOf { it.width.toLong() * it.height.toLong() }
-        val nextPixels = processed.width.toLong() * processed.height.toLong()
-        if (usedPixels + nextPixels > LUO_SCAN_MAX_TOTAL_PIXELS) {
-            processed.recycle()
-            Toast.makeText(context, "This scan has reached its memory-safe page quality limit. Export the PDF before starting another scan.", Toast.LENGTH_LONG).show()
-            return
+        val cornerSnapshot = corners.toList()
+        val filterSnapshot = filter
+        processing = true
+        scope.launch {
+            val result = withContext(Dispatchers.Default) {
+                runCatching { perspectiveCrop(source, cornerSnapshot, filterSnapshot) }
+            }
+            processing = false
+            if (currentBitmap !== source) {
+                result.getOrNull()?.recycle()
+                return@launch
+            }
+            val processed = result.getOrNull()
+            if (processed == null) {
+                Toast.makeText(context, "Couldn't process this page. Adjust the corners and retry.", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            val usedPixels = pages.sumOf { it.width.toLong() * it.height.toLong() }
+            val nextPixels = processed.width.toLong() * processed.height.toLong()
+            if (usedPixels + nextPixels > LUO_SCAN_MAX_TOTAL_PIXELS) {
+                processed.recycle()
+                Toast.makeText(context, "This scan has reached its memory-safe page quality limit. Export the PDF before starting another scan.", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            pages.add(processed)
+            source.recycle()
+            currentBitmap = null
+            corners = listOf(Offset(.04f,.04f),Offset(.96f,.04f),Offset(.96f,.96f),Offset(.04f,.96f))
+            Toast.makeText(context, "Page added · ${pages.size} total", Toast.LENGTH_SHORT).show()
         }
-        pages.add(processed)
-        source.recycle()
-        currentBitmap = null
-        corners = listOf(Offset(.04f,.04f),Offset(.96f,.04f),Offset(.96f,.96f),Offset(.04f,.96f))
-        Toast.makeText(context, "Page added · ${pages.size} total", Toast.LENGTH_SHORT).show()
     }
 
     fun exportPdf() {
@@ -257,7 +274,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
 
     Column(Modifier.fillMaxSize().background(ScanBg).statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { if (!saving) { currentBitmap?.recycle(); pages.forEach { runCatching { it.recycle() } }; onClose() } }, enabled = !saving) { Icon(Icons.Rounded.ArrowBack, "Back", tint = ScanText) }
+            IconButton(onClick = { if (!saving) { currentBitmap?.recycle(); pages.forEach { runCatching { it.recycle() } }; onClose() } }, enabled = !saving && !processing) { Icon(Icons.Rounded.ArrowBack, "Back", tint = ScanText) }
             Column(Modifier.weight(1f)) {
                 Text("DOCUMENT SCAN", color = ScanText, fontSize = 12.sp, letterSpacing = 1.8.sp)
                 Text(if (currentBitmap == null) "Optional camera tool" else "Adjust the four page corners", color = ScanMuted, fontSize = 11.sp)
@@ -323,7 +340,11 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { currentBitmap?.recycle(); currentBitmap = null }, enabled = !detecting && !saving, modifier = Modifier.weight(1f)) { Text("Retake") }
-                    Button(onClick = { addPage() }, enabled = !detecting && !saving, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = ScanText, contentColor = ScanBg)) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("Add page") }
+                    Button(onClick = { addPage() }, enabled = !detecting && !saving && !processing, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = ScanText, contentColor = ScanBg)) {
+                        if (processing) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.Add, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (processing) "Processing…" else "Add page")
+                    }
                 }
             }
         }
@@ -333,15 +354,15 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
                     Image(page.asImageBitmap(), contentDescription = "Scanned page ${index + 1}", modifier = Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(7.dp)))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("${index + 1}", color = ScanText, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { if (!saving) pages.removeAt(index).recycle() }, enabled = !saving, modifier = Modifier.size(28.dp)) { Icon(Icons.Rounded.Close, "Remove page ${index + 1}", tint = ScanMuted, modifier = Modifier.size(15.dp)) }
+                        IconButton(onClick = { if (!saving) pages.removeAt(index).recycle() }, enabled = !saving && !processing, modifier = Modifier.size(28.dp)) { Icon(Icons.Rounded.Close, "Remove page ${index + 1}", tint = ScanMuted, modifier = Modifier.size(15.dp)) }
                     }
                 }
             }
         }
         if (pages.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${pages.size} page(s) ready", color = ScanMuted, modifier = Modifier.weight(1f))
-            TextButton(onClick = { if (!saving) { pages.forEach { runCatching { it.recycle() } }; pages.clear() } }, enabled = !saving) { Text("Clear") }
-            Button(onClick = { exportPdf() }, enabled = !saving, colors = ButtonDefaults.buttonColors(containerColor = ScanText, contentColor = ScanBg)) { if (saving) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.PictureAsPdf, null); Spacer(Modifier.width(6.dp)); Text(if (saving) "Creating…" else "Create PDF") }
+            TextButton(onClick = { if (!saving) { pages.forEach { runCatching { it.recycle() } }; pages.clear() } }, enabled = !saving && !processing) { Text("Clear") }
+            Button(onClick = { exportPdf() }, enabled = !saving && !processing, colors = ButtonDefaults.buttonColors(containerColor = ScanText, contentColor = ScanBg)) { if (saving) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.PictureAsPdf, null); Spacer(Modifier.width(6.dp)); Text(if (saving) "Creating…" else "Create PDF") }
         }
     }
 }
