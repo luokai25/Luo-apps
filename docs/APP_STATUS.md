@@ -124,6 +124,7 @@ All development work stays on the `main` branch. Luo Apps currently contains fou
 - Safe cleanup of failed or invalid recordings.
 - Asynchronous playback preparation, completion/error cleanup, pause/resume, rename and delete.
 - Playback preparation state is surfaced in the recording list to prevent duplicate preparation taps.
+- Recording rows use left-swipe to reveal share, rename and delete actions; right-swipe dismisses the action row, long-press shares, and a compact More control remains available.
 - Background recording and playback behavior require physical-device validation.
 
 ## Luo Network
