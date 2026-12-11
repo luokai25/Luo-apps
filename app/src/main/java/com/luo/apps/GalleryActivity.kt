@@ -104,6 +104,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
     }
     var multiSelectMode by remember { mutableStateOf(false) }
     var selectedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var gridColumns by remember { mutableIntStateOf(3) }
     var deleteConfirmation by remember { mutableStateOf<GalleryEntry?>(null) }
     var pendingDelete by remember { mutableStateOf<GalleryEntry?>(null) }
     var bulkDeleteConfirmation by remember { mutableStateOf(false) }
@@ -308,7 +309,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                 }
                 Column(Modifier.weight(1f).padding(start = 13.dp)) {
                     Text("LUO GALLERY", color = GallerySilver, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.5.sp)
-                    Text(if (multiSelectMode) "${selectedUris.size} selected" else "Your visual world", color = GalleryMuted, fontSize = 11.sp)
+                    Text(if (multiSelectMode) "${selectedUris.size} selected" else "Your visual world · pinch to resize · hold to select", color = GalleryMuted, fontSize = 11.sp)
                 }
                 IconButton(onClick = {
                     multiSelectMode = !multiSelectMode
@@ -488,7 +489,21 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                     TextButton(onClick = { importPicker.launch(arrayOf("image/*", "video/*")) }) { Text("Import from files") }
                 }
             } else {
-                LazyVerticalGrid(columns = GridCells.Fixed(3), contentPadding = PaddingValues(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(gridColumns),
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                    modifier = Modifier.luoMotionGestures(
+                        onPinch = { scale ->
+                            gridColumns = when {
+                                scale > 1.04f -> (gridColumns - 1).coerceAtLeast(2)
+                                scale < 0.96f -> (gridColumns + 1).coerceAtMost(6)
+                                else -> gridColumns
+                            }
+                        }
+                    )
+                ) {
                     timeline.forEach { (day, dayItems) ->
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             Text(day, color = GallerySilver, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
@@ -502,7 +517,12 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                         selectedUris = if (key in selectedUris) selectedUris - key else selectedUris + key
                                     } else selected = item
                                 },
-                                modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+                                modifier = Modifier.fillMaxWidth().aspectRatio(1f).luoMotionGestures(
+                                    onLongPress = {
+                                        multiSelectMode = true
+                                        selectedUris = selectedUris + item.uri.toString()
+                                    }
+                                ),
                                 shape = RoundedCornerShape(13.dp)
                             ) {
                                 Box(Modifier.fillMaxSize().background(Color(0xFF171B22))) {
