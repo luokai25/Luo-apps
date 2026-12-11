@@ -6,6 +6,22 @@ import org.junit.Test
 
 class LuoMotionGestureMathTest {
     @Test
+    fun horizontalOnlySwipeMappingDoesNotCaptureVerticalListScroll() {
+        val horizontal = setOf(LuoMotionSwipe.LEFT, LuoMotionSwipe.RIGHT)
+        assertTrue(isLuoMotionSwipeAllowed(LuoMotionSwipe.LEFT, horizontal))
+        assertTrue(isLuoMotionSwipeAllowed(LuoMotionSwipe.RIGHT, horizontal))
+        assertFalse(isLuoMotionSwipeAllowed(LuoMotionSwipe.UP, horizontal))
+        assertFalse(isLuoMotionSwipeAllowed(LuoMotionSwipe.DOWN, horizontal))
+    }
+
+    @Test
+    fun unrestrictedSwipeMappingAcceptsEveryDirection() {
+        LuoMotionSwipe.values().forEach { direction ->
+            assertTrue(isLuoMotionSwipeAllowed(direction, null))
+        }
+    }
+
+    @Test
     fun angleNormalizationChoosesShortestTurnAcrossBoundary() {
         val wrapped = normalizeLuoMotionAngle((Math.PI * 1.5).toFloat())
         assertTrue(wrapped < 0f)
