@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -455,6 +456,11 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                             Row(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                                     .background(if (currentTrack?.uri == item.uri) Color(0x332F3A49) else Color(0x00171B22))
+                                    .luoMotionGestures(onLongPress = {
+                                        if (!LuoShare.shareUris(context, listOf(item.uri), "audio/*", "Share track")) {
+                                            Toast.makeText(context, "Couldn't share this track.", Toast.LENGTH_LONG).show()
+                                        }
+                                    })
                                     .clickable {
                                         val chosen = visibleTracks.map { it.uri.toString() }
                                         queueUris = if (shuffleEnabled) chosen.shuffled() else chosen
