@@ -110,6 +110,22 @@ class LuoDocumentEdgeDetectorTest {
         assertEquals(31f / width, corners.corners[3].first, .045f)
     }
 
+    @Test fun rejectsDimensionsThatWouldOverflowAnIntPixelCount() {
+        assertNull(LuoDocumentEdgeDetector.detectGrayHQ(ByteArray(0), Int.MAX_VALUE, Int.MAX_VALUE))
+        assertNull(LuoDocumentEdgeDetector.detectGrayCorners(ByteArray(0), Int.MAX_VALUE, Int.MAX_VALUE))
+    }
+
+    @Test fun rejectsInputsAboveTheDetectorPixelBudget() {
+        assertNull(LuoDocumentEdgeDetector.detectGrayHQ(ByteArray(0), 3_000, 3_000))
+        assertNull(LuoDocumentEdgeDetector.detectGrayCorners(ByteArray(0), 3_000, 3_000))
+    }
+
+    @Test fun rejectsInvalidCoarseScaleBeforeAllocatingWorkingBuffers() {
+        val gray = ByteArray(80 * 80)
+        assertNull(LuoDocumentEdgeDetector.detectGrayHQ(gray, 80, 80, coarseSide = 0))
+        assertNull(LuoDocumentEdgeDetector.detectGrayHQ(gray, 80, 80, coarseSide = 10_000))
+    }
+
     private fun <T> assertNotNullAndReturn(value: T?): T {
         assertNotNull(value)
         return value!!
