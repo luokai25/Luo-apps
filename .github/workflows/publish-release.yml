@@ -31,7 +31,7 @@ jobs:
         run: |
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_VERSION_NAME" ]; then
             VERSION="$INPUT_VERSION_NAME"
-          elif [ "$GITHUB_EVENT_NAME" = "workflow_run" ]; then
+          elif [ "$GITHUB_EVENT_NAME" = "workflow_run" ] || [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             LATEST_TAG="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '[.[] | .tagName | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))] | sort_by(ltrimstr("v") | split(".") | map(tonumber)) | last // empty')"
             if [ -z "$LATEST_TAG" ]; then
               VERSION="1.0.0"
