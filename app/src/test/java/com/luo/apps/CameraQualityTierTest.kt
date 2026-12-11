@@ -27,7 +27,8 @@ class CameraQualityTierTest {
                 supportsRaw = false,
                 supportsManualSensor = false,
                 supportsOpticalStabilization = false,
-                supportsHardwareNoiseReduction = false
+                supportsHardwareNoiseReduction = false,
+                supportsBurstCapture = false
             )
         )
     }
@@ -68,7 +69,8 @@ class CameraQualityTierTest {
                 supportsRaw = false,
                 supportsManualSensor = false,
                 supportsOpticalStabilization = false,
-                supportsHardwareNoiseReduction = true
+                supportsHardwareNoiseReduction = true,
+                supportsBurstCapture = true
             )
         )
     }
