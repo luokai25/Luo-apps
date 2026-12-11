@@ -26,15 +26,16 @@ The first supported device pair is Android-to-Android. iOS and desktop support r
 - Authenticate the Bluetooth session with the same short-lived invitation/session identity and user-confirmed code. Pairing at the OS level alone is not Luo identity verification.
 - Bluetooth is a slower fallback; display a realistic speed estimate and allow cancellation. No internet is required.
 
-### Anywhere: direct internet P2P — no file relay
+### Anywhere: direct internet + encrypted relay fallback
 
-- No third-party relay, TURN relay, cloud object storage or hosted file proxy may carry Luo Share payload bytes.
-- Prefer globally reachable IPv6 and direct IPv4/IPv6 routes when both network policies permit them.
-- Evaluate peer-to-peer NAT traversal only where it can be done without a data relay. Any optional address-discovery helper must never receive file contents and must be separately reviewed; strict serverless mode must work without it when peers exchange reachable endpoints out-of-band.
-- If NAT, CGNAT or firewalls prevent a direct route, stop and report that direct connectivity is unavailable. Offer Nearby/Bluetooth or retry on another network; never silently upload the file elsewhere.
-- Invitations are single-use and time-limited. The receiver verifies the sender/device identity, file names, item count and sizes, then explicitly accepts.
-- Never expose a local/private-network address as a worldwide endpoint or imply that every internet network supports direct P2P.
-- General-purpose discovery across arbitrary NATs cannot be guaranteed with zero rendezvous/address-discovery infrastructure. This is a network limitation, not permission to introduce a relay.
+- A small control plane creates expiring transfer invitations, authenticates ephemeral device sessions, coordinates rendezvous and enforces abuse controls.
+- Attempt a direct peer-to-peer encrypted data channel when network conditions permit (for example, WebRTC with vetted DTLS/SRTP/DataChannel implementations and ICE).
+- If NAT/firewalls prevent direct connectivity, use a relay. For very large transfers, prefer resumable encrypted chunk objects over a single long-lived relayed stream.
+- Encrypt file content on the sender before upload. The relay/storage service must not receive plaintext or the content-encryption key. Bind the key to the recipient invitation using an established authenticated key-agreement design; do not invent cryptography.
+- Store only ciphertext, with short retention, explicit expiry, quota enforcement, integrity checks and deletion after successful receipt/expiry.
+- Invitations are single-use, time-limited and revocable. The receiver sees sender/device identity, file names, item count and sizes, then explicitly accepts.
+- A recipient may receive via Luo Share QR or a shareable one-time link. Never expose a local/private-network address as a worldwide endpoint.
+- Service quotas, bandwidth limits, retention and any costs must be transparent. A cloud relay cannot be promised to have unlimited capacity.
 
 ## Common transfer engine
 
