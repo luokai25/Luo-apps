@@ -143,6 +143,7 @@ private fun LuoShareScreen(
     var activeTab by remember { mutableStateOf("nearby") }
     var notice by remember { mutableStateOf("Choose files to prepare a transfer.") }
     var showQrScanner by remember { mutableStateOf(false) }
+    var localIdentity by remember { mutableStateOf<LuoPeerIdentity.Snapshot?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
             selected = (selected + loadItems(uris)).distinctBy { it.uri }
@@ -167,6 +168,34 @@ private fun LuoShareScreen(
         }
         item { ShareHeroCard(fileCount = selected.size, totalBytes = selected.mapNotNull { it.size }.fold(0L) { total, size -> if (Long.MAX_VALUE - total < size) Long.MAX_VALUE else total + size }) }
         item {
+            Column(
+                Modifier.fillMaxWidth().background(SharePanel, RoundedCornerShape(18.dp)).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Fingerprint, null, tint = ShareBlue)
+                    Text("  Shared Luo device identity", color = ShareText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = {
+                        localIdentity = runCatching { LuoPeerIdentity.loadOrCreate() }.getOrNull()
+                        notice = if (localIdentity == null) "Could not access this device's Luo identity." else "Mail and Share use the same device identity on this phone."
+                    }) { Text(if (localIdentity == null) "View" else "Refresh") }
+                }
+                Text(
+                    "Luo Mail and Luo Share use the same protected device key. Viewing this identity does not connect to or trust another device.",
+                    color = ShareMuted, fontSize = 11.sp, lineHeight = 16.sp
+                )
+                localIdentity?.let { identity ->
+                    Text(identity.deviceId, color = ShareBlue, fontSize = 10.sp)
+                    Text("Fingerprint: " + identity.fingerprintHex.chunked(4).joinToString(" "), color = ShareMuted, fontSize = 10.sp)
+                    Text(
+                        if (identity.hardwareBacked == true) "Protected by secure hardware" else "Hardware protection not confirmed on this device",
+                        color = ShareMuted, fontSize = 10.sp
+                    )
+                }
+            }
+        }
+        item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 ShareModeChip("Nearby", Icons.Rounded.Bluetooth, activeTab == "nearby") { activeTab = "nearby" }
                 ShareModeChip("Anywhere", Icons.Rounded.Public, activeTab == "anywhere") { activeTab = "anywhere" }
@@ -184,8 +213,8 @@ private fun LuoShareScreen(
                 "anywhere" -> ShareInfoCard(
                     icon = Icons.Rounded.Public,
                     title = "Send anywhere",
-                    body = "Send to another person across different networks using an expiring invitation. The remote service must relay encrypted chunks only, with clear retention and quota rules.",
-                    status = "Remote service not deployed yet"
+                    body = "Direct peer-to-peer transfer only. Luo Share will try reachable IPv6/IPv4 paths and supported NAT traversal without sending file data through a relay. Some networks block direct connections.",
+                    status = "Direct internet transport is not implemented yet"
                 )
                 else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     ShareInfoCard(
@@ -314,7 +343,7 @@ private fun ShareHeroCard(fileCount: Int, totalBytes: Long) {
             }
             Text("Your files.\nYour connection.", color = ShareText, fontSize = 29.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold)
             Text(
-                "One place for nearby and worldwide transfers — designed for large files, privacy and control.",
+                "One place for nearby and direct peer-to-peer transfers — designed for large files, privacy and control. No file relay.",
                 color = ShareMuted, fontSize = 12.sp, lineHeight = 18.sp
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
