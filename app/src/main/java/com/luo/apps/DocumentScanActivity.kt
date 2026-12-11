@@ -65,6 +65,25 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
+internal const val LUO_SCAN_MAX_TOTAL_PIXELS = 24_000_000L
+private const val LUO_SCAN_MAX_PAGE_PIXELS = 4_000_000L
+private const val LUO_SCAN_MAX_EDGE = 2200
+
+internal data class LuoScanOutputSize(val width: Int, val height: Int) {
+    val pixels: Long get() = width.toLong() * height.toLong()
+}
+
+internal fun calculateLuoScanOutputSize(sourceWidth: Int, sourceHeight: Int): LuoScanOutputSize {
+    require(sourceWidth > 0 && sourceHeight > 0) { "Invalid scan page dimensions." }
+    val edgeScale = minOf(1.0, LUO_SCAN_MAX_EDGE.toDouble() / maxOf(sourceWidth, sourceHeight))
+    val pixelScale = minOf(1.0, kotlin.math.sqrt(LUO_SCAN_MAX_PAGE_PIXELS.toDouble() / (sourceWidth.toDouble() * sourceHeight)))
+    val scale = minOf(edgeScale, pixelScale)
+    return LuoScanOutputSize(
+        (sourceWidth * scale).toInt().coerceAtLeast(1),
+        (sourceHeight * scale).toInt().coerceAtLeast(1)
+    )
+}
+
 private val ScanBg = ComposeColor(0xFF080A0E)
 private val ScanText = ComposeColor(0xFFF0F3F8)
 private val ScanMuted = ComposeColor(0xFFAAB4C2)
@@ -93,6 +112,22 @@ private fun decodeScanBitmap(context: android.content.Context, uri: Uri, maxEdge
         inPreferredConfig = Bitmap.Config.ARGB_8888
     }
     return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+}
+
+private fun decodeScanFile(file: File, maxEdge: Int = 2200): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (maxOf(bounds.outWidth / sample, bounds.outHeight / sample) > maxEdge ||
+        (bounds.outWidth.toLong() / sample) * (bounds.outHeight.toLong() / sample) > 6_000_000L) {
+        if (sample >= 64) break
+        sample *= 2
+    }
+    return BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply {
+        inSampleSize = sample
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+    })
 }
 
 @Composable
@@ -168,7 +203,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
         val file = File(context.cacheDir, "luo-scan-${System.nanoTime()}.jpg")
         capture.takePicture(OutputFileOptions.Builder(file).build(), executor, object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                val bitmap = BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = 2; inPreferredConfig = Bitmap.Config.ARGB_8888 })
+                val bitmap = runCatching { decodeScanFile(file) }.getOrNull()
                 file.delete()
                 currentBitmap?.recycle()
                 currentBitmap = bitmap
@@ -186,9 +221,17 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
 
     fun addPage() {
         val source = currentBitmap ?: return
+        if (saving) return
         if (pages.size >= 12) { Toast.makeText(context, "A scan can contain up to 12 pages. Export this PDF, then start another scan.", Toast.LENGTH_LONG).show(); return }
         val processed = runCatching { perspectiveCrop(source, corners, filter) }.getOrNull()
         if (processed == null) { Toast.makeText(context, "Couldn't process this page. Adjust the corners and retry.", Toast.LENGTH_LONG).show(); return }
+        val usedPixels = pages.sumOf { it.width.toLong() * it.height.toLong() }
+        val nextPixels = processed.width.toLong() * processed.height.toLong()
+        if (usedPixels + nextPixels > LUO_SCAN_MAX_TOTAL_PIXELS) {
+            processed.recycle()
+            Toast.makeText(context, "This scan has reached its memory-safe page quality limit. Export the PDF before starting another scan.", Toast.LENGTH_LONG).show()
+            return
+        }
         pages.add(processed)
         source.recycle()
         currentBitmap = null
@@ -214,7 +257,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
 
     Column(Modifier.fillMaxSize().background(ScanBg).statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { currentBitmap?.recycle(); pages.forEach { runCatching { it.recycle() } }; onClose() }) { Icon(Icons.Rounded.ArrowBack, "Back", tint = ScanText) }
+            IconButton(onClick = { if (!saving) { currentBitmap?.recycle(); pages.forEach { runCatching { it.recycle() } }; onClose() } }, enabled = !saving) { Icon(Icons.Rounded.ArrowBack, "Back", tint = ScanText) }
             Column(Modifier.weight(1f)) {
                 Text("DOCUMENT SCAN", color = ScanText, fontSize = 12.sp, letterSpacing = 1.8.sp)
                 Text(if (currentBitmap == null) "Optional camera tool" else "Adjust the four page corners", color = ScanMuted, fontSize = 11.sp)
@@ -279,8 +322,8 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { currentBitmap?.recycle(); currentBitmap = null }, enabled = !detecting, modifier = Modifier.weight(1f)) { Text("Retake") }
-                    Button(onClick = { addPage() }, enabled = !detecting, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = ScanText, contentColor = ScanBg)) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("Add page") }
+                    OutlinedButton(onClick = { currentBitmap?.recycle(); currentBitmap = null }, enabled = !detecting && !saving, modifier = Modifier.weight(1f)) { Text("Retake") }
+                    Button(onClick = { addPage() }, enabled = !detecting && !saving, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = ScanText, contentColor = ScanBg)) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("Add page") }
                 }
             }
         }
@@ -290,14 +333,14 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
                     Image(page.asImageBitmap(), contentDescription = "Scanned page ${index + 1}", modifier = Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(7.dp)))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("${index + 1}", color = ScanText, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { pages.removeAt(index).recycle() }, modifier = Modifier.size(28.dp)) { Icon(Icons.Rounded.Close, "Remove page ${index + 1}", tint = ScanMuted, modifier = Modifier.size(15.dp)) }
+                        IconButton(onClick = { if (!saving) pages.removeAt(index).recycle() }, enabled = !saving, modifier = Modifier.size(28.dp)) { Icon(Icons.Rounded.Close, "Remove page ${index + 1}", tint = ScanMuted, modifier = Modifier.size(15.dp)) }
                     }
                 }
             }
         }
         if (pages.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${pages.size} page(s) ready", color = ScanMuted, modifier = Modifier.weight(1f))
-            TextButton(onClick = { pages.clear() }) { Text("Clear") }
+            TextButton(onClick = { if (!saving) { pages.forEach { runCatching { it.recycle() } }; pages.clear() } }, enabled = !saving) { Text("Clear") }
             Button(onClick = { exportPdf() }, enabled = !saving, colors = ButtonDefaults.buttonColors(containerColor = ScanText, contentColor = ScanBg)) { if (saving) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.PictureAsPdf, null); Spacer(Modifier.width(6.dp)); Text(if (saving) "Creating…" else "Create PDF") }
         }
     }
@@ -310,13 +353,13 @@ private fun perspectiveCrop(source: Bitmap, normalized: List<Offset>, filter: St
     fun distance(a: Int, b: Int): Float = hypot(src[a*2] - src[b*2], src[a*2+1] - src[b*2+1])
     val rawW = max(distance(0,1), distance(2,3))
     val rawH = max(distance(1,2), distance(3,0))
-    val scale = minOf(1f, 2200f / max(rawW, rawH))
-    val outW = (rawW * scale).toInt().coerceAtLeast(320)
-    val outH = (rawH * scale).toInt().coerceAtLeast(320)
+    val dimensions = calculateLuoScanOutputSize(rawW.toInt().coerceAtLeast(1), rawH.toInt().coerceAtLeast(1))
+    val outW = dimensions.width
+    val outH = dimensions.height
     val dst = floatArrayOf(0f,0f,outW.toFloat(),0f,outW.toFloat(),outH.toFloat(),0f,outH.toFloat())
     val matrix = Matrix()
     check(matrix.setPolyToPoly(src, 0, dst, 0, 4)) { "Invalid page corners" }
-    val warped = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+    val warped = Bitmap.createBitmap(outW, outH, Bitmap.Config.RGB_565)
     Canvas(warped).drawBitmap(source, matrix, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
     if (filter == "orig") return warped
     val pixels = IntArray(outW * outH)
