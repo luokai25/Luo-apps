@@ -1,59 +1,73 @@
-# Luo Share — Bluetooth and worldwide transfer roadmap
+# Luo Share — Direct P2P and Bluetooth roadmap
 
-This document extends the local-network-only v1 design in `LUO_SHARE_PROTOCOL_V1.md`. It does not silently change or weaken that protocol.
+This document extends the local-network-only v1 design in `LUO_SHARE_PROTOCOL_V1.md`. It does not weaken its security requirements.
 
-## Product target
+## Product decision
 
-Luo Share should move arbitrary file bytes between supported phones without an arbitrary product-imposed file-size ceiling. The practical maximum is determined by free storage, filesystem/provider behavior, Android background-execution rules, battery, transport throughput and any explicitly disclosed service quota.
+Luo Share transfers file bytes directly between Luo devices. **No third-party file relay, TURN relay, cloud object storage or hosted file proxy is part of Luo Share.** If a direct connection cannot be established, the transfer must fail clearly and offer a nearby alternative. The app must never silently upload files.
 
-The first supported device pair is Android-to-Android. iOS and desktop support require separate clients; remote browser-based receive can be evaluated independently, but browser permissions and file-system APIs differ.
+The practical maximum file size is determined by free storage, filesystem/provider behavior, Android execution rules, battery and transport reliability—not an arbitrary app-level byte ceiling.
+
+## Shared Luo identity
+
+Luo Share reuses the same per-device P-256 signing identity stored in Android Keystore and already used by Luo Mail. Device ID is derived from the canonical public-key SPKI fingerprint. The private key never leaves Keystore.
+
+The shared identity API proves possession of a device key; it does not by itself establish account enrollment, recovery, revocation or trust. Mail's account-root lifecycle must be completed and reviewed before account-level trust is treated as production-ready. A QR, IP address, discovery result or account handle is never proof of peer identity.
 
 ## Transport selection
 
 ### Nearby: QR + local network
 
-- QR is the invitation bootstrap and carries only short-lived session metadata.
-- Keep the v1 security invariants: ephemeral TLS 1.3, certificate fingerprint pinning, pairing proof, matching short authentication string, explicit approval on both devices.
-- Prefer direct local Wi-Fi/LAN for bulk data because it is substantially faster and more suitable for large transfers than Bluetooth.
-- QR pairing must never bypass receiver approval or create a permanent trust relationship.
+- QR is a short-lived invitation carrier; it is not a trust decision and scanning does not start a transfer.
+- Keep the v1 security invariants: TLS 1.3 only, certificate fingerprint pinning, reviewed pairing proof, matching short authentication string, explicit confirmation on both devices and receiver approval.
+- Prefer direct local Wi-Fi/LAN for bulk data.
+- Same-LAN discovery may use mDNS/NSD as an optional convenience. QR remains the deterministic bootstrap.
+
+### Nearby: Wi-Fi Direct / Wi-Fi Aware
+
+- Evaluate Wi-Fi Direct for devices not connected to the same access point.
+- Evaluate Wi-Fi Aware only when both devices and Android versions support it.
+- Keep each transport behind the same authenticated framed-stream interface.
+- Test Android vendor behavior and lifecycle before advertising support.
 
 ### Nearby: Bluetooth fallback
 
-- Provide a dedicated Bluetooth transport adapter behind the same framed chunk-transfer interface.
-- Evaluate Bluetooth Classic RFCOMM for bulk byte streams; BLE may be used for discovery/control only if it proves useful. Do not assume BLE GATT is suitable for large-file payload throughput.
-- Android 12+ requires runtime handling of nearby-device permissions. Older Android versions have different discovery/location permission behavior; request only what the chosen API requires.
-- Use Android's explicit device-selection/pairing UX. Do not depend on reading a stable Bluetooth MAC address or on QR codes containing hardware addresses.
-- Authenticate the Bluetooth session with the same short-lived invitation/session identity and user-confirmed code. Pairing at the OS level alone is not Luo identity verification.
-- Bluetooth is a slower fallback; display a realistic speed estimate and allow cancellation. No internet is required.
+- Evaluate Bluetooth Classic RFCOMM for direct bulk streams; BLE is discovery/control only unless real throughput tests prove otherwise.
+- Handle Android 12+ nearby-device permissions and older-version permission differences explicitly.
+- OS Bluetooth pairing is not Luo identity verification. Bind the session to the same invitation and user-confirmed authentication code.
+- Display measured throughput and permit cancellation. No internet is required.
 
-### Anywhere: direct internet + encrypted relay fallback
+### Anywhere: direct internet P2P, no relay
 
-- A small control plane creates expiring transfer invitations, authenticates ephemeral device sessions, coordinates rendezvous and enforces abuse controls.
-- Attempt a direct peer-to-peer encrypted data channel when network conditions permit (for example, WebRTC with vetted DTLS/SRTP/DataChannel implementations and ICE).
-- If NAT/firewalls prevent direct connectivity, use a relay. For very large transfers, prefer resumable encrypted chunk objects over a single long-lived relayed stream.
-- Encrypt file content on the sender before upload. The relay/storage service must not receive plaintext or the content-encryption key. Bind the key to the recipient invitation using an established authenticated key-agreement design; do not invent cryptography.
-- Store only ciphertext, with short retention, explicit expiry, quota enforcement, integrity checks and deletion after successful receipt/expiry.
-- Invitations are single-use, time-limited and revocable. The receiver sees sender/device identity, file names, item count and sizes, then explicitly accepts.
-- A recipient may receive via Luo Share QR or a shareable one-time link. Never expose a local/private-network address as a worldwide endpoint.
-- Service quotas, bandwidth limits, retention and any costs must be transparent. A cloud relay cannot be promised to have unlimited capacity.
+Try direct connectivity in this order:
+1. Globally reachable IPv6 when both peers and their firewalls permit it.
+2. A directly reachable IPv4/IPv6 endpoint exchanged out-of-band.
+3. Peer-to-peer NAT traversal only if it can be implemented without a file relay and passes security/privacy review.
+
+A helper used solely to discover mapped addresses, if ever accepted, must not carry file data and must be optional. Strict no-service mode must support peers that exchange reachable endpoints directly.
+
+CGNAT, symmetric NAT, carrier firewalls and restrictive routers can make direct connectivity impossible. In that case, stop and explain the network limitation; offer LAN/Wi-Fi Direct/Bluetooth or retry on another network. Do not add TURN or any fallback that proxies file bytes.
+
+**Important:** universal remote discovery and guaranteed connectivity across arbitrary NATs cannot be promised with zero rendezvous infrastructure and no relay. Luo Share will prefer privacy and honest failure over a hidden external dependency.
 
 ## Common transfer engine
 
-- One protocol-level stream abstraction for Wi-Fi, Bluetooth, direct internet and relay.
-- Bounded chunks, sequential offsets, per-chunk acknowledgement and incremental SHA-256.
-- Resume only after re-authentication and validation of the receiver's staged bytes and transfer metadata.
+- One framed stream abstraction for LAN, Wi-Fi Direct/Aware, Bluetooth and direct internet sockets.
+- Bounded 64 KiB chunks, sequential offsets, acknowledgements and incremental SHA-256.
+- Resume only after fresh peer authentication and validation of staged bytes and metadata.
 - SAF-backed source and destination streams; no filesystem-path assumptions.
 - Receiver-owned filenames and conflict handling. Never overwrite silently.
-- Cancellation and process-death cleanup are scoped to Luo Share's own temporary data.
-- A configurable service-side quota may exist for abuse/cost management, but the Android app must not impose a hidden fixed maximum on local transfers.
+- Cancellation and process-death cleanup are scoped to Luo Share temporary data.
+- No arbitrary fixed app-level file-size ceiling; enforce overflow-safe counters and actual storage/provider constraints.
 
 ## Delivery order and gates
 
-1. Standalone launcher app and generic file picker/streaming foundation (current milestone).
-2. Complete same-LAN QR invitation and secure two-device transfer according to protocol v1.
-3. Add resumable transfers and durable transfer history.
-4. Add Bluetooth Classic transport and test it on multiple Android vendors/versions.
-5. Deploy and operate the internet control plane, direct-connect path and encrypted relay; publish privacy, retention and quota behavior.
-6. Add Windows/Linux clients and evaluate iOS/browser interoperability.
+1. Shared Luo Mail/Share device-identity API and instrumented proof tests.
+2. Same-LAN QR invitation and reviewed TLS 1.3 pairing.
+3. Two-device authenticated transfer with SAS, receiver approval, framed streaming and SHA-256.
+4. Interruption handling, verified resume and durable local history.
+5. Wi-Fi Direct/Aware and Bluetooth Classic adapters, each tested on multiple Android vendors.
+6. Direct internet IPv6/IPv4 and optional no-payload NAT traversal, with a published compatibility matrix.
+7. Desktop clients using the same documented identity and transfer protocol.
 
-Do not label a transport as available until it passes two-device integration tests. Do not call internet sharing complete until the relay is deployed, monitored and tested from unrelated networks.
+Do not label a transport available until it passes real two-device tests. Do not claim worldwide transfer is universal. No release may silently use a relay.
