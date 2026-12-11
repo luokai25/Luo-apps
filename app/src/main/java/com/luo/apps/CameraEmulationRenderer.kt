@@ -67,7 +67,7 @@ internal object CameraEmulationRenderer {
         halation: Float,
         normalizedDistanceSquared: Float,
         grainNoise: Float,
-        highlightRollOff: Float = 0.16f
+        highlightRollOff: Float = 0f
     ): Int {
         var r = ((argb ushr 16) and 0xFF).toFloat()
         var g = ((argb ushr 8) and 0xFF).toFloat()
