@@ -50,6 +50,19 @@ Existing CameraX capture, video recording, flash, OEM extensions, exposure, priv
 7. Use haptics only as brief confirmation, never as the only feedback.
 8. Validate touch behavior with TalkBack, large font/display scaling, RTL, landscape and compact devices.
 
+## Current implementation status
+
+- **Camera:** preview gestures and a compact advanced-control panel; tap focus, double-tap reset, pinch/circular zoom, swipe lens switching and reveal/dismiss controls.
+- **Gallery:** pinch changes grid density between 2 and 6 columns; long-press enters multi-select.
+- **Files:** left/right horizontal swipes reveal/dismiss file actions; long-press selects. The direction filter leaves vertical list scrolling unconsumed.
+- **Notes:** long-press opens the same contextual action menu as the visible More control.
+- **Music:** long-press a track to share it without adding a permanent action button.
+- **Planner:** long-press a task to share its details and schedule.
+- **Cross-app movement:** a shared low-amplitude Android activity transition theme is applied to Luo activities.
+- **Browser:** page sharing is wired to Luo Share; page swipe navigation is intentionally not enabled because it could conflict with website horizontal gestures.
+
+The shared recognizer now supports optional direction filtering. If no one-finger swipe/circular callback is configured, one-finger drags are not consumed, protecting scroll surfaces. Device validation is still required for touch arbitration, accessibility and OEM-specific behavior.
+
 ## Reusable adoption plan
 
 1. Camera: prove the gesture vocabulary on a large preview surface.
