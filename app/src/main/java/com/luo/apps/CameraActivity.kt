@@ -178,6 +178,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     var selectedEmulationId by remember { mutableStateOf<String?>(null) }
     var cameraCapabilities by remember { mutableStateOf<List<CameraCapabilitySnapshot>>(emptyList()) }
     val cameraScope = rememberCoroutineScope()
+
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -357,6 +358,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
         val range = camera?.cameraInfo?.exposureState?.exposureCompensationRange
         if (range != null) camera?.cameraControl?.setExposureCompensationIndex(exposure.coerceIn(range.lower, range.upper))
     }
+
     fun takePhoto() {
         val useCapture = capture ?: return
         if (busy) return
@@ -535,7 +537,8 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
             } else {
                 val values = ContentValues().apply {
                     put(MediaStore.Video.Media.DISPLAY_NAME, "Luo-Video-" + System.currentTimeMillis() + ".mp4")
-                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Luo Apps")
                         put(MediaStore.Video.Media.IS_PENDING, 1)
                     }
@@ -731,7 +734,8 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(top = 7.dp)
                     )
-                }                Spacer(Modifier.height(12.dp))
+                }
+                Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                     CamControl(if (mode == "VIDEO") { if (torch) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff } else when (flash) { ImageCapture.FLASH_MODE_ON -> Icons.Rounded.FlashOn; ImageCapture.FLASH_MODE_OFF -> Icons.Rounded.FlashOff; else -> Icons.Rounded.FlashAuto }, "Flash") {
                         if (mode == "VIDEO") torch = !torch else flash = when (flash) { ImageCapture.FLASH_MODE_AUTO -> ImageCapture.FLASH_MODE_ON; ImageCapture.FLASH_MODE_ON -> ImageCapture.FLASH_MODE_OFF; else -> ImageCapture.FLASH_MODE_AUTO }
@@ -910,7 +914,8 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
         if (focusPoint != null) {
             delay(1800)
             focusPoint = null
-        }    }
+        }
+    }
 
     LaunchedEffect(countdown) {
         if (countdown > 0) {
