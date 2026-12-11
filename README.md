@@ -40,7 +40,9 @@ The updater displays the Luo Apps name and available version number instead of r
 
 ## Automatic GitHub Releases
 
-Ordinary commits to `main` run Android debug unit tests and build a debug APK; they do not publish a storeable release. To publish a signed release, push a version tag such as `v1.2.0`; the tag push starts the release workflow. A manual **Build and Publish Luo Apps Release** run requires the matching `vMAJOR.MINOR.PATCH` tag to exist already. The workflow validates the version, verifies the tag, checks out that exact tag commit, runs the Luo Engine checks and Android release unit tests, builds the signed APK, and publishes the versioned APK plus SHA-256 checksum to GitHub Releases. Pull requests build debug APKs only. The release job alone requests `contents: write`; Android, Luo Engine and CBOR validation workflows retain `contents: read`, and the repository-wide `GITHUB_TOKEN` default remains read-only.
+Every successful Android CI run caused by a push to `main` automatically starts the signed release workflow. It checks out the exact tested commit, validates the Luo Engine, runs Android release unit tests, builds the signed APK, and publishes a versioned APK plus SHA-256 checksum to GitHub Releases. The release version auto-increments the patch number from the latest `vMAJOR.MINOR.PATCH` release; a manual **Build and Publish Luo Apps Release** run can supply an explicit version or leave it blank for automatic increment. Pull requests build and test debug APKs but do not publish public releases. The release job alone requests `contents: write`; Android, Luo Engine and CBOR validation workflows retain `contents: read`, and the repository-wide `GITHUB_TOKEN` default remains read-only.
+
+Automatic signed publishing requires these repository Actions secrets to be configured once with the same persistent signing key: `LUO_KEYSTORE_BASE64`, `LUO_KEYSTORE_PASSWORD`, `LUO_KEY_ALIAS`, and `LUO_KEY_PASSWORD`. Never rotate the signing key for normal updates, because Android requires updates to be signed by the same certificate as the installed app.
 
 ## Build and verification
 
