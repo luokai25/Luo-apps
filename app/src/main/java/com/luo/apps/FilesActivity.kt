@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Environment
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
 import android.media.MediaMetadataRetriever
 import android.os.ParcelFileDescriptor
@@ -100,6 +101,36 @@ private fun uniqueConvertedName(destination: DocumentFile, base: String, suffix:
     var name = "$base.$suffix"; var index = 2
     while (destination.findFile(name) != null) { name = "$base ($index).$suffix"; index++ }
     return name
+}
+
+
+private fun convertLuoImagesToPdf(context: android.content.Context, images: List<DocumentFile>, destination: DocumentFile): Boolean {
+    if (images.isEmpty()) return false
+    val pdf = PdfDocument()
+    var pageCount = 0
+    try {
+        images.forEachIndexed { index, source ->
+            val bitmap = context.contentResolver.openInputStream(source.uri)?.use { BitmapFactory.decodeStream(it) } ?: return false
+            try {
+                val pageWidth = 595; val pageHeight = 842; val margin = 22f
+                val scale = minOf((pageWidth - margin * 2) / bitmap.width.toFloat(), (pageHeight - margin * 2) / bitmap.height.toFloat())
+                val width = bitmap.width * scale; val height = bitmap.height * scale
+                val left = (pageWidth - width) / 2f; val top = (pageHeight - height) / 2f
+                val info = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, index + 1).create()
+                val page = pdf.startPage(info)
+                page.canvas.drawColor(Color.WHITE)
+                page.canvas.drawBitmap(bitmap, null, android.graphics.RectF(left, top, left + width, top + height), android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG))
+                pdf.finishPage(page)
+                pageCount++
+            } finally { bitmap.recycle() }
+        }
+        if (pageCount == 0) return false
+        val stem = (images.first().name ?: "Images").substringBeforeLast('.', "Images").ifBlank { "Images" }
+        val output = destination.createFile("application/pdf", uniqueConvertedName(destination, "$stem-collection", "pdf")) ?: return false
+        val saved = context.contentResolver.openOutputStream(output.uri, "w")?.use { pdf.writeTo(it); true } ?: false
+        if (!saved) output.delete()
+        return saved
+    } finally { pdf.close() }
 }
 
 private fun convertLuoPdfToImages(context: android.content.Context, source: DocumentFile, destination: DocumentFile, format: String, quality: Int): Int {
@@ -840,7 +871,9 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                     Text("$imageCount image(s) · $pdfCount PDF(s) · $videoCount video(s). Originals are preserved.", color = FilesMuted)
                     if (imageCount > 0) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("jpg", "png", "webp").forEach { format -> FilterChip(selected = convertFormat == format, onClick = { convertFormat = format }, label = { Text(format.uppercase()) }) }
+                        if (pdfCount == 0 && videoCount == 0) FilterChip(selected = convertFormat == "pdf", onClick = { convertFormat = "pdf" }, label = { Text("PDF") })
                     }
+                    if (convertFormat == "pdf" && imageCount > 0) Text("Selected images will become one multi-page PDF.", color = FilesMuted, fontSize = 11.sp)
                     if (pdfCount > 0) Text("PDF pages will be exported as ${convertFormat.uppercase()} images.", color = FilesMuted, fontSize = 11.sp)
                     if (videoCount > 0) Text("A representative frame from each video will be exported as JPG.", color = FilesMuted, fontSize = 11.sp)
                     if (convertFormat != "png") {
@@ -857,7 +890,11 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                 if (folder != null && chosen.isNotEmpty()) work {
                     var ok = 0
                     var expected = 0
-                    chosen.forEach { row ->
+                    val selectedImages = chosen.filter { it.name.substringAfterLast('.', "").lowercase() in convertibleImageExtensions }
+                    if (convertFormat == "pdf" && selectedImages.isNotEmpty()) {
+                        expected = 1
+                        if (convertLuoImagesToPdf(context, selectedImages.map { it.file }, folder)) ok++
+                    } else chosen.forEach { row ->
                         val ext = row.name.substringAfterLast('.', "").lowercase()
                         when {
                             ext in convertibleImageExtensions -> { expected++; if (convertLuoImage(context, row.file, folder, convertFormat, convertQuality.toInt())) ok++ }
