@@ -994,17 +994,16 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     val chosenRows = visible.filter { it.file.uri.toString() in selected && !it.folder }
-                    val imageCount = chosenRows.count { it.name.substringAfterLast('.', "").lowercase() in convertibleImageExtensions }
-                    val pdfCount = chosenRows.count { it.name.substringAfterLast('.', "").equals("pdf", true) }
-                    val videoCount = chosenRows.count { it.name.substringAfterLast('.', "").lowercase() in videoExtensions }
-                    Text("$imageCount image(s) · $pdfCount PDF(s) · $videoCount video(s). Originals are preserved.", color = FilesMuted)
-                    if (imageCount > 0) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val plan = buildLuoConversionPlan(chosenRows.map { it.name }, convertFormat)
+                    Text("${plan.imageCount} image(s) · ${plan.pdfCount} PDF(s) · ${plan.videoCount} video(s). Originals are preserved.", color = FilesMuted)
+                    if (plan.imageCount > 0 || plan.pdfCount > 0) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("jpg", "png", "webp").forEach { format -> FilterChip(selected = convertFormat == format, onClick = { convertFormat = format }, label = { Text(format.uppercase()) }) }
-                        if (pdfCount == 0 && videoCount == 0) FilterChip(selected = convertFormat == "pdf", onClick = { convertFormat = "pdf" }, label = { Text("PDF") })
+                        if (plan.imageCount > 0) FilterChip(selected = convertFormat == "pdf", onClick = { convertFormat = "pdf" }, label = { Text("PDF") })
                     }
-                    if (convertFormat == "pdf" && imageCount > 0) Text("Selected images will become one multi-page PDF.", color = FilesMuted, fontSize = 11.sp)
-                    if (pdfCount > 0) Text("PDF pages will be exported as ${convertFormat.uppercase()} images.", color = FilesMuted, fontSize = 11.sp)
-                    if (videoCount > 0) Text("A representative frame from each video will be exported as JPG.", color = FilesMuted, fontSize = 11.sp)
+                    if (plan.imagesToPdf) Text("Selected images will become one multi-page PDF.", color = FilesMuted, fontSize = 11.sp)
+                    if (plan.rasterizePdfs) Text("PDF pages will be exported as ${convertFormat.uppercase()} images.", color = FilesMuted, fontSize = 11.sp)
+                    if (plan.extractVideoFrames) Text("A representative frame from each video will be exported as JPG.", color = FilesMuted, fontSize = 11.sp)
+                    if (plan.unsupportedCount > 0) Text("${plan.unsupportedCount} selected item(s) cannot be converted with this output choice and will be left unchanged.", color = Color(0xFFFFC477), fontSize = 11.sp)
                     if (convertFormat != "png") {
                         Text("Quality · ${convertQuality.toInt()}%", color = FilesMuted)
                         Slider(value = convertQuality, onValueChange = { convertQuality = it }, valueRange = 55f..100f)
@@ -1016,23 +1015,33 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                 convertDialog = false
                 val chosen = visible.filter { it.file.uri.toString() in selected && !it.folder }
                 val folder = currentFolder
+                val plan = buildLuoConversionPlan(chosen.map { it.name }, convertFormat)
                 if (folder != null && chosen.isNotEmpty()) work {
-                    var ok = 0
-                    var expected = 0
+                    var created = 0
+                    var failed = 0
                     val selectedImages = chosen.filter { it.name.substringAfterLast('.', "").lowercase() in convertibleImageExtensions }
-                    if (convertFormat == "pdf" && selectedImages.isNotEmpty()) {
-                        expected = 1
-                        if (convertLuoImagesToPdf(context, selectedImages.map { it.file }, folder)) ok++
-                    } else chosen.forEach { row ->
-                        val ext = row.name.substringAfterLast('.', "").lowercase()
-                        when {
-                            ext in convertibleImageExtensions -> { expected++; if (convertLuoImage(context, row.file, folder, convertFormat, convertQuality.toInt())) ok++ }
-                            ext == "pdf" -> { val pages = convertLuoPdfToImages(context, row.file, folder, convertFormat, convertQuality.toInt()); ok += pages; expected += pages }
-                            ext in videoExtensions -> { expected++; if (convertLuoVideoFrame(context, row.file, folder)) ok++ }
+                    if (plan.imagesToPdf) {
+                        if (convertLuoImagesToPdf(context, selectedImages.map { it.file }, folder)) created++ else failed++
+                    } else if (plan.convertImages) {
+                        selectedImages.forEach { row ->
+                            if (convertLuoImage(context, row.file, folder, convertFormat, convertQuality.toInt())) created++ else failed++
                         }
                     }
-                    if (ok != expected || ok == 0) throw IllegalStateException("Converted $ok of $expected output(s). Unsupported or unreadable files were left unchanged.")
-                    withContext(Dispatchers.Main) { Toast.makeText(context, "$ok converted output(s) saved beside originals", Toast.LENGTH_LONG).show() }
+                    if (plan.rasterizePdfs) {
+                        chosen.filter { it.name.substringAfterLast('.', "").equals("pdf", true) }.forEach { row ->
+                            val pages = convertLuoPdfToImages(context, row.file, folder, convertFormat, convertQuality.toInt())
+                            if (pages > 0) created += pages else failed++
+                        }
+                    }
+                    if (plan.extractVideoFrames) {
+                        chosen.filter { it.name.substringAfterLast('.', "").lowercase() in videoExtensions }.forEach { row ->
+                            if (convertLuoVideoFrame(context, row.file, folder)) created++ else failed++
+                        }
+                    }
+                    withContext(Dispatchers.Main) {
+                        val message = "Created $created output(s) · $failed failed · ${plan.unsupportedCount} skipped"
+                        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                    }
                 }
             }) { Text("Convert") } },
             dismissButton = { TextButton(onClick = { convertDialog = false }) { Text("Cancel") } }
