@@ -41,6 +41,8 @@ class LuoShareActivity : ComponentActivity() {
             val gate = Intent(this, AppLockActivity::class.java)
                 .putExtra(AppLockActivity.EXTRA_TARGET, LuoShareActivity::class.java.simpleName)
                 .addFlags(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            gate.action = intent.action
+            gate.setDataAndType(intent.data, intent.type)
             gate.clipData = intent.clipData
             intent.extras?.let { extras ->
                 extras.keySet().forEach { key ->
