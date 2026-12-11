@@ -10,6 +10,12 @@ import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -325,6 +331,8 @@ private fun LuoRecorderScreen(recording: Boolean, paused: Boolean, elapsed: Long
     onBack: () -> Unit, onTick: () -> Unit, onPauseResume: () -> Unit, onRecord: () -> Unit, onPlay: (RecordingItem) -> Unit, onDelete: (RecordingItem) -> Unit, onRename: (RecordingItem, String) -> Unit) {
     var renameItem by remember { mutableStateOf<RecordingItem?>(null) }
     var renameText by remember { mutableStateOf("") }
+    val pulse = rememberInfiniteTransition(label = "recorderPulse")
+    val pulseScale by pulse.animateFloat(1f, 1.055f, infiniteRepeatable(tween(1050), RepeatMode.Reverse), label = "recordingPulse")
     LaunchedEffect(recording, paused) { while (recording && !paused) { delay(250); onTick() } }
     LuoGlassBackdrop {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 20.dp)) {
@@ -337,8 +345,8 @@ private fun LuoRecorderScreen(recording: Boolean, paused: Boolean, elapsed: Long
             }
             LuoGlassPanel(Modifier.fillMaxWidth(), radius = 28.dp) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 30.dp, horizontal = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(184.dp).background(if (recording && !paused) Color(0x33FF5A64) else if (paused) Color(0x33E6B75B) else Color(0x1CFFFFFF), CircleShape), contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(142.dp).background(if (recording && !paused) Color(0x22FF5A64) else if (paused) Color(0x22E6B75B) else Color(0x14FFFFFF), CircleShape), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(184.dp).then(if (recording && !paused) Modifier.scale(pulseScale) else Modifier).background(if (recording && !paused) Color(0x33FF5A64) else if (paused) Color(0x33E6B75B) else Color(0x1CFFFFFF), CircleShape), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(142.dp).then(if (recording && !paused) Modifier.scale(2f - pulseScale) else Modifier).background(if (recording && !paused) Color(0x22FF5A64) else if (paused) Color(0x22E6B75B) else Color(0x14FFFFFF), CircleShape), contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.Mic, null, tint = if (recording && !paused) Color(0xFFFF737B) else if (paused) Color(0xFFE6B75B) else RecorderText, modifier = Modifier.size(58.dp))
                         }
                     }
