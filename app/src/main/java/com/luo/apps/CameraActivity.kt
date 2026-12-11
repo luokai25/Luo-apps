@@ -159,6 +159,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     var lastVideoUri by remember { mutableStateOf<Uri?>(null) }
     var showPhotoReview by remember { mutableStateOf(false) }
     var focusPoint by remember { mutableStateOf<Offset?>(null) }
+    var showQuickControls by remember { mutableStateOf(false) }
 
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -551,248 +552,103 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
             }
         }
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            LuoGlassPanel(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                radius = 24.dp,
-                subtle = true
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CamControl(Icons.Rounded.ArrowBack, "Close") { onClose() }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("LUO CAMERA", color = CamText, fontSize = 12.sp, letterSpacing = 2.8.sp)
-                        Text("CAPTURE THE MOMENT", color = CamMuted, fontSize = 8.sp, letterSpacing = 1.5.sp)
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(30.dp),
-                        color = Color(0x22FFFFFF),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x44FFFFFF))
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(Modifier.size(6.dp).background(if (recording != null) Color(0xFFFF6268) else Color(0xFF8FE2C0), CircleShape))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (recording != null) "REC" else "LIVE", color = CamText, fontSize = 9.sp, letterSpacing = 1.sp)
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    CamControl(Icons.Rounded.GridOn, "Composition grid") { grid = !grid }
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                CamControl(
-                    if (mode == "VIDEO") { if (torch) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff }
-                    else when (flash) { ImageCapture.FLASH_MODE_ON -> Icons.Rounded.FlashOn; ImageCapture.FLASH_MODE_OFF -> Icons.Rounded.FlashOff; else -> Icons.Rounded.FlashAuto },
-                    if (mode == "VIDEO") "Video light" else "Flash mode",
-                    onClick = {
-                        if (mode == "VIDEO") torch = !torch
-                        else flash = when (flash) { ImageCapture.FLASH_MODE_AUTO -> ImageCapture.FLASH_MODE_ON; ImageCapture.FLASH_MODE_ON -> ImageCapture.FLASH_MODE_OFF; else -> ImageCapture.FLASH_MODE_AUTO }
-                    },
-                    enabled = hasFlashUnit
-                )
-                if (mode == "PHOTO") {
-                    CamControl(Icons.Rounded.Timer, "Capture timer") { timer = when (timer) { 0 -> 3; 3 -> 10; else -> 0 } }
-                    Text(if (timer == 0) "TIMER OFF" else timer.toString() + "s TIMER", color = CamText, fontSize = 10.sp, letterSpacing = 1.sp)
-                } else {
-                    Text(if (recording == null) "VIDEO READY" else "● REC", color = if (recording == null) CamText else Color(0xFFFF5D62), fontSize = 10.sp, letterSpacing = 1.sp)
-                }
-                CamControl(if (facing == CameraSelector.LENS_FACING_BACK) Icons.Rounded.CameraFront else Icons.Rounded.CameraRear, "Switch lens") {
-                    if (recording == null) {
-                        facing = if (facing == CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
-                        zoom = 1f
+            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                CamControl(Icons.Rounded.Close, "Close camera", onClick = onClose)
+                Spacer(Modifier.weight(1f))
+                Surface(shape = RoundedCornerShape(30.dp), color = Color(0x66080A0E), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x33FFFFFF))) {
+                    Row(Modifier.padding(horizontal = 11.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(6.dp).background(if (recording != null) Color(0xFFFF6268) else Color(0xFF8FE2C0), CircleShape))
+                        Spacer(Modifier.width(7.dp))
+                        Text(if (recording != null) "REC" else "LIVE", color = CamText, fontSize = 9.sp, letterSpacing = 1.1.sp)
                     }
                 }
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.Center) {
-                Surface(
-                    shape = RoundedCornerShape(30.dp),
-                    color = Color(0x77080A0E),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x44FFFFFF))
-                ) {
-                    Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        listOf("PHOTO", "VIDEO").forEach { option ->
-                            val selected = mode == option
-                            Surface(
-                                onClick = {
-                                    if (recording == null) {
-                                        countdown = 0
-                                        mode = option
-                                    }
-                                },
-                                enabled = recording == null,
-                                shape = RoundedCornerShape(24.dp),
-                                color = if (selected) Color(0xFFEAF2FF) else Color.Transparent
-                            ) {
-                                Row(
-                                    Modifier.padding(horizontal = 19.dp, vertical = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (option == "VIDEO") {
-                                        Icon(Icons.Rounded.Videocam, null, tint = if (selected) CamBg else CamMuted, modifier = Modifier.size(15.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                    } else {
-                                        Icon(Icons.Rounded.PhotoCamera, null, tint = if (selected) CamBg else CamMuted, modifier = Modifier.size(15.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                    }
-                                    Text(option, color = if (selected) CamBg else CamText, fontSize = 10.sp, letterSpacing = 1.2.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if (mode == "PHOTO") {
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center) {
-                    FilterChip(
-                        selected = privatePhotoCapture,
-                        onClick = { privatePhotoCapture = !privatePhotoCapture },
-                        label = { Text(if (privatePhotoCapture) "PRIVATE PHOTO · VAULT ONLY" else "PRIVATE PHOTO MODE") },
-                        leadingIcon = { Icon(Icons.Rounded.Lock, null) }
-                    )
-                }
-            } else {
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center) {
-                    FilterChip(
-                        selected = privateVideoCapture,
-                        onClick = { privateVideoCapture = !privateVideoCapture },
-                        label = { Text(if (privateVideoCapture) "PRIVATE VIDEO · VAULT ONLY" else "PRIVATE VIDEO MODE") },
-                        leadingIcon = { Icon(Icons.Rounded.Lock, null) }
-                    )
-                }
+                Spacer(Modifier.width(8.dp))
+                CamControl(Icons.Rounded.Tune, "Camera controls", onClick = { showQuickControls = true })
             }
             Spacer(Modifier.weight(1f))
-            LuoGlassPanel(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
-                radius = 30.dp
-            ) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                    CamControl(if (mode == "VIDEO") { if (torch) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff } else when (flash) { ImageCapture.FLASH_MODE_ON -> Icons.Rounded.FlashOn; ImageCapture.FLASH_MODE_OFF -> Icons.Rounded.FlashOff; else -> Icons.Rounded.FlashAuto }, "Flash") {
+                        if (mode == "VIDEO") torch = !torch else flash = when (flash) { ImageCapture.FLASH_MODE_AUTO -> ImageCapture.FLASH_MODE_ON; ImageCapture.FLASH_MODE_ON -> ImageCapture.FLASH_MODE_OFF; else -> ImageCapture.FLASH_MODE_AUTO }
+                    }
                     zoomOptions.forEach { factor ->
-                        Surface(
-                            modifier = Modifier.size(43.dp).clickable { zoom = factor },
-                            shape = CircleShape,
-                            color = if (zoom == factor) CamText else Color(0x35FFFFFF)
-                        ) { Box(contentAlignment = Alignment.Center) { Text(if (factor == 1f) "1×" else factor.toString() + "×", color = if (zoom == factor) CamBg else CamText, fontSize = 12.sp) } }
-                    }
-                }
-                val zoomMinimum = zoomState?.minZoomRatio ?: 1f
-                val zoomMaximum = zoomState?.maxZoomRatio?.coerceAtLeast(zoomMinimum + 0.01f) ?: 2f
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("ZOOM", color = CamMuted, fontSize = 10.sp)
-                    Slider(
-                        value = zoom.coerceIn(zoomMinimum, zoomMaximum),
-                        onValueChange = { zoom = it },
-                        valueRange = zoomMinimum..zoomMaximum,
-                        enabled = zoomState != null,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text("%.1f×".format(zoom), color = CamText, fontSize = 11.sp)
-                }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("PRO CONTROLS", color = CamMuted, fontSize = 9.sp, letterSpacing = 1.5.sp)
-                    Spacer(Modifier.weight(1f))
-                    Text(if (proControls) "LESS" else "EXPOSURE & MORE", color = CamText, fontSize = 9.sp)
-                    Spacer(Modifier.width(8.dp))
-                    CamControl(
-                        if (proControls) Icons.Rounded.ExpandLess else Icons.Rounded.Tune,
-                        "Toggle advanced camera controls"
-                    ) { proControls = !proControls }
-                }
-                if (proControls) {
-                    val exposureState = camera?.cameraInfo?.exposureState
-                    val supportedExposure = exposureState?.exposureCompensationRange
-                    val evMinimum = supportedExposure?.lower?.toFloat() ?: 0f
-                    val evMaximum = supportedExposure?.upper?.toFloat() ?: 0f
-                    val sliderRange = if (evMinimum < evMaximum) evMinimum..evMaximum else -1f..1f
-                    val exposureStep = exposureState?.exposureCompensationStep
-                    val exposureEv = exposureStep?.let { cameraExposureIndexToEv(exposure, it.numerator, it.denominator) } ?: 0f
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("EV", color = CamMuted, fontSize = 10.sp)
-                        Slider(
-                            value = exposure.toFloat().coerceIn(sliderRange.start, sliderRange.endInclusive),
-                            onValueChange = { exposure = it.toInt() },
-                            valueRange = sliderRange,
-                            enabled = supportedExposure != null && evMinimum < evMaximum,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text("%+.1f EV".format(exposureEv), color = CamText, fontSize = 11.sp)
-                    }
-                }
-                Text(status + " · TAP TO FOCUS", color = CamMuted, fontSize = 8.sp, letterSpacing = 1.sp,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    val thumbnailUri = lastPhotoUri
-                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x332A2F38)).clickable(enabled = thumbnailUri != null) {
-                        showPhotoReview = true
-                    }, contentAlignment = Alignment.Center) {
-                        if (thumbnailUri != null) {
-                            AsyncImage(model = thumbnailUri, contentDescription = "Review last photo", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)))
-                        } else {
-                            Icon(Icons.Rounded.Photo, null, tint = CamMuted, modifier = Modifier.size(19.dp))
+                        Surface(modifier = Modifier.size(38.dp).clickable { zoom = factor }, shape = CircleShape,
+                            color = if (kotlin.math.abs(zoom - factor) < 0.08f) Color(0xFFE9EDF4) else Color(0x66080A0E),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x33FFFFFF))) {
+                            Box(contentAlignment = Alignment.Center) { Text(if (factor == 1f) "1×" else factor.toString() + "×", color = if (kotlin.math.abs(zoom - factor) < 0.08f) CamBg else CamText, fontSize = 11.sp) }
                         }
                     }
-                    Spacer(Modifier.weight(1f))
-                    Box(Modifier.size(76.dp).border(3.dp, if (recording != null) Color(0xFFFF5D62) else CamText, CircleShape).padding(6.dp).clip(CircleShape)
-                        .background(if (busy) CamMuted else if (recording != null) Color(0xFFFF5D62) else CamText)
-                        .clickable(enabled = permitted && (!busy || mode == "VIDEO")) {
-                            if (mode == "PHOTO") {
-                                if (timer == 0) takePhoto() else countdown = timer
-                            } else {
-                                toggleVideoRecording()
-                            }
-                        }, contentAlignment = Alignment.Center) {
-                        if (countdown > 0) Text(countdown.toString(), color = CamBg, fontSize = 24.sp)
-                        else if (mode == "VIDEO") Text(if (recording == null) "●" else "■", color = if (recording == null) Color(0xFFFF5D62) else Color.White, fontSize = 26.sp)
-                    }
-                    Spacer(Modifier.weight(1f))
-                    val privatePhoto = pendingPrivatePhotoFile
-                    val privateVideo = pendingPrivateVideoFile
-                    val savedVideo = lastVideoUri
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (privatePhoto != null) {
-                            CamControl(Icons.Rounded.Lock, "Encrypt private photo in Luo Vault") {
-                                runCatching { VaultIntents.openPrivateFile(context, privatePhoto) }
-                                    .onSuccess {
-                                        pendingPrivatePhotoFile = null
-                                        status = "PRIVATE PHOTO SENT TO VAULT"
-                                    }
-                                    .onFailure { status = "COULD NOT OPEN VAULT · PHOTO KEPT SAFE" }
-                            }
-                        }
-                        if (privateVideo != null) {
-                            CamControl(Icons.Rounded.Lock, "Encrypt private video in Luo Vault") {
-                                runCatching { VaultIntents.openPrivateFile(context, privateVideo) }
-                                    .onSuccess {
-                                        pendingPrivateVideoFile = null
-                                        status = "PRIVATE VIDEO SENT TO VAULT"
-                                    }
-                                    .onFailure { status = "COULD NOT OPEN VAULT · VIDEO KEPT SAFE" }
-                            }
-                        } else if (savedVideo != null && privatePhoto == null) {
-                            CamControl(Icons.Rounded.Lock, "Encrypt last video in Luo Vault") {
-                                runCatching { VaultIntents.openUris(context, listOf(savedVideo)) }
-                                    .onSuccess {
-                                        status = "VIDEO SENT TO VAULT"
-                                        lastVideoUri = null
-                                    }
-                                    .onFailure { status = "COULD NOT OPEN VAULT" }
-                            }
-                        }
-                        if (privatePhoto == null && privateVideo == null && savedVideo == null) Spacer(Modifier.size(44.dp))
+                    CamControl(if (facing == CameraSelector.LENS_FACING_BACK) Icons.Rounded.CameraFront else Icons.Rounded.CameraRear, "Switch camera") {
+                        if (recording == null) { facing = if (facing == CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK; zoom = 1f }
                     }
                 }
+                Spacer(Modifier.height(14.dp))
+                LuoGlassPanel(modifier = Modifier.fillMaxWidth(), radius = 28.dp, subtle = true) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val thumbnailUri = lastPhotoUri
+                        Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(Color(0x332A2F38)).clickable(enabled = thumbnailUri != null) { showPhotoReview = true }, contentAlignment = Alignment.Center) {
+                            if (thumbnailUri != null) AsyncImage(model = thumbnailUri, contentDescription = "Review last photo", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            else Icon(Icons.Rounded.PhotoLibrary, null, tint = CamMuted, modifier = Modifier.size(22.dp))
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Box(Modifier.size(78.dp).border(3.dp, if (recording != null) Color(0xFFFF5D62) else CamText, CircleShape).padding(6.dp).clip(CircleShape)
+                            .background(if (busy) CamMuted else if (recording != null) Color(0xFFFF5D62) else CamText)
+                            .clickable(enabled = permitted && (!busy || mode == "VIDEO")) {
+                                if (mode == "PHOTO") { if (timer == 0) takePhoto() else countdown = timer } else toggleVideoRecording()
+                            }, contentAlignment = Alignment.Center) {
+                            if (countdown > 0) Text(countdown.toString(), color = CamBg, fontSize = 24.sp)
+                            else if (mode == "VIDEO") Text(if (recording == null) "●" else "■", color = if (recording == null) Color(0xFFFF5D62) else Color.White, fontSize = 25.sp)
+                        }
+                        Spacer(Modifier.weight(1f))
+                        CamControl(Icons.Rounded.GridOn, "Composition grid") { grid = !grid }
+                    }
+                    Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        listOf("PHOTO", "VIDEO").forEach { option ->
+                            val selected = mode == option
+                            Surface(onClick = { if (recording == null) { countdown = 0; mode = option } }, enabled = recording == null,
+                                shape = RoundedCornerShape(24.dp), color = if (selected) Color(0xFFE9EDF4) else Color.Transparent) {
+                                Text(option, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = if (selected) CamBg else CamText, fontSize = 10.sp, letterSpacing = 1.3.sp)
+                            }
+                        }
+                    }
+                }
+                Text(status + " · TAP TO FOCUS · PINCH TO ZOOM", color = CamMuted, fontSize = 8.sp, letterSpacing = 0.8.sp, modifier = Modifier.padding(top = 9.dp))
             }
+        }
+        if (showQuickControls) {
+            Dialog(onDismissRequest = { showQuickControls = false }) {
+                Surface(shape = RoundedCornerShape(28.dp), color = Color(0xFF151A21), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x33FFFFFF))) {
+                    Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("CAMERA CONTROLS", color = CamText, fontSize = 12.sp, letterSpacing = 1.6.sp, modifier = Modifier.weight(1f))
+                            CamControl(Icons.Rounded.Close, "Close controls", onClick = { showQuickControls = false })
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Timer", color = CamMuted, modifier = Modifier.weight(1f))
+                            listOf(0, 3, 10).forEach { seconds ->
+                                FilterChip(selected = timer == seconds, onClick = { timer = seconds }, label = { Text(if (seconds == 0) "Off" else "${seconds}s") })
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Private capture", color = CamMuted, modifier = Modifier.weight(1f))
+                            Switch(checked = if (mode == "PHOTO") privatePhotoCapture else privateVideoCapture, onCheckedChange = { if (mode == "PHOTO") privatePhotoCapture = it else privateVideoCapture = it })
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Composition grid", color = CamMuted, modifier = Modifier.weight(1f))
+                            Switch(checked = grid, onCheckedChange = { grid = it })
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Exposure", color = CamMuted)
+                            Slider(value = exposure.toFloat(), onValueChange = { exposure = it.toInt() }, valueRange = -4f..4f, modifier = Modifier.weight(1f))
+                            Text(exposure.toString(), color = CamText)
+                        }
+                        Text("Zoom also works with a two-finger pinch. Double-tap the view to reset it.", color = CamMuted, fontSize = 11.sp)
+                    }
+                }
             }
         }
     }
+
     val reviewPhotoUri = lastPhotoUri
     if (showPhotoReview && reviewPhotoUri != null) {
         Dialog(onDismissRequest = { showPhotoReview = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
