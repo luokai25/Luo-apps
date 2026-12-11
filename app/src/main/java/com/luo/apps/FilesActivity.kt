@@ -226,6 +226,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     var favorites by remember { mutableStateOf(prefs.getStringSet("favorites", emptySet())?.toSet() ?: emptySet()) }
     var recentFiles by remember { mutableStateOf(prefs.getStringSet("recent_files", emptySet())?.toList() ?: emptyList()) }
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var swipedFileKey by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var folderDialog by remember { mutableStateOf(false) }
     var folderName by remember { mutableStateOf("") }
@@ -682,22 +683,39 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                                 else if (row.folder) { folderStack = folderStack + (currentUri ?: rootUri!!); currentUri = row.file.uri; selected = emptySet() }
                                 else preview(row)
                             },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().luoMotionGestures(
+                                swipeDirections = setOf(LuoMotionSwipe.LEFT, LuoMotionSwipe.RIGHT),
+                                onSwipe = { direction ->
+                                    swipedFileKey = if (direction == LuoMotionSwipe.LEFT) key else null
+                                },
+                                onLongPress = { selected = selected + key; swipedFileKey = null }
+                            ),
                             shape = RoundedCornerShape(17.dp)
                         ) {
                             Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(17.dp), color = if (chosen) Color(0x554F535B) else Color(0x99171B22), border = BorderStroke(1.dp, Color(0x1FFFFFFF))) {
-                            Row(Modifier.padding(horizontal = 13.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(if (row.folder) Icons.Rounded.Folder else fileIcon(row.name), null, tint = FilesSilver, modifier = Modifier.size(25.dp))
-                                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                    Text(row.name, color = FilesSilver, fontWeight = FontWeight.Medium, maxLines = 1)
-                                    Text(if (row.folder) "Folder" else formatFileSize(row.size) + " · " + (row.file.type ?: "File"), color = FilesMuted, fontSize = 10.sp, maxLines = 1)
+                                Row(Modifier.padding(horizontal = 13.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(if (row.folder) Icons.Rounded.Folder else fileIcon(row.name), null, tint = FilesSilver, modifier = Modifier.size(25.dp))
+                                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                        Text(row.name, color = FilesSilver, fontWeight = FontWeight.Medium, maxLines = 1)
+                                        Text(if (row.folder) "Folder" else formatFileSize(row.size) + " · " + (row.file.type ?: "File"), color = FilesMuted, fontSize = 10.sp, maxLines = 1)
+                                    }
+                                    if (swipedFileKey == key) {
+                                        IconButton(onClick = {
+                                            favorites = if (key in favorites) favorites - key else favorites + key
+                                            prefs.edit().putStringSet("favorites", favorites).apply()
+                                        }) { Icon(if (key in favorites) Icons.Rounded.Star else Icons.Rounded.StarBorder, "Favorite", tint = if (key in favorites) Color(0xFFFFD36E) else FilesMuted) }
+                                        IconButton(onClick = {
+                                            if (!row.folder && !LuoShare.shareUris(context, listOf(row.file.uri), row.file.type, "Share file")) {
+                                                Toast.makeText(context, "Couldn't share this file.", Toast.LENGTH_LONG).show()
+                                            }
+                                            swipedFileKey = null
+                                        }, enabled = !row.folder) { Icon(Icons.Rounded.Share, "Share", tint = FilesMuted) }
+                                        IconButton(onClick = { selected = selected + key; swipedFileKey = null }) { Icon(Icons.Rounded.CheckCircle, "Select", tint = FilesMuted) }
+                                        IconButton(onClick = { swipedFileKey = null }) { Icon(Icons.Rounded.Close, "Close actions", tint = FilesMuted) }
+                                    } else {
+                                        IconButton(onClick = { swipedFileKey = key }) { Icon(Icons.Rounded.MoreHoriz, "More actions", tint = FilesMuted) }
+                                    }
                                 }
-                                IconButton(onClick = {
-                                    favorites = if (key in favorites) favorites - key else favorites + key
-                                    prefs.edit().putStringSet("favorites", favorites).apply()
-                                }) { Icon(if (key in favorites) Icons.Rounded.Star else Icons.Rounded.StarBorder, "Favorite", tint = if (key in favorites) Color(0xFFFFD36E) else FilesMuted) }
-                                IconButton(onClick = { selected = if (chosen) selected - key else selected + key }) { Icon(if (chosen) Icons.Rounded.CheckCircle else Icons.Rounded.MoreHoriz, "Select", tint = FilesMuted) }
-                            }
                             }
                         }
                     }
