@@ -21,7 +21,7 @@
 
 ## Shared capabilities
 
-- **Luo Motion** is the shared gesture foundation for contextual swipes, long press, pinch and circular actions. Camera uses gestures to reveal advanced controls, switch lenses and adjust zoom; Gallery uses pinch to change grid density and long-press to enter multi-select; Files uses horizontal swipes to reveal contextual actions and long-press to select. Additional app-specific mappings and shared transition choreography are being added progressively.
+- **Luo Motion** is the shared gesture foundation for contextual swipes, long press, pinch and circular actions. Camera uses gestures to reveal advanced controls, switch lenses and adjust zoom; Gallery uses pinch to change grid density and long-press to enter multi-select; Files uses horizontal swipes to reveal contextual actions and long-press to select. Additional app-specific mappings are being added progressively. A shared low-amplitude fade/scale/translation transition now applies when moving between Luo activities.
 - **Luo Share** now provides one shared Android sharing API used by Camera, Gallery, Files, Notes, Recorder and Browser, with safe content-URI grants, multi-item ClipData and MIME validation. QR pairing, nearby discovery, authenticated Luo-to-Luo transfer, resumable large-file transport and desktop clients remain planned; the current milestone opens Android's Sharesheet and does not claim network transfer.
 - **Luo Translate** is a cross-app capability, not a separate launcher app. It can be integrated into supported text and media workflows as those surfaces are developed.
 - Luo Scanner and Luo Finance are intentionally not part of the current build scope.
