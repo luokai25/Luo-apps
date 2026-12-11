@@ -23,3 +23,13 @@ class LuoPdfPageRangeTest {
         assertThrows(IllegalArgumentException::class.java) { parseLuoPdfPageRange("one", 5) }
     }
 }
+
+    @Test fun pageOrderPreservesRequestedOrderAndDuplicates() {
+        assertEquals(listOf(2, 0, 0, 3), parseLuoPdfPageOrder("3, 1, 1, 4", 4))
+    }
+
+    @Test fun pageOrderRejectsInvalidAndOutOfBoundsNumbers() {
+        assertThrows(IllegalArgumentException::class.java) { parseLuoPdfPageOrder("1, x", 4) }
+        assertThrows(IllegalArgumentException::class.java) { parseLuoPdfPageOrder("1, 5", 4) }
+        assertThrows(IllegalArgumentException::class.java) { parseLuoPdfPageOrder("1,,2", 4) }
+    }

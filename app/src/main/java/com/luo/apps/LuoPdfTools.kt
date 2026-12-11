@@ -34,6 +34,20 @@ internal fun parseLuoPdfPageRange(value: String, pageCount: Int): List<Int> {
     return result.toList()
 }
 
+
+internal fun parseLuoPdfPageOrder(value: String, pageCount: Int): List<Int> {
+    require(pageCount in 1..LUO_PDF_MAX_PAGES) { "PDF page count is outside the supported limit." }
+    val input = value.trim()
+    require(input.isNotEmpty() && input.length <= 80) { "Enter page numbers in the desired order, for example 3, 1, 1, 4." }
+    val pages = input.split(',').map { raw ->
+        val page = raw.trim().toIntOrNull() ?: throw IllegalArgumentException("Invalid page number: " + raw.trim())
+        require(page in 1..pageCount) { "Page " + page + " is outside 1-" + pageCount + "." }
+        page - 1
+    }
+    require(pages.size <= LUO_PDF_MAX_PAGES) { "Too many output pages selected." }
+    return pages
+}
+
 private fun copyPdfUriToTemp(context: Context, uri: Uri, target: File, remainingBudget: Long): Long {
     var total = 0L
     context.contentResolver.openInputStream(uri)?.use { input ->
@@ -138,6 +152,23 @@ internal fun performLuoPdfTool(
                     document.save(output)
                 }
             }
+            "ORDER" -> {
+                PDDocument.load(inputs.single(), MemoryUsageSetting.setupTempFileOnly()).use { source ->
+                    val orderedPages = parseLuoPdfPageOrder(pageRange, source.numberOfPages)
+                    PDDocument().use { result ->
+                        orderedPages.forEach { index -> result.importPage(source.getPage(index)) }
+                        result.save(output)
+                    }
+                }
+            }
+            "CLEAN" -> {
+                PDDocument.load(inputs.single(), MemoryUsageSetting.setupTempFileOnly()).use { document ->
+                    require(document.numberOfPages in 1..LUO_PDF_MAX_PAGES) { "PDF page count is outside the supported limit." }
+                    document.documentInformation = com.tom_roush.pdfbox.pdmodel.PDDocumentInformation()
+                    document.documentCatalog.metadata = null
+                    document.save(output)
+                }
+            }
             "TEXT" -> {
                 PDDocument.load(inputs.single(), MemoryUsageSetting.setupTempFileOnly()).use { document ->
                     require(document.numberOfPages in 1..LUO_PDF_MAX_PAGES) { "PDF page count is outside the supported limit." }
@@ -152,6 +183,8 @@ internal fun performLuoPdfTool(
             "MERGE" -> "Luo-merged-" + sources.size + "-PDFs"
             "SPLIT" -> stem + "-pages-" + pageRange.replace(Regex("[^0-9,-]"), "")
             "ROTATE" -> stem + "-rotated"
+            "ORDER" -> stem + "-reordered"
+            "CLEAN" -> stem + "-metadata-clean"
             else -> stem + "-text"
         }
         val outputName = savePdfToolOutput(
@@ -163,6 +196,8 @@ internal fun performLuoPdfTool(
             "MERGE" -> "Merged " + sources.size + " PDFs · " + outputName
             "SPLIT" -> "Extracted pages · " + outputName
             "ROTATE" -> "Rotated all pages · " + outputName
+            "ORDER" -> "Rebuilt page sequence · " + outputName
+            "CLEAN" -> "Removed document information and XMP metadata · " + outputName
             else -> "Text extracted · " + outputName
         }
     } finally {
