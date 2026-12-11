@@ -11,6 +11,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlin.io.path.createTempDirectory
 
 class BrowserResumableDownloadClientTest {
     private class MemoryStore : BrowserKeyValueStore {
@@ -39,7 +40,7 @@ class BrowserResumableDownloadClientTest {
     }
 
     @Test fun interruptedTransferCanResumeOnlyAtValidatedByteOffset() = runBlocking {
-        val directory = createTempDir(prefix = "luo-resume-test")
+        val directory = createTempDirectory(prefix = "luo-resume-test").toFile()
         try {
             val storage = MemoryStore()
             val store = BrowserDownloadResumeStore(storage)
@@ -89,7 +90,7 @@ class BrowserResumableDownloadClientTest {
     }
 
     @Test fun serverReturning200DuringResumeReplacesOldPartial() = runBlocking {
-        val directory = createTempDir(prefix = "luo-resume-200")
+        val directory = createTempDirectory(prefix = "luo-resume-200").toFile()
         try {
             val storage = MemoryStore()
             val store = BrowserDownloadResumeStore(storage)
@@ -111,7 +112,7 @@ class BrowserResumableDownloadClientTest {
     }
 
     @Test fun rangeNotSatisfiableRestartsWithFreshRequest() = runBlocking {
-        val directory = createTempDir(prefix = "luo-resume-416")
+        val directory = createTempDirectory(prefix = "luo-resume-416").toFile()
         try {
             val storage = MemoryStore()
             val store = BrowserDownloadResumeStore(storage)
