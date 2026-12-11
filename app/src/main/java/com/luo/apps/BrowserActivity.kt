@@ -595,6 +595,17 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                     Text("${tabs.size}", color = BrowserText, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
                 }
+                BrowserAction(Icons.Rounded.Share, "Share page", activeTab.address.startsWith("https://", true)) {
+                    if (!LuoShare.shareText(
+                            activity,
+                            listOf(activeTab.title, activeTab.address).filter { it.isNotBlank() }.joinToString("\n"),
+                            activeTab.title,
+                            "Share page"
+                        )
+                    ) {
+                        notice = "This page couldn't be shared."
+                    }
+                }
                 BrowserAction(Icons.Rounded.Add, "New tab", true, ::createTab)
             }
         }
