@@ -166,8 +166,9 @@ internal data class LuoShareInvitation(
         }
 
         /**
-         * Detect duplicate decoded keys at the root object before JSONObject can
-         * collapse them. Nested objects and string contents are deliberately ignored.
+         * Detect duplicate decoded keys in every JSON object before JSONObject can
+         * collapse them. Object scopes are tracked independently; braces and colons
+         * inside quoted strings are ignored, and escaped key spellings are decoded.
          */
         private fun hasUniqueTopLevelKeys(json: String): Boolean {
             val objectKeys = mutableListOf<MutableSet<String>>()
