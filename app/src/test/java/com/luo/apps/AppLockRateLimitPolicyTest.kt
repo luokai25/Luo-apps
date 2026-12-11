@@ -1,0 +1,35 @@
+package com.luo.apps
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AppLockRateLimitPolicyTest {
+    @Test fun firstFourFailuresDoNotLockTheUserOut() {
+        var state = AppLockRateState()
+        repeat(4) { state = AppLockRateLimitPolicy.recordFailure(state, 10_000L) }
+        assertEquals(4, state.failedAttempts)
+        assertEquals(0L, state.lockedUntilMillis)
+    }
+
+    @Test fun fifthFailureStartsThirtySecondLockout() {
+        var state = AppLockRateState()
+        repeat(5) { state = AppLockRateLimitPolicy.recordFailure(state, 10_000L) }
+        assertEquals(5, state.failedAttempts)
+        assertEquals(40_000L, state.lockedUntilMillis)
+        assertEquals(30_000L, AppLockRateLimitPolicy.remainingMillis(state, 10_000L))
+        assertEquals(0L, AppLockRateLimitPolicy.remainingMillis(state, 40_000L))
+    }
+
+    @Test fun repeatedFailuresEscalateTheLockout() {
+        var state = AppLockRateState()
+        repeat(5) { state = AppLockRateLimitPolicy.recordFailure(state, 1_000L) }
+        state = AppLockRateLimitPolicy.recordFailure(state, state.lockedUntilMillis)
+        assertEquals(60_000L, state.lockedUntilMillis - 31_000L)
+    }
+
+    @Test fun lockoutIsCappedAtFifteenMinutes() {
+        val state = AppLockRateLimitPolicy.recordFailure(AppLockRateState(30, 1_000L), 1_000L)
+        assertTrue(state.lockedUntilMillis - 1_000L <= AppLockRateLimitPolicy.MAX_LOCKOUT_MILLIS)
+    }
+}

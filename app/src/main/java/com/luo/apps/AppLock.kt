@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -41,9 +42,31 @@ object AppLockPrefs {
     fun setEnabled(context: Context, value: Boolean) { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(ENABLED, value).apply() }
     fun hasPin(context: Context) = !context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(HASH, null).isNullOrBlank()
     fun setPin(context: Context, pin: String) {
+        clearFailedAttempts(context)
         val salt = ByteArray(24).also { SecureRandom().nextBytes(it) }
         val encoded = Base64.encodeToString(salt, Base64.NO_WRAP)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(SALT, encoded).putString(HASH, hash(salt, pin)).apply()
+    }
+    fun rateState(context: Context): AppLockRateState {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return AppLockRateState(
+            failedAttempts = prefs.getInt("failed_attempts", 0).coerceAtLeast(0),
+            lockedUntilMillis = prefs.getLong("locked_until_millis", 0L).coerceAtLeast(0L)
+        )
+    }
+    fun recordFailedAttempt(context: Context, nowMillis: Long = System.currentTimeMillis()): AppLockRateState {
+        val next = AppLockRateLimitPolicy.recordFailure(rateState(context), nowMillis)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putInt("failed_attempts", next.failedAttempts)
+            .putLong("locked_until_millis", next.lockedUntilMillis)
+            .apply()
+        return next
+    }
+    fun clearFailedAttempts(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .remove("failed_attempts")
+            .remove("locked_until_millis")
+            .apply()
     }
     fun verify(context: Context, pin: String): Boolean {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -69,6 +92,17 @@ class AppLockActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         biometricAvailable = BiometricManager.from(this).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
         setContent {
+            var rateState by remember { mutableStateOf(AppLockPrefs.rateState(this@AppLockActivity)) }
+            var clockMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+            LaunchedEffect(rateState.lockedUntilMillis) {
+                while (AppLockRateLimitPolicy.remainingMillis(rateState, System.currentTimeMillis()) > 0L) {
+                    clockMillis = System.currentTimeMillis()
+                    delay(1000L)
+                }
+                clockMillis = System.currentTimeMillis()
+            }
+            val remainingMillis = AppLockRateLimitPolicy.remainingMillis(rateState, clockMillis)
+            val remainingSeconds = ((remainingMillis + 999L) / 1000L).toInt()
             MaterialTheme(colorScheme = darkColorScheme(background = Color(0xFF090B10), surface = Color(0xFF171B22), primary = Color(0xFFE9EDF4))) {
                 var pin by remember { mutableStateOf("") }
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF263244), Color(0xFF090B10)))), contentAlignment = Alignment.Center) {
@@ -77,11 +111,25 @@ class AppLockActivity : FragmentActivity() {
                         Text("LUO APPS", color = Color(0xFFE9EDF4), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, modifier = Modifier.padding(top = 16.dp))
                         Text("Your apps are protected", color = Color(0xFFA3ADBA), fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp, bottom = 22.dp))
                         OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(12) }, label = { Text("App password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
-                        if (error.isNotBlank()) Text(error, color = Color(0xFFFF858C), fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+                        if (remainingMillis > 0L) {
+                            Text("Too many incorrect attempts. Try again in ${remainingSeconds} seconds.", color = Color(0xFFFFB36B), fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+                        } else if (error.isNotBlank()) {
+                            Text(error, color = Color(0xFFFF858C), fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+                        }
                         Button(onClick = {
-                            if (AppLockPrefs.verify(this@AppLockActivity, pin)) openTarget()
-                            else { error = "Incorrect password."; pin = "" }
-                        }, modifier = Modifier.fillMaxWidth().padding(top = 14.dp), shape = RoundedCornerShape(15.dp)) { Text("Unlock") }
+                            if (remainingMillis > 0L) return@Button
+                            if (AppLockPrefs.verify(this@AppLockActivity, pin)) {
+                                AppLockPrefs.clearFailedAttempts(this@AppLockActivity)
+                                rateState = AppLockRateState()
+                                openTarget()
+                            } else {
+                                rateState = AppLockPrefs.recordFailedAttempt(this@AppLockActivity)
+                                error = "Incorrect password."
+                                pin = ""
+                            }
+                        }, enabled = remainingMillis == 0L, modifier = Modifier.fillMaxWidth().padding(top = 14.dp), shape = RoundedCornerShape(15.dp)) {
+                            Text(if (remainingMillis > 0L) "Wait ${remainingSeconds}s" else "Unlock")
+                        }
                         if (biometricAvailable) OutlinedButton(onClick = ::authenticateBiometric, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(15.dp)) {
                             Icon(Icons.Rounded.Fingerprint, null); Spacer(Modifier.width(8.dp)); Text("Unlock with fingerprint")
                         }
