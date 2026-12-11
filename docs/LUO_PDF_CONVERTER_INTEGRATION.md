@@ -46,6 +46,9 @@ The source roadmap marks curved-page dewarping and independent per-edge detectio
 
 The supplied converter contains a format catalog and conversion-route graph, with optional engines loaded on demand. Its UI advertises:
 
+- The source catalog contains **536 canonical format entries**, **950 recognized extensions**, and **23 categories**. These are catalog/recognition counts, not a promise that all formats have a working conversion route on Android.
+- Its 16 JavaScript engine modules cover archive, catalog, conversion graph, document read/write, FFmpeg runner/worker, fonts, geographic data, media, 3D mesh, scan, SQLite, subtitles, tables, and structured data.
+
 - Multi-step conversion where a direct format path is unavailable.
 - Image, audio, video, document, PDF, spreadsheet, tabular, structured-data, subtitle, font, SQLite, and archive workflows.
 - PDF merge/split/rotate/shrink/text extraction, PDF-to-image, and image-to-PDF.
@@ -85,10 +88,9 @@ Required integration controls:
 - All Luo PDF JavaScript asset modules pass Node syntax checks.
 - Luo PDF geometry/perspective tests pass.
 - Luo PDF Phase 1 image-processing tests pass.
-- Luo PDF geometry/perspective and Phase 1 image-processing tests pass.
 - The supplied archive omits generated `tests/data` binary fixtures. Running its detector stress test requires generating both image metadata and matching RGBA files; the supplied generators do not create the complete expected fixture set in one command. The first combined regeneration attempt produced substantial detector corner-error failures across the generated scenes, so detector parity is **not** currently verified by that stress suite.
 - The current native Kotlin detector is a separate port and needs its own deterministic Android/JVM test fixtures before its accuracy can be claimed.
-- The converter engine JavaScript modules and its inline UI script pass syntax checks.
+- All 16 extracted converter engine JavaScript modules pass Node syntax checks; the inline UI script also passes syntax checks.
 
 These are source-level checks, not Android device tests or proof of every format conversion.
 
@@ -105,7 +107,7 @@ These are source-level checks, not Android device tests or proof of every format
 
 - Continue the existing native scanner rather than importing the old WebView host. Port and validate source algorithms individually against deterministic fixtures.
 - Complete scanner quality features: blur/retake warning, before/after review, illumination flattening, yellow-paper correction, finger/edge cleanup, document classification, book-spread split and RTL/LTR order.
-- Add reorder gestures, page rotation/duplicate, scan resume/recovery, and a richer document library without duplicating the existing Files PDF engine.
+- Add drag-gesture reorder, page rotation/duplicate, scan resume/recovery, and a richer document library without duplicating the existing Files PDF engine.
 - Add existing-PDF page import, annotation, Arabic/English OCR, and full-text library search in separate tested milestones.
 - Keep Phase 6 curved-page correction marked as future work until implemented and tested.
 
