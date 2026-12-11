@@ -382,7 +382,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
                 }
                 Text("Drag a corner for precise adjustment", color = ScanMuted, fontSize = 11.sp, modifier = Modifier.padding(6.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                    listOf("orig" to "Original", "magic" to "Magic", "gray" to "Gray", "bw" to "B&W", "adaptive" to "Adaptive").forEach { (id,label) ->
+                    listOf("orig" to "Original", "magic" to "Magic", "paper" to "Paper", "gray" to "Gray", "bw" to "B&W", "adaptive" to "Adaptive").forEach { (id,label) ->
                         FilterChip(selected = filter == id, onClick = { filter = id }, label = { Text(label) }, modifier = Modifier.padding(horizontal = 3.dp))
                     }
                 }
@@ -511,7 +511,9 @@ private fun perspectiveCrop(source: Bitmap, normalized: List<Offset>, filter: St
     if (filter == "orig") return warped
     val pixels = IntArray(outW * outH)
     warped.getPixels(pixels,0,outW,0,0,outW,outH)
-    if (filter == "gray" || filter == "bw" || filter == "adaptive") {
+    if (filter == "paper") {
+        enhanceLuoPaperPixels(pixels, outW, outH)
+    } else if (filter == "gray" || filter == "bw" || filter == "adaptive") {
         val luminance = IntArray(pixels.size)
         for (i in pixels.indices) {
             val c = pixels[i]
