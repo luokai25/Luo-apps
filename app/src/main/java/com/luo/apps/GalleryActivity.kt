@@ -363,12 +363,10 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                         onClick = {
                             val chosen = entries.filter { it.uri.toString() in selectedUris }
                             if (chosen.isNotEmpty()) {
-                                val share = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-                                    type = if (chosen.all { it.video }) "video/*" else if (chosen.all { !it.video }) "image/*" else "*/*"
-                                    putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(chosen.map { it.uri }))
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                val shareMime = if (chosen.all { it.video }) "video/*" else if (chosen.all { !it.video }) "image/*" else "*/*"
+                                if (!LuoShare.shareUris(context, chosen.map { it.uri }, shareMime, "Share ${chosen.size} items")) {
+                                    Toast.makeText(context, "Couldn't share the selected media.", Toast.LENGTH_LONG).show()
                                 }
-                                context.startActivity(Intent.createChooser(share, "Share ${chosen.size} items"))
                             }
                         },
                         modifier = Modifier.weight(1f)
@@ -605,12 +603,9 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                 DropdownMenuItem(text = { Text("Details") }, leadingIcon = { Icon(Icons.Rounded.Info, null) }, onClick = { showMediaMenu = false; showDetails = true })
                                 DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = {
                                     showMediaMenu = false
-                                    val share = Intent(Intent.ACTION_SEND).apply {
-                                        type = item.mimeType ?: if (item.video) "video/*" else "image/*"
-                                        putExtra(Intent.EXTRA_STREAM, item.uri)
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    if (!LuoShare.shareUris(context, listOf(item.uri), item.mimeType ?: if (item.video) "video/*" else "image/*", "Share media")) {
+                                        Toast.makeText(context, "Couldn't share this media item.", Toast.LENGTH_LONG).show()
                                     }
-                                    context.startActivity(Intent.createChooser(share, "Share media"))
                                 })
                                 if (!item.video) {
                                     DropdownMenuItem(text = { Text("Edit photo") }, leadingIcon = { Icon(Icons.Rounded.AutoFixHigh, null) }, onClick = {
