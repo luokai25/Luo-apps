@@ -178,7 +178,6 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     var selectedEmulationId by remember { mutableStateOf<String?>(null) }
     var cameraCapabilities by remember { mutableStateOf<List<CameraCapabilitySnapshot>>(emptyList()) }
     val cameraScope = rememberCoroutineScope()
-
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -358,7 +357,6 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
         val range = camera?.cameraInfo?.exposureState?.exposureCompensationRange
         if (range != null) camera?.cameraControl?.setExposureCompensationIndex(exposure.coerceIn(range.lower, range.upper))
     }
-
     fun takePhoto() {
         val useCapture = capture ?: return
         if (busy) return
@@ -537,8 +535,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
             } else {
                 val values = ContentValues().apply {
                     put(MediaStore.Video.Media.DISPLAY_NAME, "Luo-Video-" + System.currentTimeMillis() + ".mp4")
-                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Luo Apps")
                         put(MediaStore.Video.Media.IS_PENDING, 1)
                     }
@@ -621,15 +618,36 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
             AndroidView(
                 factory = { ctx -> PreviewView(ctx).also { it.scaleType = PreviewView.ScaleType.FILL_CENTER; preview = it } },
                 modifier = Modifier.fillMaxSize()
-                    .pointerInput(camera) {
-                        detectTransformGestures { _, _, zoomChange, _ ->
+                    .luoMotionGestures(
+                        onSwipe = { direction ->
+                            when (direction) {
+                                LuoMotionSwipe.UP -> showQuickControls = true
+                                LuoMotionSwipe.DOWN -> showQuickControls = false
+                                LuoMotionSwipe.LEFT, LuoMotionSwipe.RIGHT -> {
+                                    if (recording == null) {
+                                        facing = if (facing == CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
+                                        zoom = 1f
+                                        status = "SWITCHING CAMERA"
+                                    }
+                                }
+                            }
+                        },
+                        onLongPress = { if (recording == null) showQuickControls = true },
+                        onPinch = { zoomChange ->
                             val activeCamera = camera
                             val limits = activeCamera?.cameraInfo?.zoomState?.value
-                            if (activeCamera != null && limits != null && zoomChange != 1f) {
+                            if (activeCamera != null && limits != null) {
                                 zoom = nextCameraZoom(zoom, zoomChange, limits.minZoomRatio, limits.maxZoomRatio)
                             }
+                        },
+                        onCircularGesture = { direction ->
+                            val limits = camera?.cameraInfo?.zoomState?.value
+                            if (limits != null) {
+                                val factor = if (direction == LuoMotionCircle.CLOCKWISE) 1.2f else (1f / 1.2f)
+                                zoom = nextCameraZoom(zoom, factor, limits.minZoomRatio, limits.maxZoomRatio)
+                            }
                         }
-                    }
+                    )
                     .pointerInput(camera) {
                         detectTapGestures(
                             onDoubleTap = { zoom = 1f },
@@ -717,8 +735,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(top = 7.dp)
                     )
-                }
-                Spacer(Modifier.height(12.dp))
+                }                Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                     CamControl(if (mode == "VIDEO") { if (torch) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff } else when (flash) { ImageCapture.FLASH_MODE_ON -> Icons.Rounded.FlashOn; ImageCapture.FLASH_MODE_OFF -> Icons.Rounded.FlashOff; else -> Icons.Rounded.FlashAuto }, "Flash") {
                         if (mode == "VIDEO") torch = !torch else flash = when (flash) { ImageCapture.FLASH_MODE_AUTO -> ImageCapture.FLASH_MODE_ON; ImageCapture.FLASH_MODE_ON -> ImageCapture.FLASH_MODE_OFF; else -> ImageCapture.FLASH_MODE_AUTO }
@@ -897,8 +914,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
         if (focusPoint != null) {
             delay(1800)
             focusPoint = null
-        }
-    }
+        }    }
 
     LaunchedEffect(countdown) {
         if (countdown > 0) {
