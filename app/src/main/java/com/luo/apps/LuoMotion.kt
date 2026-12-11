@@ -61,6 +61,7 @@ internal fun isLuoMotionCircularGesture(
 internal fun Modifier.luoMotionGestures(
     enabled: Boolean = true,
     onSwipe: ((LuoMotionSwipe) -> Unit)? = null,
+    swipeDirections: Set<LuoMotionSwipe>? = null,
     onLongPress: () -> Unit = {},
     onTap: (Offset) -> Unit = {},
     onDoubleTap: () -> Unit = {},
@@ -78,7 +79,7 @@ internal fun Modifier.luoMotionGestures(
         if (!enabled) return@composed this
 
         this
-            .pointerInput(enabled) {
+            .pointerInput(enabled, swipeDirections) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val centerX = size.width / 2f
@@ -122,7 +123,14 @@ internal fun Modifier.luoMotionGestures(
                                 val delta = change.position - previousPosition
                                 totalX += delta.x
                                 totalY += delta.y
-                                if ((latestOnSwipe.value != null || latestOnCircularGesture.value != null) &&
+                                val swipeDirection = if (abs(totalX) > abs(totalY)) {
+                                    if (totalX > 0f) LuoMotionSwipe.RIGHT else LuoMotionSwipe.LEFT
+                                } else {
+                                    if (totalY > 0f) LuoMotionSwipe.DOWN else LuoMotionSwipe.UP
+                                }
+                                val swipeAllowed = latestOnSwipe.value != null &&
+                                    (swipeDirections == null || swipeDirection in swipeDirections)
+                                if ((swipeAllowed || latestOnCircularGesture.value != null) &&
                                     motionDistance(totalX, totalY) > viewConfiguration.touchSlop
                                 ) {
                                     change.consume()
@@ -152,10 +160,15 @@ internal fun Modifier.luoMotionGestures(
                             )
                         } else {
                             val threshold = viewConfiguration.touchSlop * 2f
-                            if (abs(totalX) > abs(totalY) && abs(totalX) > threshold) {
-                                latestOnSwipe.value?.invoke(if (totalX > 0f) LuoMotionSwipe.RIGHT else LuoMotionSwipe.LEFT)
-                            } else if (abs(totalY) > threshold) {
-                                latestOnSwipe.value?.invoke(if (totalY > 0f) LuoMotionSwipe.DOWN else LuoMotionSwipe.UP)
+                            val direction = if (abs(totalX) > abs(totalY)) {
+                                if (totalX > 0f) LuoMotionSwipe.RIGHT else LuoMotionSwipe.LEFT
+                            } else {
+                                if (totalY > 0f) LuoMotionSwipe.DOWN else LuoMotionSwipe.UP
+                            }
+                            if (motionDistance(totalX, totalY) > threshold &&
+                                (swipeDirections == null || direction in swipeDirections)
+                            ) {
+                                latestOnSwipe.value?.invoke(direction)
                             }
                         }
                     }
