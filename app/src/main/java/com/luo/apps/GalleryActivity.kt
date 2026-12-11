@@ -497,12 +497,17 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                 modifier = Modifier.fillMaxWidth().padding(top = 13.dp, bottom = 5.dp))
                         }
                         items(dayItems, key = { it.uri.toString() }) { item ->
-                            Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(13.dp)).background(Color(0xFF171B22)).clickable {
-                                if (multiSelectMode) {
-                                    val key = item.uri.toString()
-                                    selectedUris = if (key in selectedUris) selectedUris - key else selectedUris + key
-                                } else selected = item
-                            }) {
+                            LuoGlassPressable(
+                                onClick = {
+                                    if (multiSelectMode) {
+                                        val key = item.uri.toString()
+                                        selectedUris = if (key in selectedUris) selectedUris - key else selectedUris + key
+                                    } else selected = item
+                                },
+                                modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+                                shape = RoundedCornerShape(13.dp)
+                            ) {
+                                Box(Modifier.fillMaxSize().background(Color(0xFF171B22))) {
                                 AsyncImage(model = item.uri, contentDescription = item.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                                 if (!multiSelectMode) {
                                     Surface(
@@ -561,6 +566,8 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
+                                }
+                            }
                                 }
                             }
                         }
