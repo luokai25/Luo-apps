@@ -17,7 +17,12 @@ internal object LuoShareQrScanner {
         if (bitmap.width < 64 || bitmap.height < 64) return null
         val pixels = IntArray(bitmap.width * bitmap.height)
         bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        val source = RGBLuminanceSource(bitmap.width, bitmap.height, pixels)
+        return decodePixels(bitmap.width, bitmap.height, pixels)
+    }
+
+    internal fun decodePixels(width: Int, height: Int, pixels: IntArray): String? {
+        if (width < 64 || height < 64 || pixels.size != width * height) return null
+        val source = RGBLuminanceSource(width, height, pixels)
         val reader = MultiFormatReader()
         return try {
             reader.setHints(
