@@ -176,6 +176,8 @@ class AppLockActivity : FragmentActivity() {
         if (target != null) {
             val targetIntent = Intent(this, target)
                 .addFlags(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            targetIntent.action = intent.action
+            targetIntent.setDataAndType(intent.data, intent.type)
             targetIntent.clipData = intent.clipData
             intent.extras?.let { extras ->
                 extras.keySet().filter { it != EXTRA_TARGET }.forEach { key ->
