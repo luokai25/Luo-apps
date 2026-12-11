@@ -5,6 +5,8 @@ import android.content.Context
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
+import android.graphics.ImageFormat
+import android.hardware.camera2.params.StreamConfigurationMap
 import android.util.Size
 import androidx.camera.core.CameraSelector
 
@@ -19,6 +21,7 @@ internal data class CameraCapabilitySnapshot(
     val lensFacing: Int,
     val hardwareLevel: Int,
     val sensorSize: Size?,
+    val jpegOutputSizes: List<Size>,
     val focalLengthsMm: List<Float>,
     val maxDigitalZoom: Float,
     val hasFlash: Boolean,
@@ -33,10 +36,12 @@ internal data class CameraCapabilitySnapshot(
     val sensorMegapixels: Float
         get() = sensorSize?.let { it.width.toFloat() * it.height / 1_000_000f } ?: 0f
 
+    val maxJpegSize: Size?
+        get() = jpegOutputSizes.maxByOrNull { it.width.toLong() * it.height.toLong() }
+
     val qualityTier: CameraQualityTier
         get() = CameraQualityTier.from(
             hardwareLevel = hardwareLevel,
-            sensorMegapixels = sensorMegapixels,
             supportsRaw = supportsRaw,
             supportsManualSensor = supportsManualSensor,
             supportsOpticalStabilization = supportsOpticalStabilization,
@@ -53,7 +58,6 @@ internal enum class CameraQualityTier {
     companion object {
         fun from(
             hardwareLevel: Int,
-            sensorMegapixels: Float,
             supportsRaw: Boolean,
             supportsManualSensor: Boolean,
             supportsOpticalStabilization: Boolean,
@@ -94,6 +98,8 @@ internal object CameraCapabilityInspector {
                     hardwareLevel = c.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)
                         ?: CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY,
                     sensorSize = c.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE),
+                    jpegOutputSizes = c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                        ?.getOutputSizes(ImageFormat.JPEG)?.toList().orEmpty(),
                     focalLengthsMm = c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
                         ?.toList().orEmpty(),
                     maxDigitalZoom = (c.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 1f)
