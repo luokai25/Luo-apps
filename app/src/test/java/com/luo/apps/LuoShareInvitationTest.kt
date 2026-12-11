@@ -30,7 +30,7 @@ class LuoShareInvitationTest {
 
     @Test fun rejectsDuplicateRootKeys() {
         val encoded = validInvitation().encode()
-        val duplicate = encoded.replaceFirst("\\"v\\":1", "\\"v\\":1,\\"v\\":1")
+        val duplicate = encoded.replaceFirst(""" "v":1 """.trim(), """ "v":1,"v":1 """.trim())
         assertThrows(IllegalArgumentException::class.java) {
             LuoShareInvitation.decode(duplicate, now, lanCheck)
         }
@@ -39,8 +39,8 @@ class LuoShareInvitationTest {
     @Test fun rejectsDuplicateNestedEndpointKeys() {
         val encoded = validInvitation().encode()
         val duplicate = encoded.replaceFirst(
-            "\\"address\\":\\"192.168.1.20\\"",
-            "\\"address\\":\\"192.168.1.20\\",\\"address\\":\\"10.0.0.8\\""
+            """ "address":"192.168.1.20" """.trim(),
+            """ "address":"192.168.1.20","address":"10.0.0.8" """.trim()
         )
         assertThrows(IllegalArgumentException::class.java) {
             LuoShareInvitation.decode(duplicate, now, lanCheck)
@@ -72,7 +72,7 @@ class LuoShareInvitationTest {
         assertThrows(IllegalArgumentException::class.java) {
             validInvitation().copy(secret = "not-a-secret").validate(now, lanCheck)
         }
-        val encoded = validInvitation().encode().dropLast(1) + ",\\"extra\\":true}"
+        val encoded = validInvitation().encode().dropLast(1) + ""","extra":true}"""
         assertThrows(IllegalArgumentException::class.java) {
             LuoShareInvitation.decode(encoded, now, lanCheck)
         }
