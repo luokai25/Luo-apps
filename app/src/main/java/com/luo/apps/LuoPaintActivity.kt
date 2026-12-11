@@ -533,6 +533,24 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                                 }) { Text("Apply") }
                             }
                             if (hexColorError) Text("Enter a valid #RRGGBB or #AARRGGBB color.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                            Text("Quick palette · tap a color", color = Color(0xFFC6C9CF), style = MaterialTheme.typography.labelSmall)
+                            val presetColors = listOf(
+                                Color(0xFF080A0E), Color(0xFF525866), Color(0xFF9DA4B0), Color(0xFFFFFFFF),
+                                Color(0xFF7A1828), Color(0xFFE53955), Color(0xFFFF765E), Color(0xFFFF9B38),
+                                Color(0xFFFFD54F), Color(0xFFB7D94B), Color(0xFF36A66A), Color(0xFF20B7A5),
+                                Color(0xFF36B9D8), Color(0xFF3478D4), Color(0xFF4B4BC2), Color(0xFF8254C8),
+                                Color(0xFFC34FA8), Color(0xFFF08BAF), Color(0xFF8B6048)
+                            )
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                presetColors.forEach { preset ->
+                                    ColorSwatch(preset) {
+                                        val hsv = FloatArray(3)
+                                        android.graphics.Color.colorToHSV(preset.toArgb(), hsv)
+                                        hue = hsv[0]; saturation = hsv[1]; brightness = hsv[2]
+                                        opacity = 1f; eraser = false
+                                    }
+                                }
+                            }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("Full spectrum · hue", color = Color(0xFFC6C9CF), style = MaterialTheme.typography.labelSmall)
                                 Text("${hue.toInt()}°", color = Color(0xFFC6C9CF), style = MaterialTheme.typography.labelSmall)
