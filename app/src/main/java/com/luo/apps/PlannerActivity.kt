@@ -185,7 +185,19 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
                                     repeatRule = task.repeat
                                     showCreate = true
                                 },
-                                modifier = Modifier.weight(1f).padding(start = 6.dp),
+                                modifier = Modifier.weight(1f).padding(start = 6.dp).luoMotionGestures(
+                                    onLongPress = {
+                                        val shareText = listOf(
+                                            task.title,
+                                            task.detail,
+                                            "Due: " + SimpleDateFormat("EEE, d MMM yyyy · h:mm a", Locale.getDefault()).format(Date(task.due)),
+                                            "Priority: " + listOf("Low", "Normal", "High")[task.priority.coerceIn(0, 2)]
+                                        ).filter { it.isNotBlank() }.joinToString("\n")
+                                        if (!LuoShare.shareText(context, shareText, task.title, "Share planner task")) {
+                                            Toast.makeText(context, "Couldn't share this task.", Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                ),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
