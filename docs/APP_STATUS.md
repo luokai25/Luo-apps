@@ -150,6 +150,14 @@ All development work stays on the `main` branch. Luo Apps currently contains fou
 - Integration targets include supported text/document workflows and future transcription/subtitle flows.
 - Luo Scanner and Luo Finance are intentionally deferred.
 
+## Luo PDF + Luo Converter source integration
+
+- Audited the supplied Luo PDF source, its roadmap, and the Luo Converter build source.
+- Added `docs/LUO_PDF_CONVERTER_INTEGRATION.md` with the source-derived feature inventory, existing Luo Files coverage, security gates, validation results, and staged integration plan.
+- Luo PDF geometry and Phase 1 image-processing tests pass; the generated detector stress suite has one low-resolution shadowed-page miss at 192 px, while the full-resolution capture detector passes that case.
+- Converter and PDF JavaScript modules pass syntax checks. The supplied legacy WebView hosts are not to be copied unchanged; secure local asset serving, a restricted bridge, SAF storage, resource limits, and license inventory are required first.
+- The supplied scanner and full universal-conversion engine have not yet been imported into Luo Apps; current Files features remain a partial native subset.
+
 ## Engineering and verification
 
 - Kotlin and Jetpack Compose remain the Android UI and platform-integration layer.
