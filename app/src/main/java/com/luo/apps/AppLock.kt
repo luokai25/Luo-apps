@@ -47,14 +47,14 @@ object AppLockPrefs {
         val encoded = Base64.encodeToString(salt, Base64.NO_WRAP)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(SALT, encoded).putString(HASH, hash(salt, pin)).apply()
     }
-    fun rateState(context: Context): AppLockRateState {
+    internal fun rateState(context: Context): AppLockRateState {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         return AppLockRateState(
             failedAttempts = prefs.getInt("failed_attempts", 0).coerceAtLeast(0),
             lockedUntilMillis = prefs.getLong("locked_until_millis", 0L).coerceAtLeast(0L)
         )
     }
-    fun recordFailedAttempt(context: Context, nowMillis: Long = System.currentTimeMillis()): AppLockRateState {
+    internal fun recordFailedAttempt(context: Context, nowMillis: Long = System.currentTimeMillis()): AppLockRateState {
         val next = AppLockRateLimitPolicy.recordFailure(rateState(context), nowMillis)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putInt("failed_attempts", next.failedAttempts)
