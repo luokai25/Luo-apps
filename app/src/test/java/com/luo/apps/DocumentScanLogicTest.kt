@@ -101,6 +101,51 @@ class DocumentScanLogicTest {
     }
 
     @Test
+    fun paperEnhancementReducesYellowCastWithoutDestroyingDarkInk() {
+        val paper = (0 until 40 * 40).map { index ->
+            if (index % 40 in 18..21) 0xFF29231D.toInt() else 0xFFE1CDA0.toInt()
+        }.toIntArray()
+        val beforePaper = paper.filter { (it and 0x00FFFFFF) != 0x0029231D }.first()
+        val beforeCast = ((beforePaper ushr 16 and 0xFF) - (beforePaper and 0xFF))
+        enhanceLuoPaperPixels(paper, 40, 40)
+        val afterPaper = paper.filter { (it and 0x00FFFFFF) != 0x0029231D }.first()
+        val afterCast = ((afterPaper ushr 16 and 0xFF) - (afterPaper and 0xFF))
+        assertTrue(afterCast < beforeCast)
+        assertTrue(paper.any { (it and 0x00FFFFFF) < 0x00505050 })
+    }
+
+    @Test
+    fun paperEnhancementFlattensBroadLightingDifferences() {
+        val width = 96
+        val height = 48
+        val pixels = IntArray(width * height) { index ->
+            val x = index % width
+            if (x < width / 2) 0xFFBEBEBE.toInt() else 0xFF858585.toInt()
+        }
+        enhanceLuoPaperPixels(pixels, width, height)
+        fun mean(startX: Int, endX: Int): Int {
+            var total = 0L
+            var count = 0
+            for (y in 8 until height - 8) for (x in startX until endX) {
+                val p = pixels[y * width + x]
+                total += ((p ushr 16 and 0xFF) + (p ushr 8 and 0xFF) + (p and 0xFF)) / 3
+                count++
+            }
+            return (total / count).toInt()
+        }
+        val bright = mean(8, 40)
+        val shadow = mean(56, 88)
+        assertTrue(kotlin.math.abs(bright - shadow) < 35)
+    }
+
+    @Test
+    fun paperEnhancementRejectsInvalidPixelBuffers() {
+        assertThrows(IllegalArgumentException::class.java) {
+            enhanceLuoPaperPixels(IntArray(3), 2, 2)
+        }
+    }
+
+    @Test
     fun invalidPageMovesDoNotMutateTheList() {
         val pages = mutableListOf("one", "two")
         assertFalse(moveLuoScanItem(pages, -1, 0))
