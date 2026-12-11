@@ -768,7 +768,11 @@ private fun NoteCard(
     var actionsOpen by remember { mutableStateOf(false) }
     LuoGlassPressable(
         onClick = onOpen,
-        modifier = Modifier.fillMaxWidth().luoMotionGestures(onLongPress = { actionsOpen = true }),
+        modifier = Modifier.fillMaxWidth().luoMotionGestures(
+            swipeDirections = setOf(LuoMotionSwipe.LEFT, LuoMotionSwipe.RIGHT),
+            onSwipe = { direction -> actionsOpen = direction == LuoMotionSwipe.LEFT },
+            onLongPress = { actionsOpen = true }
+        ),
         shape = RoundedCornerShape(20.dp)
     ) {
         Surface(
