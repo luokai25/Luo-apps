@@ -32,7 +32,7 @@ All development work stays on the `main` branch. Luo Apps currently contains fou
 - Camera's default view has been simplified: lens emulation, flash, zoom presets, OEM photo modes, document scan and advanced settings are now in one scrollable contextual panel opened by swipe-up, long-press or the compact top control. The main surface keeps the preview, capture, gallery review and photo/video mode switch.
 - Luo Gallery supports pinch-to-adjust grid density (2–6 columns), long-press to enter multi-select, and left-swipe to reveal share/more actions with right-swipe dismissal.
 - Luo Files supports left-swipe to reveal favorite/share/select actions, right-swipe to dismiss the contextual row, and long-press to select; vertical list scrolling is not consumed by the horizontal-only gesture mapping.
-- Luo Notes cards now open their existing contextual action menu on long-press as well as through the visible More control.
+- Luo Notes cards reveal their contextual action menu on left-swipe or long-press; right-swipe dismisses it. The visible More control remains as an accessible alternative.
 - Luo Music long-presses a track to share it through Luo Share without adding another permanent row button.
 - Luo Planner long-presses a task to share its title, details, due date and priority.
 - Scroll surfaces do not consume one-finger drags when no swipe action is configured; this keeps normal gallery scrolling intact.
