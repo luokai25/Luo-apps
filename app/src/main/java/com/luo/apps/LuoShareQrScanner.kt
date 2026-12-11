@@ -103,7 +103,6 @@ internal class LuoShareQrAnalyzer(
         try {
             if (delivered) return
             val plane = image.planes.firstOrNull() ?: return
-            if (plane.pixelStride != 1) return
             val buffer = plane.buffer.duplicate()
             val bytes = ByteArray(buffer.remaining())
             buffer.get(bytes)
