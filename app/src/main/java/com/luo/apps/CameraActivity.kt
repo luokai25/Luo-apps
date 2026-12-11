@@ -42,6 +42,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -144,7 +146,6 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     var hasFlashUnit by remember { mutableStateOf(false) }
     var flash by remember { mutableIntStateOf(ImageCapture.FLASH_MODE_AUTO) }
     var grid by remember { mutableStateOf(true) }
-    var proControls by remember { mutableStateOf(false) }
     var timer by remember { mutableIntStateOf(0) }
     var countdown by remember { mutableIntStateOf(0) }
     var exposure by remember { mutableIntStateOf(0) }
@@ -708,69 +709,10 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                     }
                 }
                 Spacer(Modifier.width(8.dp))
-                CamControl(Icons.Rounded.DocumentScanner, "Document scan", onClick = {
-                    if (recording == null) context.startActivity(Intent(context, DocumentScanActivity::class.java))
-                })
+                CamControl(Icons.Rounded.Tune, "More camera controls", onClick = { showQuickControls = true })
             }
             Spacer(Modifier.weight(1f))
             Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    reverseLayout = true,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp)
-                ) {
-                    item(key = "camera-original") {
-                        CameraProfileChip(null, "Original", selectedEmulationId == null) { selectedEmulationId = null }
-                    }
-                    items(CameraEmulationCatalog.profiles, key = { it.id }) { profile ->
-                        CameraProfileChip(profile, profile.cameraName, selectedEmulationId == profile.id) {
-                            selectedEmulationId = profile.id
-                        }
-                    }
-                }
-                selectedEmulationId?.let(CameraEmulationCatalog::find)?.let { profile ->
-                    Text(
-                        "${profile.maker} · ${profile.era} · ${profile.lensCharacter}",
-                        color = Color(0xFF9CCFEA),
-                        fontSize = 9.sp,
-                        maxLines = 1,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(top = 7.dp)
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                    CamControl(if (mode == "VIDEO") { if (torch) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff } else when (flash) { ImageCapture.FLASH_MODE_ON -> Icons.Rounded.FlashOn; ImageCapture.FLASH_MODE_OFF -> Icons.Rounded.FlashOff; else -> Icons.Rounded.FlashAuto }, "Flash") {
-                        if (mode == "VIDEO") torch = !torch else flash = when (flash) { ImageCapture.FLASH_MODE_AUTO -> ImageCapture.FLASH_MODE_ON; ImageCapture.FLASH_MODE_ON -> ImageCapture.FLASH_MODE_OFF; else -> ImageCapture.FLASH_MODE_AUTO }
-                    }
-                    zoomOptions.forEach { factor ->
-                        Surface(modifier = Modifier.size(38.dp).clickable { zoom = factor }, shape = CircleShape,
-                            color = if (kotlin.math.abs(zoom - factor) < 0.08f) Color(0xFFE9EDF4) else Color(0x66080A0E),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x33FFFFFF))) {
-                            Box(contentAlignment = Alignment.Center) { Text(if (factor == 1f) "1×" else factor.toString() + "×", color = if (kotlin.math.abs(zoom - factor) < 0.08f) CamBg else CamText, fontSize = 11.sp) }
-                        }
-                    }
-                    CamControl(if (facing == CameraSelector.LENS_FACING_BACK) Icons.Rounded.CameraFront else Icons.Rounded.CameraRear, "Switch camera") {
-                        if (recording == null) { facing = if (facing == CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK; zoom = 1f }
-                    }
-                }
-                if (mode == "PHOTO") {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                            listOf("OFF" to null, "AUTO" to ExtensionMode.AUTO, "HDR" to ExtensionMode.HDR, "NIGHT" to ExtensionMode.NIGHT, "BOKEH" to ExtensionMode.BOKEH).forEach { (label, value) ->
-                                val selected = selectedExtensionMode == value
-                                Surface(onClick = { if (recording == null) selectedExtensionMode = value }, enabled = recording == null,
-                                    shape = RoundedCornerShape(18.dp), color = if (selected) Color(0xFFE9EDF4) else Color(0x66080A0E)) {
-                                    Text(label, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp), color = if (selected) CamBg else CamMuted, fontSize = 9.sp, letterSpacing = 0.7.sp)
-                                }
-                            }
-                        }
-                    } else {
-                        Text("OEM PHOTO MODES REQUIRE ANDROID 13+", color = CamMuted, fontSize = 8.sp, letterSpacing = 0.8.sp,
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    }
-                }
                 Spacer(Modifier.height(14.dp))
                 LuoGlassPanel(modifier = Modifier.fillMaxWidth(), radius = 28.dp, subtle = true) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -789,7 +731,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                             else if (mode == "VIDEO") Text(if (recording == null) "●" else "■", color = if (recording == null) Color(0xFFFF5D62) else Color.White, fontSize = 25.sp)
                         }
                         Spacer(Modifier.weight(1f))
-                        CamControl(Icons.Rounded.GridOn, "Composition grid") { grid = !grid }
+                        Spacer(Modifier.width(48.dp))
                     }
                     Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                         listOf("PHOTO", "VIDEO").forEach { option ->
@@ -802,13 +744,13 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                     }
                 }
                 val activeModeLabel = when (activeExtensionMode) { ExtensionMode.AUTO -> "AUTO"; ExtensionMode.HDR -> "HDR"; ExtensionMode.NIGHT -> "NIGHT"; ExtensionMode.BOKEH -> "BOKEH"; else -> null }
-                Text((activeModeLabel?.let { "$it · " } ?: "") + status + " · TAP TO FOCUS · SWIPE UP / HOLD FOR CONTROLS · PINCH OR CIRCLE TO ZOOM", color = CamMuted, fontSize = 8.sp, letterSpacing = 0.8.sp, modifier = Modifier.padding(top = 9.dp))
+                Text((activeModeLabel?.let { "$it · " } ?: "") + status + " · SWIPE UP OR HOLD FOR CONTROLS · PINCH TO ZOOM · CIRCLE TO FINE-TUNE", color = CamMuted, fontSize = 8.sp, letterSpacing = 0.8.sp, modifier = Modifier.padding(top = 9.dp))
             }
         }
         if (showQuickControls) {
             Dialog(onDismissRequest = { showQuickControls = false }) {
                 Surface(shape = RoundedCornerShape(28.dp), color = Color(0xFF151A21), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x33FFFFFF))) {
-                    Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("CAMERA CONTROLS", color = CamText, fontSize = 12.sp, letterSpacing = 1.6.sp, modifier = Modifier.weight(1f))
                             CamControl(Icons.Rounded.Close, "Close controls", onClick = { showQuickControls = false })
@@ -850,6 +792,95 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                                     fontSize = 10.sp
                                 )
                             }
+                        }
+                        Text("LENS CHARACTER", color = CamMuted, fontSize = 9.sp, letterSpacing = 1.2.sp)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 2.dp)) {
+                            item(key = "camera-original") {
+                                CameraProfileChip(null, "Original", selectedEmulationId == null) { selectedEmulationId = null }
+                            }
+                            items(CameraEmulationCatalog.profiles, key = { it.id }) { profile ->
+                                CameraProfileChip(profile, profile.cameraName, selectedEmulationId == profile.id) {
+                                    selectedEmulationId = profile.id
+                                }
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            CamControl(
+                                if (mode == "VIDEO") { if (torch) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff }
+                                else when (flash) {
+                                    ImageCapture.FLASH_MODE_ON -> Icons.Rounded.FlashOn
+                                    ImageCapture.FLASH_MODE_OFF -> Icons.Rounded.FlashOff
+                                    else -> Icons.Rounded.FlashAuto
+                                },
+                                "Flash"
+                            ) {
+                                if (mode == "VIDEO") torch = !torch
+                                else flash = when (flash) {
+                                    ImageCapture.FLASH_MODE_AUTO -> ImageCapture.FLASH_MODE_ON
+                                    ImageCapture.FLASH_MODE_ON -> ImageCapture.FLASH_MODE_OFF
+                                    else -> ImageCapture.FLASH_MODE_AUTO
+                                }
+                            }
+                            Text(if (mode == "VIDEO") if (torch) "Torch on" else "Torch off" else when (flash) {
+                                ImageCapture.FLASH_MODE_ON -> "Flash on"
+                                ImageCapture.FLASH_MODE_OFF -> "Flash off"
+                                else -> "Flash auto"
+                            }, color = CamMuted, modifier = Modifier.weight(1f))
+                            CamControl(
+                                if (facing == CameraSelector.LENS_FACING_BACK) Icons.Rounded.CameraFront else Icons.Rounded.CameraRear,
+                                "Switch camera",
+                                enabled = recording == null
+                            ) {
+                                if (recording == null) {
+                                    facing = if (facing == CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
+                                    zoom = 1f
+                                }
+                            }
+                            Text("Lens", color = CamMuted)
+                        }
+                        Text("ZOOM", color = CamMuted, fontSize = 9.sp, letterSpacing = 1.2.sp)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(zoomOptions, key = { it }) { factor ->
+                                val selected = kotlin.math.abs(zoom - factor) < 0.08f
+                                Surface(
+                                    modifier = Modifier.size(44.dp).clickable {
+                                        val limits = camera?.cameraInfo?.zoomState?.value
+                                        zoom = if (limits != null) factor.coerceIn(limits.minZoomRatio, limits.maxZoomRatio) else factor
+                                    },
+                                    shape = CircleShape,
+                                    color = if (selected) Color(0xFFE9EDF4) else Color(0xFF202833),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x33FFFFFF))
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(if (factor == 1f) "1×" else factor.toString() + "×", color = if (selected) CamBg else CamText, fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                        }
+                        if (mode == "PHOTO") {
+                            Text("PHOTO LOOKS", color = CamMuted, fontSize = 9.sp, letterSpacing = 1.2.sp)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                items(listOf("OFF" to null, "AUTO" to ExtensionMode.AUTO, "HDR" to ExtensionMode.HDR, "NIGHT" to ExtensionMode.NIGHT, "BOKEH" to ExtensionMode.BOKEH), key = { it.first }) { option ->
+                                    val selected = selectedExtensionMode == option.second
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { if (recording == null) selectedExtensionMode = option.second },
+                                        enabled = recording == null,
+                                        label = { Text(option.first) }
+                                    )
+                                }
+                            }
+                        }
+                        TextButton(
+                            onClick = {
+                                showQuickControls = false
+                                if (recording == null) context.startActivity(Intent(context, DocumentScanActivity::class.java))
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.DocumentScanner, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Open document scanner")
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Timer", color = CamMuted, modifier = Modifier.weight(1f))
