@@ -46,7 +46,7 @@ android {
         }
     }
     namespace = "com.luo.apps"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         applicationId = "com.luo.apps"
         minSdk = 26
