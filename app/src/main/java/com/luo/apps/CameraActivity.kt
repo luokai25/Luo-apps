@@ -503,7 +503,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                             val activeCamera = camera
                             val limits = activeCamera?.cameraInfo?.zoomState?.value
                             if (activeCamera != null && limits != null && zoomChange != 1f) {
-                                zoom = (limits.zoomRatio * zoomChange).coerceIn(limits.minZoomRatio, limits.maxZoomRatio)
+                                zoom = nextCameraZoom(zoom, zoomChange, limits.minZoomRatio, limits.maxZoomRatio)
                             }
                         }
                     }
@@ -697,6 +697,13 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
             if (countdown == 0) takePhoto()
         }
     }
+}
+
+
+internal fun nextCameraZoom(currentZoom: Float, zoomChange: Float, minZoom: Float, maxZoom: Float): Float {
+    val current = currentZoom.takeIf { it.isFinite() } ?: 1f
+    if (!zoomChange.isFinite() || !minZoom.isFinite() || !maxZoom.isFinite() || minZoom > maxZoom) return current
+    return (current * zoomChange).coerceIn(minZoom, maxZoom)
 }
 
 @Composable
