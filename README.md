@@ -17,7 +17,8 @@
 11. **Luo Vault** — device-local encrypted file storage using Android Keystore-backed AES-256-GCM encryption; recovery limitations are documented in the app status.
 12. **Luo Browser** — native Android browser host using System WebView while the independent Luo Engine is developed.
 13. **Luo Mail** — private Luo-to-Luo messaging in development. Encrypted local drafts and device identity foundations exist; cross-user sending is not enabled.
-14. **Luo Paint** — an early digital drawing studio with touch/stylus drawing, editable brush size and opacity, full hue/saturation/value color selection, shade variations, multiple layers, undo/redo, eraser and PNG export. Advanced brush engines and professional art tools remain in development.\n15. **Luo Share** — a standalone universal file-transfer app with multi-file selection, a bounded-memory streaming core and SHA-256 integrity foundation. QR/LAN, Bluetooth and worldwide internet transports are being implemented in stages; they are not yet advertised as operational.
+14. **Luo Paint** — an early digital drawing studio with touch/stylus drawing, editable brush size and opacity, full hue/saturation/value color selection, shade variations, multiple layers, undo/redo, eraser and PNG export. Advanced brush engines and professional art tools remain in development.
+15. **Luo Share** — a standalone universal file-transfer app with multi-file selection, a bounded-memory streaming core and SHA-256 integrity foundation. QR/LAN, Bluetooth and worldwide internet transports are being implemented in stages; they are not yet advertised as operational.
 
 ## Shared capabilities
 
