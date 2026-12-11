@@ -899,7 +899,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(chosenPdfs.size.toString() + " PDF file(s) selected · originals are always preserved.", color = FilesMuted, fontSize = 12.sp)
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("MERGE" to "Merge", "SPLIT" to "Extract", "ORDER" to "Reorder", "ROTATE" to "Rotate", "CLEAN" to "Clean metadata", "TEXT" to "Text").forEach { (key, label) ->
+                        listOf("MERGE" to "Merge", "SPLIT" to "Extract", "ORDER" to "Reorder", "ROTATE" to "Rotate", "CLEAN" to "Clean metadata", "COMPRESS" to "Compress", "TEXT" to "Text").forEach { (key, label) ->
                             FilterChip(selected = pdfOperation == key, onClick = { pdfOperation = key }, label = { Text(label) })
                         }
                     }
@@ -914,6 +914,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                             "ORDER" -> "Build a new PDF in the exact page order entered. Repeating a page number duplicates that page; omitted pages are not included."
                             "ROTATE" -> "Rotate every page 90° clockwise in a new PDF."
                             "CLEAN" -> "Remove the document information dictionary and embedded XMP metadata. This does not remove identifying text printed visibly on pages."
+                            "COMPRESS" -> "Create an offline 120 DPI raster copy (up to 100 pages). This is lossy: selectable text, vector sharpness and form fields are flattened. Originals are preserved."
                             else -> "Extract selectable text to a UTF-8 TXT file. Scanned pages without a text layer need OCR, which is not included yet."
                         },
                         color = FilesMuted,

@@ -1,7 +1,14 @@
 package com.luo.apps
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.pdf.PdfDocument
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import androidx.documentfile.provider.DocumentFile
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.multipdf.PDFMergerUtility
@@ -95,6 +102,65 @@ private fun savePdfToolOutput(context: Context, folder: DocumentFile, temp: File
     }
 }
 
+
+private const val LUO_PDF_COMPRESS_MAX_PAGES = 100
+private const val LUO_PDF_COMPRESS_MAX_EDGE = 1600
+private const val LUO_PDF_COMPRESS_DPI = 120
+
+/**
+ * Creates a smaller, image-based copy of a PDF at 120 DPI.
+ * This is intentionally lossy: text selection, vector sharpness and form fields are flattened.
+ * Pages are rendered one at a time to keep peak bitmap memory bounded.
+ */
+private fun compressLuoPdfRaster(input: File, output: File) {
+    ParcelFileDescriptor.open(input, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+        PdfRenderer(descriptor).use { renderer ->
+            require(renderer.pageCount in 1..LUO_PDF_COMPRESS_MAX_PAGES) {
+                "PDF compression supports up to $LUO_PDF_COMPRESS_MAX_PAGES pages per file."
+            }
+            PdfDocument().use { result ->
+                for (index in 0 until renderer.pageCount) {
+                    renderer.openPage(index).use { sourcePage ->
+                        val sourceWidth = sourcePage.width
+                        val sourceHeight = sourcePage.height
+                        require(sourceWidth > 0 && sourceHeight > 0) { "PDF contains an invalid page size." }
+                        val scale = minOf(
+                            LUO_PDF_COMPRESS_DPI / 72f,
+                            LUO_PDF_COMPRESS_MAX_EDGE.toFloat() / maxOf(sourceWidth, sourceHeight)
+                        )
+                        val bitmapWidth = (sourceWidth * scale).toInt().coerceAtLeast(1)
+                        val bitmapHeight = (sourceHeight * scale).toInt().coerceAtLeast(1)
+                        val bitmap = Bitmap.createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.RGB_565)
+                        try {
+                            bitmap.eraseColor(Color.WHITE)
+                            sourcePage.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                            val pageWidthPt = (bitmapWidth * 72f / LUO_PDF_COMPRESS_DPI).toInt().coerceAtLeast(1)
+                            val pageHeightPt = (bitmapHeight * 72f / LUO_PDF_COMPRESS_DPI).toInt().coerceAtLeast(1)
+                            val info = PdfDocument.PageInfo.Builder(pageWidthPt, pageHeightPt, index + 1).create()
+                            val targetPage = result.startPage(info)
+                            targetPage.canvas.drawColor(Color.WHITE)
+                            targetPage.canvas.drawBitmap(
+                                bitmap,
+                                null,
+                                Rect(0, 0, pageWidthPt, pageHeightPt),
+                                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                            )
+                            result.finishPage(targetPage)
+                        } finally {
+                            if (!bitmap.isRecycled) bitmap.recycle()
+                        }
+                    }
+                }
+                FileOutputStream(output).use { sink ->
+                    result.writeTo(sink)
+                    sink.fd.sync()
+                }
+            }
+        }
+    }
+    require(output.isFile && output.length() > 0L) { "PDF compression produced an empty file." }
+}
+
 internal fun performLuoPdfTool(
     context: Context,
     sources: List<DocumentFile>,
@@ -122,6 +188,7 @@ internal fun performLuoPdfTool(
         }
         val stem = (sources.first().name ?: "Document").substringBeforeLast('.').ifBlank { "Document" }
         val output = File(operationDir, "result." + if (operation == "TEXT") "txt" else "pdf")
+        var compressionPercent: Int? = null
         when (operation) {
             "MERGE" -> {
                 var combinedPages = 0
@@ -169,6 +236,11 @@ internal fun performLuoPdfTool(
                     document.save(output)
                 }
             }
+            "COMPRESS" -> {
+                val inputBytes = inputs.single().length().coerceAtLeast(1L)
+                compressLuoPdfRaster(inputs.single(), output)
+                compressionPercent = (((inputBytes - output.length()).toDouble() / inputBytes) * 100.0).toInt()
+            }
             "TEXT" -> {
                 PDDocument.load(inputs.single(), MemoryUsageSetting.setupTempFileOnly()).use { document ->
                     require(document.numberOfPages in 1..LUO_PDF_MAX_PAGES) { "PDF page count is outside the supported limit." }
@@ -185,6 +257,7 @@ internal fun performLuoPdfTool(
             "ROTATE" -> stem + "-rotated"
             "ORDER" -> stem + "-reordered"
             "CLEAN" -> stem + "-metadata-clean"
+            "COMPRESS" -> stem + "-compressed-120dpi"
             else -> stem + "-text"
         }
         val outputName = savePdfToolOutput(
@@ -198,6 +271,11 @@ internal fun performLuoPdfTool(
             "ROTATE" -> "Rotated all pages · " + outputName
             "ORDER" -> "Rebuilt page sequence · " + outputName
             "CLEAN" -> "Removed document information and XMP metadata · " + outputName
+            "COMPRESS" -> if ((compressionPercent ?: 0) > 0) {
+                "Reduced PDF size by " + compressionPercent + "% at 120 DPI. Text and vector content were flattened · " + outputName
+            } else {
+                "Created a 120 DPI raster copy; output is " + kotlin.math.abs(compressionPercent ?: 0) + "% larger. Text and vector content were flattened · " + outputName
+            }
             else -> "Text extracted · " + outputName
         }
     } finally {
