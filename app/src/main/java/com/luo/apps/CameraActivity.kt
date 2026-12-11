@@ -12,6 +12,9 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -810,13 +813,18 @@ private fun CameraProfileChip(
     selected: Boolean,
     onClick: () -> Unit
 ) {
+    val iconSize by animateDpAsState(
+        targetValue = if (selected) 58.dp else 48.dp,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+        label = "camera-profile-selection"
+    )
     Column(
-        modifier = Modifier.width(68.dp).clickable(onClick = onClick),
+        modifier = Modifier.width(72.dp).animateContentSize().clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Surface(
-            modifier = Modifier.size(if (selected) 56.dp else 52.dp),
+            modifier = Modifier.size(iconSize),
             shape = CircleShape,
             color = if (selected) Color(0xFFE9EDF4) else Color(0x77080A0E),
             border = androidx.compose.foundation.BorderStroke(
