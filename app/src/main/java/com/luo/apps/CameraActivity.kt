@@ -256,6 +256,18 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
         }
     }
     LaunchedEffect(flash) { capture?.flashMode = flash }
+    val exposureRange = camera?.cameraInfo?.exposureState?.exposureCompensationRange ?: (0..0)
+    val exposureStepEv = camera?.cameraInfo?.exposureState?.exposureCompensationStep?.toFloat() ?: 0f
+    val exposureSliderRange = if (exposureRange.lower < exposureRange.upper) {
+        exposureRange.lower.toFloat()..exposureRange.upper.toFloat()
+    } else {
+        -1f..1f
+    }
+    val exposureEvLabel = cameraExposureEvLabel(exposure, exposureStepEv)
+    LaunchedEffect(camera, exposureRange) {
+        exposure = exposure.coerceIn(exposureRange.lower, exposureRange.upper)
+    }
+
     val zoomState = camera?.cameraInfo?.zoomState?.value
     val zoomOptions = listOf(0.6f, 1f, 2f, 4f).filter { factor ->
         zoomState == null || factor in zoomState.minZoomRatio..zoomState.maxZoomRatio
@@ -642,8 +654,14 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Exposure", color = CamMuted)
-                            Slider(value = exposure.toFloat(), onValueChange = { exposure = it.toInt() }, valueRange = -4f..4f, modifier = Modifier.weight(1f))
-                            Text(exposure.toString(), color = CamText)
+                            Slider(
+                                value = exposure.coerceIn(exposureRange.lower, exposureRange.upper).toFloat(),
+                                onValueChange = { exposure = it.toInt().coerceIn(exposureRange.lower, exposureRange.upper) },
+                                valueRange = exposureSliderRange,
+                                enabled = exposureRange.lower < exposureRange.upper && exposureStepEv > 0f,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(exposureEvLabel, color = CamText)
                         }
                         Text("Zoom also works with a two-finger pinch. Double-tap the view to reset it.", color = CamMuted, fontSize = 11.sp)
                     }
@@ -699,6 +717,13 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     }
 }
 
+
+internal fun cameraExposureEvLabel(index: Int, stepEv: Float): String {
+    if (!stepEv.isFinite() || stepEv <= 0f) return "0.0 EV"
+    val value = index * stepEv
+    if (!value.isFinite()) return "0.0 EV"
+    return String.format(java.util.Locale.US, "%+.1f EV", value)
+}
 
 internal fun nextCameraZoom(currentZoom: Float, zoomChange: Float, minZoom: Float, maxZoom: Float): Float {
     val current = currentZoom.takeIf { it.isFinite() } ?: 1f
