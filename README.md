@@ -21,6 +21,8 @@
 
 ## Shared capabilities
 
+- **Luo Motion** is the shared gesture foundation for contextual swipes, long press, pinch, circular actions and fluid app transitions. The first implementation is integrated into Luo Camera; other apps will adopt app-specific mappings progressively.
+- **Luo Share** is the planned unified transfer service. Its architecture prioritizes QR pairing, optional same-network discovery, authenticated encrypted sessions, bounded streaming, resumable transfers and an Android Sharesheet fallback. Network receiving is not yet implemented.
 - **Luo Translate** is a cross-app capability, not a separate launcher app. It can be integrated into supported text and media workflows as those surfaces are developed.
 - Luo Scanner and Luo Finance are intentionally not part of the current build scope.
 - The launcher is icon-only, with no title, labels, page indicators or extra controls.
