@@ -85,6 +85,14 @@ internal fun calculateLuoScanOutputSize(sourceWidth: Int, sourceHeight: Int): Lu
     )
 }
 
+internal fun <T> moveLuoScanItem(items: MutableList<T>, fromIndex: Int, toIndex: Int): Boolean {
+    if (fromIndex !in items.indices || toIndex !in items.indices) return false
+    if (fromIndex == toIndex) return true
+    val moved = items.removeAt(fromIndex)
+    items.add(toIndex, moved)
+    return true
+}
+
 private val ScanBg = ComposeColor(0xFF080A0E)
 private val ScanText = ComposeColor(0xFFF0F3F8)
 private val ScanMuted = ComposeColor(0xFFAAB4C2)
@@ -357,8 +365,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         IconButton(
                             onClick = {
-                                val moved = pages.removeAt(index)
-                                pages.add(index - 1, moved)
+                                moveLuoScanItem(pages, index, index - 1)
                             },
                             enabled = !saving && !processing && index > 0,
                             modifier = Modifier.size(28.dp)
@@ -366,8 +373,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
                         Text("${index + 1}", color = ScanText, fontSize = 11.sp, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         IconButton(
                             onClick = {
-                                val moved = pages.removeAt(index)
-                                pages.add(index + 1, moved)
+                                moveLuoScanItem(pages, index, index + 1)
                             },
                             enabled = !saving && !processing && index < pages.lastIndex,
                             modifier = Modifier.size(28.dp)
