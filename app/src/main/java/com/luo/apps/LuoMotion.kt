@@ -60,12 +60,12 @@ internal fun isLuoMotionCircularGesture(
  */
 internal fun Modifier.luoMotionGestures(
     enabled: Boolean = true,
-    onSwipe: (LuoMotionSwipe) -> Unit = {},
+    onSwipe: ((LuoMotionSwipe) -> Unit)? = null,
     onLongPress: () -> Unit = {},
     onTap: (Offset) -> Unit = {},
     onDoubleTap: () -> Unit = {},
     onPinch: (Float) -> Unit = {},
-    onCircularGesture: (LuoMotionCircle) -> Unit = {}
+    onCircularGesture: ((LuoMotionCircle) -> Unit)? = null
 ): Modifier {
     return composed {
         val latestOnSwipe = rememberUpdatedState(onSwipe)
@@ -122,7 +122,9 @@ internal fun Modifier.luoMotionGestures(
                                 val delta = change.position - previousPosition
                                 totalX += delta.x
                                 totalY += delta.y
-                                if (motionDistance(totalX, totalY) > viewConfiguration.touchSlop) {
+                                if ((latestOnSwipe.value != null || latestOnCircularGesture.value != null) &&
+                                    motionDistance(totalX, totalY) > viewConfiguration.touchSlop
+                                ) {
                                     change.consume()
                                 }
 
@@ -144,16 +146,16 @@ internal fun Modifier.luoMotionGestures(
 
                     if (!hadMultiplePointers) {
                         if (isLuoMotionCircularGesture(angleTravel, radialDrift, initialRadius, minDimension)) {
-                            latestOnCircularGesture.value(
+                            latestOnCircularGesture.value?.invoke(
                                 if (angleTravel > 0f) LuoMotionCircle.CLOCKWISE
                                 else LuoMotionCircle.COUNTER_CLOCKWISE
                             )
                         } else {
                             val threshold = viewConfiguration.touchSlop * 2f
                             if (abs(totalX) > abs(totalY) && abs(totalX) > threshold) {
-                                latestOnSwipe.value(if (totalX > 0f) LuoMotionSwipe.RIGHT else LuoMotionSwipe.LEFT)
+                                latestOnSwipe.value?.invoke(if (totalX > 0f) LuoMotionSwipe.RIGHT else LuoMotionSwipe.LEFT)
                             } else if (abs(totalY) > threshold) {
-                                latestOnSwipe.value(if (totalY > 0f) LuoMotionSwipe.DOWN else LuoMotionSwipe.UP)
+                                latestOnSwipe.value?.invoke(if (totalY > 0f) LuoMotionSwipe.DOWN else LuoMotionSwipe.UP)
                             }
                         }
                     }
