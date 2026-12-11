@@ -755,8 +755,9 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                                 )
                                 Text(
                                     activeCapability?.let {
-                                        val megapixels = if (it.sensorMegapixels > 0f) String.format(java.util.Locale.US, "%.1f MP", it.sensorMegapixels) else "Sensor data unavailable"
-                                        "$megapixels · up to ${String.format(java.util.Locale.US, "%.1f", it.maxDigitalZoom)}×"
+                                        val sensor = if (it.sensorMegapixels > 0f) "Sensor ${String.format(java.util.Locale.US, "%.1f", it.sensorMegapixels)} MP" else "Sensor data unavailable"
+                                        val jpeg = it.maxJpegSize?.let { size -> "JPEG ${size.width}×${size.height}" } ?: "JPEG size unavailable"
+                                        "$sensor · $jpeg · up to ${String.format(java.util.Locale.US, "%.1f", it.maxDigitalZoom)}×"
                                     } ?: "Hardware information unavailable",
                                     color = CamText,
                                     fontSize = 12.sp
