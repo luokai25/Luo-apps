@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.os.Build
 import android.os.Environment
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.provider.Settings
@@ -74,6 +75,24 @@ private val videoExtensions = setOf("mp4", "m4v", "3gp", "3g2", "webm", "mkv", "
 private val audioExtensions = setOf("mp3", "m4a", "aac", "wav", "ogg", "flac", "amr", "opus", "aiff", "aif", "mid", "midi", "wma")
 private val textExtensions = setOf("txt", "md", "csv", "tsv", "json", "xml", "html", "htm", "log", "ini", "yaml", "yml", "properties", "rtf", "kt", "java", "js", "ts", "css", "py", "sh", "sql", "gradle", "toml", "conf", "cfg", "srt", "vtt")
 
+private fun convertLuoImage(context: android.content.Context, source: DocumentFile, destination: DocumentFile, format: String, quality: Int): Boolean {
+    val bitmap = context.contentResolver.openInputStream(source.uri)?.use { BitmapFactory.decodeStream(it) } ?: return false
+    try {
+        val (mime, suffix, codec) = when (format.lowercase()) {
+            "png" -> Triple("image/png", "png", Bitmap.CompressFormat.PNG)
+            "webp" -> Triple("image/webp", "webp", Bitmap.CompressFormat.WEBP)
+            else -> Triple("image/jpeg", "jpg", Bitmap.CompressFormat.JPEG)
+        }
+        val base = (source.name ?: "Image").substringBeforeLast('.', "Image").ifBlank { "Image" }
+        var name = "$base.$suffix"; var index = 2
+        while (destination.findFile(name) != null) { name = "$base ($index).$suffix"; index++ }
+        val output = destination.createFile(mime, name) ?: return false
+        val saved = context.contentResolver.openOutputStream(output.uri, "w")?.use { bitmap.compress(codec, quality.coerceIn(55, 100), it) } ?: false
+        if (!saved) output.delete()
+        return saved
+    } finally { bitmap.recycle() }
+}
+
 private fun formatFileSize(bytes: Long): String {
     if (bytes < 1024L) return bytes.toString() + " B"
     val units = listOf("KB", "MB", "GB", "TB")
@@ -137,6 +156,9 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     var editorContent by remember { mutableStateOf("") }
     var editorOpen by remember { mutableStateOf(false) }
     var editorSaving by remember { mutableStateOf(false) }
+    var convertDialog by remember { mutableStateOf(false) }
+    var convertFormat by remember { mutableStateOf("jpg") }
+    var convertQuality by remember { mutableFloatStateOf(90f) }
     var refresh by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     DisposableEffect(Unit) {
@@ -456,6 +478,12 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                 if (selected.isNotEmpty()) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                         Text(selected.size.toString() + " selected", color = FilesMuted, modifier = Modifier.padding(end = 8.dp))
+                        IconButton(onClick = {
+                            val chosen = visible.filter { it.file.uri.toString() in selected && !it.folder }
+                            if (chosen.isEmpty()) Toast.makeText(context, "Select image files to convert.", Toast.LENGTH_SHORT).show()
+                            else if (chosen.any { it.name.substringAfterLast('.', "").lowercase() !in imageExtensions }) Toast.makeText(context, "This conversion path currently supports images; more Luo Converter engines are next.", Toast.LENGTH_LONG).show()
+                            else convertDialog = true
+                        }) { Icon(Icons.Rounded.AutoFixHigh, "Convert selected images", tint = FilesSilver) }
                         IconButton(onClick = { visible.firstOrNull { it.file.uri.toString() in selected }?.let { renameTarget = it.file; renameValue = it.name } }) { Icon(Icons.Rounded.Edit, "Rename", tint = FilesSilver) }
                         IconButton(onClick = {
                             val chosen = visible.filter { it.file.uri.toString() in selected }
@@ -744,6 +772,38 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     if (folderDialog) AlertDialog(onDismissRequest = { folderDialog = false }, title = { Text("New folder") }, text = { OutlinedTextField(folderName, { folderName = it }, singleLine = true, label = { Text("Folder name") }) }, confirmButton = {
         TextButton(onClick = { val name = folderName.trim(); if (name.isNotEmpty()) work { currentFolder?.createDirectory(name) ?: error("Could not create folder") }; folderName = ""; folderDialog = false }) { Text("Create") }
     }, dismissButton = { TextButton(onClick = { folderDialog = false }) { Text("Cancel") } })
+    if (convertDialog) {
+        AlertDialog(
+            onDismissRequest = { convertDialog = false },
+            title = { Text("Convert images") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Convert ${selected.size} selected image(s). Original files remain unchanged.", color = FilesMuted)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("jpg", "png", "webp").forEach { format -> FilterChip(selected = convertFormat == format, onClick = { convertFormat = format }, label = { Text(format.uppercase()) }) }
+                    }
+                    if (convertFormat != "png") {
+                        Text("Quality · ${convertQuality.toInt()}%", color = FilesMuted)
+                        Slider(value = convertQuality, onValueChange = { convertQuality = it }, valueRange = 55f..100f)
+                    }
+                    Text("Converted copies are saved beside the originals. Processing stays on this device.", color = FilesMuted, fontSize = 11.sp)
+                }
+            },
+            confirmButton = { TextButton(onClick = {
+                convertDialog = false
+                val chosen = visible.filter { it.file.uri.toString() in selected && !it.folder }
+                val folder = currentFolder
+                if (folder != null && chosen.isNotEmpty()) work {
+                    var ok = 0
+                    chosen.forEach { row -> if (convertLuoImage(context, row.file, folder, convertFormat, convertQuality.toInt())) ok++ }
+                    if (ok != chosen.size) throw IllegalStateException("Converted $ok of ${chosen.size}. Unreadable files were left unchanged.")
+                    withContext(Dispatchers.Main) { Toast.makeText(context, "$ok images converted to ${convertFormat.uppercase()}", Toast.LENGTH_LONG).show() }
+                }
+            }) { Text("Convert") } },
+            dismissButton = { TextButton(onClick = { convertDialog = false }) { Text("Cancel") } }
+        )
+    }
+
     if (confirmDelete) {
         val count = visible.count { it.file.uri.toString() in selected }
         AlertDialog(
