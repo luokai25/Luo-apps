@@ -603,8 +603,9 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                         IconButton(onClick = { visible.firstOrNull { it.file.uri.toString() in selected }?.let { renameTarget = it.file; renameValue = it.name } }) { Icon(Icons.Rounded.Edit, "Rename", tint = FilesSilver) }
                         IconButton(onClick = {
                             val chosen = visible.filter { it.file.uri.toString() in selected }
-                            val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply { type = "*/*"; putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(chosen.map { it.file.uri })); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-                            runCatching { context.startActivity(Intent.createChooser(intent, "Share files")) }
+                            if (!LuoShare.shareUris(context, chosen.map { it.file.uri }, "*/*", "Share files")) {
+                                Toast.makeText(context, "These items couldn't be shared. Try selecting files from a supported provider.", Toast.LENGTH_LONG).show()
+                            }
                         }) { Icon(Icons.Rounded.Share, "Share", tint = FilesSilver) }
                         IconButton(onClick = {
                             val chosen = visible.filter { it.file.uri.toString() in selected && !it.folder }
