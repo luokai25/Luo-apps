@@ -256,7 +256,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
         }
     }
     LaunchedEffect(flash) { capture?.flashMode = flash }
-    val exposureRange = camera?.cameraInfo?.exposureState?.exposureCompensationRange ?: (0..0)
+    val exposureRange = camera?.cameraInfo?.exposureState?.exposureCompensationRange ?: android.util.Range(0, 0)
     val exposureStepEv = camera?.cameraInfo?.exposureState?.exposureCompensationStep?.toFloat() ?: 0f
     val exposureSliderRange = if (exposureRange.lower < exposureRange.upper) {
         exposureRange.lower.toFloat()..exposureRange.upper.toFloat()
