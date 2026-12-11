@@ -40,7 +40,8 @@ internal data class CameraCapabilitySnapshot(
             supportsRaw = supportsRaw,
             supportsManualSensor = supportsManualSensor,
             supportsOpticalStabilization = supportsOpticalStabilization,
-            supportsHardwareNoiseReduction = supportsHardwareNoiseReduction
+            supportsHardwareNoiseReduction = supportsHardwareNoiseReduction,
+            supportsBurstCapture = supportsBurstCapture
         )
 }
 
@@ -56,13 +57,14 @@ internal enum class CameraQualityTier {
             supportsRaw: Boolean,
             supportsManualSensor: Boolean,
             supportsOpticalStabilization: Boolean,
-            supportsHardwareNoiseReduction: Boolean
+            supportsHardwareNoiseReduction: Boolean,
+            supportsBurstCapture: Boolean
         ): CameraQualityTier {
             if (supportsRaw && supportsManualSensor) return PROFESSIONAL
             val fullOrBetter = hardwareLevel == CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_FULL ||
                 hardwareLevel == CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_3
-            if (fullOrBetter || (sensorMegapixels >= 12f && supportsOpticalStabilization &&
-                    supportsHardwareNoiseReduction)) return ADVANCED
+            if (fullOrBetter || (hardwareLevel != CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY &&
+                    supportsOpticalStabilization && supportsHardwareNoiseReduction && supportsBurstCapture)) return ADVANCED
             return STANDARD
         }
     }
