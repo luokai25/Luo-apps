@@ -10,6 +10,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -28,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Stroke
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -59,9 +62,39 @@ fun LuoGlassBackdrop(content: @Composable BoxScope.() -> Unit) {
                 .graphicsLayer { translationY = drift * 34f; scaleX = swell; scaleY = 0.92f + (swell - 0.92f) * 0.7f }
                 .blur(72.dp).background(Brush.radialGradient(listOf(Color(0x334F535B), Color.Transparent)), CircleShape)
         )
+        // Slow, reflective liquid-chrome ribbons: the signature motion language of Luo Apps.
+        LuoLiquidRibbons(drift = drift)
         // A faint moving specular wash gives the black surface depth without costly real-time blur.
         Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0x12FFFFFF), Color.Transparent, Color(0x08000000), Color(0x0DFFFFFF)))))
         content()
+    }
+}
+
+
+/** Lightweight flowing chrome highlights, drawn once over the shared backdrop. */
+@Composable
+private fun LuoLiquidRibbons(drift: Float) {
+    Canvas(Modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        val shift = drift * w * 0.055f
+        val first = Path().apply {
+            moveTo(-w * 0.12f + shift, h * 0.31f)
+            cubicTo(w * 0.18f + shift, h * 0.12f, w * 0.40f - shift, h * 0.54f, w * 0.72f + shift, h * 0.34f)
+            cubicTo(w * 0.90f + shift, h * 0.23f, w * 1.02f - shift, h * 0.36f, w * 1.12f, h * 0.25f)
+        }
+        val second = Path().apply {
+            moveTo(-w * 0.08f, h * 0.76f)
+            cubicTo(w * 0.22f - shift, h * 0.57f, w * 0.52f + shift, h * 0.92f, w * 0.82f - shift, h * 0.69f)
+            cubicTo(w * 0.96f - shift, h * 0.58f, w * 1.05f, h * 0.72f, w * 1.12f, h * 0.61f)
+        }
+        val chrome = Brush.linearGradient(
+            listOf(Color.Transparent, Color(0x227E838D), Color(0x66FFFFFF), Color(0x337F858F), Color.Transparent),
+            start = androidx.compose.ui.geometry.Offset(0f, h * 0.18f),
+            end = androidx.compose.ui.geometry.Offset(w, h * 0.82f)
+        )
+        drawPath(first, chrome, style = Stroke(width = 1.15.dp.toPx()))
+        drawPath(second, chrome, style = Stroke(width = 1.35.dp.toPx()))
     }
 }
 

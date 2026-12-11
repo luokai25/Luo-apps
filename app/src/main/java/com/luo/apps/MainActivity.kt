@@ -268,11 +268,11 @@ private fun AppOrb(
             ),
         shape = CircleShape,
         color = Color.Transparent,
-        border = BorderStroke(1.dp, Brush.linearGradient(listOf(Color(0xCCFFFFFF), Color(0x557A7E86), Color(0x99FFFFFF), Color(0x4471747B)))),
+        border = BorderStroke(1.dp, Brush.linearGradient(listOf(Color(0xDDFFFFFF), Color(0x667F858F), Color(0xCCFFFFFF), Color(0x5571747B)))),
         shadowElevation = if (pressed) 12.dp else 22.dp
     ) {
         Box(
-            Modifier.background(Brush.linearGradient(listOf(Color(0x557A7E86), Color(0x4023262B), Color(0xAA08090C), Color(0x38777C85)))),
+            Modifier.background(Brush.linearGradient(listOf(Color(0x66858B95), Color(0x4023262B), Color(0xAA08090C), Color(0x448D929B)))),
             contentAlignment = Alignment.Center
         ) {
             Box(Modifier.matchParentSize().padding(2.dp).border(1.dp, Brush.verticalGradient(listOf(Color(0x66FFFFFF), Color(0x08FFFFFF), Color(0x447E838B))), CircleShape))
