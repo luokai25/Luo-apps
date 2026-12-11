@@ -109,15 +109,35 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
     var corners by remember { mutableStateOf(listOf(Offset(.04f,.04f), Offset(.96f,.04f), Offset(.96f,.96f), Offset(.04f,.96f))) }
     var filter by remember { mutableStateOf("magic") }
     var capturing by remember { mutableStateOf(false) }
+    var detecting by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var cameraError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+
+    fun autoDetect(source: Bitmap? = currentBitmap) {
+        if (source == null || detecting) return
+        detecting = true
+        scope.launch(Dispatchers.Default) {
+            val result = runCatching { LuoDocumentEdgeDetector.detect(source) }.getOrNull()
+            withContext(Dispatchers.Main) {
+                if (currentBitmap === source) {
+                    if (result != null) {
+                        corners = result.corners.map { Offset(it.first, it.second) }
+                        Toast.makeText(context, "Paper detected · " + (result.score * 100).toInt() + "% confidence", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "No clear page edges found. Adjust the corners manually.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                detecting = false
+            }
+        }
+    }
 
     val importImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) scope.launch(Dispatchers.IO) {
             val decoded = runCatching { decodeScanBitmap(context, uri) }.getOrNull()
             withContext(Dispatchers.Main) {
-                if (decoded != null) { currentBitmap?.recycle(); currentBitmap = decoded; corners = listOf(Offset(.04f,.04f),Offset(.96f,.04f),Offset(.96f,.96f),Offset(.04f,.96f)) }
+                if (decoded != null) { currentBitmap?.recycle(); currentBitmap = decoded; corners = listOf(Offset(.04f,.04f),Offset(.96f,.04f),Offset(.96f,.96f),Offset(.04f,.96f)); autoDetect(decoded) }
                 else Toast.makeText(context, "This image could not be opened.", Toast.LENGTH_SHORT).show()
             }
         }
@@ -154,6 +174,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
                 currentBitmap = bitmap
                 corners = listOf(Offset(.04f,.04f),Offset(.96f,.04f),Offset(.96f,.96f),Offset(.04f,.96f))
                 capturing = false
+                if (bitmap != null) autoDetect(bitmap)
                 if (bitmap == null) Toast.makeText(context, "Couldn't read captured image.", Toast.LENGTH_SHORT).show()
             }
             override fun onError(exception: ImageCaptureException) {
@@ -241,7 +262,17 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
                         pts.forEach { drawCircle(ComposeColor(0xFFE9EDF4), radius = 9.dp.toPx(), center = it); drawCircle(ComposeColor(0xFF101319), radius = 4.dp.toPx(), center = it) }
                     }
                 }
-                Text("Drag each corner to fit the paper", color = ScanMuted, fontSize = 11.sp, modifier = Modifier.padding(10.dp))
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { autoDetect() }, enabled = !detecting) {
+                        if (detecting) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Rounded.CropFree, null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (detecting) "Detecting…" else "Auto detect")
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(onClick = { corners = listOf(Offset(.04f,.04f),Offset(.96f,.04f),Offset(.96f,.96f),Offset(.04f,.96f)) }, enabled = !detecting) { Text("Reset") }
+                }
+                Text("Drag a corner for precise adjustment", color = ScanMuted, fontSize = 11.sp, modifier = Modifier.padding(6.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                     listOf("orig" to "Original", "magic" to "Magic", "gray" to "Gray", "bw" to "B&W", "adaptive" to "Adaptive").forEach { (id,label) ->
                         FilterChip(selected = filter == id, onClick = { filter = id }, label = { Text(label) }, modifier = Modifier.padding(horizontal = 3.dp))
