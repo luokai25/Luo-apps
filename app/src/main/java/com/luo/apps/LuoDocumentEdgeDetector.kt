@@ -13,11 +13,14 @@ internal object LuoDocumentEdgeDetector {
     private data class QuadScore(val points: Array<Point>, val score: Double, val support: List<Float>, val areaFraction: Double)
     private data class Point(val x: Double, val y: Double)
     private data class FittedLine(val px: Double, val py: Double, val dx: Double, val dy: Double)
+    private const val MAX_DETECT_PIXELS = 6_000_000L
+    private const val MAX_DETECT_DIMENSION = 8_192
     private val cosTable = FloatArray(180) { cos(Math.toRadians(it.toDouble())).toFloat() }
     private val sinTable = FloatArray(180) { sin(Math.toRadians(it.toDouble())).toFloat() }
 
     fun detect(bitmap: Bitmap, coarseSide: Int = 300, refineSide: Int = 960): Result? {
-        if (bitmap.width < 80 || bitmap.height < 80) return null
+        if (bitmap.width < 80 || bitmap.height < 80 ||
+            coarseSide !in 80..600 || refineSide !in 160..1600) return null
         val scale = min(1.0, refineSide.toDouble() / max(bitmap.width, bitmap.height))
         val rw = max(8, (bitmap.width * scale).roundToInt())
         val rh = max(8, (bitmap.height * scale).roundToInt())
@@ -33,7 +36,7 @@ internal object LuoDocumentEdgeDetector {
     }
 
     internal fun detectGrayHQ(gray: ByteArray, width: Int, height: Int, coarseSide: Int = 300): Result? {
-        if (gray.size != width * height || width < 80 || height < 80) return null
+        if (!isSafeInput(gray.size, width, height) || coarseSide !in 80..600) return null
         val factor = min(1.0, coarseSide.toDouble() / max(width, height))
         val cw = max(8, (width * factor).roundToInt()); val ch = max(8, (height * factor).roundToInt())
         val coarse = if (factor >= .999) gray else downscale(gray, width, height, cw, ch)
@@ -46,9 +49,16 @@ internal object LuoDocumentEdgeDetector {
     }
 
     internal fun detectGrayCorners(gray: ByteArray, width: Int, height: Int): List<Pair<Float, Float>>? {
-        if (gray.size != width * height || width < 80 || height < 80) return null
+        if (!isSafeInput(gray.size, width, height)) return null
         val found = detectGray(gray, width, height) ?: return null
         return order(found.points).map { (it.x / width).toFloat() to (it.y / height).toFloat() }
+    }
+
+    private fun isSafeInput(byteCount: Int, width: Int, height: Int): Boolean {
+        if (width < 80 || height < 80 ||
+            width > MAX_DETECT_DIMENSION || height > MAX_DETECT_DIMENSION) return false
+        val pixelCount = width.toLong() * height.toLong()
+        return pixelCount <= MAX_DETECT_PIXELS && pixelCount == byteCount.toLong()
     }
 
     private fun downscale(src: ByteArray, w: Int, h: Int, nw: Int, nh: Int): ByteArray {
