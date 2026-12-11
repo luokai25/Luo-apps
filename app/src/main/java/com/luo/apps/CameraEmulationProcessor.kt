@@ -33,9 +33,11 @@ internal suspend fun applyCameraEmulation(
         } ?: error("Capture unavailable")
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        val pixels = bounds.outWidth.toLong() * bounds.outHeight.toLong()
-        val heapBudget = (Runtime.getRuntime().maxMemory() / 3L).coerceAtLeast(24L * 1024L * 1024L)
-        require(bounds.outWidth > 0 && bounds.outHeight > 0 && pixels * 4L <= heapBudget) {
+        require(cameraEmulationFitsMemory(
+            width = bounds.outWidth,
+            height = bounds.outHeight,
+            maxHeapBytes = Runtime.getRuntime().maxMemory()
+        )) {
             "Full-resolution image exceeds safe processing memory; original preserved."
         }
         val sourceExif = resolver.openInputStream(uri)?.use { ExifInterface(it) }
