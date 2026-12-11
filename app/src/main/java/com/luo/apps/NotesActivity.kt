@@ -721,12 +721,9 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
                 },
                 onShare = {
                     val text = listOf(current.title, current.body).filter { it.isNotBlank() }.joinToString("\n\n")
-                    val share = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, text)
-                        putExtra(Intent.EXTRA_SUBJECT, current.title.ifBlank { "Luo note" })
+                    if (!LuoShare.shareText(context, text, current.title.ifBlank { "Luo note" }, "Share note")) {
+                        Toast.makeText(context, "Couldn't share this note.", Toast.LENGTH_LONG).show()
                     }
-                    context.startActivity(Intent.createChooser(share, "Share note"))
                 },
                 onExportPdf = {
                     pendingExportNote = current
