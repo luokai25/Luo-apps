@@ -84,24 +84,39 @@ internal data class LuoShareInvitation(
             require(hasUniqueTopLevelKeys(payload)) { "Duplicate invitation field" }
             val root = JSONObject(payload)
             require(root.keySet() == ROOT_KEYS) { "Unexpected or missing invitation fields" }
+            val versionValue = root.get("v")
+            val sessionIdValue = root.get("sid")
+            val secretValue = root.get("secret")
+            val fingerprintValue = root.get("cert_sha256")
+            val expiryValue = root.get("expires_at")
+            require(versionValue is Int) { "Invalid protocol version type" }
+            require(sessionIdValue is String && secretValue is String && fingerprintValue is String) {
+                "Invalid invitation field type"
+            }
+            require(expiryValue is Int || expiryValue is Long) { "Invalid invitation expiry type" }
             val endpointArray = root.getJSONArray("endpoints")
             require(endpointArray.length() in 1..MAX_ENDPOINTS) { "Invalid endpoint count" }
             val endpoints = (0 until endpointArray.length()).map { index ->
                 val item = endpointArray.getJSONObject(index)
                 require(item.keySet() == setOf("address", "port")) { "Unexpected endpoint fields" }
-                LuoShareEndpoint(item.getString("address"), item.getInt("port"))
+                val addressValue = item.get("address")
+                val portValue = item.get("port")
+                require(addressValue is String && portValue is Int) { "Invalid endpoint field type" }
+                LuoShareEndpoint(addressValue, portValue)
             }
             val capsArray = root.getJSONArray("caps")
             require(capsArray.length() <= MAX_CAPABILITIES) { "Too many capabilities" }
-            val caps = (0 until capsArray.length()).map { capsArray.getString(it) }
+            val caps = (0 until capsArray.length()).map { index ->
+                capsArray.get(index).also { require(it is String) { "Invalid capability type" } } as String
+            }
             val invitation = LuoShareInvitation(
-                sessionId = root.getString("sid"),
-                secret = root.getString("secret"),
+                sessionId = sessionIdValue,
+                secret = secretValue,
                 endpoints = endpoints,
-                certificateSha256 = root.getString("cert_sha256"),
-                expiresAtEpochSeconds = root.getLong("expires_at"),
+                certificateSha256 = fingerprintValue,
+                expiresAtEpochSeconds = (expiryValue as Number).toLong(),
                 capabilities = caps,
-                version = root.getInt("v")
+                version = versionValue
             )
             invitation.validate(nowEpochSeconds, isOnActiveNetwork)
             return invitation
@@ -155,43 +170,40 @@ internal data class LuoShareInvitation(
          * collapse them. Nested objects and string contents are deliberately ignored.
          */
         private fun hasUniqueTopLevelKeys(json: String): Boolean {
-            val seen = mutableSetOf<String>()
+            val objectKeys = mutableListOf<MutableSet<String>>()
             var index = 0
-            var objectDepth = 0
-            var arrayDepth = 0
             while (index < json.length) {
-                val ch = json[index]
-                if (ch == '"') {
-                    val start = index
-                    index++
-                    var escaped = false
-                    while (index < json.length) {
-                        val current = json[index++]
-                        if (escaped) escaped = false
-                        else if (current == '\\\\') escaped = true
-                        else if (current == '"') break
-                    }
-                    if (objectDepth == 1 && arrayDepth == 0) {
+                when (json[index]) {
+                    '"' -> {
+                        val start = index
+                        index++
+                        var escaped = false
+                        var closed = false
+                        while (index < json.length) {
+                            val current = json[index++]
+                            if (escaped) escaped = false
+                            else if (current == '\\\\') escaped = true
+                            else if (current == '"') {
+                                closed = true
+                                break
+                            }
+                        }
+                        if (!closed) return false
                         var lookahead = index
                         while (lookahead < json.length && json[lookahead].isWhitespace()) lookahead++
                         if (lookahead < json.length && json[lookahead] == ':') {
                             val token = json.substring(start, index)
                             val key = JSONTokener(token).nextValue() as? String ?: return false
-                            if (!seen.add(key)) return false
+                            val currentObject = objectKeys.lastOrNull() ?: return false
+                            if (!currentObject.add(key)) return false
                         }
                     }
-                    continue
+                    '{' -> objectKeys.add(mutableSetOf())
+                    '}' -> if (objectKeys.isEmpty()) return false else objectKeys.removeAt(objectKeys.lastIndex)
                 }
-                when (ch) {
-                    '{' -> objectDepth++
-                    '}' -> objectDepth--
-                    '[' -> arrayDepth++
-                    ']' -> arrayDepth--
-                }
-                if (objectDepth < 0 || arrayDepth < 0) return false
                 index++
             }
-            return objectDepth == 0 && arrayDepth == 0
+            return objectKeys.isEmpty()
         }
     }
 }
