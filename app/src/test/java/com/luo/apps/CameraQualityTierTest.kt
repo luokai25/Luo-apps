@@ -10,7 +10,6 @@ class CameraQualityTierTest {
             CameraQualityTier.PROFESSIONAL,
             CameraQualityTier.from(
                 hardwareLevel = CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED,
-                sensorMegapixels = 8f,
                 supportsRaw = true,
                 supportsManualSensor = true,
                 supportsOpticalStabilization = false,
@@ -25,7 +24,6 @@ class CameraQualityTierTest {
             CameraQualityTier.ADVANCED,
             CameraQualityTier.from(
                 hardwareLevel = CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_FULL,
-                sensorMegapixels = 8f,
                 supportsRaw = false,
                 supportsManualSensor = false,
                 supportsOpticalStabilization = false,
@@ -39,7 +37,6 @@ class CameraQualityTierTest {
             CameraQualityTier.ADVANCED,
             CameraQualityTier.from(
                 hardwareLevel = CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED,
-                sensorMegapixels = 48f,
                 supportsRaw = false,
                 supportsManualSensor = false,
                 supportsOpticalStabilization = true,
@@ -54,7 +51,6 @@ class CameraQualityTierTest {
             CameraQualityTier.STANDARD,
             CameraQualityTier.from(
                 hardwareLevel = CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED,
-                sensorMegapixels = 108f,
                 supportsRaw = false,
                 supportsManualSensor = false,
                 supportsOpticalStabilization = false,
@@ -69,7 +65,6 @@ class CameraQualityTierTest {
             CameraQualityTier.STANDARD,
             CameraQualityTier.from(
                 hardwareLevel = CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY,
-                sensorMegapixels = 8f,
                 supportsRaw = false,
                 supportsManualSensor = false,
                 supportsOpticalStabilization = false,
