@@ -94,6 +94,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.documentfile:documentfile:1.0.1")
+    // Apache-2.0 PDFBox Android fork with additional parser hardening.
+    implementation("com.dineshdev:pdfbox-android:2.0.27.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("androidx.camera:camera-camera2:1.4.1")
     implementation("androidx.camera:camera-lifecycle:1.4.1")

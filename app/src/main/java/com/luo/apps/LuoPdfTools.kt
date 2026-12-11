@@ -1,0 +1,164 @@
+package com.luo.apps
+
+import android.content.Context
+import android.net.Uri
+import androidx.documentfile.provider.DocumentFile
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.multipdf.PDFMergerUtility
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.text.PDFTextStripper
+import org.apache.pdfbox.io.MemoryUsageSetting
+import java.io.File
+import java.io.FileOutputStream
+
+private const val LUO_PDF_MAX_INPUT_BYTES = 80L * 1024L * 1024L
+private const val LUO_PDF_MAX_TOTAL_BYTES = 200L * 1024L * 1024L
+private const val LUO_PDF_MAX_PAGES = 500
+
+internal fun parseLuoPdfPageRange(value: String, pageCount: Int): List<Int> {
+    require(pageCount in 1..LUO_PDF_MAX_PAGES) { "PDF page count is outside the supported limit." }
+    val input = value.trim()
+    require(input.isNotEmpty() && input.length <= 80) { "Enter a page range, for example 1-3, 5." }
+    val result = linkedSetOf<Int>()
+    input.split(',').forEach { raw ->
+        val part = raw.trim()
+        require(part.isNotEmpty()) { "Page range contains an empty item." }
+        val pieces = part.split('-')
+        require(pieces.size in 1..2) { "Invalid page range: " + part }
+        val first = pieces[0].trim().toIntOrNull() ?: error("Invalid page number: " + part)
+        val last = if (pieces.size == 2) pieces[1].trim().toIntOrNull() ?: error("Invalid page range: " + part) else first
+        require(first >= 1 && last >= first && last <= pageCount) { "Page range " + part + " is outside 1-" + pageCount + "." }
+        for (page in first..last) result.add(page - 1)
+        require(result.size <= LUO_PDF_MAX_PAGES) { "Too many pages selected." }
+    }
+    return result.toList()
+}
+
+private fun copyPdfUriToTemp(context: Context, uri: Uri, target: File, remainingBudget: Long): Long {
+    var total = 0L
+    context.contentResolver.openInputStream(uri)?.use { input ->
+        FileOutputStream(target).use { output ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                total += read
+                require(total <= LUO_PDF_MAX_INPUT_BYTES && total <= remainingBudget) {
+                    "PDF input exceeds Luo Files' safe processing limit."
+                }
+                output.write(buffer, 0, read)
+            }
+            output.fd.sync()
+        }
+    } ?: error("Couldn't read the selected PDF.")
+    require(total > 0L) { "The selected PDF is empty." }
+    return total
+}
+
+private fun uniquePdfOutputName(folder: DocumentFile, base: String, extension: String): String {
+    var name = base + "." + extension
+    var index = 2
+    while (folder.findFile(name) != null) {
+        name = base + " (" + index + ")." + extension
+        index++
+    }
+    return name
+}
+
+private fun savePdfToolOutput(context: Context, folder: DocumentFile, temp: File, base: String, extension: String, mime: String): String {
+    require(temp.isFile && temp.length() > 0L) { "PDF operation produced an empty output." }
+    require(temp.length() <= LUO_PDF_MAX_TOTAL_BYTES) { "Output exceeds Luo Files' safe processing limit." }
+    val output = folder.createFile(mime, uniquePdfOutputName(folder, base, extension))
+        ?: error("Couldn't create the output file in this folder.")
+    return try {
+        context.contentResolver.openOutputStream(output.uri, "w")?.use { sink ->
+            temp.inputStream().use { source -> source.copyTo(sink, 64 * 1024) }
+        } ?: error("Couldn't write the output file.")
+        output.name ?: (base + "." + extension)
+    } catch (error: Exception) {
+        output.delete()
+        throw error
+    }
+}
+
+internal fun performLuoPdfTool(
+    context: Context,
+    sources: List<DocumentFile>,
+    destination: DocumentFile,
+    operation: String,
+    pageRange: String
+): String {
+    require(sources.isNotEmpty()) { "Select at least one PDF." }
+    require(sources.size <= 20) { "Select no more than 20 PDFs at once." }
+    if (operation == "MERGE") require(sources.size >= 2) { "Select at least two PDFs to merge." }
+    else require(sources.size == 1) { "Select exactly one PDF for this operation." }
+
+    PDFBoxResourceLoader.init(context.applicationContext)
+    val workDir = File(context.cacheDir, "luo-pdf-toolbox").apply { if (!exists()) mkdirs() }
+    require(workDir.isDirectory) { "Couldn't prepare temporary PDF storage." }
+    val operationDir = File(workDir, "job-" + System.nanoTime()).apply { mkdirs() }
+    require(operationDir.isDirectory) { "Couldn't prepare temporary PDF workspace." }
+    try {
+        var totalBytes = 0L
+        val inputs = sources.mapIndexed { index, source ->
+            require(source.name?.substringAfterLast('.', "")?.equals("pdf", true) == true) { "Only PDF files can be processed here." }
+            val temp = File(operationDir, "input-" + index + ".pdf")
+            totalBytes += copyPdfUriToTemp(context, source.uri, temp, LUO_PDF_MAX_TOTAL_BYTES - totalBytes)
+            temp
+        }
+        val stem = (sources.first().name ?: "Document").substringBeforeLast('.').ifBlank { "Document" }
+        val output = File(operationDir, "result." + if (operation == "TEXT") "txt" else "pdf")
+        when (operation) {
+            "MERGE" -> {
+                val merger = PDFMergerUtility()
+                inputs.forEach { merger.addSource(it) }
+                merger.destinationFileName = output.absolutePath
+                merger.mergeDocuments(MemoryUsageSetting.setupTempFileOnly())
+            }
+            "SPLIT" -> {
+                PDDocument.load(inputs.single(), MemoryUsageSetting.setupTempFileOnly()).use { source ->
+                    val selectedPages = parseLuoPdfPageRange(pageRange, source.numberOfPages)
+                    PDDocument().use { result ->
+                        selectedPages.forEach { index -> result.importPage(source.getPage(index)) }
+                        result.save(output)
+                    }
+                }
+            }
+            "ROTATE" -> {
+                PDDocument.load(inputs.single(), MemoryUsageSetting.setupTempFileOnly()).use { document ->
+                    require(document.numberOfPages in 1..LUO_PDF_MAX_PAGES) { "PDF page count is outside the supported limit." }
+                    document.pages.forEach { page -> page.rotation = (page.rotation + 90) % 360 }
+                    document.save(output)
+                }
+            }
+            "TEXT" -> {
+                PDDocument.load(inputs.single(), MemoryUsageSetting.setupTempFileOnly()).use { document ->
+                    require(document.numberOfPages in 1..LUO_PDF_MAX_PAGES) { "PDF page count is outside the supported limit." }
+                    val text = PDFTextStripper().getText(document).trim()
+                    require(text.isNotEmpty()) { "No selectable text was found. Scanned PDFs need OCR first." }
+                    output.writeText(text, Charsets.UTF_8)
+                }
+            }
+            else -> error("Unknown PDF operation.")
+        }
+        val baseName = when (operation) {
+            "MERGE" -> "Luo-merged-" + sources.size + "-PDFs"
+            "SPLIT" -> stem + "-pages-" + pageRange.replace(Regex("[^0-9,-]"), "")
+            "ROTATE" -> stem + "-rotated"
+            else -> stem + "-text"
+        }
+        val outputName = savePdfToolOutput(
+            context, destination, output, baseName,
+            if (operation == "TEXT") "txt" else "pdf",
+            if (operation == "TEXT") "text/plain" else "application/pdf"
+        )
+        return when (operation) {
+            "MERGE" -> "Merged " + sources.size + " PDFs · " + outputName
+            "SPLIT" -> "Extracted pages · " + outputName
+            "ROTATE" -> "Rotated all pages · " + outputName
+            else -> "Text extracted · " + outputName
+        }
+    } finally {
+        operationDir.deleteRecursively()
+    }
+}

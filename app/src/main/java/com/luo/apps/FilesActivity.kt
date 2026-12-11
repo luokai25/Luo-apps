@@ -263,6 +263,9 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     var editorOpen by remember { mutableStateOf(false) }
     var editorSaving by remember { mutableStateOf(false) }
     var convertDialog by remember { mutableStateOf(false) }
+    var pdfToolsDialog by remember { mutableStateOf(false) }
+    var pdfOperation by remember { mutableStateOf("MERGE") }
+    var pdfPageRange by remember { mutableStateOf("1-3") }
     var convertFormat by remember { mutableStateOf("jpg") }
     var convertQuality by remember { mutableFloatStateOf(90f) }
     var refresh by remember { mutableIntStateOf(0) }
@@ -590,6 +593,13 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                             else if (chosen.any { row -> val ext = row.name.substringAfterLast('.', "").lowercase(); ext !in convertibleImageExtensions && ext != "pdf" && ext !in videoExtensions }) Toast.makeText(context, "Some selected formats do not have a conversion engine yet. Select images, PDFs, or videos.", Toast.LENGTH_LONG).show()
                             else convertDialog = true
                         }) { Icon(Icons.Rounded.AutoFixHigh, "Convert selected images", tint = FilesSilver) }
+                        if (visible.any { it.file.uri.toString() in selected && !it.folder && it.name.substringAfterLast('.', "").equals("pdf", true) }) {
+                            IconButton(onClick = {
+                                val pdfCount = visible.count { it.file.uri.toString() in selected && !it.folder && it.name.substringAfterLast('.', "").equals("pdf", true) }
+                                pdfOperation = if (pdfCount > 1) "MERGE" else "ROTATE"
+                                pdfToolsDialog = true
+                            }) { Icon(Icons.Rounded.PictureAsPdf, "PDF Toolbox", tint = FilesSilver) }
+                        }
                         IconButton(onClick = { visible.firstOrNull { it.file.uri.toString() in selected }?.let { renameTarget = it.file; renameValue = it.name } }) { Icon(Icons.Rounded.Edit, "Rename", tint = FilesSilver) }
                         IconButton(onClick = {
                             val chosen = visible.filter { it.file.uri.toString() in selected }
@@ -878,6 +888,52 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     if (folderDialog) AlertDialog(onDismissRequest = { folderDialog = false }, title = { Text("New folder") }, text = { OutlinedTextField(folderName, { folderName = it }, singleLine = true, label = { Text("Folder name") }) }, confirmButton = {
         TextButton(onClick = { val name = folderName.trim(); if (name.isNotEmpty()) work { currentFolder?.createDirectory(name) ?: error("Could not create folder") }; folderName = ""; folderDialog = false }) { Text("Create") }
     }, dismissButton = { TextButton(onClick = { folderDialog = false }) { Text("Cancel") } })
+    if (pdfToolsDialog) {
+        val chosenPdfs = visible.filter { it.file.uri.toString() in selected && !it.folder && it.name.substringAfterLast('.', "").equals("pdf", true) }
+        val needsOne = pdfOperation != "MERGE"
+        val selectionValid = if (needsOne) chosenPdfs.size == 1 else chosenPdfs.size >= 2
+        AlertDialog(
+            onDismissRequest = { pdfToolsDialog = false },
+            title = { Text("Luo PDF Toolbox") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(chosenPdfs.size.toString() + " PDF file(s) selected · originals are always preserved.", color = FilesMuted, fontSize = 12.sp)
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("MERGE" to "Merge", "SPLIT" to "Extract pages", "ROTATE" to "Rotate", "TEXT" to "Extract text").forEach { (key, label) ->
+                            FilterChip(selected = pdfOperation == key, onClick = { pdfOperation = key }, label = { Text(label) })
+                        }
+                    }
+                    if (pdfOperation == "SPLIT") {
+                        Text("Page range · 1-based", color = FilesMuted, fontSize = 11.sp)
+                        OutlinedTextField(value = pdfPageRange, onValueChange = { pdfPageRange = it.take(80) }, modifier = Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Example: 1-3, 5, 8-10") })
+                    }
+                    Text(
+                        when (pdfOperation) {
+                            "MERGE" -> "PDFs are combined in the current visible file order. Page content stays as PDF content; it is not rasterized."
+                            "SPLIT" -> "Selected pages are copied into a new PDF. Example: 1-3, 5, 8-10."
+                            "ROTATE" -> "Rotate every page 90° clockwise in a new PDF."
+                            else -> "Extract selectable text to a UTF-8 TXT file. Scanned pages without a text layer need OCR, which is not included yet."
+                        },
+                        color = FilesMuted,
+                        fontSize = 11.sp
+                    )
+                    if (!selectionValid) Text(if (needsOne) "Choose exactly one PDF for this operation." else "Choose at least two PDFs to merge.", color = Color(0xFFFFB6A8), fontSize = 11.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = selectionValid, onClick = {
+                    pdfToolsDialog = false
+                    val folder = currentFolder
+                    if (folder != null) work {
+                        val result = performLuoPdfTool(context, chosenPdfs.map { it.file }, folder, pdfOperation, pdfPageRange)
+                        withContext(Dispatchers.Main) { Toast.makeText(context, result, Toast.LENGTH_LONG).show() }
+                    }
+                }) { Text("Run tool") }
+            },
+            dismissButton = { TextButton(onClick = { pdfToolsDialog = false }) { Text("Cancel") } }
+        )
+    }
+
     if (convertDialog) {
         AlertDialog(
             onDismissRequest = { convertDialog = false },
