@@ -36,11 +36,13 @@ private data class LuoShareItem(val uri: Uri, val name: String, val size: Long?,
 class LuoShareActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val incomingItems = readItems(readIncomingUris(intent))
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = ShareInk, surface = SharePanel, primary = ShareBlue, onSurface = ShareText)) {
                 LuoGlassBackdrop {
                     LuoShareScreen(
                         onBack = { finish() },
+                        initialItems = incomingItems,
                         loadItems = ::readItems,
                         onFallbackShare = { items ->
                             LuoShare.shareUris(this, items.map { it.uri }, chooserTitle = "Share files")
@@ -49,6 +51,34 @@ class LuoShareActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun readIncomingUris(source: Intent?): List<Uri> {
+        if (source == null) return emptyList()
+        val result = mutableListOf<Uri>()
+        source.clipData?.let { clip ->
+            for (index in 0 until clip.itemCount) clip.getItemAt(index).uri?.let(result::add)
+        }
+        when (source.action) {
+            Intent.ACTION_SEND -> {
+                val uri = if (android.os.Build.VERSION.SDK_INT >= 33) {
+                    source.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    source.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
+                }
+                uri?.let(result::add)
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val uris = if (android.os.Build.VERSION.SDK_INT >= 33) {
+                    source.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    source.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+                }
+                uris?.let(result::addAll)
+            }
+        }
+        return result.distinct().filter { it.scheme.equals("content", ignoreCase = true) }
     }
 
     private fun readItems(uris: List<Uri>): List<LuoShareItem> = uris.distinct().map { uri ->
@@ -73,10 +103,11 @@ class LuoShareActivity : ComponentActivity() {
 @Composable
 private fun LuoShareScreen(
     onBack: () -> Unit,
+    initialItems: List<LuoShareItem>,
     loadItems: (List<Uri>) -> List<LuoShareItem>,
     onFallbackShare: (List<LuoShareItem>) -> Boolean
 ) {
-    var selected by remember { mutableStateOf<List<LuoShareItem>>(emptyList()) }
+    var selected by remember { mutableStateOf(initialItems) }
     var activeTab by remember { mutableStateOf("nearby") }
     var notice by remember { mutableStateOf("Choose files to prepare a transfer.") }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
