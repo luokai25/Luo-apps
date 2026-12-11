@@ -5,10 +5,10 @@
 ## The fourteen apps
 
 1. **Luo Gallery** — device photo and video library with albums, timeline, search, favourites, full-screen viewing, in-app video playback and an integrated Photo Studio. Editing includes looks, exposure, contrast, saturation, rotation, crop framing, undo/redo and export. There is no separate Editor app.
-2. **Luo Camera** — native CameraX photo and video capture, front/rear lens switching, tap-to-focus, pinch zoom, exposure compensation, flash/torch, timer, composition grid and captured-photo review with sharing.
+2. **Luo Camera** — native CameraX photo and video capture, front/rear lens switching, tap-to-focus, pinch zoom, exposure compensation, flash/torch, timer, composition grid and captured-photo review with sharing. Its integrated Document Scan workflow captures/imports pages, detects and manually adjusts corners, applies scan filters, organizes multi-page scans and exports PDFs.
 3. **Luo Music** — searchable local music library with native playback, seek, repeat, persistent favourites and remembered file imports.
 4. **Luo Notes** — offline-first notes and checklists with folders, search, tags, pinning, colour labels, autosave, archive, trash, restore, sharing, PDF export and editable Word (.docx) export.
-5. **Luo Files** — phone-first file management and preview for common media, text and document formats, folder navigation, import, rename, share, delete, ZIP creation, archive browsing and guarded ZIP extraction. Desktop-only executables are not run by Android; unsupported formats are opened only when a compatible Android viewer or conversion path exists.
+5. **Luo Files** — phone-first file management and preview for common media, text and document formats, folder navigation, import, rename, share, delete, PDF preview/toolbox, image/PDF conversion, ZIP creation, archive browsing and guarded ZIP extraction. The broader Luo Converter format catalog is still being integrated. Desktop-only executables are not run by Android; unsupported formats are opened only when a compatible Android viewer or conversion path exists.
 6. **Luo Planner** — the combined planner and calendar experience, with offline task storage, due dates, priorities, completion tracking and planning views.
 7. **Luo Settings** — app preferences, permission overview, biometric/password app lock options and the signed in-app updater.
 8. **Luo Recorder** — native audio recording, saved recording library, asynchronous playback, gesture-revealed share/rename/delete actions, and long-press sharing.
