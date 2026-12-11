@@ -633,6 +633,20 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                             }
                         },
                         onLongPress = { if (recording == null) showQuickControls = true },
+                        onTap = { point ->
+                            val view = preview
+                            val activeCamera = camera
+                            if (view != null && activeCamera != null) {
+                                focusPoint = point
+                                val meteringPoint = view.meteringPointFactory.createPoint(point.x, point.y)
+                                val action = FocusMeteringAction.Builder(meteringPoint)
+                                    .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                                    .build()
+                                activeCamera.cameraControl.startFocusAndMetering(action)
+                                status = "FOCUSING"
+                            }
+                        },
+                        onDoubleTap = { zoom = 1f },
                         onPinch = { zoomChange ->
                             val activeCamera = camera
                             val limits = activeCamera?.cameraInfo?.zoomState?.value
@@ -648,24 +662,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                             }
                         }
                     )
-                    .pointerInput(camera) {
-                        detectTapGestures(
-                            onDoubleTap = { zoom = 1f },
-                            onTap = { point ->
-                                val view = preview
-                                val activeCamera = camera
-                                if (view != null && activeCamera != null) {
-                                    focusPoint = point
-                                    val meteringPoint = view.meteringPointFactory.createPoint(point.x, point.y)
-                                    val action = FocusMeteringAction.Builder(meteringPoint)
-                                        .setAutoCancelDuration(3, TimeUnit.SECONDS)
-                                        .build()
-                                    activeCamera.cameraControl.startFocusAndMetering(action)
-                                    status = "FOCUSING"
-                                }
-                            }
-                        )
-                    }
+
             )
             if (grid) Canvas(Modifier.fillMaxSize()) {
                 val w = size.width / 3f
@@ -707,7 +704,6 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                 CamControl(Icons.Rounded.DocumentScanner, "Document scan", onClick = {
                     if (recording == null) context.startActivity(Intent(context, DocumentScanActivity::class.java))
                 })
-                CamControl(Icons.Rounded.Tune, "Camera controls", onClick = { showQuickControls = true })
             }
             Spacer(Modifier.weight(1f))
             Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -798,7 +794,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                     }
                 }
                 val activeModeLabel = when (activeExtensionMode) { ExtensionMode.AUTO -> "AUTO"; ExtensionMode.HDR -> "HDR"; ExtensionMode.NIGHT -> "NIGHT"; ExtensionMode.BOKEH -> "BOKEH"; else -> null }
-                Text((activeModeLabel?.let { "$it · " } ?: "") + status + " · TAP TO FOCUS · PINCH TO ZOOM", color = CamMuted, fontSize = 8.sp, letterSpacing = 0.8.sp, modifier = Modifier.padding(top = 9.dp))
+                Text((activeModeLabel?.let { "$it · " } ?: "") + status + " · TAP TO FOCUS · SWIPE UP / HOLD FOR CONTROLS · PINCH OR CIRCLE TO ZOOM", color = CamMuted, fontSize = 8.sp, letterSpacing = 0.8.sp, modifier = Modifier.padding(top = 9.dp))
             }
         }
         if (showQuickControls) {
