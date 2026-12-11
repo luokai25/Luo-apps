@@ -9,6 +9,7 @@ class LuoShareTest {
         assertEquals("image/jpeg", LuoShare.normalizeMimeType(" IMAGE/JPEG "))
         assertEquals("application/pdf", LuoShare.normalizeMimeType("application/pdf"))
         assertEquals("video/*", LuoShare.normalizeMimeType("video/*"))
+        assertEquals("*/*", LuoShare.normalizeMimeType("*/*"))
     }
 
     @Test
