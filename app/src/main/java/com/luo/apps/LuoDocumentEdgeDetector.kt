@@ -41,6 +41,12 @@ internal object LuoDocumentEdgeDetector {
         return Result(refined.map { (it.x / rw).toFloat().coerceIn(0f, 1f) to (it.y / rh).toFloat().coerceIn(0f, 1f) }, found.score.toFloat(), found.support)
     }
 
+    internal fun detectGrayCorners(gray: ByteArray, width: Int, height: Int): List<Pair<Float, Float>>? {
+        if (gray.size != width * height || width < 80 || height < 80) return null
+        val found = detectGray(gray, width, height) ?: return null
+        return order(found.points).map { (it.x / width).toFloat() to (it.y / height).toFloat() }
+    }
+
     private fun downscale(src: ByteArray, w: Int, h: Int, nw: Int, nh: Int): ByteArray {
         val out = ByteArray(nw * nh)
         for (y in 0 until nh) for (x in 0 until nw) {

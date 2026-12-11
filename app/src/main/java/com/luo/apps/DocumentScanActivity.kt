@@ -123,7 +123,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
                 if (currentBitmap === source) {
                     if (result != null) {
                         corners = result.corners.map { Offset(it.first, it.second) }
-                        Toast.makeText(context, "Paper detected · " + (result.score * 100).toInt() + "% confidence", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Paper edges detected", Toast.LENGTH_SHORT).show()
                     } else {
                         Toast.makeText(context, "No clear page edges found. Adjust the corners manually.", Toast.LENGTH_SHORT).show()
                     }
@@ -279,8 +279,8 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { currentBitmap?.recycle(); currentBitmap = null }, modifier = Modifier.weight(1f)) { Text("Retake") }
-                    Button(onClick = { addPage() }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = ScanText, contentColor = ScanBg)) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("Add page") }
+                    OutlinedButton(onClick = { currentBitmap?.recycle(); currentBitmap = null }, enabled = !detecting, modifier = Modifier.weight(1f)) { Text("Retake") }
+                    Button(onClick = { addPage() }, enabled = !detecting, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = ScanText, contentColor = ScanBg)) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("Add page") }
                 }
             }
         }
