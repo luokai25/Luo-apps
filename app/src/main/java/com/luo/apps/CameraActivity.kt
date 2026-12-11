@@ -208,7 +208,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
         }
     }
 
-    LaunchedEffect(permitted, facing, preview, mode, selectedExtensionMode, extensionsManager) {
+    LaunchedEffect(permitted, facing, preview, mode, selectedExtensionMode, extensionsManager, extensionsManagerAttempted) {
         val generation = bindGeneration.incrementAndGet()
         hasFlashUnit = false
         val view = preview
@@ -279,9 +279,6 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         provider.bindToLifecycle(owner, selector, usePreview, useCapture, useVideo)
                     }
                     activeExtensionMode = if (extensionConfig != null) requestedExtension else null
-                    if (requestedExtension != null && extensionConfig == null) {
-                        status = "MODE UNAVAILABLE · STANDARD CAMERA ACTIVE"
-                    }
                     camera = boundCamera
                     cameraCapabilities = emptyList()
                     val selectedCameraId = runCatching {
@@ -305,7 +302,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                     camera?.cameraControl?.setZoomRatio(zoom)
                     val range = camera?.cameraInfo?.exposureState?.exposureCompensationRange
                     if (range != null) camera?.cameraControl?.setExposureCompensationIndex(exposure.coerceIn(range.lower, range.upper))
-                    status = "READY"
+                    status = if (requestedExtension != null && extensionConfig == null) "MODE UNAVAILABLE · STANDARD CAMERA ACTIVE" else "READY"
                 }.onFailure { status = "CAMERA UNAVAILABLE" }
             }, ContextCompat.getMainExecutor(context))
         } else {
