@@ -48,7 +48,7 @@ The invitation is a bearer capability and must be shown only while the user is o
 7. Receiver shows a pending incoming request. Sender shows a waiting state. Either user can cancel; the invitation and session are invalidated on cancellation.
 8. Only after both confirmations does the receiver issue a fresh session-scoped authorization for the transfer request.
 
-The exact transcript, exporter label, HMAC input encoding and constant-time comparison implementation must be specified in a reviewed protocol appendix before coding. Prefer a vetted protocol library where possible; do not improvise message authentication or key derivation.
+A proposed transcript, exporter label, HMAC input encoding and constant-time proof flow are documented in [Pairing Handshake Appendix (Draft)](LUO_SHARE_PAIRING_HANDSHAKE_DRAFT.md). It is explicitly a draft for independent security review, not implementation approval. The Conscrypt TLS 1.3 exporter behavior must pass the appendix's conformance gate before it can be used. No pairing or network listener may be enabled until the appendix is reviewed and the required tests pass. Prefer vetted cryptographic implementations; do not improvise message authentication or key derivation.
 
 ## 5. Transfer request and framing
 
