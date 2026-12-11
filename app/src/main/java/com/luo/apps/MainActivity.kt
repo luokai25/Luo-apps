@@ -41,7 +41,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.border
+import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -56,7 +56,6 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
-import kotlinx.coroutines.delay
 
 private val Ink = Color(0xFF08090C)
 private val Silver = Color(0xFFE8EDF5)
@@ -205,46 +204,34 @@ private fun LuoHome(onOpen: (LuoApp) -> Unit) {
         )
 
         apps.forEachIndexed { index, app ->
-            key(app) {
-                var entered by remember { mutableStateOf(false) }
-                LaunchedEffect(app) {
-                    delay(index * 42L)
-                    entered = true
-                }
-                val entrance by animateFloatAsState(
-                    targetValue = if (entered) 1f else 0.12f,
-                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
-                    label = "launcherOrbEntrance"
-                )
-                val ringIndex = index / appsPerRing
-                val indexInRing = index % appsPerRing
-                val itemsInRing = min(appsPerRing, apps.size - ringIndex * appsPerRing).coerceAtLeast(1)
-                val ringFraction = (ringIndex + 1f) / ringCount
-                val angle = Math.toRadians((animatedRotation + indexInRing * (360.0 / itemsInRing) + ringIndex * 22.5f))
-                val depth = ((sin(angle).toFloat() + 1f) / 2f)
-                val scale = (0.84f + depth * 0.20f) * orbitScale * entrance
-                val x = cos(angle).toFloat() * radiusX * ringFraction * animatedZoom
-                val y = sin(angle).toFloat() * radiusY * ringFraction * animatedZoom
-                val elevationAlpha = (0.78f + depth * 0.22f) * entrance
+            val ringIndex = index / appsPerRing
+            val indexInRing = index % appsPerRing
+            val itemsInRing = min(appsPerRing, apps.size - ringIndex * appsPerRing).coerceAtLeast(1)
+            val ringFraction = (ringIndex + 1f) / ringCount
+            val angle = Math.toRadians((animatedRotation + indexInRing * (360.0 / itemsInRing) + ringIndex * 22.5f))
+            val depth = ((sin(angle).toFloat() + 1f) / 2f)
+            val scale = (0.84f + depth * 0.20f) * orbitScale
+            val x = cos(angle).toFloat() * radiusX * ringFraction * animatedZoom
+            val y = sin(angle).toFloat() * radiusY * ringFraction * animatedZoom
+            val elevationAlpha = 0.78f + depth * 0.22f
 
-                AppOrb(
-                    app = app,
-                    size = orbSize,
-                    modifier = Modifier
-                        .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                            alpha = elevationAlpha
-                            rotationX = animatedTilt * -0.35f
-                            cameraDistance = 28f * density.density
-                        },
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onOpen(app)
-                    }
-                )
-            }
+            AppOrb(
+                app = app,
+                size = orbSize,
+                modifier = Modifier
+                    .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = elevationAlpha
+                        rotationX = animatedTilt * -0.35f
+                        cameraDistance = 28f * density.density
+                    },
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onOpen(app)
+                }
+            )
         }
     }
 }
