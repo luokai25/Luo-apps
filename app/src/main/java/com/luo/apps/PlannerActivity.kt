@@ -175,19 +175,25 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
                                     refresh++
                                 }
                             }, colors = CheckboxDefaults.colors(checkedColor = PlannerSilver, checkmarkColor = PlannerBg))
-                            Column(Modifier.weight(1f).padding(start = 6.dp).clickable {
-                                editingTask = task
-                                title = task.title
-                                detail = task.detail
-                                due = task.due
-                                priority = task.priority
-                                repeatRule = task.repeat
-                                showCreate = true
-                            }) {
+                            LuoGlassPressable(
+                                onClick = {
+                                    editingTask = task
+                                    title = task.title
+                                    detail = task.detail
+                                    due = task.due
+                                    priority = task.priority
+                                    repeatRule = task.repeat
+                                    showCreate = true
+                                },
+                                modifier = Modifier.weight(1f).padding(start = 6.dp),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                                 Text(task.title, color = if (task.done) PlannerMuted else PlannerSilver, fontWeight = FontWeight.Medium)
                                 if (task.detail.isNotBlank()) Text(task.detail, color = PlannerMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp))
                                 val dateLabel = when { task.due < today -> "Overdue · " + SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(task.due)); task.due < tomorrow -> "Today"; else -> SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date(task.due)) }
                                 Text(dateLabel + " · " + SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(task.due)) + " · " + listOf("Low", "Normal", "High")[task.priority.coerceIn(0, 2)] + " priority" + if (task.repeat > 0) " · " + listOf("", "Daily", "Weekly", "Monthly")[task.repeat.coerceIn(1, 3)] else "", color = PlannerMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
+                                }
                             }
                             IconButton(onClick = {
                                 val intent = Intent(Intent.ACTION_INSERT).setData(CalendarContract.Events.CONTENT_URI)
