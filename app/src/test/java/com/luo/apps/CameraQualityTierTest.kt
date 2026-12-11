@@ -10,11 +10,11 @@ class CameraQualityTierTest {
             CameraQualityTier.PROFESSIONAL,
             CameraQualityTier.from(
                 hardwareLevel = CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED,
-                sensorMegapixels = 8f,
                 supportsRaw = true,
                 supportsManualSensor = true,
                 supportsOpticalStabilization = false,
-                supportsHardwareNoiseReduction = false
+                supportsHardwareNoiseReduction = false,
+                supportsBurstCapture = false
             )
         )
     }
@@ -24,11 +24,11 @@ class CameraQualityTierTest {
             CameraQualityTier.ADVANCED,
             CameraQualityTier.from(
                 hardwareLevel = CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_FULL,
-                sensorMegapixels = 8f,
                 supportsRaw = false,
                 supportsManualSensor = false,
                 supportsOpticalStabilization = false,
-                supportsHardwareNoiseReduction = false
+                supportsHardwareNoiseReduction = false,
+                supportsBurstCapture = false
             )
         )
     }
@@ -38,11 +38,25 @@ class CameraQualityTierTest {
             CameraQualityTier.ADVANCED,
             CameraQualityTier.from(
                 hardwareLevel = CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED,
-                sensorMegapixels = 48f,
                 supportsRaw = false,
                 supportsManualSensor = false,
                 supportsOpticalStabilization = true,
-                supportsHardwareNoiseReduction = true
+                supportsHardwareNoiseReduction = true,
+                supportsBurstCapture = true
+            )
+        )
+    }
+
+    @Test fun megapixelCountAloneDoesNotClaimAdvancedHardware() {
+        assertEquals(
+            CameraQualityTier.STANDARD,
+            CameraQualityTier.from(
+                hardwareLevel = CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED,
+                supportsRaw = false,
+                supportsManualSensor = false,
+                supportsOpticalStabilization = false,
+                supportsHardwareNoiseReduction = true,
+                supportsBurstCapture = false
             )
         )
     }
@@ -52,11 +66,11 @@ class CameraQualityTierTest {
             CameraQualityTier.STANDARD,
             CameraQualityTier.from(
                 hardwareLevel = CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY,
-                sensorMegapixels = 8f,
                 supportsRaw = false,
                 supportsManualSensor = false,
                 supportsOpticalStabilization = false,
-                supportsHardwareNoiseReduction = true
+                supportsHardwareNoiseReduction = true,
+                supportsBurstCapture = true
             )
         )
     }

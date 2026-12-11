@@ -5,6 +5,7 @@ import android.content.Context
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
+import android.graphics.ImageFormat
 import android.util.Size
 import androidx.camera.core.CameraSelector
 
@@ -19,6 +20,7 @@ internal data class CameraCapabilitySnapshot(
     val lensFacing: Int,
     val hardwareLevel: Int,
     val sensorSize: Size?,
+    val jpegOutputSizes: List<Size>,
     val focalLengthsMm: List<Float>,
     val maxDigitalZoom: Float,
     val hasFlash: Boolean,
@@ -33,14 +35,17 @@ internal data class CameraCapabilitySnapshot(
     val sensorMegapixels: Float
         get() = sensorSize?.let { it.width.toFloat() * it.height / 1_000_000f } ?: 0f
 
+    val maxJpegSize: Size?
+        get() = jpegOutputSizes.maxByOrNull { it.width.toLong() * it.height.toLong() }
+
     val qualityTier: CameraQualityTier
         get() = CameraQualityTier.from(
             hardwareLevel = hardwareLevel,
-            sensorMegapixels = sensorMegapixels,
             supportsRaw = supportsRaw,
             supportsManualSensor = supportsManualSensor,
             supportsOpticalStabilization = supportsOpticalStabilization,
-            supportsHardwareNoiseReduction = supportsHardwareNoiseReduction
+            supportsHardwareNoiseReduction = supportsHardwareNoiseReduction,
+            supportsBurstCapture = supportsBurstCapture
         )
 }
 
@@ -52,17 +57,17 @@ internal enum class CameraQualityTier {
     companion object {
         fun from(
             hardwareLevel: Int,
-            sensorMegapixels: Float,
             supportsRaw: Boolean,
             supportsManualSensor: Boolean,
             supportsOpticalStabilization: Boolean,
-            supportsHardwareNoiseReduction: Boolean
+            supportsHardwareNoiseReduction: Boolean,
+            supportsBurstCapture: Boolean
         ): CameraQualityTier {
             if (supportsRaw && supportsManualSensor) return PROFESSIONAL
             val fullOrBetter = hardwareLevel == CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_FULL ||
                 hardwareLevel == CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_3
-            if (fullOrBetter || (sensorMegapixels >= 12f && supportsOpticalStabilization &&
-                    supportsHardwareNoiseReduction)) return ADVANCED
+            if (fullOrBetter || (hardwareLevel != CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY &&
+                    supportsOpticalStabilization && supportsHardwareNoiseReduction && supportsBurstCapture)) return ADVANCED
             return STANDARD
         }
     }
@@ -92,6 +97,8 @@ internal object CameraCapabilityInspector {
                     hardwareLevel = c.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)
                         ?: CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY,
                     sensorSize = c.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE),
+                    jpegOutputSizes = c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                        ?.getOutputSizes(ImageFormat.JPEG)?.toList().orEmpty(),
                     focalLengthsMm = c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
                         ?.toList().orEmpty(),
                     maxDigitalZoom = (c.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 1f)
@@ -115,6 +122,16 @@ internal object CameraCapabilityInspector {
                     .thenByDescending { it.sensorMegapixels }
             )
         }.getOrDefault(emptyList())
+    }
+
+    @SuppressLint("MissingPermission")
+    fun inspectCamera(context: Context, cameraId: String): CameraCapabilitySnapshot? {
+        val manager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return null
+        return runCatching {
+            val characteristics = manager.getCameraCharacteristics(cameraId)
+            val facing = characteristics.get(CameraCharacteristics.LENS_FACING) ?: return null
+            inspect(context, facing).firstOrNull { it.cameraId == cameraId }
+        }.getOrNull()
     }
 
     fun lensFacingFor(selector: Int): Int = when (selector) {
