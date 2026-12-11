@@ -768,12 +768,17 @@ private fun NoteCard(
     inTrash: Boolean
 ) {
     var confirmPermanentDelete by remember { mutableStateOf(false) }
-    Surface(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable(onClick = onOpen),
-        color = Color(note.tint),
-        shape = RoundedCornerShape(20.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x35FFFFFF))
+    LuoGlassPressable(
+        onClick = onOpen,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp)
     ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = Color(note.tint),
+            shape = RoundedCornerShape(20.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x35FFFFFF))
+        ) {
         Column(Modifier.padding(15.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -813,6 +818,7 @@ private fun NoteCard(
                 SimpleDateFormat("MMM d · h:mm a", Locale.getDefault()).format(Date(note.updatedAt)),
                 color = NotesMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 9.dp)
             )
+        }
         }
     }
     if (confirmPermanentDelete) {
