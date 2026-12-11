@@ -302,7 +302,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
 
     Column(Modifier.fillMaxSize().background(ScanBg).statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { if (!saving) { currentBitmap?.recycle(); pages.forEach { runCatching { it.recycle() } }; onClose() } }, enabled = !saving && !processing) { Icon(Icons.Rounded.ArrowBack, "Back", tint = ScanText) }
+            IconButton(onClick = { if (!saving) { currentBitmap?.recycle(); pages.forEach { runCatching { it.recycle() } }; onClose() } }, enabled = !saving && !processing && !previewBusy) { Icon(Icons.Rounded.ArrowBack, "Back", tint = ScanText) }
             Column(Modifier.weight(1f)) {
                 Text("DOCUMENT SCAN", color = ScanText, fontSize = 12.sp, letterSpacing = 1.8.sp)
                 Text(if (currentBitmap == null) "Optional camera tool" else "Adjust the four page corners", color = ScanMuted, fontSize = 11.sp)
@@ -420,7 +420,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { processedPreview?.recycle(); processedPreview = null; currentBitmap?.recycle(); currentBitmap = null; sharpness = null }, enabled = !detecting && !saving && !processing && !previewBusy, modifier = Modifier.weight(1f)) { Text("Retake") }
-                    Button(onClick = { addPage() }, enabled = !detecting && !saving && !processing, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = ScanText, contentColor = ScanBg)) {
+                    Button(onClick = { addPage() }, enabled = !detecting && !saving && !processing && !previewBusy, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = ScanText, contentColor = ScanBg)) {
                         if (processing) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.Add, null)
                         Spacer(Modifier.width(6.dp))
                         Text(if (processing) "Processing…" else "Add page")
