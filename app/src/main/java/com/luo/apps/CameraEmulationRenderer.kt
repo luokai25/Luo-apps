@@ -23,45 +23,36 @@ internal object CameraEmulationRenderer {
         val above = IntArray(width)
         val center = IntArray(width)
         val below = IntArray(width)
+        val output = IntArray(width)
         bitmap.getPixels(center, 0, width, 0, 0, width, 1)
-        if (height > 1) bitmap.getPixels(below, 0, width, 0, 1, width, 1) else below.copyInto(above)
-        val maxRadius = sqrt((width * width + height * height).toDouble()).toFloat() * 0.5f
+        center.copyInto(above)
+        if (height > 1) bitmap.getPixels(below, 0, width, 0, 1, width, 1)
+        else center.copyInto(below)
+
+        val maxRadius = sqrt(width.toDouble() * width + height.toDouble() * height).toFloat() * 0.5f
         val safeRadius = max(1f, maxRadius)
+        val blur = (profile.softness * 0.28f).coerceIn(0f, 0.28f)
 
         for (y in 0 until height) {
-            if (y > 0) above.copyInto(above) // keep the previous source row in the rolling buffer
             if (y > 0) {
-                val oldAbove = above.copyOf()
                 center.copyInto(above)
                 below.copyInto(center)
                 if (y + 1 < height) bitmap.getPixels(below, 0, width, 0, y + 1, width, 1)
                 else center.copyInto(below)
             }
-            val out = IntArray(width)
             val ny = (y - (height - 1) / 2f) / safeRadius
             for (x in 0 until width) {
                 val source = center[x]
-                val left = center[max(0, x - 1)]
-                val right = center[min(width - 1, x + 1)]
-                val up = above[x]
-                val down = below[x]
-                val blur = (profile.softness * 0.28f).coerceIn(0f, 0.28f)
-                val base = if (blur > 0f) mixPixel(source, average4(left, right, up, down), blur) else source
+                val base = if (blur > 0f) {
+                    mixPixel(source, average4(center[max(0, x - 1)], center[min(width - 1, x + 1)], above[x], below[x]), blur)
+                } else source
                 val nx = (x - (width - 1) / 2f) / safeRadius
                 val distance = (nx * nx + ny * ny).coerceIn(0f, 1f)
-                val noise = noise(seed, x, y) * profile.grain * 18f
-                out[x] = transformPixel(
-                    base,
-                    profile.saturation,
-                    profile.contrast,
-                    profile.warmth,
-                    profile.vignette,
-                    profile.halation,
-                    distance,
-                    noise
-                )
+                val grain = noise(seed, x, y) * profile.grain * 18f
+                output[x] = transformPixel(base, profile.saturation, profile.contrast, profile.warmth,
+                    profile.vignette, profile.halation, distance, grain)
             }
-            bitmap.setPixels(out, 0, width, 0, y, width, 1)
+            bitmap.setPixels(output, 0, width, 0, y, width, 1)
         }
     }
 
