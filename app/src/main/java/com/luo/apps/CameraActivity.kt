@@ -19,6 +19,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.*
+import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.video.MediaStoreOutputOptions
 import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.Quality
@@ -247,7 +248,23 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         return@runCatching
                     }
                     provider.unbindAll()
-                    camera = provider.bindToLifecycle(owner, selector, usePreview, useCapture, useVideo)
+                    val boundCamera = provider.bindToLifecycle(owner, selector, usePreview, useCapture, useVideo)
+                    camera = boundCamera
+                    cameraCapabilities = emptyList()
+                    val selectedCameraId = runCatching {
+                        Camera2CameraInfo.from(boundCamera.cameraInfo).cameraId
+                    }.getOrNull()
+                    if (selectedCameraId != null) {
+                        cameraScope.launch {
+                            val snapshot = withContext(Dispatchers.IO) {
+                                CameraCapabilityInspector.inspectCamera(context, selectedCameraId)
+                            }
+                            if (bindGeneration.get() == generation &&
+                                owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                                cameraCapabilities = snapshot?.let(::listOf).orEmpty()
+                            }
+                        }
+                    }
                     capture = useCapture
                     videoCapture = useVideo
                     hasFlashUnit = camera?.cameraInfo?.hasFlashUnit() == true
@@ -271,14 +288,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
         }
     }
     LaunchedEffect(permitted, facing) {
-        cameraCapabilities = if (permitted) {
-            withContext(Dispatchers.IO) {
-                CameraCapabilityInspector.inspect(
-                    context,
-                    CameraCapabilityInspector.lensFacingFor(facing)
-                )
-            }
-        } else emptyList()
+        cameraCapabilities = emptyList()
     }
 
     LaunchedEffect(flash) { capture?.flashMode = flash }
