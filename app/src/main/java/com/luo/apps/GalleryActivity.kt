@@ -539,12 +539,12 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                             ) {
                                 Box(Modifier.fillMaxSize().background(Color(0xFF171B22))) {
                                 AsyncImage(model = item.uri, contentDescription = item.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                AnimatedVisibility(
-                                    visible = !multiSelectMode && swipedMediaKey == item.uri.toString(),
-                                    modifier = Modifier.align(Alignment.TopStart).padding(5.dp),
-                                    enter = fadeIn() + slideInHorizontally { -it / 3 },
-                                    exit = fadeOut() + slideOutHorizontally { -it / 3 }
-                                ) {
+                                Column(modifier = Modifier.align(Alignment.TopStart).padding(5.dp)) {
+                                    AnimatedVisibility(
+                                        visible = !multiSelectMode && swipedMediaKey == item.uri.toString(),
+                                        enter = fadeIn() + slideInHorizontally { -it / 3 },
+                                        exit = fadeOut() + slideOutHorizontally { -it / 3 }
+                                    ) {
                                     Row(
                                         Modifier.background(Color(0xDD090B10), RoundedCornerShape(50)).padding(horizontal = 3.dp),
                                         verticalAlignment = Alignment.CenterVertically
@@ -567,6 +567,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                             },
                                             modifier = Modifier.size(34.dp)
                                         ) { Icon(Icons.Rounded.MoreVert, "More actions for ${item.name}", tint = Color.White, modifier = Modifier.size(17.dp)) }
+                                    }
                                     }
                                 }
                                 if (multiSelectMode) {
