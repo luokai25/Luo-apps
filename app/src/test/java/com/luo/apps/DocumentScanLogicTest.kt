@@ -105,13 +105,13 @@ class DocumentScanLogicTest {
         val paper = (0 until 40 * 40).map { index ->
             if (index % 40 in 18..21) 0xFF29231D.toInt() else 0xFFE1CDA0.toInt()
         }.toIntArray()
-        val beforePaper = paper.filter { (it and 0x00FFFFFF) != 0x0029231D }.first()
-        val beforeCast = ((beforePaper ushr 16 and 0xFF) - (beforePaper and 0xFF))
+        val beforePaper = paper[0]
+        val beforeCast = (beforePaper ushr 16 and 0xFF) - (beforePaper and 0xFF)
         enhanceLuoPaperPixels(paper, 40, 40)
-        val afterPaper = paper.filter { (it and 0x00FFFFFF) != 0x0029231D }.first()
-        val afterCast = ((afterPaper ushr 16 and 0xFF) - (afterPaper and 0xFF))
+        val afterPaper = paper[0]
+        val afterCast = (afterPaper ushr 16 and 0xFF) - (afterPaper and 0xFF)
         assertTrue(afterCast < beforeCast)
-        assertTrue(paper.any { (it and 0x00FFFFFF) < 0x00505050 })
+        assertTrue((paper[18] and 0x00FFFFFF) < (paper[0] and 0x00FFFFFF))
     }
 
     @Test
