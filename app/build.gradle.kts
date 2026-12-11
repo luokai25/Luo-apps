@@ -1,3 +1,5 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -46,7 +48,7 @@ android {
         }
     }
     namespace = "com.luo.apps"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         applicationId = "com.luo.apps"
         minSdk = 26
@@ -77,7 +79,12 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
 }
 
 tasks.named("preBuild").configure { dependsOn(buildLuoMailNative) }
@@ -97,10 +104,11 @@ dependencies {
     // Apache-2.0 PDFBox Android fork with additional parser hardening.
     implementation("com.dineshdev:pdfbox-android:2.0.27.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
-    implementation("androidx.camera:camera-camera2:1.4.1")
-    implementation("androidx.camera:camera-lifecycle:1.4.1")
-    implementation("androidx.camera:camera-view:1.4.1")
-    implementation("androidx.camera:camera-video:1.4.1")
+    implementation("androidx.camera:camera-camera2:1.7.0")
+    implementation("androidx.camera:camera-extensions:1.7.0")
+    implementation("androidx.camera:camera-lifecycle:1.7.0")
+    implementation("androidx.camera:camera-view:1.7.0")
+    implementation("androidx.camera:camera-video:1.7.0")
     implementation("androidx.media3:media3-exoplayer:1.6.1")
     implementation("androidx.media3:media3-session:1.6.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")

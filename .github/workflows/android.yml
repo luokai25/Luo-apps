@@ -38,7 +38,7 @@ jobs:
         with:
           packages: 'platform-tools ndk;27.2.12479018'
       - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
       - name: Configure Android NDK
         run: echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
       - name: Install Rust Android targets
@@ -49,7 +49,7 @@ jobs:
         run: cargo install cargo-ndk --locked
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.13'
       - name: Run debug unit tests
         run: gradle testDebugUnitTest
 
