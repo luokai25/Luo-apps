@@ -57,7 +57,8 @@ All development work stays on the `main` branch. Luo Apps currently contains fif
 - Added a bounded-memory stream copier using 64 KiB chunks, incremental SHA-256 and byte-count verification; callers own stream cleanup and partial-output cleanup.
 - Added filename normalization and unit tests for multi-chunk payloads, length mismatch and unsafe path-like names.
 - The screen separates Nearby, Anywhere and Receive flows and labels unavailable transports honestly.
-- QR pairing, Bluetooth transfer, remote rendezvous/relay, resume persistence and two-device integration tests are not yet operational. See `LUO_SHARE_PROTOCOL_V1.md` and `LUO_SHARE_TRANSPORT_ROADMAP.md`.
+- Added ZXing Core 3.5.4 (Apache-2.0) with a QR encoder and QR-only payload decoder; JVM tests cover QR encode/decode round-trip, blank/invalid dimensions and non-QR images.
+- QR primitives are not yet connected to CameraX preview, a live invitation/session, or transfer transport. QR pairing, Bluetooth, remote rendezvous/relay, resume persistence and two-device integration tests remain non-operational. See `LUO_SHARE_PROTOCOL_V1.md`, `LUO_SHARE_PAIRING_HANDSHAKE_DRAFT.md` and `LUO_SHARE_TRANSPORT_ROADMAP.md`.
 
 ## Luo Camera
 
