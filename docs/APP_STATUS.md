@@ -39,7 +39,7 @@ All development work stays on the `main` branch. Luo Apps currently contains fou
 ## Luo Share — unified Android sharing milestone
 
 - Added one shared `LuoShare` API for provider-backed content URIs and plain text.
-- Routed Camera photo review, Gallery single/multi-select, Files multi-select, Notes text sharing and Recorder audio sharing through the shared API.
+- Routed Camera photo review, Gallery single/multi-select, Files multi-select, Notes text sharing, Recorder audio sharing and Browser page sharing through the shared API.
 - Multi-item sharing includes every URI in ClipData and grants temporary read access; file paths and `file://` URIs are rejected. URI count is bounded and duplicate items are removed.
 - MIME types are normalized and malformed values fall back to `application/octet-stream`.
 - Added JVM tests for MIME normalization and malformed input handling.
