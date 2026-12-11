@@ -10,7 +10,7 @@ class LuoScanMemoryPolicyTest {
         val size = calculateLuoScanOutputSize(2480, 3508)
         assertTrue(maxOf(size.width, size.height) <= 2200)
         assertTrue(size.pixels <= 4_000_000L)
-        assertTrue(size.width > size.height)
+        assertTrue(size.width < size.height)
     }
 
     @Test fun reducesHugePhotoToFourMillionPixelsOrLess() {
