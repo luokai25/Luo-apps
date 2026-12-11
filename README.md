@@ -46,7 +46,7 @@ Automatic signed publishing requires these repository Actions secrets to be conf
 
 ## Build and verification
 
-Open the repository in Android Studio with JDK 17 and Android SDK 35 installed, then run the app configuration.
+Open the repository in Android Studio with JDK 17 and Android SDK 36 installed, then run the app configuration.
 
 See [docs/APP_STATUS.md](docs/APP_STATUS.md) for the current feature inventory and verification status, and [docs/ENGINEERING_ROADMAP.md](docs/ENGINEERING_ROADMAP.md) for the quality strategy and remaining work.
 
