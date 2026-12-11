@@ -115,13 +115,16 @@ private const val LUO_PDF_COMPRESS_DPI = 120
  */
 private fun compressLuoPdfRaster(input: File, output: File) {
     ParcelFileDescriptor.open(input, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
-        PdfRenderer(descriptor).use { renderer ->
+        val renderer = PdfRenderer(descriptor)
+        try {
             require(renderer.pageCount in 1..LUO_PDF_COMPRESS_MAX_PAGES) {
                 "PDF compression supports up to $LUO_PDF_COMPRESS_MAX_PAGES pages per file."
             }
-            PdfDocument().use { result ->
+            val result = PdfDocument()
+            try {
                 for (index in 0 until renderer.pageCount) {
-                    renderer.openPage(index).use { sourcePage ->
+                    val sourcePage = renderer.openPage(index)
+                    try {
                         val sourceWidth = sourcePage.width
                         val sourceHeight = sourcePage.height
                         require(sourceWidth > 0 && sourceHeight > 0) { "PDF contains an invalid page size." }
@@ -138,28 +141,32 @@ private fun compressLuoPdfRaster(input: File, output: File) {
                                 setScale(bitmapWidth.toFloat() / sourceWidth, bitmapHeight.toFloat() / sourceHeight)
                             }
                             sourcePage.render(bitmap, null, transform, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                            val pageWidthPt = sourceWidth
-                            val pageHeightPt = sourceHeight
-                            val info = PdfDocument.PageInfo.Builder(pageWidthPt, pageHeightPt, index + 1).create()
+                            val info = PdfDocument.PageInfo.Builder(sourceWidth, sourceHeight, index + 1).create()
                             val targetPage = result.startPage(info)
                             targetPage.canvas.drawColor(Color.WHITE)
                             targetPage.canvas.drawBitmap(
                                 bitmap,
                                 null,
-                                Rect(0, 0, pageWidthPt, pageHeightPt),
+                                Rect(0, 0, sourceWidth, sourceHeight),
                                 Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
                             )
                             result.finishPage(targetPage)
                         } finally {
                             if (!bitmap.isRecycled) bitmap.recycle()
                         }
+                    } finally {
+                        sourcePage.close()
                     }
                 }
                 FileOutputStream(output).use { sink ->
                     result.writeTo(sink)
                     sink.fd.sync()
                 }
+            } finally {
+                result.close()
             }
+        } finally {
+            renderer.close()
         }
     }
     require(output.isFile && output.length() > 0L) { "PDF compression produced an empty file." }
