@@ -51,6 +51,65 @@ class LuoDocumentEdgeDetectorTest {
         assertNull(LuoDocumentEdgeDetector.detectGrayCorners(ByteArray(20), 300, 400))
     }
 
+
+    @Test fun detectsPerspectiveSkewedPageCorners() {
+        val width = 320
+        val height = 420
+        val pixels = ByteArray(width * height)
+        val random = Random(19)
+        for (i in pixels.indices) pixels[i] = (72 + random.nextInt(-7, 8)).toByte()
+        val quad = arrayOf(
+            54.0 to 65.0,
+            266.0 to 42.0,
+            291.0 to 349.0,
+            31.0 to 372.0
+        )
+        fun inside(x: Int, y: Int): Boolean {
+            var hit = false
+            for (i in quad.indices) {
+                val a = quad[i]
+                val b = quad[(i + 1) % quad.size]
+                if ((a.second > y) != (b.second > y)) {
+                    val crossX = (b.first - a.first) * (y - a.second) / (b.second - a.second) + a.first
+                    if (x < crossX) hit = !hit
+                }
+            }
+            return hit
+        }
+        for (y in 0 until height) for (x in 0 until width) {
+            if (inside(x, y)) pixels[y * width + x] = (238 + random.nextInt(-3, 4)).toByte()
+        }
+        // Draw a strong but slightly imperfect outer boundary.
+        for (i in quad.indices) {
+            val a = quad[i]
+            val b = quad[(i + 1) % quad.size]
+            val steps = kotlin.math.hypot(b.first - a.first, b.second - a.second).toInt()
+            for (step in 0..steps) {
+                val t = step.toDouble() / steps
+                val x = (a.first + (b.first - a.first) * t).toInt()
+                val y = (a.second + (b.second - a.second) * t).toInt()
+                for (dy in -1..1) for (dx in -1..1) {
+                    val px = x + dx
+                    val py = y + dy
+                    if (px in 0 until width && py in 0 until height) pixels[py * width + px] = 18
+                }
+            }
+        }
+        // Simulated text strokes should not displace the outer page contour.
+        for (y in 100..320 step 27) for (x in 72..235) {
+            if (x % 4 != 0) pixels[y * width + x] = 38
+        }
+
+        val corners = assertNotNullAndReturn(LuoDocumentEdgeDetector.detectGrayHQ(pixels, width, height))
+        assertEquals(4, corners.corners.size)
+        assertEquals(54f / width, corners.corners[0].first, .045f)
+        assertEquals(65f / height, corners.corners[0].second, .045f)
+        assertEquals(266f / width, corners.corners[1].first, .045f)
+        assertEquals(291f / width, corners.corners[2].first, .045f)
+        assertEquals(349f / height, corners.corners[2].second, .045f)
+        assertEquals(31f / width, corners.corners[3].first, .045f)
+    }
+
     private fun <T> assertNotNullAndReturn(value: T?): T {
         assertNotNull(value)
         return value!!
