@@ -33,7 +33,7 @@ All development work stays on the `main` branch. Luo Apps currently contains fou
 - Luo Gallery supports pinch-to-adjust grid density (2–6 columns), long-press to enter multi-select, and left-swipe to reveal share/more actions with right-swipe dismissal.
 - Luo Files supports left-swipe to reveal favorite/share/select actions, right-swipe to dismiss the contextual row, and long-press to select; vertical list scrolling is not consumed by the horizontal-only gesture mapping.
 - Luo Notes cards reveal their contextual action menu on left-swipe or long-press; right-swipe dismisses it. The visible More control remains as an accessible alternative.
-- Luo Music long-presses a track to share it through Luo Share without adding another permanent row button.
+- Luo Music left-swipe reveals share, playlist and favourite actions; right-swipe dismisses them; long-press shares a track. A compact More control remains available.
 - Luo Planner long-presses a task to share its title, details, due date and priority.
 - Scroll surfaces do not consume one-finger drags when no swipe action is configured; this keeps normal gallery scrolling intact.
 - Added a shared, restrained open/close window-animation theme for Luo activities: short fade, slight scale and subtle translation. Android's system animation settings remain authoritative.
