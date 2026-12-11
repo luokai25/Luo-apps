@@ -10,7 +10,7 @@ internal object LuoDocumentEdgeDetector {
     data class Result(val corners: List<Pair<Float, Float>>, val score: Float, val support: List<Float>)
     private data class Line(val t: Int, val rho: Float, val votes: Int, val nx: Float, val ny: Float, var coverage: Float = 0f)
     private data class EdgeMap(val values: ByteArray, val count: Int)
-    private data class QuadScore(val points: Array<Point>, val score: Float, val support: List<Float>, val areaFraction: Float)
+    private data class QuadScore(val points: Array<Point>, val score: Double, val support: List<Float>, val areaFraction: Double)
     private data class Point(val x: Double, val y: Double)
     private data class FittedLine(val px: Double, val py: Double, val dx: Double, val dy: Double)
     private val cosTable = FloatArray(180) { cos(Math.toRadians(it.toDouble())).toFloat() }
@@ -117,7 +117,7 @@ internal object LuoDocumentEdgeDetector {
             if(best)peaks.add(Peak(t,(r-diag).toFloat(),v))
         }
         peaks.sortByDescending { it.v }; val lines=peaks.take(64).map { Line(it.t,it.rho,it.v,cosTable[it.t],sinTable[it.t]) }.toMutableList()
-        lines.forEach { it.coverage=lineCoverage(dil,w,h,it) }; lines.sortByDescending { it.v*it.coverage*it.coverage }
+        lines.forEach { it.coverage=lineCoverage(dil,w,h,it) }; lines.sortByDescending { it.votes*it.coverage*it.coverage }
         return lines.take(26)
     }
 
@@ -148,7 +148,7 @@ internal object LuoDocumentEdgeDetector {
         val found=best?:return null;val refined=order(refine(e.values,w,h,found.points));return found.copy(points=refined)
     }
 
-    private fun intersect(a:Line,b:Line):Point?{val det=a.nx*b.ny-a.ny*b.nx;if(abs(det)<.12)return null;return Point((a.rho*b.ny-b.rho*a.ny)/det,(a.nx*b.rho-b.nx*a.rho)/det)}
+    private fun intersect(a:Line,b:Line):Point?{val det=a.nx*b.ny-a.ny*b.nx;if(abs(det)<.12)return null;return Point(((a.rho*b.ny-b.rho*a.ny)/det).toDouble(),((a.nx*b.rho-b.nx*a.rho)/det).toDouble())}
     private fun area(p:Array<Point>):Double{var s=0.0;for(i in p.indices){val j=(i+1)%p.size;s+=p[i].x*p[j].y-p[j].x*p[i].y};return s/2}
     private fun distance(a:Point,b:Point)=hypot(a.x-b.x,a.y-b.y)
     private fun convex(p:Array<Point>):Boolean{var sign=0;for(i in p.indices){val a=p[i];val b=p[(i+1)%4];val c=p[(i+2)%4];val cr=(b.x-a.x)*(c.y-b.y)-(b.y-a.y)*(c.x-b.x);if(abs(cr)<1e-6)return false;val s=if(cr>0)1 else -1;if(sign==0)sign=s else if(sign!=s)return false};return true}
