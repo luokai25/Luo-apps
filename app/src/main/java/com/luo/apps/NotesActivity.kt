@@ -765,9 +765,10 @@ private fun NoteCard(
     inTrash: Boolean
 ) {
     var confirmPermanentDelete by remember { mutableStateOf(false) }
+    var actionsOpen by remember { mutableStateOf(false) }
     LuoGlassPressable(
         onClick = onOpen,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().luoMotionGestures(onLongPress = { actionsOpen = true }),
         shape = RoundedCornerShape(20.dp)
     ) {
         Surface(
@@ -786,18 +787,17 @@ private fun NoteCard(
                 if (note.pinned && !inTrash) Icon(Icons.Rounded.PushPin, null, tint = Color(0xFFFFD66B), modifier = Modifier.size(16.dp))
                 if (note.kind == "CHECKLIST") Icon(Icons.Rounded.Checklist, null, tint = NotesMuted, modifier = Modifier.padding(start = 5.dp).size(17.dp))
                 Box {
-                    var menuOpen by remember { mutableStateOf(false) }
-                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(32.dp)) {
+                    IconButton(onClick = { actionsOpen = true }, modifier = Modifier.size(32.dp)) {
                         Icon(Icons.Rounded.MoreVert, "Note actions", tint = NotesMuted)
                     }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }) {
                         if (inTrash) {
-                            DropdownMenuItem(text = { Text("Restore") }, onClick = { menuOpen = false; onRestore() })
-                            DropdownMenuItem(text = { Text("Delete permanently") }, onClick = { menuOpen = false; confirmPermanentDelete = true })
+                            DropdownMenuItem(text = { Text("Restore") }, onClick = { actionsOpen = false; onRestore() })
+                            DropdownMenuItem(text = { Text("Delete permanently") }, onClick = { actionsOpen = false; confirmPermanentDelete = true })
                         } else {
-                            DropdownMenuItem(text = { Text(if (note.pinned) "Unpin" else "Pin") }, onClick = { menuOpen = false; onPin() })
-                            DropdownMenuItem(text = { Text(if (note.archived) "Unarchive" else "Archive") }, onClick = { menuOpen = false; onArchive() })
-                            DropdownMenuItem(text = { Text("Move to trash") }, onClick = { menuOpen = false; onDelete() })
+                            DropdownMenuItem(text = { Text(if (note.pinned) "Unpin" else "Pin") }, onClick = { actionsOpen = false; onPin() })
+                            DropdownMenuItem(text = { Text(if (note.archived) "Unarchive" else "Archive") }, onClick = { actionsOpen = false; onArchive() })
+                            DropdownMenuItem(text = { Text("Move to trash") }, onClick = { actionsOpen = false; onDelete() })
                         }
                     }
                 }
