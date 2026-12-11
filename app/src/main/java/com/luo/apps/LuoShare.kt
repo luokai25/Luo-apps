@@ -16,7 +16,7 @@ internal object LuoShare {
 
     internal fun normalizeMimeType(value: String?): String {
         val candidate = value?.trim()?.lowercase().orEmpty()
-        return candidate.takeIf { mimePattern.matches(it) } ?: "application/octet-stream"
+        return candidate.takeIf { it == "*/*" || mimePattern.matches(it) } ?: "application/octet-stream"
     }
 
     /**
