@@ -33,6 +33,15 @@ All development work stays on the `main` branch. Luo Apps currently contains fou
 - JVM tests cover angle normalization and circular gesture classification.
 - Android CI and physical-device gesture validation are still required; this milestone is not yet declared device-verified.
 
+## Luo Share — unified Android sharing milestone
+
+- Added one shared `LuoShare` API for provider-backed content URIs and plain text.
+- Routed Camera photo review, Gallery single/multi-select, Files multi-select, Notes text sharing and Recorder audio sharing through the shared API.
+- Multi-item sharing includes every URI in ClipData and grants temporary read access; file paths and `file://` URIs are rejected. URI count is bounded and duplicate items are removed.
+- MIME types are normalized and malformed values fall back to `application/octet-stream`.
+- Added JVM tests for MIME normalization and malformed input handling.
+- This milestone hands content to Android's Sharesheet. It does **not** yet implement QR pairing, discovery, Luo-to-Luo network transfer, resumability or a desktop receiver. Those remain separate milestones with security review gates.
+
 ## Luo Camera
 
 - CameraX live viewfinder with photo and video capture.
