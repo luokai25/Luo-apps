@@ -15,6 +15,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -149,6 +150,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
     var saving by remember { mutableStateOf(false) }
     var cameraError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    BackHandler(enabled = processing || saving) { }
 
     fun autoDetect(source: Bitmap? = currentBitmap) {
         if (source == null || detecting) return
@@ -339,7 +341,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { currentBitmap?.recycle(); currentBitmap = null }, enabled = !detecting && !saving, modifier = Modifier.weight(1f)) { Text("Retake") }
+                    OutlinedButton(onClick = { currentBitmap?.recycle(); currentBitmap = null }, enabled = !detecting && !saving && !processing, modifier = Modifier.weight(1f)) { Text("Retake") }
                     Button(onClick = { addPage() }, enabled = !detecting && !saving && !processing, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = ScanText, contentColor = ScanBg)) {
                         if (processing) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.Add, null)
                         Spacer(Modifier.width(6.dp))
