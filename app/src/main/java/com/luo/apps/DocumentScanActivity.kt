@@ -158,6 +158,8 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
     var saving by remember { mutableStateOf(false) }
     var cameraError by remember { mutableStateOf<String?>(null) }
     var sharpness by remember { mutableStateOf<LuoScanSharpness.Result?>(null) }
+    var processedPreview by remember { mutableStateOf<Bitmap?>(null) }
+    var previewBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     fun analyzeSharpness(source: Bitmap) {
@@ -384,8 +386,40 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
                         FilterChip(selected = filter == id, onClick = { filter = id }, label = { Text(label) }, modifier = Modifier.padding(horizontal = 3.dp))
                     }
                 }
+                OutlinedButton(
+                    onClick = {
+                        val source = currentBitmap
+                        if (source != null && !previewBusy) {
+                            previewBusy = true
+                            val cornerSnapshot = corners.toList()
+                            val filterSnapshot = filter
+                            scope.launch {
+                                val result = withContext(Dispatchers.Default) {
+                                    runCatching { perspectiveCrop(source, cornerSnapshot, filterSnapshot) }
+                                }
+                                previewBusy = false
+                                if (currentBitmap === source) {
+                                    processedPreview?.recycle()
+                                    processedPreview = result.getOrNull()
+                                    if (processedPreview == null) {
+                                        Toast.makeText(context, "Couldn't generate the processed preview.", Toast.LENGTH_LONG).show()
+                                    }
+                                } else {
+                                    result.getOrNull()?.recycle()
+                                }
+                            }
+                        }
+                    },
+                    enabled = !previewBusy && !detecting && !saving && !processing,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (previewBusy) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
+                    else Icon(Icons.Rounded.Visibility, null)
+                    Spacer(Modifier.width(7.dp))
+                    Text(if (previewBusy) "Preparing preview…" else "Preview processed page")
+                }
                 Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { currentBitmap?.recycle(); currentBitmap = null; sharpness = null }, enabled = !detecting && !saving && !processing, modifier = Modifier.weight(1f)) { Text("Retake") }
+                    OutlinedButton(onClick = { processedPreview?.recycle(); processedPreview = null; currentBitmap?.recycle(); currentBitmap = null; sharpness = null }, enabled = !detecting && !saving && !processing && !previewBusy, modifier = Modifier.weight(1f)) { Text("Retake") }
                     Button(onClick = { addPage() }, enabled = !detecting && !saving && !processing, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = ScanText, contentColor = ScanBg)) {
                         if (processing) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.Add, null)
                         Spacer(Modifier.width(6.dp))
@@ -426,6 +460,36 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
             TextButton(onClick = { if (!saving) { pages.forEach { runCatching { it.recycle() } }; pages.clear() } }, enabled = !saving && !processing) { Text("Clear") }
             Button(onClick = { exportPdf() }, enabled = !saving && !processing, colors = ButtonDefaults.buttonColors(containerColor = ScanText, contentColor = ScanBg)) { if (saving) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.PictureAsPdf, null); Spacer(Modifier.width(6.dp)); Text(if (saving) "Creating…" else "Create PDF") }
         }
+    }
+    processedPreview?.let { preview ->
+        AlertDialog(
+            onDismissRequest = {
+                preview.recycle()
+                processedPreview = null
+            },
+            title = { Text("Processed page preview") },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Image(
+                        preview.asImageBitmap(),
+                        contentDescription = "Processed document page preview",
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp)
+                    )
+                    Text(
+                        "This is how the page will look in the PDF.",
+                        color = ScanMuted,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    preview.recycle()
+                    processedPreview = null
+                }) { Text("Back to editing") }
+            }
+        )
     }
 }
 
