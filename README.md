@@ -11,7 +11,7 @@
 5. **Luo Files** — phone-first file management and preview for common media, text and document formats, folder navigation, import, rename, share, delete, ZIP creation, archive browsing and guarded ZIP extraction. Desktop-only executables are not run by Android; unsupported formats are opened only when a compatible Android viewer or conversion path exists.
 6. **Luo Planner** — the combined planner and calendar experience, with offline task storage, due dates, priorities, completion tracking and planning views.
 7. **Luo Settings** — app preferences, permission overview, biometric/password app lock options and the signed in-app updater.
-8. **Luo Recorder** — native audio recording, saved recording library, asynchronous playback, rename and delete.
+8. **Luo Recorder** — native audio recording, saved recording library, asynchronous playback, gesture-revealed share/rename/delete actions, and long-press sharing.
 9. **Luo Network** — live network traffic rates and device diagnostics for connection state, battery, memory and Android thermal status where the device exposes it.
 10. **Luo AI** — a contextual, device-side helper and app launcher with the L-U-O character identity. It is not presented as a cloud LLM chatbot.
 11. **Luo Vault** — device-local encrypted file storage using Android Keystore-backed AES-256-GCM encryption; recovery limitations are documented in the app status.
@@ -50,7 +50,7 @@ Automatic signed publishing requires these repository Actions secrets to be conf
 
 Open the repository in Android Studio with JDK 17 and Android SDK 36 installed, then run the app configuration.
 
-See [docs/APP_STATUS.md](docs/APP_STATUS.md) for the current feature inventory and verification status, and [docs/ENGINEERING_ROADMAP.md](docs/ENGINEERING_ROADMAP.md) for the quality strategy and remaining work.
+See [docs/APP_STATUS.md](docs/APP_STATUS.md) for the current feature inventory and verification status, and [docs/ENGINEERING_ROADMAP.md](docs/ENGINEERING_ROADMAP.md) for the quality strategy and remaining work. The supplied scanner/converter source audit and secure integration plan is in [docs/LUO_PDF_CONVERTER_INTEGRATION.md](docs/LUO_PDF_CONVERTER_INTEGRATION.md).
 
 A successful signed APK build proves compilation and packaging only. It does not prove physical-device behavior; camera hardware, media permissions, playback, thermal readings and installer recovery still require real-device validation.
 
