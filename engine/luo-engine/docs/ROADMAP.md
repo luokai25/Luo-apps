@@ -9,7 +9,8 @@
 
 ## Phase 1 — HTML and DOM
 - [x] Initial explicit-state HTML-like tokenizer (limited subset; not HTML Living Standard complete).
-- [ ] Standards-aligned tree construction and error recovery (current parser uses strict matching).
+- [x] Limited fragment-parser recovery: implied paragraph/list/heading closures, closing a matching open ancestor with its descendants, and ignoring unmatched end tags; this remains a small subset, not HTML Living Standard tree construction.
+- [ ] Standards-aligned tree construction, insertion modes, foster parenting, adoption-agency handling, foreign content and comprehensive error recovery.
 - [x] Initial DOM node types, attributes, mutation, traversal (limited subset).
 - [ ] Events and document lifecycle.
 - [ ] Web Platform Tests harness.
@@ -50,8 +51,9 @@
 - [ ] Memory, battery and performance budgets.
 
 ## Phase 6 — Luo Browser
-- [ ] Android host shell and engine embedding.
-- [ ] Tabs, navigation, history, bookmarks, downloads.
+- [x] Initial Android Luo Browser host shell using Android System WebView; this is a host prototype and does not embed Luo Engine yet.
+- [x] Initial tabs, navigation, history, bookmarks and resumable downloads in the Android host.
+- [ ] Replace/augment the platform WebView with the Luo Engine only after engine security, compatibility and embedding gates are met.
 - [ ] Profiles, private mode, permissions and tracking protection.
 - [ ] Accessibility, touch, keyboard and autofill.
 - [ ] Windows and Linux host shells.
