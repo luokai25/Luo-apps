@@ -83,7 +83,7 @@ internal data class LuoShareInvitation(
             require(payload.toByteArray(StandardCharsets.UTF_8).size <= MAX_PAYLOAD_BYTES) { "Invitation payload too large" }
             require(hasUniqueTopLevelKeys(payload)) { "Duplicate invitation field" }
             val root = JSONObject(payload)
-            require(root.keySet() == ROOT_KEYS) { "Unexpected or missing invitation fields" }
+            require(root.keys().asSequence().toSet() == ROOT_KEYS) { "Unexpected or missing invitation fields" }
             val versionValue = root.get("v")
             val sessionIdValue = root.get("sid")
             val secretValue = root.get("secret")
@@ -98,7 +98,7 @@ internal data class LuoShareInvitation(
             require(endpointArray.length() in 1..MAX_ENDPOINTS) { "Invalid endpoint count" }
             val endpoints = (0 until endpointArray.length()).map { index ->
                 val item = endpointArray.getJSONObject(index)
-                require(item.keySet() == setOf("address", "port")) { "Unexpected endpoint fields" }
+                require(item.keys().asSequence().toSet() == setOf("address", "port")) { "Unexpected endpoint fields" }
                 val addressValue = item.get("address")
                 val portValue = item.get("port")
                 require(addressValue is String && portValue is Int) { "Invalid endpoint field type" }
@@ -182,7 +182,7 @@ internal data class LuoShareInvitation(
                         while (index < json.length) {
                             val current = json[index++]
                             if (escaped) escaped = false
-                            else if (current == '\\\\') escaped = true
+                            else if (current == '\\') escaped = true
                             else if (current == '"') {
                                 closed = true
                                 break
