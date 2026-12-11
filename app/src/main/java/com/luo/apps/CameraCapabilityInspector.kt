@@ -6,7 +6,6 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
 import android.graphics.ImageFormat
-import android.hardware.camera2.params.StreamConfigurationMap
 import android.util.Size
 import androidx.camera.core.CameraSelector
 
