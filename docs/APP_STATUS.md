@@ -61,6 +61,17 @@ All development work stays on the `main` branch. Luo Apps currently contains fou
 - Source now includes direct photo sharing from the review screen.
 - Camera hardware behavior, lens-specific capability ranges and sharing targets still require physical-device verification.
 
+## Luo Document Scan
+
+- Native Compose/CameraX scanner is already integrated into Luo Apps; it does not use the supplied legacy WebView host.
+- Capture pages with CameraX or import an existing image, then auto-detect page edges using the Kotlin `LuoDocumentEdgeDetector`.
+- Adjust all four page corners manually, re-run detection, and apply Original, Magic, Gray, B&W or Adaptive filters before adding a page.
+- Multi-page sessions support up to 12 pages, per-page removal, clearing the session, and PDF export to Documents/Luo Apps/Scans.
+- Output dimensions are capped at 2,200 px on the longest edge and 4 million pixels per page; a session is capped at 24 million retained pixels to reduce memory pressure.
+- Page thumbnails now expose explicit left/right reorder controls; the exported PDF follows the displayed page order.
+- Not yet ported from the supplied Luo PDF source: blur/retake warnings, before/after comparison, advanced illumination/white-balance cleanup, finger/edge removal, document classification, book-spread splitting with RTL/LTR order, OCR, annotations, and true curved-page dewarping.
+- Scanner detector accuracy still needs dedicated deterministic native test fixtures and physical-device validation.
+
 ## Luo Music
 
 - Device music library, search and document-picker import; imported document URIs are remembered across launches.
@@ -154,9 +165,9 @@ All development work stays on the `main` branch. Luo Apps currently contains fou
 
 - Audited the supplied Luo PDF source, its roadmap, and the Luo Converter build source.
 - Added `docs/LUO_PDF_CONVERTER_INTEGRATION.md` with the source-derived feature inventory, existing Luo Files coverage, security gates, validation results, and staged integration plan.
-- Luo PDF geometry and Phase 1 image-processing tests pass; the generated detector stress suite has one low-resolution shadowed-page miss at 192 px, while the full-resolution capture detector passes that case.
+- Luo PDF geometry and Phase 1 image-processing tests pass. The source archive omits complete detector fixtures; a regenerated combined stress suite currently produces corner-error failures, so detector parity is not verified.
 - Converter and PDF JavaScript modules pass syntax checks. The supplied legacy WebView hosts are not to be copied unchanged; secure local asset serving, a restricted bridge, SAF storage, resource limits, and license inventory are required first.
-- The supplied scanner and full universal-conversion engine have not yet been imported into Luo Apps; current Files features remain a partial native subset.
+- The scanner and PDF subset are already native features in Luo Apps; the supplied full scanner feature set is only partially ported. The full universal-conversion engine has not yet been imported; current Files features remain a partial native subset.
 
 ## Engineering and verification
 
