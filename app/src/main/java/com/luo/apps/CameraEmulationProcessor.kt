@@ -18,12 +18,17 @@ internal suspend fun applyCameraEmulation(
     profile: CameraEmulationProfile
 ): Boolean = withContext(Dispatchers.IO) {
     val resolver = context.contentResolver
-    val temp = File.createTempFile("luo-emulation-", ".jpg", context.cacheDir)
-    val backup = File.createTempFile("luo-original-", ".jpg", context.cacheDir)
+    var temp: File? = null
+    var backup: File? = null
+    var replacementStarted = false
     var bitmap: Bitmap? = null
     try {
+        val renderedFile = File.createTempFile("luo-emulation-", ".jpg", context.cacheDir)
+        temp = renderedFile
+        val originalFile = File.createTempFile("luo-original-", ".jpg", context.cacheDir)
+        backup = originalFile
         resolver.openInputStream(uri)?.use { input ->
-            FileOutputStream(backup).use { output -> input.copyTo(output, 64 * 1024) }
+            FileOutputStream(originalFile).use { output -> input.copyTo(output, 64 * 1024) }
         } ?: error("Capture unavailable")
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
@@ -42,12 +47,12 @@ internal suspend fun applyCameraEmulation(
         val originalWidth = bitmap.width
         val originalHeight = bitmap.height
         CameraEmulationRenderer.render(bitmap, profile)
-        FileOutputStream(temp).use { output ->
+        FileOutputStream(renderedFile).use { output ->
             check(bitmap.compress(Bitmap.CompressFormat.JPEG, 96, output))
             output.fd.sync()
         }
         sourceExif?.let { source ->
-            val target = ExifInterface(temp.absolutePath)
+            val target = ExifInterface(renderedFile.absolutePath)
             val tags = arrayOf(
                 ExifInterface.TAG_ORIENTATION, ExifInterface.TAG_DATETIME,
                 ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_DATETIME_DIGITIZED,
@@ -64,23 +69,28 @@ internal suspend fun applyCameraEmulation(
             target.saveAttributes()
         }
         check(bitmap.width == originalWidth && bitmap.height == originalHeight)
+        replacementStarted = true
         resolver.openOutputStream(uri, "wt")?.use { output ->
-            FileInputStream(temp).use { input -> input.copyTo(output, 64 * 1024) }
+            FileInputStream(renderedFile).use { input -> input.copyTo(output, 64 * 1024) }
             output.flush()
         } ?: error("Could not write emulated image")
         true
     } catch (_: Exception) {
         // Restore original bytes if replacing the provider item failed part-way through.
-        runCatching {
-            resolver.openOutputStream(uri, "wt")?.use { output ->
-                FileInputStream(backup).use { input -> input.copyTo(output, 64 * 1024) }
-                output.flush()
+        if (replacementStarted) {
+            backup?.takeIf { it.isFile && it.length() > 0L }?.let { originalFile ->
+                runCatching {
+                    resolver.openOutputStream(uri, "wt")?.use { output ->
+                        FileInputStream(originalFile).use { input -> input.copyTo(output, 64 * 1024) }
+                        output.flush()
+                    }
+                }
             }
         }
         false
     } finally {
         bitmap?.recycle()
-        temp.delete()
-        backup.delete()
+        temp?.delete()
+        backup?.delete()
     }
 }
