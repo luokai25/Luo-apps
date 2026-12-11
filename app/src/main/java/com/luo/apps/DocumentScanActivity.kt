@@ -79,6 +79,23 @@ class DocumentScanActivity : ComponentActivity() {
 }
 
 @Composable
+private fun decodeScanBitmap(context: android.content.Context, uri: Uri, maxEdge: Int = 2200): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (maxOf(bounds.outWidth / sample, bounds.outHeight / sample) > maxEdge ||
+        (bounds.outWidth.toLong() / sample) * (bounds.outHeight.toLong() / sample) > 6_000_000L) {
+        if (sample >= 64) break
+        sample *= 2
+    }
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = sample
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+    }
+    return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+}
+
 private fun LuoDocumentScanScreen(onClose: () -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
@@ -98,7 +115,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
 
     val importImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) scope.launch(Dispatchers.IO) {
-            val decoded = runCatching { context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } }.getOrNull()
+            val decoded = runCatching { decodeScanBitmap(context, uri) }.getOrNull()
             withContext(Dispatchers.Main) {
                 if (decoded != null) { currentBitmap?.recycle(); currentBitmap = decoded; corners = listOf(Offset(.04f,.04f),Offset(.96f,.04f),Offset(.96f,.96f),Offset(.04f,.96f)) }
                 else Toast.makeText(context, "This image could not be opened.", Toast.LENGTH_SHORT).show()
@@ -131,7 +148,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
         val file = File(context.cacheDir, "luo-scan-${System.nanoTime()}.jpg")
         capture.takePicture(OutputFileOptions.Builder(file).build(), executor, object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                val bitmap = BitmapFactory.decodeFile(file.absolutePath)
+                val bitmap = BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = 2; inPreferredConfig = Bitmap.Config.ARGB_8888 })
                 file.delete()
                 currentBitmap?.recycle()
                 currentBitmap = bitmap
