@@ -97,6 +97,17 @@ Before selecting Conscrypt for production:
 
 If this gate cannot be met, do not use the Conscrypt exporter API for the pairing proof. Select another maintained TLS implementation with a verified TLS 1.3 exporter interface, or redesign the pairing protocol and submit it for review. Do not substitute `tls-unique`, a certificate hash alone, a locally computed value from public handshake fields, or an RFC 5705-only TLS 1.2 exporter.
 
+### 6.1 Source-level exporter investigation (2026-12-12)
+
+A source-level review now identifies **Conscrypt 2.10.0 as a candidate**, not yet an approved production dependency:
+
+- Conscrypt tag `2.10.0` exposes `Conscrypt.exportKeyingMaterial(SSLSocket, label, context, length)`; its Java implementation delegates through `NativeSsl` to `NativeCrypto.SSL_export_keying_material`.
+- The Conscrypt 2.10.0 CI workflow pins BoringSSL tag `0.20261105.0`.
+- In that exact BoringSSL tag, `ssl/t1_enc.cc` has a dedicated TLS 1.3 branch. It requires the exporter secret to exist and calls `tls13_export_keying_material`; the TLS 1.2 PRF path is separate.
+- The Conscrypt JNI wrapper forwards the label and context to BoringSSL without replacing the TLS 1.3 exporter operation.
+
+This is meaningful source-level evidence that the candidate's TLS 1.3 path uses the RFC 8446 exporter construction. It is **not** the required runtime conformance proof: the exact published Android AAR still needs a client/server test against independent RFC 8446 vectors or a second vetted implementation, plus failure-state checks on API 26 and a current Android device. Until those tests pass, Conscrypt remains a candidate and this handshake remains unapproved.
+
 ## 7. Required security review and tests
 
 This appendix requires independent review before implementation. Review must examine the threat model, transcript binding, role separation, QR-secret entropy, SAS human-verification properties, replay handling, certificate lifecycle, constant-time comparisons, failure behavior and denial-of-service limits.
