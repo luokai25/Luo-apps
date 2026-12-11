@@ -381,7 +381,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
                     }
                 }
                 Text("Drag a corner for precise adjustment", color = ScanMuted, fontSize = 11.sp, modifier = Modifier.padding(6.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.Center) {
                     listOf("orig" to "Original", "magic" to "Magic", "paper" to "Paper", "gray" to "Gray", "bw" to "B&W", "adaptive" to "Adaptive").forEach { (id,label) ->
                         FilterChip(selected = filter == id, onClick = { filter = id }, label = { Text(label) }, modifier = Modifier.padding(horizontal = 3.dp))
                     }
