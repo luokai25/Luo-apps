@@ -32,6 +32,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -147,6 +148,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
 
     fun addPage() {
         val source = currentBitmap ?: return
+        if (pages.size >= 12) { Toast.makeText(context, "A scan can contain up to 12 pages. Export this PDF, then start another scan.", Toast.LENGTH_LONG).show(); return }
         val processed = runCatching { perspectiveCrop(source, corners, filter) }.getOrNull()
         if (processed == null) { Toast.makeText(context, "Couldn't process this page. Adjust the corners and retry.", Toast.LENGTH_LONG).show(); return }
         pages.add(processed)
@@ -234,6 +236,17 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
                 }
             }
         }
+        if (pages.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            pages.forEachIndexed { index, page ->
+                Column(Modifier.width(72.dp).clip(RoundedCornerShape(12.dp)).background(ComposeColor(0xFF171B22)).padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Image(page.asImageBitmap(), contentDescription = "Scanned page ${index + 1}", modifier = Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(7.dp)))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${index + 1}", color = ScanText, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { pages.removeAt(index).recycle() }, modifier = Modifier.size(28.dp)) { Icon(Icons.Rounded.Close, "Remove page ${index + 1}", tint = ScanMuted, modifier = Modifier.size(15.dp)) }
+                    }
+                }
+            }
+        }
         if (pages.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${pages.size} page(s) ready", color = ScanMuted, modifier = Modifier.weight(1f))
             TextButton(onClick = { pages.clear() }) { Text("Clear") }
@@ -247,8 +260,11 @@ private fun perspectiveCrop(source: Bitmap, normalized: List<Offset>, filter: St
     val src = FloatArray(8)
     normalized.forEachIndexed { i, p -> src[i * 2] = p.x * source.width; src[i * 2 + 1] = p.y * source.height }
     fun distance(a: Int, b: Int): Float = hypot(src[a*2] - src[b*2], src[a*2+1] - src[b*2+1])
-    val outW = max(400, max(distance(0,1), distance(2,3)).toInt()).coerceAtMost(2600)
-    val outH = max(400, max(distance(1,2), distance(3,0)).toInt()).coerceAtMost(3400)
+    val rawW = max(distance(0,1), distance(2,3))
+    val rawH = max(distance(1,2), distance(3,0))
+    val scale = minOf(1f, 2200f / max(rawW, rawH))
+    val outW = (rawW * scale).toInt().coerceAtLeast(320)
+    val outH = (rawH * scale).toInt().coerceAtLeast(320)
     val dst = floatArrayOf(0f,0f,outW.toFloat(),0f,outW.toFloat(),outH.toFloat(),0f,outH.toFloat())
     val matrix = Matrix()
     check(matrix.setPolyToPoly(src, 0, dst, 0, 4)) { "Invalid page corners" }
