@@ -51,21 +51,27 @@ internal object LuoShareQrScanner {
         pixelStride: Int,
         rotationDegrees: Int
     ): String? {
-        if (width < 64 || height < 64 || rowStride < width || pixelStride != 1) return null
+        if (width < 64 || height < 64 || pixelStride < 1 || rowStride < width.toLong() * pixelStride) return null
         if (width > Int.MAX_VALUE / height) return null
-        val requiredBytes = rowStride.toLong() * (height - 1) + width
+        val requiredBytes = rowStride.toLong() * (height - 1) + pixelStride.toLong() * (width - 1) + 1L
         if (requiredBytes > yPlane.size.toLong()) return null
         val luminance = ByteArray(width * height)
         for (row in 0 until height) {
-            System.arraycopy(yPlane, row * rowStride, luminance, row * width, width)
+            if (pixelStride == 1) {
+                System.arraycopy(yPlane, row * rowStride, luminance, row * width, width)
+            } else {
+                for (column in 0 until width) {
+                    luminance[row * width + column] = yPlane[row * rowStride + column * pixelStride]
+                }
+            }
         }
         val source = PlanarYUVLuminanceSource(
             luminance, width, height, 0, 0, width, height, false
         )
         val rotated = when (rotationDegrees) {
-            90 -> source.rotateCounterClockwise()
+            90 -> source.rotateCounterClockwise().rotateCounterClockwise().rotateCounterClockwise()
             180 -> source.rotateCounterClockwise().rotateCounterClockwise()
-            270 -> source.rotateCounterClockwise().rotateCounterClockwise().rotateCounterClockwise()
+            270 -> source.rotateCounterClockwise()
             0 -> source
             else -> return null
         }
