@@ -1,11 +1,19 @@
 package com.luo.apps
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -13,10 +21,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -79,15 +90,49 @@ fun LuoGlassPanel(
     }
 }
 
+/** Reusable spring press feedback for touch-first controls. */
+@Composable
+fun LuoGlassPressable(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(20.dp),
+    content: @Composable BoxScope.() -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.965f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 520f),
+        label = "luoGlassPressScale"
+    )
+    Box(
+        modifier = modifier.scale(scale).clip(shape)
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick),
+        content = content
+    )
+}
+
+/** Reveal content with a short fade and lift; useful for panels and newly opened sections. */
+@Composable
+fun LuoGlassReveal(visible: Boolean, content: @Composable () -> Unit) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(220)) + slideInVertically(initialOffsetY = { it / 14 }, animationSpec = tween(280)),
+        exit = androidx.compose.animation.fadeOut(tween(140))
+    ) { content() }
+}
+
 @Composable
 fun LuoGlassIconButton(onClick: () -> Unit, icon: @Composable () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = Color(0x2AFFFFFF),
-        border = BorderStroke(1.dp, Brush.linearGradient(listOf(Color(0xAAFFFFFF), Color(0x337A7F88)))),
-        tonalElevation = 0.dp,
-        shadowElevation = 9.dp,
-        modifier = Modifier.size(42.dp)
-    ) { Box(contentAlignment = Alignment.Center) { icon() } }
+    LuoGlassPressable(onClick = onClick, modifier = Modifier.size(42.dp), shape = CircleShape) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            shape = CircleShape,
+            color = Color(0x2AFFFFFF),
+            border = BorderStroke(1.dp, Brush.linearGradient(listOf(Color(0xAAFFFFFF), Color(0x337A7F88)))),
+            tonalElevation = 0.dp,
+            shadowElevation = 9.dp
+        ) { Box(contentAlignment = Alignment.Center) { icon() } }
+    }
 }
