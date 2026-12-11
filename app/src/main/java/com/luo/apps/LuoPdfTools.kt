@@ -7,7 +7,7 @@ import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.multipdf.PDFMergerUtility
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
-import org.apache.pdfbox.io.MemoryUsageSetting
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import java.io.File
 import java.io.FileOutputStream
 
@@ -110,6 +110,13 @@ internal fun performLuoPdfTool(
         val output = File(operationDir, "result." + if (operation == "TEXT") "txt" else "pdf")
         when (operation) {
             "MERGE" -> {
+                var combinedPages = 0
+                inputs.forEach { input ->
+                    PDDocument.load(input, MemoryUsageSetting.setupTempFileOnly()).use { document ->
+                        combinedPages += document.numberOfPages
+                        require(combinedPages in 1..LUO_PDF_MAX_PAGES) { "Combined PDF exceeds the 500-page safety limit." }
+                    }
+                }
                 val merger = PDFMergerUtility()
                 inputs.forEach { merger.addSource(it) }
                 merger.destinationFileName = output.absolutePath
