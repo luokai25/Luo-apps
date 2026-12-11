@@ -236,7 +236,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         .build()
                     val useVideo = VideoCapture.withOutput(recorder)
                     val selector = CameraSelector.Builder().requireLensFacing(facing).build()
-                    if (extensionsManager == null && !extensionsManagerAttempted) {
+                    if (selectedExtensionMode != null && extensionsManager == null && !extensionsManagerAttempted) {
                         extensionsManagerAttempted = true
                         val managerFuture = ExtensionsManager.getInstance(context, provider)
                         managerFuture.addListener({
