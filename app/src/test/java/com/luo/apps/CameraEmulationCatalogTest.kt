@@ -22,6 +22,7 @@ class CameraEmulationCatalogTest {
             assertTrue(profile.vignette in 0f..1f)
             assertTrue(profile.halation in 0f..1f)
             assertTrue(profile.softness in 0f..1f)
+            assertTrue(profile.highlightRollOff in 0f..1f)
             assertTrue(profile.aspectRatio.matches(Regex("\\d+:\\d+")))
         }
     }
