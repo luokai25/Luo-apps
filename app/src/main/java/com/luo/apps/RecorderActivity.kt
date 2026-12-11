@@ -90,7 +90,12 @@ class RecorderActivity : ComponentActivity() {
                     },
                     onPlay = ::playRecording,
                     onDelete = ::deleteRecording,
-                    onRename = ::renameRecording
+                    onRename = ::renameRecording,
+                    onShare = { item ->
+                        if (!LuoShare.shareUris(this, listOf(item.uri), "audio/mp4", "Share recording")) {
+                            Toast.makeText(this, "Couldn't share this recording.", Toast.LENGTH_LONG).show()
+                        }
+                    }
                 )
             }
         }
@@ -329,7 +334,7 @@ class RecorderActivity : ComponentActivity() {
 
 @Composable
 private fun LuoRecorderScreen(recording: Boolean, paused: Boolean, elapsed: Long, waveform: List<Float>, recordings: List<RecordingItem>, playing: android.net.Uri?, preparing: android.net.Uri?,
-    onBack: () -> Unit, onTick: () -> Unit, onPauseResume: () -> Unit, onRecord: () -> Unit, onPlay: (RecordingItem) -> Unit, onDelete: (RecordingItem) -> Unit, onRename: (RecordingItem, String) -> Unit) {
+    onBack: () -> Unit, onTick: () -> Unit, onPauseResume: () -> Unit, onRecord: () -> Unit, onPlay: (RecordingItem) -> Unit, onDelete: (RecordingItem) -> Unit, onRename: (RecordingItem, String) -> Unit, onShare: (RecordingItem) -> Unit) {
     var renameItem by remember { mutableStateOf<RecordingItem?>(null) }
     var renameText by remember { mutableStateOf("") }
     val pulse = rememberInfiniteTransition(label = "recorderPulse")
@@ -400,6 +405,7 @@ private fun LuoRecorderScreen(recording: Boolean, paused: Boolean, elapsed: Long
                                 Text(item.title, color = RecorderText, fontWeight = FontWeight.Medium, maxLines = 1)
                                 Text(SimpleDateFormat("d MMM · HH:mm", Locale.getDefault()).format(Date(item.date)) + " · " + formatRecordingTime(item.duration), color = RecorderMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
                             }
+                            IconButton(onClick = { onShare(item) }) { Icon(Icons.Rounded.Share, "Share recording", tint = RecorderMuted) }
                             IconButton(onClick = { renameItem = item; renameText = item.title.removeSuffix(".m4a") }) { Icon(Icons.Rounded.Edit, "Rename", tint = RecorderMuted) }
                             IconButton(onClick = { onDelete(item) }) { Icon(Icons.Rounded.DeleteOutline, "Delete", tint = RecorderMuted) }
                         }
