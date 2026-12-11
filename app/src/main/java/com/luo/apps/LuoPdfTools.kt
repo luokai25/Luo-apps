@@ -25,8 +25,8 @@ internal fun parseLuoPdfPageRange(value: String, pageCount: Int): List<Int> {
         require(part.isNotEmpty()) { "Page range contains an empty item." }
         val pieces = part.split('-')
         require(pieces.size in 1..2) { "Invalid page range: " + part }
-        val first = pieces[0].trim().toIntOrNull() ?: error("Invalid page number: " + part)
-        val last = if (pieces.size == 2) pieces[1].trim().toIntOrNull() ?: error("Invalid page range: " + part) else first
+        val first = pieces[0].trim().toIntOrNull() ?: throw IllegalArgumentException("Invalid page number: " + part)
+        val last = if (pieces.size == 2) pieces[1].trim().toIntOrNull() ?: throw IllegalArgumentException("Invalid page range: " + part) else first
         require(first >= 1 && last >= first && last <= pageCount) { "Page range " + part + " is outside 1-" + pageCount + "." }
         for (page in first..last) result.add(page - 1)
         require(result.size <= LUO_PDF_MAX_PAGES) { "Too many pages selected." }
