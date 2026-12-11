@@ -352,11 +352,29 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
         }
         if (pages.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             pages.forEachIndexed { index, page ->
-                Column(Modifier.width(72.dp).clip(RoundedCornerShape(12.dp)).background(ComposeColor(0xFF171B22)).padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.width(124.dp).clip(RoundedCornerShape(12.dp)).background(ComposeColor(0xFF171B22)).padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Image(page.asImageBitmap(), contentDescription = "Scanned page ${index + 1}", modifier = Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(7.dp)))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("${index + 1}", color = ScanText, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { if (!saving) pages.removeAt(index).recycle() }, enabled = !saving && !processing, modifier = Modifier.size(28.dp)) { Icon(Icons.Rounded.Close, "Remove page ${index + 1}", tint = ScanMuted, modifier = Modifier.size(15.dp)) }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        IconButton(
+                            onClick = {
+                                val moved = pages.removeAt(index)
+                                pages.add(index - 1, moved)
+                            },
+                            enabled = !saving && !processing && index > 0,
+                            modifier = Modifier.size(28.dp)
+                        ) { Icon(Icons.Rounded.ArrowBack, "Move page ${index + 1} left", tint = ScanMuted, modifier = Modifier.size(14.dp)) }
+                        Text("${index + 1}", color = ScanText, fontSize = 11.sp, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        IconButton(
+                            onClick = {
+                                val moved = pages.removeAt(index)
+                                pages.add(index + 1, moved)
+                            },
+                            enabled = !saving && !processing && index < pages.lastIndex,
+                            modifier = Modifier.size(28.dp)
+                        ) { Icon(Icons.Rounded.ArrowForward, "Move page ${index + 1} right", tint = ScanMuted, modifier = Modifier.size(14.dp)) }
+                        IconButton(onClick = { if (!saving) pages.removeAt(index).recycle() }, enabled = !saving && !processing, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Rounded.Close, "Remove page ${index + 1}", tint = ScanMuted, modifier = Modifier.size(14.dp))
+                        }
                     }
                 }
             }
