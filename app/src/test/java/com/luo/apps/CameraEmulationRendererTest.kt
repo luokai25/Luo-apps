@@ -45,6 +45,23 @@ class CameraEmulationRendererTest {
         assertTrue(a != 0xFF808080.toInt())
     }
 
+    @Test fun highlightShoulderRetainsMidtonesAndSoftensBrightClipping() {
+        val midtone = 0xFF808080.toInt()
+        val bright = 0xFFF0F0F0.toInt()
+        val neutralMid = CameraEmulationRenderer.transformPixel(
+            midtone, 1f, 1f, 0f, 0f, 0f, 0f, 0f, 0.6f
+        )
+        val neutralBright = CameraEmulationRenderer.transformPixel(
+            bright, 1f, 1f, 0f, 0f, 0f, 0f, 0f, 0f
+        )
+        val rolledBright = CameraEmulationRenderer.transformPixel(
+            bright, 1f, 1f, 0f, 0f, 0f, 0f, 0f, 0.6f
+        )
+        assertEquals(midtone, neutralMid)
+        assertEquals(240, (neutralBright ushr 16) and 255)
+        assertTrue(((rolledBright ushr 16) and 255) < ((neutralBright ushr 16) and 255))
+    }
+
     @Test fun saturationAndHalationStayWithinArgbBounds() {
         val result = CameraEmulationRenderer.transformPixel(
             0xFFFFFFFF.toInt(), 2f, 1.8f, 1f, 1f, 1f, 1f, 20f

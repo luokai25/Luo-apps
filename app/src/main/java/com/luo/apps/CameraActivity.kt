@@ -12,6 +12,9 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -63,6 +66,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicInteger
 import java.io.File
 
@@ -164,6 +169,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     var focusPoint by remember { mutableStateOf<Offset?>(null) }
     var showQuickControls by remember { mutableStateOf(false) }
     var selectedEmulationId by remember { mutableStateOf<String?>(null) }
+    var cameraCapabilities by remember { mutableStateOf<List<CameraCapabilitySnapshot>>(emptyList()) }
     val cameraScope = rememberCoroutineScope()
 
     DisposableEffect(owner) {
@@ -212,7 +218,11 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         return@runCatching
                     }
                     val usePreview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
-                    val useCapture = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).setFlashMode(flash).build()
+                    val useCapture = ImageCapture.Builder()
+                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                        .setJpegQuality(100)
+                        .setFlashMode(flash)
+                        .build()
                     val recorder = Recorder.Builder()
                         .setQualitySelector(QualitySelector.fromOrderedList(listOf(Quality.FHD, Quality.HD, Quality.SD)))
                         .build()
@@ -260,6 +270,17 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
             }, ContextCompat.getMainExecutor(context))
         }
     }
+    LaunchedEffect(permitted, facing) {
+        cameraCapabilities = if (permitted) {
+            withContext(Dispatchers.IO) {
+                CameraCapabilityInspector.inspect(
+                    context,
+                    CameraCapabilityInspector.lensFacingFor(facing)
+                )
+            }
+        } else emptyList()
+    }
+
     LaunchedEffect(flash) { capture?.flashMode = flash }
     val exposureRange = camera?.cameraInfo?.exposureState?.exposureCompensationRange ?: android.util.Range(0, 0)
     val exposureStepEv = camera?.cameraInfo?.exposureState?.exposureCompensationStep?.toFloat() ?: 0f
@@ -709,6 +730,43 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                             Text("CAMERA CONTROLS", color = CamText, fontSize = 12.sp, letterSpacing = 1.6.sp, modifier = Modifier.weight(1f))
                             CamControl(Icons.Rounded.Close, "Close controls", onClick = { showQuickControls = false })
                         }
+                        val activeCapability = cameraCapabilities.firstOrNull()
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = Color(0xFF202833),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x22FFFFFF))
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text(
+                                    activeCapability?.qualityTier?.name?.replace("_", " ") ?: "CAMERA CAPABILITIES",
+                                    color = Color(0xFF9CCFEA),
+                                    fontSize = 10.sp,
+                                    letterSpacing = 1.1.sp
+                                )
+                                Text(
+                                    activeCapability?.let {
+                                        val megapixels = if (it.sensorMegapixels > 0f) String.format(java.util.Locale.US, "%.1f MP", it.sensorMegapixels) else "Sensor data unavailable"
+                                        "$megapixels · up to ${String.format(java.util.Locale.US, "%.1f", it.maxDigitalZoom)}×"
+                                    } ?: "Hardware information unavailable",
+                                    color = CamText,
+                                    fontSize = 12.sp
+                                )
+                                val features = activeCapability?.let {
+                                    buildList {
+                                        if (it.supportsRaw) add("RAW-capable")
+                                        if (it.supportsManualSensor) add("Manual sensor")
+                                        if (it.supportsOpticalStabilization) add("OIS")
+                                        if (it.supportsVideoStabilization) add("Video stabilization")
+                                        if (it.hasFlash) add("Flash")
+                                    }.joinToString(" · ")
+                                }.orEmpty()
+                                Text(
+                                    features.ifBlank { "Standard processing · hardware features vary by device" },
+                                    color = CamMuted,
+                                    fontSize = 10.sp
+                                )
+                            }
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Timer", color = CamMuted, modifier = Modifier.weight(1f))
                             listOf(0, 3, 10).forEach { seconds ->
@@ -810,13 +868,18 @@ private fun CameraProfileChip(
     selected: Boolean,
     onClick: () -> Unit
 ) {
+    val iconSize by animateDpAsState(
+        targetValue = if (selected) 58.dp else 48.dp,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+        label = "camera-profile-selection"
+    )
     Column(
-        modifier = Modifier.width(68.dp).clickable(onClick = onClick),
+        modifier = Modifier.width(72.dp).animateContentSize().clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Surface(
-            modifier = Modifier.size(if (selected) 56.dp else 52.dp),
+            modifier = Modifier.size(iconSize),
             shape = CircleShape,
             color = if (selected) Color(0xFFE9EDF4) else Color(0x77080A0E),
             border = androidx.compose.foundation.BorderStroke(
