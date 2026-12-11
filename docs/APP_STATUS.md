@@ -10,7 +10,7 @@ All development work stays on the `main` branch. Luo Apps currently contains fif
 - Pinch to zoom the app field.
 - Icons respond with depth, scale, ambient motion, spring feedback and haptics.
 - Safe drawing insets keep the field clear of system bars and display cutouts.
-- Fourteen app icons: Gallery, Camera, Music, Notes, Files, Planner, Settings, Recorder, Network, AI, Vault, Browser, Mail and Paint.
+- Fifteen app icons: Gallery, Camera, Music, Notes, Files, Planner, Settings, Recorder, Network, AI, Vault, Browser, Mail, Paint and Share.
 
 ## Luo Gallery + Photo Studio
 
