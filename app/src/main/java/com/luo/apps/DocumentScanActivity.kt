@@ -226,7 +226,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
                 }
                 Text("Drag each corner to fit the paper", color = ScanMuted, fontSize = 11.sp, modifier = Modifier.padding(10.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                    listOf("orig" to "Original", "magic" to "Magic", "gray" to "Gray", "bw" to "B&W").forEach { (id,label) ->
+                    listOf("orig" to "Original", "magic" to "Magic", "gray" to "Gray", "bw" to "B&W", "adaptive" to "Adaptive").forEach { (id,label) ->
                         FilterChip(selected = filter == id, onClick = { filter = id }, label = { Text(label) }, modifier = Modifier.padding(horizontal = 3.dp))
                     }
                 }
@@ -273,11 +273,45 @@ private fun perspectiveCrop(source: Bitmap, normalized: List<Offset>, filter: St
     if (filter == "orig") return warped
     val pixels = IntArray(outW * outH)
     warped.getPixels(pixels,0,outW,0,0,outW,outH)
-    if (filter == "gray" || filter == "bw") {
+    if (filter == "gray" || filter == "bw" || filter == "adaptive") {
+        val luminance = IntArray(pixels.size)
         for (i in pixels.indices) {
-            val c = pixels[i]; val lum = (Color.red(c)*77 + Color.green(c)*150 + Color.blue(c)*29) shr 8
-            val v = if (filter == "bw") if (lum < 168) 0 else 255 else lum
-            pixels[i] = Color.rgb(v,v,v)
+            val c = pixels[i]
+            luminance[i] = (Color.red(c) * 77 + Color.green(c) * 150 + Color.blue(c) * 29) shr 8
+        }
+        if (filter == "adaptive") {
+            // Integral image enables a fast local threshold that adapts to shadows and uneven lighting.
+            val stride = outW + 1
+            val integral = IntArray(stride * (outH + 1))
+            for (y in 1..outH) {
+                var rowSum = 0
+                val srcRow = (y - 1) * outW
+                val dstRow = y * stride
+                val prevRow = (y - 1) * stride
+                for (x in 1..outW) {
+                    rowSum += luminance[srcRow + x - 1]
+                    integral[dstRow + x] = integral[prevRow + x] + rowSum
+                }
+            }
+            val radius = 12
+            for (y in 0 until outH) {
+                val top = (y - radius).coerceAtLeast(0)
+                val bottom = (y + radius + 1).coerceAtMost(outH)
+                for (x in 0 until outW) {
+                    val left = (x - radius).coerceAtLeast(0)
+                    val right = (x + radius + 1).coerceAtMost(outW)
+                    val sum = integral[bottom * stride + right] - integral[top * stride + right] - integral[bottom * stride + left] + integral[top * stride + left]
+                    val mean = sum / ((right - left) * (bottom - top))
+                    val v = if (luminance[y * outW + x] < mean - 10) 0 else 255
+                    pixels[y * outW + x] = Color.rgb(v, v, v)
+                }
+            }
+        } else {
+            for (i in pixels.indices) {
+                val lum = luminance[i]
+                val v = if (filter == "bw") if (lum < 168) 0 else 255 else lum
+                pixels[i] = Color.rgb(v, v, v)
+            }
         }
     } else {
         for (i in pixels.indices) {
