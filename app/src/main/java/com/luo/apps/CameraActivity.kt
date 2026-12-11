@@ -19,6 +19,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.*
+import androidx.camera.extensions.ExtensionMode
+import androidx.camera.extensions.ExtensionSessionConfig
+import androidx.camera.extensions.ExtensionsManager
 import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.video.MediaStoreOutputOptions
 import androidx.camera.video.FileOutputOptions
@@ -149,6 +152,10 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     var exposure by remember { mutableIntStateOf(0) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var camera by remember { mutableStateOf<Camera?>(null) }
+    var selectedExtensionMode by remember { mutableStateOf<Int?>(null) }
+    var activeExtensionMode by remember { mutableStateOf<Int?>(null) }
+    var extensionsManager by remember { mutableStateOf<ExtensionsManager?>(null) }
+    var extensionsManagerAttempted by remember { mutableStateOf(false) }
     var capture by remember { mutableStateOf<ImageCapture?>(null) }
     var videoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
     var recording by remember { mutableStateOf<Recording?>(null) }
@@ -201,7 +208,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
         }
     }
 
-    LaunchedEffect(permitted, facing, preview) {
+    LaunchedEffect(permitted, facing, preview, mode, selectedExtensionMode, extensionsManager, extensionsManagerAttempted) {
         val generation = bindGeneration.incrementAndGet()
         hasFlashUnit = false
         val view = preview
@@ -229,6 +236,14 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         .build()
                     val useVideo = VideoCapture.withOutput(recorder)
                     val selector = CameraSelector.Builder().requireLensFacing(facing).build()
+                    if (selectedExtensionMode != null && extensionsManager == null && !extensionsManagerAttempted) {
+                        extensionsManagerAttempted = true
+                        val managerFuture = ExtensionsManager.getInstance(context, provider)
+                        managerFuture.addListener({
+                            extensionsManager = runCatching { managerFuture.get() }.getOrNull()
+                        }, ContextCompat.getMainExecutor(context))
+                        return@runCatching
+                    }
                     val hasRequestedCamera = runCatching { provider.hasCamera(selector) }.getOrDefault(false)
                     if (!hasRequestedCamera) {
                         val fallbackFacing = if (facing == CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
@@ -248,7 +263,20 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         return@runCatching
                     }
                     provider.unbindAll()
-                    val boundCamera = provider.bindToLifecycle(owner, selector, usePreview, useCapture, useVideo)
+                    val requestedExtension = selectedExtensionMode.takeIf { mode == "PHOTO" }
+                    val extensionConfig = runCatching {
+                        val manager = extensionsManager
+                        if (requestedExtension != null && manager != null && manager.isExtensionAvailable(selector, requestedExtension)) {
+                            ExtensionSessionConfig(requestedExtension, manager, usePreview, useCapture, useVideo)
+                                .takeIf { config -> provider.getCameraInfo(selector, config).isSessionConfigSupported(config) }
+                        } else null
+                    }.getOrNull()
+                    val boundCamera = if (extensionConfig != null) {
+                        provider.bindToLifecycle(owner, selector, extensionConfig)
+                    } else {
+                        provider.bindToLifecycle(owner, selector, usePreview, useCapture, useVideo)
+                    }
+                    activeExtensionMode = if (extensionConfig != null) requestedExtension else null
                     camera = boundCamera
                     cameraCapabilities = emptyList()
                     val selectedCameraId = runCatching {
@@ -272,7 +300,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                     camera?.cameraControl?.setZoomRatio(zoom)
                     val range = camera?.cameraInfo?.exposureState?.exposureCompensationRange
                     if (range != null) camera?.cameraControl?.setExposureCompensationIndex(exposure.coerceIn(range.lower, range.upper))
-                    status = "READY"
+                    status = if (requestedExtension != null && extensionConfig == null) "MODE UNAVAILABLE · STANDARD CAMERA ACTIVE" else "READY"
                 }.onFailure { status = "CAMERA UNAVAILABLE" }
             }, ContextCompat.getMainExecutor(context))
         } else {
@@ -699,6 +727,17 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         if (recording == null) { facing = if (facing == CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK; zoom = 1f }
                     }
                 }
+                if (mode == "PHOTO") {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        listOf("OFF" to null, "AUTO" to ExtensionMode.AUTO, "HDR" to ExtensionMode.HDR, "NIGHT" to ExtensionMode.NIGHT, "BOKEH" to ExtensionMode.BOKEH).forEach { (label, value) ->
+                            val selected = selectedExtensionMode == value
+                            Surface(onClick = { if (recording == null) selectedExtensionMode = value }, enabled = recording == null,
+                                shape = RoundedCornerShape(18.dp), color = if (selected) Color(0xFFE9EDF4) else Color(0x66080A0E)) {
+                                Text(label, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp), color = if (selected) CamBg else CamMuted, fontSize = 9.sp, letterSpacing = 0.7.sp)
+                            }
+                        }
+                    }
+                }
                 Spacer(Modifier.height(14.dp))
                 LuoGlassPanel(modifier = Modifier.fillMaxWidth(), radius = 28.dp, subtle = true) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -729,7 +768,8 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         }
                     }
                 }
-                Text(status + " · TAP TO FOCUS · PINCH TO ZOOM", color = CamMuted, fontSize = 8.sp, letterSpacing = 0.8.sp, modifier = Modifier.padding(top = 9.dp))
+                val activeModeLabel = when (activeExtensionMode) { ExtensionMode.AUTO -> "AUTO"; ExtensionMode.HDR -> "HDR"; ExtensionMode.NIGHT -> "NIGHT"; ExtensionMode.BOKEH -> "BOKEH"; else -> null }
+                Text((activeModeLabel?.let { "$it · " } ?: "") + status + " · TAP TO FOCUS · PINCH TO ZOOM", color = CamMuted, fontSize = 8.sp, letterSpacing = 0.8.sp, modifier = Modifier.padding(top = 9.dp))
             }
         }
         if (showQuickControls) {
