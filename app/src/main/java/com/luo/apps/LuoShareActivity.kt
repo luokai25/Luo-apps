@@ -150,7 +150,7 @@ private fun LuoShareScreen(
                 "nearby" -> ShareInfoCard(
                     icon = Icons.Rounded.BluetoothSearching,
                     title = "Nearby transfer",
-                    body = "Pair with a QR invitation, then transfer directly between phones. Bluetooth is the offline fallback; a faster local link can be used when available.",
+                    body = "Planned: pair both phones with a short-lived QR invitation and matching security code. Use the fastest available local link, with Bluetooth Classic as the offline fallback.",
                     status = "Nearby transport is being integrated"
                 )
                 "anywhere" -> ShareInfoCard(
