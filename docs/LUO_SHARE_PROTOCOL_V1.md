@@ -23,7 +23,7 @@ Out of scope for v1: internet rendezvous, cloud relay, anonymous receive, backgr
 
 ## 3. Invitation format
 
-The QR payload is a versioned UTF-8 JSON envelope with a strict maximum encoded size of 2 KiB:
+The QR payload is a versioned UTF-8 JSON envelope with a strict maximum encoded size of 2 KiB. Each endpoint is a numeric address/port pair (`address`, `port`); hostnames and URLs are forbidden. Endpoint addresses must be private/link-local LAN addresses and must be verified against the active Android Network before any connection attempt:
 
 - `v`: protocol version, initially `1`.
 - `sid`: 128-bit random invitation/session identifier, base64url encoded.
@@ -67,24 +67,28 @@ Initial message types:
 - `CANCEL`: cancellation reason from a bounded enum.
 - `ERROR`: bounded machine-readable error code; never echo secrets or local paths.
 
-Use a maximum 64 KiB chunk payload in v1. Stream chunks directly to a staging file; never buffer an entire item in memory. The receiver enforces total transfer limits independently of sender metadata.
+Use a maximum 64 KiB chunk payload in v1. Stream chunks directly to a staging file; never buffer an entire item in memory. The receiver independently validates all declared sizes and aggregate arithmetic; it must not trust sender metadata or reserve unbounded storage. It accepts a transfer only when the destination provider and current storage policy can accommodate it.
 
 ## 6. File safety and publication
 
 - Sanitize display names and generate receiver-owned destination names.
 - Reject absolute paths, path separators, traversal segments, control characters and duplicate normalized names.
 - Never trust MIME type or extension to determine safe handling.
-- Apply configurable defaults: 100 items, 2 GiB total transfer, 1 GiB per item, 64 KiB chunk and 2 concurrent transfers. Product settings may lower these limits; increases require tests and review.
+- Do not impose a fixed product-level byte ceiling on local transfers. Represent byte counts and offsets as non-negative 64-bit integers with overflow-checked arithmetic. Actual transfer size is bounded by source/provider availability, receiver storage, filesystem/provider limits, Android execution constraints and user-selected policy. The receiver must check available capacity and any provider-specific quota before accepting, then monitor write failures throughout the transfer. Keep the 64 KiB maximum chunk payload and conservative limits for item count, metadata size and concurrent sessions; these are resource/abuse controls, not a hidden file-size cap. Remote relay quotas, if introduced, must be explicit and disclosed.
 - Compute SHA-256 incrementally while writing. Compare the final digest in constant time.
 - Flush and close staging output before publication. Use an atomic rename where the storage provider supports it; otherwise copy to a new destination and verify the published result before reporting success.
 - If the transfer is cancelled, corrupted, rejected or interrupted, delete only the staging files created by this session.
 - Never overwrite existing files. Ask the receiver to choose a new name or cancel.
 
-## 7. Resume policy
+## 7. Large-file policy
+
+Local transfers have no arbitrary fixed file-size cap. Every size and offset is a non-negative signed 64-bit value, and all additions use overflow-checked arithmetic. Streaming remains bounded to one 64 KiB chunk plus small protocol metadata. Unknown source sizes are permitted: the receiver tracks actual bytes written and applies storage, provider and user policy while streaming. A provider that cannot report capacity may fail during writing; Luo Share must stop safely, preserve no partial user-visible file and report the storage failure. Any cloud relay has separately disclosed per-transfer, retention and bandwidth quotas; this is a service limit, not a local transfer limit.
+
+## 8. Resume policy
 
 Resume is deferred until v1 pairing and transfer correctness are proven. A future resume token must be bound to the authenticated peer identity, transfer ID, item metadata, destination staging record and verified byte offset. Resume must re-authenticate both peers and re-check the staged file; it must not trust an offset supplied only by the sender.
 
-## 8. Abuse controls
+## 9. Abuse controls
 
 - One active invitation per receiver.
 - Rate-limit failed pairing proofs and pending requests.
@@ -94,7 +98,7 @@ Resume is deferred until v1 pairing and transfer correctness are proven. A futur
 - Never log invitation secrets, session keys, raw file contents or private destination paths.
 - Keep network receive disabled when app security policy or required foreground execution is unavailable.
 
-## 9. Required tests and release gates
+## 10. Required tests and release gates
 
 ### Unit tests
 - QR schema, size bounds, duplicate keys, expiry and malformed fields.
@@ -119,9 +123,9 @@ Resume is deferred until v1 pairing and transfer correctness are proven. A futur
 ### Release gates
 Do not enable Nearby Receive in a production build until the protocol appendix is reviewed, the two-device test matrix passes, network exposure has been audited, and an independent security review has been completed.
 
-## 10. Implementation sequence
+## 11. Implementation sequence
 
-1. Implement strict invitation encoding/decoding and local endpoint validation with unit tests.
+1. Implement strict invitation encoding/decoding and local endpoint validation with unit tests. The Android implementation includes a 2 KiB envelope cap, duplicate-root-key rejection, canonical base64url validation, a 120-second maximum invitation lifetime, numeric private-LAN endpoint parsing and active-network membership checks.
 2. Add an isolated receiver screen that creates and expires invitations but does not yet open a socket.
 3. Integrate QR generation/scanning only after the selected library's exact license, maintenance status and Android compatibility are reviewed.
 4. Implement TLS 1.3 certificate pinning and a protocol-reviewed pairing handshake.
