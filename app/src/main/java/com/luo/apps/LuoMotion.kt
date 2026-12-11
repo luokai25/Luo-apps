@@ -1,8 +1,8 @@
 package com.luo.apps
 
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
@@ -11,6 +11,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.hypot
 import kotlin.math.sqrt
 import kotlin.math.max
 
@@ -76,68 +77,93 @@ internal fun Modifier.luoMotionGestures(
         if (!enabled) return@composed this
 
         this
-        .pointerInput(enabled) {
-            var totalX = 0f
-            var totalY = 0f
-            var initialRadius = 0f
-            var previousAngle = 0f
-            var angleTravel = 0f
-            var radialDrift = 0f
-
-            detectDragGestures(
-                onDragStart = { start ->
-                    totalX = 0f
-                    totalY = 0f
+            .pointerInput(enabled) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
                     val centerX = size.width / 2f
                     val centerY = size.height / 2f
-                    initialRadius = sqrt((start.x - centerX) * (start.x - centerX) + (start.y - centerY) * (start.y - centerY))
-                    previousAngle = atan2(start.y - centerY, start.x - centerX)
-                    angleTravel = 0f
-                    radialDrift = 0f
-                },
-                onDragEnd = {
                     val minDimension = minOf(size.width, size.height).toFloat()
-                    if (isLuoMotionCircularGesture(angleTravel, radialDrift, initialRadius, minDimension)) {
-                        latestOnCircularGesture.value(if (angleTravel > 0f) LuoMotionCircle.CLOCKWISE else LuoMotionCircle.COUNTER_CLOCKWISE)
-                    } else {
-                        val threshold = viewConfiguration.touchSlop * 2f
-                        if (abs(totalX) > abs(totalY) && abs(totalX) > threshold) {
-                            latestOnSwipe.value(if (totalX > 0f) LuoMotionSwipe.RIGHT else LuoMotionSwipe.LEFT)
-                        } else if (abs(totalY) > threshold) {
-                            latestOnSwipe.value(if (totalY > 0f) LuoMotionSwipe.DOWN else LuoMotionSwipe.UP)
+                    var previousPosition = down.position
+                    var totalX = 0f
+                    var totalY = 0f
+                    var hadMultiplePointers = false
+                    val initialRadius = hypot(down.position.x - centerX, down.position.y - centerY)
+                    var previousAngle = atan2(down.position.y - centerY, down.position.x - centerX)
+                    var angleTravel = 0f
+                    var radialDrift = 0f
+
+                    do {
+                        val event = awaitPointerEvent()
+                        val pressed = event.changes.filter { it.pressed }
+
+                        if (pressed.size >= 2) {
+                            hadMultiplePointers = true
+                            val first = pressed[0]
+                            val second = pressed[1]
+                            val previousDistance = hypot(
+                                first.previousPosition.x - second.previousPosition.x,
+                                first.previousPosition.y - second.previousPosition.y
+                            )
+                            val currentDistance = hypot(
+                                first.position.x - second.position.x,
+                                first.position.y - second.position.y
+                            )
+                            if (previousDistance > 1f && currentDistance > 1f) {
+                                val scale = currentDistance / previousDistance
+                                if (scale.isFinite() && abs(scale - 1f) > 0.005f) {
+                                    latestOnPinch.value(scale)
+                                }
+                            }
+                            event.changes.forEach { if (it.pressed) it.consume() }
+                        } else if (pressed.size == 1 && !hadMultiplePointers) {
+                            val change = pressed.first()
+                            if (change.id == down.id) {
+                                val delta = change.position - previousPosition
+                                totalX += delta.x
+                                totalY += delta.y
+                                if (hypot(totalX, totalY) > viewConfiguration.touchSlop) {
+                                    change.consume()
+                                }
+
+                                val currentRadius = hypot(
+                                    change.position.x - centerX,
+                                    change.position.y - centerY
+                                )
+                                radialDrift = max(radialDrift, abs(currentRadius - initialRadius))
+                                val currentAngle = atan2(
+                                    change.position.y - centerY,
+                                    change.position.x - centerX
+                                )
+                                angleTravel += normalizeLuoMotionAngle(currentAngle - previousAngle)
+                                previousAngle = currentAngle
+                                previousPosition = change.position
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
+
+                    if (!hadMultiplePointers) {
+                        if (isLuoMotionCircularGesture(angleTravel, radialDrift, initialRadius, minDimension)) {
+                            latestOnCircularGesture.value(
+                                if (angleTravel > 0f) LuoMotionCircle.CLOCKWISE
+                                else LuoMotionCircle.COUNTER_CLOCKWISE
+                            )
+                        } else {
+                            val threshold = viewConfiguration.touchSlop * 2f
+                            if (abs(totalX) > abs(totalY) && abs(totalX) > threshold) {
+                                latestOnSwipe.value(if (totalX > 0f) LuoMotionSwipe.RIGHT else LuoMotionSwipe.LEFT)
+                            } else if (abs(totalY) > threshold) {
+                                latestOnSwipe.value(if (totalY > 0f) LuoMotionSwipe.DOWN else LuoMotionSwipe.UP)
+                            }
                         }
                     }
-                },
-                onDragCancel = {
-                    totalX = 0f
-                    totalY = 0f
-                    angleTravel = 0f
                 }
-            ) { change, dragAmount ->
-                change.consume()
-                totalX += dragAmount.x
-                totalY += dragAmount.y
-
-                val centerX = size.width / 2f
-                val centerY = size.height / 2f
-                val currentRadius = sqrt((change.position.x - centerX) * (change.position.x - centerX) + (change.position.y - centerY) * (change.position.y - centerY))
-                radialDrift = max(radialDrift, abs(currentRadius - initialRadius))
-                val currentAngle = atan2(change.position.y - centerY, change.position.x - centerX)
-                angleTravel += normalizeLuoMotionAngle(currentAngle - previousAngle)
-                previousAngle = currentAngle
             }
-        }
         .pointerInput(enabled) {
             detectTapGestures(
                 onTap = { latestOnTap.value(it) },
                 onDoubleTap = { latestOnDoubleTap.value() },
                 onLongPress = { latestOnLongPress.value() }
             )
-        }
-        .pointerInput(enabled) {
-            detectTransformGestures(panZoomLock = true) { _, _, zoomChange, _ ->
-                if (zoomChange.isFinite() && abs(zoomChange - 1f) > 0.005f) latestOnPinch.value(zoomChange)
-            }
         }
     }
 }
