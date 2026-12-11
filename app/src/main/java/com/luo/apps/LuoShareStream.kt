@@ -1,0 +1,56 @@
+package com.luo.apps
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.MessageDigest
+import kotlin.coroutines.coroutineContext
+
+/**
+ * Bounded-memory transfer primitive shared by every Luo Share transport.
+ *
+ * Streams are caller-owned. The caller is responsible for closing them and for
+ * deleting any partial destination if this function throws or is cancelled.
+ */
+internal object LuoShareStream {
+    const val CHUNK_BYTES = 256 * 1024
+
+    suspend fun copyAndDigest(
+        input: InputStream,
+        output: OutputStream,
+        expectedBytes: Long? = null,
+        onProgress: (Long) -> Unit = {}
+    ): String = withContext(Dispatchers.IO) {
+        require(expectedBytes == null || expectedBytes >= 0L) { "Invalid expected byte count" }
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(CHUNK_BYTES)
+        var transferred = 0L
+        while (true) {
+            coroutineContext.ensureActive()
+            val count = input.read(buffer)
+            if (count < 0) break
+            if (count == 0) continue
+            output.write(buffer, 0, count)
+            digest.update(buffer, 0, count)
+            transferred = Math.addExact(transferred, count.toLong())
+            onProgress(transferred)
+        }
+        output.flush()
+        if (expectedBytes != null && transferred != expectedBytes) {
+            throw IllegalStateException("Transfer length mismatch")
+        }
+        digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    fun safeDisplayName(value: String?): String {
+        val cleaned = value.orEmpty()
+            .replace(Regex("[\\u0000-\\u001F\\u007F]"), "")
+            .replace('/', '_')
+            .replace('\\\\', '_')
+            .trim()
+            .take(180)
+        return cleaned.takeIf { it.isNotBlank() && it != "." && it != ".." } ?: "unnamed-file"
+    }
+}
