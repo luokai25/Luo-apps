@@ -26,7 +26,18 @@
         </service>
         <activity android:name=".LuoPaintActivity" android:exported="false" />
         <activity android:name=".LuoPaintStudioActivity" android:exported="false" />
-        <activity android:name=".LuoShareActivity" android:exported="false" />
+        <activity android:name=".LuoShareActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
         <activity android:name=".MailActivity" android:exported="false" />
         <activity android:name=".BrowserActivity" android:exported="false" />
         <activity android:name=".VaultBrowserActivity" android:exported="false" />
