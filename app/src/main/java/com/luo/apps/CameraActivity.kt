@@ -32,6 +32,7 @@ import androidx.camera.video.Recording
 import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.lifecycle.awaitInstance
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -154,8 +155,6 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     var camera by remember { mutableStateOf<Camera?>(null) }
     var selectedExtensionMode by remember { mutableStateOf<Int?>(null) }
     var activeExtensionMode by remember { mutableStateOf<Int?>(null) }
-    var extensionsManager by remember { mutableStateOf<ExtensionsManager?>(null) }
-    var extensionsManagerAttempted by remember { mutableStateOf(false) }
     var capture by remember { mutableStateOf<ImageCapture?>(null) }
     var videoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
     var recording by remember { mutableStateOf<Recording?>(null) }
@@ -208,113 +207,119 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
         }
     }
 
-    LaunchedEffect(permitted, facing, preview, mode, selectedExtensionMode, extensionsManager, extensionsManagerAttempted) {
+    LaunchedEffect(permitted, facing, preview, mode, selectedExtensionMode) {
         val generation = bindGeneration.incrementAndGet()
         hasFlashUnit = false
         activeExtensionMode = null
         val view = preview
-        val future = ProcessCameraProvider.getInstance(context)
-        if (permitted && view != null) {
-            future.addListener({
-                if (bindGeneration.get() != generation || !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@addListener
-                runCatching {
-                    val provider = future.get()
-                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-                        provider.unbindAll()
-                        camera = null
-                        capture = null
-                        videoCapture = null
-                        return@runCatching
-                    }
-                    val usePreview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
-                    val useCapture = ImageCapture.Builder()
-                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
-                        .setJpegQuality(100)
-                        .setFlashMode(flash)
-                        .build()
-                    val recorder = Recorder.Builder()
-                        .setQualitySelector(QualitySelector.fromOrderedList(listOf(Quality.FHD, Quality.HD, Quality.SD)))
-                        .build()
-                    val useVideo = VideoCapture.withOutput(recorder)
-                    val selector = CameraSelector.Builder().requireLensFacing(facing).build()
-                    if (selectedExtensionMode != null && extensionsManager == null && !extensionsManagerAttempted) {
-                        extensionsManagerAttempted = true
-                        val managerFuture = ExtensionsManager.getInstance(context, provider)
-                        managerFuture.addListener({
-                            extensionsManager = runCatching { managerFuture.get() }.getOrNull()
-                        }, ContextCompat.getMainExecutor(context))
-                        return@runCatching
-                    }
-                    val hasRequestedCamera = runCatching { provider.hasCamera(selector) }.getOrDefault(false)
-                    if (!hasRequestedCamera) {
-                        val fallbackFacing = if (facing == CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
-                        val fallbackSelector = CameraSelector.Builder().requireLensFacing(fallbackFacing).build()
-                        val hasFallbackCamera = runCatching { provider.hasCamera(fallbackSelector) }.getOrDefault(false)
-                        provider.unbindAll()
-                        camera = null
-                        capture = null
-                        videoCapture = null
-                        hasFlashUnit = false
-                        if (hasFallbackCamera) {
-                            facing = fallbackFacing
-                            status = "SWITCHING TO AVAILABLE CAMERA"
-                        } else {
-                            status = "NO COMPATIBLE CAMERA FOUND"
-                        }
-                        return@runCatching
-                    }
-                    provider.unbindAll()
-                    // OEM processing is enabled only when the exact use-case combination is supported.
-                    val requestedExtension = selectedExtensionMode.takeIf { mode == "PHOTO" }
-                    val extensionConfig = runCatching {
-                        val manager = extensionsManager
-                        if (requestedExtension != null && manager != null && manager.isExtensionAvailable(selector, requestedExtension)) {
-                            ExtensionSessionConfig(requestedExtension, manager, usePreview, useCapture, useVideo)
-                                .takeIf { config -> provider.getCameraInfo(selector, config).isSessionConfigSupported(config) }
-                        } else null
-                    }.getOrNull()
-                    val boundCamera = if (extensionConfig != null) {
-                        provider.bindToLifecycle(owner, selector, extensionConfig)
-                    } else {
-                        provider.bindToLifecycle(owner, selector, usePreview, useCapture, useVideo)
-                    }
-                    activeExtensionMode = if (extensionConfig != null) requestedExtension else null
-                    camera = boundCamera
-                    cameraCapabilities = emptyList()
-                    val selectedCameraId = runCatching {
-                        Camera2CameraInfo.from(boundCamera.cameraInfo).cameraId
-                    }.getOrNull()
-                    if (selectedCameraId != null) {
-                        cameraScope.launch {
-                            val snapshot = withContext(Dispatchers.IO) {
-                                CameraCapabilityInspector.inspectCamera(context, selectedCameraId)
-                            }
-                            if (bindGeneration.get() == generation &&
-                                owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                                cameraCapabilities = snapshot?.let(::listOf).orEmpty()
-                            }
-                        }
-                    }
-                    capture = useCapture
-                    videoCapture = useVideo
-                    hasFlashUnit = camera?.cameraInfo?.hasFlashUnit() == true
-                    camera?.cameraControl?.enableTorch(mode == "VIDEO" && torch)
-                    camera?.cameraControl?.setZoomRatio(zoom)
-                    val range = camera?.cameraInfo?.exposureState?.exposureCompensationRange
-                    if (range != null) camera?.cameraControl?.setExposureCompensationIndex(exposure.coerceIn(range.lower, range.upper))
-                    status = if (requestedExtension != null && extensionConfig == null) "MODE UNAVAILABLE · STANDARD CAMERA ACTIVE" else "READY"
-                }.onFailure { status = "CAMERA UNAVAILABLE" }
-            }, ContextCompat.getMainExecutor(context))
-        } else {
-            future.addListener({
-                if (bindGeneration.get() != generation || !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@addListener
-                runCatching { future.get().unbindAll() }
+        try {
+            val provider = ProcessCameraProvider.awaitInstance(context)
+            if (bindGeneration.get() != generation ||
+                !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@LaunchedEffect
+
+            if (!permitted || view == null ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                provider.unbindAll()
                 camera = null
                 capture = null
                 videoCapture = null
                 torch = false
                 status = "CAMERA ACCESS REQUIRED"
-            }, ContextCompat.getMainExecutor(context))
+                return@LaunchedEffect
+            }
+
+            val usePreview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
+            val useCapture = ImageCapture.Builder()
+                .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                .setJpegQuality(100)
+                .setFlashMode(flash)
+                .build()
+            val recorder = Recorder.Builder()
+                .setQualitySelector(QualitySelector.fromOrderedList(listOf(Quality.FHD, Quality.HD, Quality.SD)))
+                .build()
+            val useVideo = VideoCapture.withOutput(recorder)
+            val selector = CameraSelector.Builder().requireLensFacing(facing).build()
+            val hasRequestedCamera = provider.hasCamera(selector)
+            if (!hasRequestedCamera) {
+                val fallbackFacing = if (facing == CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
+                val fallbackSelector = CameraSelector.Builder().requireLensFacing(fallbackFacing).build()
+                val hasFallbackCamera = provider.hasCamera(fallbackSelector)
+                provider.unbindAll()
+                camera = null
+                capture = null
+                videoCapture = null
+                hasFlashUnit = false
+                if (hasFallbackCamera) {
+                    facing = fallbackFacing
+                    status = "SWITCHING TO AVAILABLE CAMERA"
+                } else {
+                    status = "NO COMPATIBLE CAMERA FOUND"
+                }
+                return@LaunchedEffect
+            }
+
+            provider.unbindAll()
+            // OEM processing is enabled only when the exact use-case combination is supported.
+            val requestedExtension = selectedExtensionMode.takeIf { mode == "PHOTO" }
+            val manager = if (requestedExtension != null) {
+                try {
+                    ExtensionsManager.getInstance(context, provider)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+            } else null
+            val extensionConfig = try {
+                if (requestedExtension != null && manager != null &&
+                    manager.isExtensionAvailable(selector, requestedExtension)) {
+                    ExtensionSessionConfig(requestedExtension, manager, usePreview, useCapture, useVideo)
+                        .takeIf { config -> provider.getCameraInfo(selector, config).isSessionConfigSupported(config) }
+                } else null
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            val boundCamera = if (extensionConfig != null) {
+                try {
+                    provider.bindToLifecycle(owner, selector, extensionConfig)
+                } catch (_: Exception) {
+                    provider.unbindAll()
+                    provider.bindToLifecycle(owner, selector, usePreview, useCapture, useVideo)
+                }
+            } else {
+                provider.bindToLifecycle(owner, selector, usePreview, useCapture, useVideo)
+            }
+            activeExtensionMode = if (extensionConfig != null) requestedExtension else null
+            camera = boundCamera
+            cameraCapabilities = emptyList()
+            val selectedCameraId = runCatching {
+                Camera2CameraInfo.from(boundCamera.cameraInfo).cameraId
+            }.getOrNull()
+            if (selectedCameraId != null) {
+                cameraScope.launch {
+                    val snapshot = withContext(Dispatchers.IO) {
+                        CameraCapabilityInspector.inspectCamera(context, selectedCameraId)
+                    }
+                    if (bindGeneration.get() == generation &&
+                        owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                        cameraCapabilities = snapshot?.let(::listOf).orEmpty()
+                    }
+                }
+            }
+            capture = useCapture
+            videoCapture = useVideo
+            hasFlashUnit = boundCamera.cameraInfo.hasFlashUnit()
+            boundCamera.cameraControl.enableTorch(mode == "VIDEO" && torch)
+            boundCamera.cameraControl.setZoomRatio(zoom)
+            val range = boundCamera.cameraInfo.exposureState.exposureCompensationRange
+            if (range != null) boundCamera.cameraControl.setExposureCompensationIndex(exposure.coerceIn(range.lower, range.upper))
+            status = if (requestedExtension != null && extensionConfig == null) "MODE UNAVAILABLE · STANDARD CAMERA ACTIVE" else "READY"
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            status = "CAMERA UNAVAILABLE"
         }
     }
     LaunchedEffect(permitted, facing) {
