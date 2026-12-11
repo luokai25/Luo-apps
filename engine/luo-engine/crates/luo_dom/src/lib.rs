@@ -472,21 +472,12 @@ pub fn parse_fragment(input: &str) -> Result<Node, ParseError> {
                     continue;
                 }
 
-                if stack.len() == 1 {
-                    return Err(ParseError::UnexpectedClosingTag(name));
+                // A matching ancestor closes any still-open descendants as part of
+                // this deliberately limited error-recovery rule. Unmatched end tags
+                // are ignored instead of aborting the entire fragment parse.
+                if has_open_element(&stack, &name) {
+                    close_open_element(&mut stack, &name);
                 }
-                let matches_open = matches!(
-                    stack.last(),
-                    Some(Node::Element { tag, .. }) if tag == &name
-                );
-                if !matches_open {
-                    return Err(ParseError::UnexpectedClosingTag(name));
-                }
-                let completed = stack.pop().expect("non-root element was checked");
-                append_child(
-                    stack.last_mut().expect("document root is always present"),
-                    completed,
-                );
             }
         }
     }
@@ -830,11 +821,19 @@ mod tests {
     }
 
     #[test]
-    fn rejects_mismatched_closing_tags() {
-        assert_eq!(
-            parse_fragment("<div></span>"),
-            Err(ParseError::UnexpectedClosingTag("span".into()))
-        );
+    fn recovers_misnested_closing_tags_by_closing_open_ancestor() {
+        let document = parse_fragment("<div><strong>text</div>tail").unwrap();
+        assert_eq!(document.children().len(), 2);
+        assert_eq!(document.children()[0].text_content(), "text");
+        assert_eq!(document.children()[1], Node::Text("tail".into()));
+        assert!(document.find_first("strong").is_some());
+    }
+
+    #[test]
+    fn ignores_stray_end_tags_without_aborting_fragment_parse() {
+        let document = parse_fragment("<div>before</span>after</div>").unwrap();
+        assert_eq!(document.text_content(), "beforeafter");
+        assert!(document.find_first("div").is_some());
     }
 
     #[test]
