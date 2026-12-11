@@ -2,6 +2,7 @@ package com.luo.apps
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.util.Base64
 import androidx.biometric.BiometricManager
@@ -168,17 +169,23 @@ class AppLockActivity : FragmentActivity() {
             "VaultRecoveryActivity" -> VaultRecoveryActivity::class.java
             "VaultBrowserActivity" -> VaultBrowserActivity::class.java
             "LuoPaintStudioActivity" -> LuoPaintStudioActivity::class.java
+            "LuoShareActivity" -> LuoShareActivity::class.java
             "LuoPaintActivity" -> LuoPaintActivity::class.java
             else -> null
         }
         if (target != null) {
             val targetIntent = Intent(this, target)
                 .addFlags(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            targetIntent.clipData = intent.clipData
             intent.extras?.let { extras ->
                 extras.keySet().filter { it != EXTRA_TARGET }.forEach { key ->
                     when (val value = extras.get(key)) {
                         is String -> targetIntent.putExtra(key, value)
-                        is ArrayList<*> -> if (value.all { it is String }) targetIntent.putStringArrayListExtra(key, ArrayList(value.filterIsInstance<String>()))
+                        is Uri -> targetIntent.putExtra(key, value)
+                        is ArrayList<*> -> when {
+                            value.all { it is String } -> targetIntent.putStringArrayListExtra(key, ArrayList(value.filterIsInstance<String>()))
+                            value.all { it is Uri } -> targetIntent.putParcelableArrayListExtra(key, ArrayList(value.filterIsInstance<Uri>()))
+                        }
                     }
                 }
             }
