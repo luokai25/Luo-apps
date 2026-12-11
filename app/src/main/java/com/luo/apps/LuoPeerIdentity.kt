@@ -16,7 +16,7 @@ import java.util.Base64
  */
 internal object LuoPeerIdentity {
     private const val SHARE_PROOF_DOMAIN = "LUO-SHARE-DEVICE-PROOF-V1"
-    private const val MAX_TRANSCRIPT_BYTES = 4096
+    private const val MAX_TRANSCRIPT_BYTES = 4000
     private const val MAX_SIGNATURE_BYTES = 72
 
     data class Snapshot(

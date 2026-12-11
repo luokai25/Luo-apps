@@ -57,7 +57,7 @@ class LuoPeerIdentityInstrumentedTest {
 
     @Test
     fun shareProofRejectsOutOfBoundsTranscript() {
-        val oversized = ByteArray(4097)
+        val oversized = ByteArray(4001)
         val error = runCatching { LuoPeerIdentity.signShareSessionTranscript(oversized) }.exceptionOrNull()
         assertNotNull(error)
         assertNotEquals(null, error?.message)
