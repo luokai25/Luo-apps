@@ -9,8 +9,7 @@ class LuoMotionGestureMathTest {
     fun angleNormalizationChoosesShortestTurnAcrossBoundary() {
         val wrapped = normalizeLuoMotionAngle((Math.PI * 1.5).toFloat())
         assertTrue(wrapped < 0f)
-        assertTrue(kotlin.math.abs(wrapped - (Math.PI / 2.0).toFloat()) < 0.0001f ||
-            kotlin.math.abs(wrapped + (Math.PI / 2.0).toFloat()) < 0.0001f)
+        assertTrue(kotlin.math.abs(wrapped + (Math.PI / 2.0).toFloat()) < 0.0001f)
     }
 
     @Test
@@ -29,6 +28,16 @@ class LuoMotionGestureMathTest {
             angleTravel = 0.2f,
             radialDrift = 80f,
             initialRadius = 120f,
+            minDimension = 400f
+        ))
+    }
+
+    @Test
+    fun nonFiniteGestureMeasurementsAreRejected() {
+        assertFalse(isLuoMotionCircularGesture(
+            angleTravel = Float.NaN,
+            radialDrift = 0f,
+            initialRadius = 100f,
             minDimension = 400f
         ))
     }
