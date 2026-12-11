@@ -19,6 +19,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.*
+import androidx.camera.extensions.ExtensionMode
+import androidx.camera.extensions.ExtensionSessionConfig
+import androidx.camera.extensions.ExtensionsManager
 import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.video.MediaStoreOutputOptions
 import androidx.camera.video.FileOutputOptions
@@ -29,6 +32,7 @@ import androidx.camera.video.Recording
 import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.lifecycle.awaitInstance
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -149,6 +153,8 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     var exposure by remember { mutableIntStateOf(0) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var camera by remember { mutableStateOf<Camera?>(null) }
+    var selectedExtensionMode by remember { mutableStateOf<Int?>(null) }
+    var activeExtensionMode by remember { mutableStateOf<Int?>(null) }
     var capture by remember { mutableStateOf<ImageCapture?>(null) }
     var videoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
     var recording by remember { mutableStateOf<Recording?>(null) }
@@ -168,19 +174,10 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     var lastVideoUri by remember { mutableStateOf<Uri?>(null) }
     var showPhotoReview by remember { mutableStateOf(false) }
     var focusPoint by remember { mutableStateOf<Offset?>(null) }
-    var focusStatus by remember { mutableStateOf<Boolean?>(null) }
-    val focusRequestGeneration = remember { AtomicInteger(0) }
-    val latestZoom by rememberUpdatedState(zoom)
     var showQuickControls by remember { mutableStateOf(false) }
     var selectedEmulationId by remember { mutableStateOf<String?>(null) }
     var cameraCapabilities by remember { mutableStateOf<List<CameraCapabilitySnapshot>>(emptyList()) }
     val cameraScope = rememberCoroutineScope()
-
-    LaunchedEffect(camera) {
-        focusRequestGeneration.incrementAndGet()
-        focusPoint = null
-        focusStatus = null
-    }
 
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -210,90 +207,119 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
         }
     }
 
-    LaunchedEffect(permitted, facing, preview) {
+    LaunchedEffect(permitted, facing, preview, mode, selectedExtensionMode) {
         val generation = bindGeneration.incrementAndGet()
         hasFlashUnit = false
+        activeExtensionMode = null
         val view = preview
-        val future = ProcessCameraProvider.getInstance(context)
-        if (permitted && view != null) {
-            future.addListener({
-                if (bindGeneration.get() != generation || !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@addListener
-                runCatching {
-                    val provider = future.get()
-                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-                        provider.unbindAll()
-                        camera = null
-                        capture = null
-                        videoCapture = null
-                        return@runCatching
-                    }
-                    val usePreview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
-                    val useCapture = ImageCapture.Builder()
-                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
-                        .setJpegQuality(100)
-                        .setFlashMode(flash)
-                        .build()
-                    val recorder = Recorder.Builder()
-                        .setQualitySelector(QualitySelector.fromOrderedList(listOf(Quality.FHD, Quality.HD, Quality.SD)))
-                        .build()
-                    val useVideo = VideoCapture.withOutput(recorder)
-                    val selector = CameraSelector.Builder().requireLensFacing(facing).build()
-                    val hasRequestedCamera = runCatching { provider.hasCamera(selector) }.getOrDefault(false)
-                    if (!hasRequestedCamera) {
-                        val fallbackFacing = if (facing == CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
-                        val fallbackSelector = CameraSelector.Builder().requireLensFacing(fallbackFacing).build()
-                        val hasFallbackCamera = runCatching { provider.hasCamera(fallbackSelector) }.getOrDefault(false)
-                        provider.unbindAll()
-                        camera = null
-                        capture = null
-                        videoCapture = null
-                        hasFlashUnit = false
-                        if (hasFallbackCamera) {
-                            facing = fallbackFacing
-                            status = "SWITCHING TO AVAILABLE CAMERA"
-                        } else {
-                            status = "NO COMPATIBLE CAMERA FOUND"
-                        }
-                        return@runCatching
-                    }
-                    provider.unbindAll()
-                    val boundCamera = provider.bindToLifecycle(owner, selector, usePreview, useCapture, useVideo)
-                    camera = boundCamera
-                    cameraCapabilities = emptyList()
-                    val selectedCameraId = runCatching {
-                        Camera2CameraInfo.from(boundCamera.cameraInfo).cameraId
-                    }.getOrNull()
-                    if (selectedCameraId != null) {
-                        cameraScope.launch {
-                            val snapshot = withContext(Dispatchers.IO) {
-                                CameraCapabilityInspector.inspectCamera(context, selectedCameraId)
-                            }
-                            if (bindGeneration.get() == generation &&
-                                owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                                cameraCapabilities = snapshot?.let(::listOf).orEmpty()
-                            }
-                        }
-                    }
-                    capture = useCapture
-                    videoCapture = useVideo
-                    hasFlashUnit = camera?.cameraInfo?.hasFlashUnit() == true
-                    camera?.cameraControl?.enableTorch(mode == "VIDEO" && torch)
-                    camera?.cameraControl?.setZoomRatio(zoom)
-                    val range = camera?.cameraInfo?.exposureState?.exposureCompensationRange
-                    if (range != null) camera?.cameraControl?.setExposureCompensationIndex(exposure.coerceIn(range.lower, range.upper))
-                    status = "READY"
-                }.onFailure { status = "CAMERA UNAVAILABLE" }
-            }, ContextCompat.getMainExecutor(context))
-        } else {
-            future.addListener({
-                if (bindGeneration.get() != generation || !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@addListener
-                runCatching { future.get().unbindAll() }
+        try {
+            val provider = ProcessCameraProvider.awaitInstance(context)
+            if (bindGeneration.get() != generation ||
+                !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@LaunchedEffect
+
+            if (!permitted || view == null ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                provider.unbindAll()
                 camera = null
                 capture = null
                 videoCapture = null
                 torch = false
                 status = "CAMERA ACCESS REQUIRED"
-            }, ContextCompat.getMainExecutor(context))
+                return@LaunchedEffect
+            }
+
+            val usePreview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
+            val useCapture = ImageCapture.Builder()
+                .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                .setJpegQuality(100)
+                .setFlashMode(flash)
+                .build()
+            val recorder = Recorder.Builder()
+                .setQualitySelector(QualitySelector.fromOrderedList(listOf(Quality.FHD, Quality.HD, Quality.SD)))
+                .build()
+            val useVideo = VideoCapture.withOutput(recorder)
+            val selector = CameraSelector.Builder().requireLensFacing(facing).build()
+            val hasRequestedCamera = provider.hasCamera(selector)
+            if (!hasRequestedCamera) {
+                val fallbackFacing = if (facing == CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
+                val fallbackSelector = CameraSelector.Builder().requireLensFacing(fallbackFacing).build()
+                val hasFallbackCamera = provider.hasCamera(fallbackSelector)
+                provider.unbindAll()
+                camera = null
+                capture = null
+                videoCapture = null
+                hasFlashUnit = false
+                if (hasFallbackCamera) {
+                    facing = fallbackFacing
+                    status = "SWITCHING TO AVAILABLE CAMERA"
+                } else {
+                    status = "NO COMPATIBLE CAMERA FOUND"
+                }
+                return@LaunchedEffect
+            }
+
+            provider.unbindAll()
+            // OEM processing is enabled only when the exact use-case combination is supported.
+            val requestedExtension = selectedExtensionMode.takeIf { mode == "PHOTO" }
+            val manager = if (requestedExtension != null) {
+                try {
+                    ExtensionsManager.getInstance(context, provider)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+            } else null
+            val extensionConfig = try {
+                if (requestedExtension != null && manager != null &&
+                    manager.isExtensionAvailable(selector, requestedExtension)) {
+                    ExtensionSessionConfig(requestedExtension, manager, usePreview, useCapture, useVideo)
+                        .takeIf { config -> provider.getCameraInfo(selector, config).isSessionConfigSupported(config) }
+                } else null
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            val boundCamera = if (extensionConfig != null) {
+                try {
+                    provider.bindToLifecycle(owner, selector, extensionConfig)
+                } catch (_: Exception) {
+                    provider.unbindAll()
+                    provider.bindToLifecycle(owner, selector, usePreview, useCapture, useVideo)
+                }
+            } else {
+                provider.bindToLifecycle(owner, selector, usePreview, useCapture, useVideo)
+            }
+            activeExtensionMode = if (extensionConfig != null) requestedExtension else null
+            camera = boundCamera
+            cameraCapabilities = emptyList()
+            val selectedCameraId = runCatching {
+                Camera2CameraInfo.from(boundCamera.cameraInfo).cameraId
+            }.getOrNull()
+            if (selectedCameraId != null) {
+                cameraScope.launch {
+                    val snapshot = withContext(Dispatchers.IO) {
+                        CameraCapabilityInspector.inspectCamera(context, selectedCameraId)
+                    }
+                    if (bindGeneration.get() == generation &&
+                        owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                        cameraCapabilities = snapshot?.let(::listOf).orEmpty()
+                    }
+                }
+            }
+            capture = useCapture
+            videoCapture = useVideo
+            hasFlashUnit = boundCamera.cameraInfo.hasFlashUnit()
+            boundCamera.cameraControl.enableTorch(mode == "VIDEO" && torch)
+            boundCamera.cameraControl.setZoomRatio(zoom)
+            val range = boundCamera.cameraInfo.exposureState.exposureCompensationRange
+            if (range != null) boundCamera.cameraControl.setExposureCompensationIndex(exposure.coerceIn(range.lower, range.upper))
+            status = if (requestedExtension != null && extensionConfig == null) "MODE UNAVAILABLE · STANDARD CAMERA ACTIVE" else "READY"
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            status = "CAMERA UNAVAILABLE"
         }
     }
     LaunchedEffect(permitted, facing) {
@@ -600,7 +626,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                             val activeCamera = camera
                             val limits = activeCamera?.cameraInfo?.zoomState?.value
                             if (activeCamera != null && limits != null && zoomChange != 1f) {
-                                zoom = nextCameraZoom(latestZoom, zoomChange, limits.minZoomRatio, limits.maxZoomRatio)
+                                zoom = nextCameraZoom(zoom, zoomChange, limits.minZoomRatio, limits.maxZoomRatio)
                             }
                         }
                     }
@@ -616,16 +642,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                                     val action = FocusMeteringAction.Builder(meteringPoint)
                                         .setAutoCancelDuration(3, TimeUnit.SECONDS)
                                         .build()
-                                    focusStatus = null
-                                    val focusToken = focusRequestGeneration.incrementAndGet()
-                                    val focusFuture = activeCamera.cameraControl.startFocusAndMetering(action)
-                                    focusFuture.addListener({
-                                        if (focusRequestGeneration.get() == focusToken) {
-                                            val focused = runCatching { focusFuture.get().isFocusSuccessful }.getOrDefault(false)
-                                            focusStatus = focused
-                                            status = if (focused) "FOCUS LOCKED" else "FOCUS NOT LOCKED"
-                                        }
-                                    }, executor)
+                                    activeCamera.cameraControl.startFocusAndMetering(action)
                                     status = "FOCUSING"
                                 }
                             }
@@ -643,16 +660,11 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
             focusPoint?.let { point ->
                 Canvas(Modifier.fillMaxSize()) {
                     val radius = 27.dp.toPx()
-                    val reticleColor = when (focusStatus) {
-                        true -> Color(0xFF8FE2C0)
-                        false -> Color(0xFFFF7378)
-                        null -> Color.White.copy(alpha = 0.92f)
-                    }
-                    drawCircle(reticleColor, radius, point, style = Stroke(2.dp.toPx()))
-                    drawLine(reticleColor, Offset(point.x - radius - 7.dp.toPx(), point.y), Offset(point.x - radius + 7.dp.toPx(), point.y), 2.dp.toPx())
-                    drawLine(reticleColor, Offset(point.x + radius - 7.dp.toPx(), point.y), Offset(point.x + radius + 7.dp.toPx(), point.y), 2.dp.toPx())
-                    drawLine(reticleColor, Offset(point.x, point.y - radius - 7.dp.toPx()), Offset(point.x, point.y - radius + 7.dp.toPx()), 2.dp.toPx())
-                    drawLine(reticleColor, Offset(point.x, point.y + radius - 7.dp.toPx()), Offset(point.x, point.y + radius + 7.dp.toPx()), 2.dp.toPx())
+                    drawCircle(Color.White.copy(alpha = 0.92f), radius, point, style = Stroke(2.dp.toPx()))
+                    drawLine(Color.White.copy(alpha = 0.92f), Offset(point.x - radius - 7.dp.toPx(), point.y), Offset(point.x - radius + 7.dp.toPx(), point.y), 2.dp.toPx())
+                    drawLine(Color.White.copy(alpha = 0.92f), Offset(point.x + radius - 7.dp.toPx(), point.y), Offset(point.x + radius + 7.dp.toPx(), point.y), 2.dp.toPx())
+                    drawLine(Color.White.copy(alpha = 0.92f), Offset(point.x, point.y - radius - 7.dp.toPx()), Offset(point.x, point.y - radius + 7.dp.toPx()), 2.dp.toPx())
+                    drawLine(Color.White.copy(alpha = 0.92f), Offset(point.x, point.y + radius - 7.dp.toPx()), Offset(point.x, point.y + radius + 7.dp.toPx()), 2.dp.toPx())
                 }
             }
         } else {
@@ -722,6 +734,22 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         if (recording == null) { facing = if (facing == CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK; zoom = 1f }
                     }
                 }
+                if (mode == "PHOTO") {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                            listOf("OFF" to null, "AUTO" to ExtensionMode.AUTO, "HDR" to ExtensionMode.HDR, "NIGHT" to ExtensionMode.NIGHT, "BOKEH" to ExtensionMode.BOKEH).forEach { (label, value) ->
+                                val selected = selectedExtensionMode == value
+                                Surface(onClick = { if (recording == null) selectedExtensionMode = value }, enabled = recording == null,
+                                    shape = RoundedCornerShape(18.dp), color = if (selected) Color(0xFFE9EDF4) else Color(0x66080A0E)) {
+                                    Text(label, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp), color = if (selected) CamBg else CamMuted, fontSize = 9.sp, letterSpacing = 0.7.sp)
+                                }
+                            }
+                        }
+                    } else {
+                        Text("OEM PHOTO MODES REQUIRE ANDROID 13+", color = CamMuted, fontSize = 8.sp, letterSpacing = 0.8.sp,
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    }
+                }
                 Spacer(Modifier.height(14.dp))
                 LuoGlassPanel(modifier = Modifier.fillMaxWidth(), radius = 28.dp, subtle = true) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -752,7 +780,8 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         }
                     }
                 }
-                Text(status + " · TAP TO FOCUS · PINCH TO ZOOM", color = CamMuted, fontSize = 8.sp, letterSpacing = 0.8.sp, modifier = Modifier.padding(top = 9.dp))
+                val activeModeLabel = when (activeExtensionMode) { ExtensionMode.AUTO -> "AUTO"; ExtensionMode.HDR -> "HDR"; ExtensionMode.NIGHT -> "NIGHT"; ExtensionMode.BOKEH -> "BOKEH"; else -> null }
+                Text((activeModeLabel?.let { "$it · " } ?: "") + status + " · TAP TO FOCUS · PINCH TO ZOOM", color = CamMuted, fontSize = 8.sp, letterSpacing = 0.8.sp, modifier = Modifier.padding(top = 9.dp))
             }
         }
         if (showQuickControls) {
@@ -868,7 +897,6 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
         if (focusPoint != null) {
             delay(1800)
             focusPoint = null
-            focusStatus = null
         }
     }
 
