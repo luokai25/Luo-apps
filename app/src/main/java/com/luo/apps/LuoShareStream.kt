@@ -15,7 +15,7 @@ import kotlin.coroutines.coroutineContext
  * deleting any partial destination if this function throws or is cancelled.
  */
 internal object LuoShareStream {
-    const val CHUNK_BYTES = 256 * 1024
+    const val CHUNK_BYTES = 64 * 1024
 
     suspend fun copyAndDigest(
         input: InputStream,
@@ -46,8 +46,8 @@ internal object LuoShareStream {
 
     fun safeDisplayName(value: String?): String {
         val leafName = value.orEmpty()
-            .replace("\\\\", "/")
             .substringAfterLast('/')
+            .substringAfterLast(92.toChar())
         val cleaned = leafName
             .replace(Regex("[\\u0000-\\u001F\\u007F]"), "")
             .trim()
