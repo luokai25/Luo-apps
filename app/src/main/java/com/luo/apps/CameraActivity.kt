@@ -634,13 +634,23 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                     contentPadding = PaddingValues(horizontal = 8.dp)
                 ) {
                     item(key = "camera-original") {
-                        CameraProfileChip("Original", selectedEmulationId == null) { selectedEmulationId = null }
+                        CameraProfileChip(null, "Original", selectedEmulationId == null) { selectedEmulationId = null }
                     }
                     items(CameraEmulationCatalog.profiles, key = { it.id }) { profile ->
-                        CameraProfileChip(profile.cameraName, selectedEmulationId == profile.id) {
+                        CameraProfileChip(profile, profile.cameraName, selectedEmulationId == profile.id) {
                             selectedEmulationId = profile.id
                         }
                     }
+                }
+                selectedEmulationId?.let(CameraEmulationCatalog::find)?.let { profile ->
+                    Text(
+                        "${profile.maker} · ${profile.era} · ${profile.lensCharacter}",
+                        color = Color(0xFF9CCFEA),
+                        fontSize = 9.sp,
+                        maxLines = 1,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(top = 7.dp)
+                    )
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -794,14 +804,19 @@ internal fun nextCameraZoom(currentZoom: Float, zoomChange: Float, minZoom: Floa
 }
 
 @Composable
-private fun CameraProfileChip(name: String, selected: Boolean, onClick: () -> Unit) {
+private fun CameraProfileChip(
+    profile: CameraEmulationProfile?,
+    name: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
     Column(
-        modifier = Modifier.width(66.dp).clickable(onClick = onClick),
+        modifier = Modifier.width(68.dp).clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Surface(
-            modifier = Modifier.size(52.dp),
+            modifier = Modifier.size(if (selected) 56.dp else 52.dp),
             shape = CircleShape,
             color = if (selected) Color(0xFFE9EDF4) else Color(0x77080A0E),
             border = androidx.compose.foundation.BorderStroke(
@@ -810,13 +825,59 @@ private fun CameraProfileChip(name: String, selected: Boolean, onClick: () -> Un
             )
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.CameraAlt, contentDescription = null,
-                    tint = if (selected) CamBg else CamText, modifier = Modifier.size(22.dp))
+                CameraModelGlyph(profile, if (selected) CamBg else CamText)
             }
         }
         Text(name, color = if (selected) CamText else CamMuted, fontSize = 9.sp,
             maxLines = 2, lineHeight = 10.sp,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
+}
+
+@Composable
+private fun CameraModelGlyph(profile: CameraEmulationProfile?, color: Color) {
+    Canvas(Modifier.size(34.dp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = 1.8.dp.toPx()
+        val bodyTop = h * 0.34f
+        val bodyBottom = h * 0.76f
+        val bodyLeft = w * 0.12f
+        val bodyRight = w * 0.88f
+        val lensX = w * 0.55f
+        val lensY = (bodyTop + bodyBottom) / 2f
+        val radius = h * 0.17f
+        val id = profile?.id.orEmpty()
+        when {
+            id.contains("rolleiflex") || id.contains("yashica") -> {
+                drawRoundRect(color, Offset(w * .27f, h * .10f), androidx.compose.ui.geometry.Size(w * .46f, h * .78f), androidx.compose.ui.geometry.CornerRadius(w * .07f), style = Stroke(stroke))
+                drawCircle(color, radius * .72f, Offset(w * .50f, h * .34f), style = Stroke(stroke))
+                drawCircle(color, radius * .72f, Offset(w * .50f, h * .68f), style = Stroke(stroke))
+            }
+            id.contains("polaroid") -> {
+                drawRoundRect(color, Offset(w * .10f, h * .27f), androidx.compose.ui.geometry.Size(w * .80f, h * .58f), androidx.compose.ui.geometry.CornerRadius(w * .06f), style = Stroke(stroke))
+                drawRoundRect(color, Offset(w * .34f, h * .10f), androidx.compose.ui.geometry.Size(w * .32f, h * .18f), androidx.compose.ui.geometry.CornerRadius(w * .03f))
+                drawCircle(color, radius * .82f, Offset(w * .54f, h * .55f), style = Stroke(stroke))
+            }
+            id.contains("brownie") || id.contains("instamatic") || id.contains("holga") -> {
+                drawRoundRect(color, Offset(w * .18f, h * .12f), androidx.compose.ui.geometry.Size(w * .64f, h * .76f), androidx.compose.ui.geometry.CornerRadius(w * .10f), style = Stroke(stroke))
+                drawCircle(color, radius * 1.12f, Offset(w * .50f, h * .52f), style = Stroke(stroke))
+                drawCircle(color, stroke * .75f, Offset(w * .50f, h * .52f))
+            }
+            id.contains("leica") || id.contains("canonet") || id.contains("trip-35") || id.contains("contax") -> {
+                drawRoundRect(color, Offset(bodyLeft, bodyTop), androidx.compose.ui.geometry.Size(bodyRight - bodyLeft, bodyBottom - bodyTop), androidx.compose.ui.geometry.CornerRadius(w * .08f), style = Stroke(stroke))
+                drawRoundRect(color, Offset(w * .23f, h * .20f), androidx.compose.ui.geometry.Size(w * .30f, h * .12f), androidx.compose.ui.geometry.CornerRadius(w * .025f), style = Stroke(stroke))
+                drawCircle(color, radius, Offset(lensX, lensY), style = Stroke(stroke))
+                drawCircle(color, stroke * .65f, Offset(w * .25f, lensY))
+            }
+            else -> {
+                drawRoundRect(color, Offset(bodyLeft, bodyTop), androidx.compose.ui.geometry.Size(bodyRight - bodyLeft, bodyBottom - bodyTop), androidx.compose.ui.geometry.CornerRadius(w * .06f), style = Stroke(stroke))
+                drawRoundRect(color, Offset(w * .34f, h * .14f), androidx.compose.ui.geometry.Size(w * .34f, h * .20f), androidx.compose.ui.geometry.CornerRadius(w * .04f), style = Stroke(stroke))
+                drawCircle(color, radius * 1.08f, Offset(lensX, lensY), style = Stroke(stroke))
+                drawCircle(color, radius * .56f, Offset(lensX, lensY), style = Stroke(stroke))
+            }
+        }
+        if (profile == null) drawCircle(color, w * .12f, Offset(w * .5f, h * .5f), style = Stroke(stroke))
     }
 }
 

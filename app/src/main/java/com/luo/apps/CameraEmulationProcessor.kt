@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.ExifInterface
 import android.net.Uri
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -75,6 +76,8 @@ internal suspend fun applyCameraEmulation(
             output.flush()
         } ?: error("Could not write emulated image")
         true
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (_: Exception) {
         // Restore original bytes if replacing the provider item failed part-way through.
         if (replacementStarted) {
