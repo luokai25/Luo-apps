@@ -4,8 +4,10 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.rememberUpdatedState
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -63,10 +65,18 @@ internal fun Modifier.luoMotionGestures(
     onPinch: (Float) -> Unit = {},
     onCircularGesture: (LuoMotionCircle) -> Unit = {}
 ): Modifier {
-    if (!enabled) return this
+    return composed {
+        val latestOnSwipe = rememberUpdatedState(onSwipe)
+        val latestOnLongPress = rememberUpdatedState(onLongPress)
+        val latestOnTap = rememberUpdatedState(onTap)
+        val latestOnDoubleTap = rememberUpdatedState(onDoubleTap)
+        val latestOnPinch = rememberUpdatedState(onPinch)
+        val latestOnCircularGesture = rememberUpdatedState(onCircularGesture)
 
-    return this
-        .pointerInput(enabled, onSwipe, onCircularGesture) {
+        if (!enabled) return@composed this
+
+        this
+        .pointerInput(enabled) {
             var totalX = 0f
             var totalY = 0f
             var initialRadius = 0f
@@ -88,13 +98,13 @@ internal fun Modifier.luoMotionGestures(
                 onDragEnd = {
                     val minDimension = minOf(size.width, size.height).toFloat()
                     if (isLuoMotionCircularGesture(angleTravel, radialDrift, initialRadius, minDimension)) {
-                        onCircularGesture(if (angleTravel > 0f) LuoMotionCircle.CLOCKWISE else LuoMotionCircle.COUNTER_CLOCKWISE)
+                        latestOnCircularGesture.value(if (angleTravel > 0f) LuoMotionCircle.CLOCKWISE else LuoMotionCircle.COUNTER_CLOCKWISE)
                     } else {
                         val threshold = viewConfiguration.touchSlop * 2f
                         if (abs(totalX) > abs(totalY) && abs(totalX) > threshold) {
-                            onSwipe(if (totalX > 0f) LuoMotionSwipe.RIGHT else LuoMotionSwipe.LEFT)
+                            latestOnSwipe.value(if (totalX > 0f) LuoMotionSwipe.RIGHT else LuoMotionSwipe.LEFT)
                         } else if (abs(totalY) > threshold) {
-                            onSwipe(if (totalY > 0f) LuoMotionSwipe.DOWN else LuoMotionSwipe.UP)
+                            latestOnSwipe.value(if (totalY > 0f) LuoMotionSwipe.DOWN else LuoMotionSwipe.UP)
                         }
                     }
                 },
@@ -117,16 +127,17 @@ internal fun Modifier.luoMotionGestures(
                 previousAngle = currentAngle
             }
         }
-        .pointerInput(enabled, onLongPress, onTap, onDoubleTap) {
+        .pointerInput(enabled) {
             detectTapGestures(
-                onTap = onTap,
-                onDoubleTap = { onDoubleTap() },
-                onLongPress = { onLongPress() }
+                onTap = { latestOnTap.value(it) },
+                onDoubleTap = { latestOnDoubleTap.value() },
+                onLongPress = { latestOnLongPress.value() }
             )
         }
-        .pointerInput(enabled, onPinch) {
+        .pointerInput(enabled) {
             detectTransformGestures(panZoomLock = true) { _, _, zoomChange, _ ->
-                if (zoomChange.isFinite() && abs(zoomChange - 1f) > 0.005f) onPinch(zoomChange)
+                if (zoomChange.isFinite() && abs(zoomChange - 1f) > 0.005f) latestOnPinch.value(zoomChange)
             }
         }
+    }
 }
