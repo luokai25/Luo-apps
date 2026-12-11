@@ -1,18 +1,19 @@
 name: Build and Publish Luo Apps Release
 
 on:
-  push:
-    tags:
-      - 'v*'
+  workflow_run:
+    workflows: ["Android CI"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       version_name:
-        description: 'Release version in MAJOR.MINOR.PATCH format (example: 1.2.0)'
-        required: true
+        description: 'Optional release version in MAJOR.MINOR.PATCH format (example: 1.2.0). Leave blank to auto-increment.'
+        required: false
         type: string
 
 concurrency:
-  group: luo-apps-release-${{ github.ref }}
+  group: luo-apps-release
   cancel-in-progress: false
 
 jobs:
