@@ -15,6 +15,11 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -104,6 +109,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
     }
     var multiSelectMode by remember { mutableStateOf(false) }
     var selectedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var swipedMediaKey by remember { mutableStateOf<String?>(null) }
     var gridColumns by remember { mutableIntStateOf(3) }
     var deleteConfirmation by remember { mutableStateOf<GalleryEntry?>(null) }
     var pendingDelete by remember { mutableStateOf<GalleryEntry?>(null) }
@@ -516,9 +522,15 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                         val key = item.uri.toString()
                                         selectedUris = if (key in selectedUris) selectedUris - key else selectedUris + key
                                     } else selected = item
+                                    swipedMediaKey = null
                                 },
                                 modifier = Modifier.fillMaxWidth().aspectRatio(1f).luoMotionGestures(
+                                    swipeDirections = setOf(LuoMotionSwipe.LEFT, LuoMotionSwipe.RIGHT),
+                                    onSwipe = { direction ->
+                                        swipedMediaKey = if (direction == LuoMotionSwipe.LEFT) item.uri.toString() else null
+                                    },
                                     onLongPress = {
+                                        swipedMediaKey = null
                                         multiSelectMode = true
                                         selectedUris = selectedUris + item.uri.toString()
                                     }
@@ -527,19 +539,34 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                             ) {
                                 Box(Modifier.fillMaxSize().background(Color(0xFF171B22))) {
                                 AsyncImage(model = item.uri, contentDescription = item.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                if (!multiSelectMode) {
-                                    Surface(
-                                        modifier = Modifier.align(Alignment.TopStart).padding(5.dp).size(30.dp)
-                                            .clickable {
+                                AnimatedVisibility(
+                                    visible = !multiSelectMode && swipedMediaKey == item.uri.toString(),
+                                    modifier = Modifier.align(Alignment.TopStart).padding(5.dp),
+                                    enter = fadeIn() + slideInHorizontally { -it / 3 },
+                                    exit = fadeOut() + slideOutHorizontally { -it / 3 }
+                                ) {
+                                    Row(
+                                        Modifier.background(Color(0xDD090B10), RoundedCornerShape(50)).padding(horizontal = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        IconButton(
+                                            onClick = {
+                                                val mime = item.mimeType ?: if (item.video) "video/*" else "image/*"
+                                                if (!LuoShare.shareUris(context, listOf(item.uri), mime, "Share media")) {
+                                                    Toast.makeText(context, "Couldn't share this media item.", Toast.LENGTH_LONG).show()
+                                                }
+                                                swipedMediaKey = null
+                                            },
+                                            modifier = Modifier.size(34.dp)
+                                        ) { Icon(Icons.Rounded.Share, "Share ${item.name}", tint = Color.White, modifier = Modifier.size(17.dp)) }
+                                        IconButton(
+                                            onClick = {
                                                 openMediaMenuFor = item.uri.toString()
                                                 selected = item
+                                                swipedMediaKey = null
                                             },
-                                        shape = RoundedCornerShape(50),
-                                        color = Color(0x99090B10)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Rounded.MoreVert, "More actions for ${item.name}", tint = Color.White, modifier = Modifier.size(19.dp))
-                                        }
+                                            modifier = Modifier.size(34.dp)
+                                        ) { Icon(Icons.Rounded.MoreVert, "More actions for ${item.name}", tint = Color.White, modifier = Modifier.size(17.dp)) }
                                     }
                                 }
                                 if (multiSelectMode) {
