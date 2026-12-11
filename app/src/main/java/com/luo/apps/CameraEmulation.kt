@@ -60,7 +60,8 @@ internal object CameraEmulationCatalog {
         CameraEmulationProfile("nikon-f3", "Nikon F3", "Nikon", "1980s", "Nikkor professional SLR lens", 1.00f, 1.12f, 0.00f, 0.10f, 0.06f, 0.03f, 0.05f, "3:2"),
         CameraEmulationProfile("fuji-klasse", "Fujifilm Klasse", "Fujifilm", "2000s", "Super EBC compact lens", 1.04f, 1.10f, 0.02f, 0.08f, 0.06f, 0.03f, 0.04f, "3:2"),
         CameraEmulationProfile("fuji-x100", "Fujifilm X100", "Fujifilm", "2010s", "23mm fixed-lens digital", 1.06f, 1.08f, 0.00f, 0.02f, 0.04f, 0.02f, 0.02f, "3:2"),
-        CameraEmulationProfile("sony-rx100", "Sony Cyber-shot RX100", "Sony", "2010s", "Zeiss-branded compact zoom", 1.02f, 1.06f, 0.00f, 0.01f, 0.03f, 0.01f, 0.01f, "3:2")    )
+        CameraEmulationProfile("sony-rx100", "Sony Cyber-shot RX100", "Sony", "2010s", "Zeiss-branded compact zoom", 1.02f, 1.06f, 0.00f, 0.01f, 0.03f, 0.01f, 0.01f, "3:2")
+    )
 
     fun find(id: String): CameraEmulationProfile? = profiles.firstOrNull { it.id == id }
 }
