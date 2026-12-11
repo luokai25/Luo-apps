@@ -4,30 +4,30 @@ This document records the source audit for the supplied `luopdf-source.zip`, `lu
 
 ## Current Luo Apps baseline
 
-Luo Files already contains a useful native subset:
+Luo Apps already contains a native scanner and a meaningful native PDF/files subset:
 
-- PDF preview through Android `PdfRenderer`.
-- PDF merge, page extraction, custom page ordering, 90-degree clockwise rotation, metadata cleanup, raster compression, and selectable-text extraction.
-- Image-to-PDF, PDF-page-to-JPG/PNG/WebP, image-format conversion, and video representative-frame export.
-- ZIP creation, browsing, and guarded extraction.
-- These features operate through Android document access and preserve source files.
+- `DocumentScanActivity.kt` provides CameraX capture, image import, automatic page-edge detection through the Kotlin `LuoDocumentEdgeDetector`, manual four-corner adjustment, perspective crop, Original/Magic/Gray/B&W/Adaptive filters, multi-page capture (up to 12 pages), page removal, and PDF export.
+- The scanner bounds output dimensions and total retained page pixels to limit memory pressure.
+- The scanner now includes explicit page-order controls in its thumbnail organizer.
+- `FilesActivity.kt` provides PDF preview through Android `PdfRenderer`, PDF toolbox actions, image-to-PDF, PDF-page-to-JPG/PNG/WebP, image-format conversion, and video representative-frame export.
+- Files also includes ZIP creation/browsing and guarded extraction, plus SAF-based file operations.
 
-This is not yet equivalent to the supplied Luo PDF scanner or Luo Converter.
+The existing implementation is native Compose/CameraX/Android APIs. It does **not** embed the supplied legacy WebView host. However, it is not yet feature-equivalent to the full supplied Luo PDF source or the full Luo Converter catalog.
 
 ## Supplied Luo PDF capabilities
 
-The supplied project is an offline scanner hosted in a WebView, with native Android storage and PDF-writing bridges.
+The supplied project is an offline scanner hosted in a WebView, with native Android storage and PDF-writing bridges. Luo Apps has already ported part of its detection/capture workflow into native Kotlin/Compose; the remaining work is feature parity and algorithm validation, not a first-time scanner import.
 
 ### Source-declared v1.0 and Phase 1
 
 - Live camera capture, automatic page detection, perspective crop, A4/Letter snapping.
-- Single/multi-page capture, review grid, reorder, delete, filters, PDF export, sharing, and a local library.
-- Blur detection and retake suggestions.
-- Before/after comparison.
-- Uneven-lighting correction, yellow-paper white balance, paper whitening that preserves handwriting.
-- Best-effort finger/edge/background cleanup and book-gutter shadow flattening.
-- Document classification for books, receipts, IDs, business cards, whiteboards, and documents.
-- Book-spread splitting with configurable LTR/RTL reading order.
+- Single/multi-page capture, review grid, reorder, delete, filters, PDF export, sharing, and a local library. The current Luo Apps scanner already covers capture/import, manual corner adjustment, five basic filters, up to 12 pages, reorder/remove, and PDF export, but does not yet match the source's full organizer/library.
+- Blur detection and retake suggestions — not yet present in the current native scanner.
+- Before/after comparison — not yet present in the current native scanner.
+- Uneven-lighting correction, yellow-paper white balance, paper whitening that preserves handwriting — the current Magic filter is simpler and should not be described as equivalent.
+- Best-effort finger/edge/background cleanup and book-gutter shadow flattening — not yet ported to the current native scanner.
+- Document classification for books, receipts, IDs, business cards, whiteboards, and documents — not yet ported.
+- Book-spread splitting with configurable LTR/RTL reading order — not yet ported.
 - Manual perspective edge/corner handles and re-detection.
 
 The source roadmap marks curved-page dewarping and independent per-edge detection as incomplete and assigns them to Phase 6.
@@ -85,9 +85,10 @@ Required integration controls:
 - All Luo PDF JavaScript asset modules pass Node syntax checks.
 - Luo PDF geometry/perspective tests pass.
 - Luo PDF Phase 1 image-processing tests pass.
-- The detection stress suite was regenerated from the included synthetic-scene generators. At 256, 320, and 400 px analysis sizes, all scenes pass; at 192 px, one shadowed-page case exceeds the corner-error threshold. The full-resolution `detectHQ` capture path passes that same shadowed-page case. Keep this low-resolution preview edge case open rather than claiming a perfect detector.
-- The converter engine JavaScript modules and its inline UI script pass Node syntax checks.
-- The supplied archives do not include the generated `tests/data` fixtures; they had to be generated locally for the detector test.
+- Luo PDF geometry/perspective and Phase 1 image-processing tests pass.
+- The supplied archive omits generated `tests/data` binary fixtures. Running its detector stress test requires generating both image metadata and matching RGBA files; the supplied generators do not create the complete expected fixture set in one command. The first combined regeneration attempt produced substantial detector corner-error failures across the generated scenes, so detector parity is **not** currently verified by that stress suite.
+- The current native Kotlin detector is a separate port and needs its own deterministic Android/JVM test fixtures before its accuracy can be claimed.
+- The converter engine JavaScript modules and its inline UI script pass syntax checks.
 
 These are source-level checks, not Android device tests or proof of every format conversion.
 
@@ -102,10 +103,10 @@ These are source-level checks, not Android device tests or proof of every format
 
 ### Stage B — Luo PDF in Luo Apps
 
-- Integrate the scanner as a Luo Files document workflow, reusing the supplied offline CV algorithms and page-processing logic.
-- Keep camera capture, page organizer, scan review, and PDF export consistent with Luo Apps visual and gesture language.
-- Connect the scanner to the existing PDF preview/toolbox rather than creating duplicate PDF engines.
-- Add existing-PDF import, annotation, Arabic/English OCR, and library improvements in separate tested milestones.
+- Continue the existing native scanner rather than importing the old WebView host. Port and validate source algorithms individually against deterministic fixtures.
+- Complete scanner quality features: blur/retake warning, before/after review, illumination flattening, yellow-paper correction, finger/edge cleanup, document classification, book-spread split and RTL/LTR order.
+- Add reorder gestures, page rotation/duplicate, scan resume/recovery, and a richer document library without duplicating the existing Files PDF engine.
+- Add existing-PDF page import, annotation, Arabic/English OCR, and full-text library search in separate tested milestones.
 - Keep Phase 6 curved-page correction marked as future work until implemented and tested.
 
 ### Stage C — Luo Converter in Luo Apps
@@ -125,4 +126,4 @@ These are source-level checks, not Android device tests or proof of every format
 
 ## Current status
 
-The existing Luo Files subset remains in place. This audit has not yet imported the supplied scanner or converter code into the Android app. The next implementation work should begin with the secure asset/bridge foundation and the PDF scanner integration, then expand the converter in independently testable engine modules.
+The scanner and PDF subset are already native features in Luo Apps; the current milestone adds page reordering to the scanner organizer. The supplied legacy WebView hosts remain excluded because of their broad file access, file-URL origin, JavaScript bridge surface, and legacy storage permissions. The next scanner work is a feature-parity port with reliable detector fixtures, while Luo Converter remains a separate route/engine integration. The converter source has not yet been imported into the Android app.
