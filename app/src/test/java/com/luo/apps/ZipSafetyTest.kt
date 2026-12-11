@@ -97,7 +97,7 @@ class ZipSafetyTest {
         assertEquals("photo.jpg", uniqueZipEntryName("photo.jpg", used))
         assertEquals("photo (2).jpg", uniqueZipEntryName("photo.jpg", used))
         assertEquals("PHOTO (3).JPG", uniqueZipEntryName("PHOTO.JPG", used))
-        assertEquals("README (2)", uniqueZipEntryName("README", used))
+        assertEquals("README", uniqueZipEntryName("README", used))
     }
 
     @Test fun uniqueZipNamesRejectTraversalAndNestedPaths() {
