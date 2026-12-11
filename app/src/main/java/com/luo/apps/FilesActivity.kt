@@ -78,8 +78,26 @@ private val videoExtensions = setOf("mp4", "m4v", "3gp", "3g2", "webm", "mkv", "
 private val audioExtensions = setOf("mp3", "m4a", "aac", "wav", "ogg", "flac", "amr", "opus", "aiff", "aif", "mid", "midi", "wma")
 private val textExtensions = setOf("txt", "md", "csv", "tsv", "json", "xml", "html", "htm", "log", "ini", "yaml", "yml", "properties", "rtf", "kt", "java", "js", "ts", "css", "py", "sh", "sql", "gradle", "toml", "conf", "cfg", "srt", "vtt")
 
+/** Decode conversion inputs with a bounded working resolution to avoid OOM on large camera images. */
+private fun decodeLuoConversionBitmap(context: android.content.Context, uri: Uri, maxEdge: Int = 2600): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (maxOf(bounds.outWidth / sample, bounds.outHeight / sample) > maxEdge ||
+        (bounds.outWidth.toLong() / sample) * (bounds.outHeight.toLong() / sample) > 8_000_000L) {
+        if (sample >= 64) break
+        sample *= 2
+    }
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = sample
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+    }
+    return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+}
+
 private fun convertLuoImage(context: android.content.Context, source: DocumentFile, destination: DocumentFile, format: String, quality: Int): Boolean {
-    val bitmap = context.contentResolver.openInputStream(source.uri)?.use { BitmapFactory.decodeStream(it) } ?: return false
+    val bitmap = decodeLuoConversionBitmap(context, source.uri) ?: return false
     try {
         val (mime, suffix, codec) = when (format.lowercase()) {
             "png" -> Triple("image/png", "png", Bitmap.CompressFormat.PNG)
@@ -110,7 +128,7 @@ private fun convertLuoImagesToPdf(context: android.content.Context, images: List
     var pageCount = 0
     try {
         images.forEachIndexed { index, source ->
-            val bitmap = context.contentResolver.openInputStream(source.uri)?.use { BitmapFactory.decodeStream(it) } ?: return false
+            val bitmap = decodeLuoConversionBitmap(context, source.uri) ?: return false
             try {
                 val pageWidth = 595; val pageHeight = 842; val margin = 22f
                 val scale = minOf((pageWidth - margin * 2) / bitmap.width.toFloat(), (pageHeight - margin * 2) / bitmap.height.toFloat())
@@ -135,11 +153,13 @@ private fun convertLuoImagesToPdf(context: android.content.Context, images: List
 
 private fun convertLuoPdfToImages(context: android.content.Context, source: DocumentFile, destination: DocumentFile, format: String, quality: Int): Int {
     val descriptor = context.contentResolver.openFileDescriptor(source.uri, "r") ?: return 0
-    val renderer = PdfRenderer(descriptor)
+    var renderer: PdfRenderer? = null
     var converted = 0
     val stem = (source.name ?: "Document").substringBeforeLast('.', "Document").ifBlank { "Document" }
     try {
-        for (index in 0 until renderer.pageCount) {
+        val activeRenderer = PdfRenderer(descriptor)
+        renderer = activeRenderer
+        for (index in 0 until activeRenderer.pageCount) {
             val page = renderer.openPage(index)
             val scale = minOf(2.2f, 1800f / maxOf(page.width, page.height).toFloat())
             val width = (page.width * scale).toInt().coerceAtLeast(1)
@@ -159,7 +179,7 @@ private fun convertLuoPdfToImages(context: android.content.Context, source: Docu
                 if (saved) converted++ else output.delete()
             } finally { bitmap.recycle(); page.close() }
         }
-    } finally { renderer.close(); descriptor.close() }
+    } finally { runCatching { renderer?.close() }; descriptor.close() }
     return converted
 }
 
