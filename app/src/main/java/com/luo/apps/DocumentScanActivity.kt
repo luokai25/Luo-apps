@@ -96,6 +96,7 @@ private fun decodeScanBitmap(context: android.content.Context, uri: Uri, maxEdge
     return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
 }
 
+@Composable
 private fun LuoDocumentScanScreen(onClose: () -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
