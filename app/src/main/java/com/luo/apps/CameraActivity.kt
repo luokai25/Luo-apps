@@ -320,7 +320,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                             val selectedProfile = selectedEmulationId?.let(CameraEmulationCatalog::find)
                             if (selectedProfile != null) {
                                 cameraScope.launch {
-                                    val applied = applyCameraEmulation(context, Uri.fromFile(privateFile), selectedProfile)
+                                    val applied = runCatching { applyCameraEmulation(context, Uri.fromFile(privateFile), selectedProfile) }.getOrDefault(false)
                                     if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                                         val opened = runCatching { VaultIntents.openPrivateFile(context, privateFile) }.isSuccess
                                         status = if (opened && applied) selectedProfile.cameraName.uppercase(java.util.Locale.US) + " · VAULT"
@@ -381,7 +381,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                     val selectedProfile = selectedEmulationId?.let(CameraEmulationCatalog::find)
                     if (savedUri != null && selectedProfile != null) {
                         cameraScope.launch {
-                            val applied = applyCameraEmulation(context, savedUri, selectedProfile)
+                            val applied = runCatching { applyCameraEmulation(context, savedUri, selectedProfile) }.getOrDefault(false)
                             val published = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
                                 runCatching {
                                     context.contentResolver.update(savedUri, ContentValues().apply {
