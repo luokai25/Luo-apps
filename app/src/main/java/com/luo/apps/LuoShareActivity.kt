@@ -37,6 +37,26 @@ private data class LuoShareItem(val uri: Uri, val name: String, val size: Long?,
 class LuoShareActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (AppLockPrefs.isEnabled(this)) {
+            val gate = Intent(this, AppLockActivity::class.java)
+                .putExtra(AppLockActivity.EXTRA_TARGET, LuoShareActivity::class.java.simpleName)
+                .addFlags(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            gate.clipData = intent.clipData
+            intent.extras?.let { extras ->
+                extras.keySet().forEach { key ->
+                    when (val value = runCatching { extras.get(key) }.getOrNull()) {
+                        is String -> gate.putExtra(key, value)
+                        is Uri -> gate.putExtra(key, value)
+                        is ArrayList<*> -> if (value.all { it is Uri }) {
+                            gate.putParcelableArrayListExtra(key, ArrayList(value.filterIsInstance<Uri>()))
+                        }
+                    }
+                }
+            }
+            startActivity(gate)
+            finish()
+            return
+        }
         val incomingItems = readItems(readIncomingUris(intent))
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = ShareInk, surface = SharePanel, primary = ShareBlue, onSurface = ShareText)) {
