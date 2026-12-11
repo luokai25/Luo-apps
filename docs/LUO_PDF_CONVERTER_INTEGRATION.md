@@ -22,7 +22,7 @@ The supplied project is an offline scanner hosted in a WebView, with native Andr
 
 - Live camera capture, automatic page detection, perspective crop, A4/Letter snapping.
 - Single/multi-page capture, review grid, reorder, delete, filters, PDF export, sharing, and a local library. The current Luo Apps scanner already covers capture/import, manual corner adjustment, five basic filters, up to 12 pages, reorder/remove, and PDF export, but does not yet match the source's full organizer/library.
-- Blur detection and retake suggestions — now ported as a bounded native sharpness estimate with a non-blocking retake warning; JVM tests cover crisp, softened and blank-page cases, pending the latest Android CI run.
+- Blur detection and retake suggestions — now ported as a bounded native sharpness estimate with a non-blocking retake warning; JVM tests cover crisp, softened and blank-page cases, and Android CI #386 passed unit tests, emulator instrumentation, APK build and artifact upload. Physical-device threshold validation remains outstanding.
 - Before/after comparison — not yet present in the current native scanner.
 - Uneven-lighting correction, yellow-paper white balance, paper whitening that preserves handwriting — the current Magic filter is simpler and should not be described as equivalent.
 - Best-effort finger/edge/background cleanup and book-gutter shadow flattening — not yet ported to the current native scanner.
@@ -113,7 +113,7 @@ These are source-level checks, not Android device tests or proof of every format
 
 ### Stage C — Luo Converter in Luo Apps
 
-- Extend the existing Files conversion entry point into a route-based converter.
+- Extend the existing Files conversion entry point into a route-based converter. The first explicit planner now classifies mixed image/PDF/video/unsupported selections and prevents silent omission; image/PDF/video conversions still use the existing native Android implementations.
 - Port the supplied format catalog and conversion graph, then connect only engines that have passed licensing, security, memory, and device-capability checks.
 - Prioritize image/document/PDF workflows, then media codecs, archives, structured data, fonts, and specialist formats.
 - Add batch rename, organize, inspect/compare, storage analysis, and reversible trash as integrated Files tools.
@@ -128,4 +128,4 @@ These are source-level checks, not Android device tests or proof of every format
 
 ## Current status
 
-The scanner and PDF subset are already native features in Luo Apps; the scanner organizer supports page reordering, and the first native blur/retake warning has been added with bounded image analysis. The latest Android CI run must pass before this quality milestone is considered verified. The supplied legacy WebView hosts remain excluded because of their broad file access, file-URL origin, JavaScript bridge surface, and legacy storage permissions. The next scanner work is a feature-parity port with reliable detector fixtures, while Luo Converter remains a separate route/engine integration. The converter source has not yet been imported into the Android app.
+The scanner and PDF subset are already native features in Luo Apps; the scanner organizer supports page reordering, and the first native blur/retake warning has been added with bounded image analysis. Android CI #386 passed unit tests, emulator instrumentation, debug APK build and artifact upload; physical-device scanner validation remains required. The Files conversion planner now handles mixed selections explicitly, and Android CI #389 is validating that milestone. The supplied legacy WebView hosts remain excluded because of their broad file access, file-URL origin, JavaScript bridge surface, and legacy storage permissions. The next scanner work is a feature-parity port with reliable detector fixtures, while Luo Converter remains a separate route/engine integration. The converter source has not yet been imported into the Android app.
