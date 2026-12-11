@@ -19,6 +19,7 @@ import android.widget.VideoView
 import android.widget.MediaController
 import android.media.MediaPlayer
 import androidx.activity.ComponentActivity
+import androidx.compose.animation.animateContentSize
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -692,7 +693,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                             ),
                             shape = RoundedCornerShape(17.dp)
                         ) {
-                            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(17.dp), color = if (chosen) Color(0x554F535B) else Color(0x99171B22), border = BorderStroke(1.dp, Color(0x1FFFFFFF))) {
+                            Surface(Modifier.fillMaxWidth().animateContentSize(), shape = RoundedCornerShape(17.dp), color = if (chosen) Color(0x554F535B) else Color(0x99171B22), border = BorderStroke(1.dp, Color(0x1FFFFFFF))) {
                                 Row(Modifier.padding(horizontal = 13.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Icon(if (row.folder) Icons.Rounded.Folder else fileIcon(row.name), null, tint = FilesSilver, modifier = Modifier.size(25.dp))
                                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
