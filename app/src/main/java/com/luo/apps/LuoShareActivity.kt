@@ -68,7 +68,7 @@ class LuoShareActivity : ComponentActivity() {
                         initialItems = incomingItems,
                         loadItems = ::readItems,
                         onFallbackShare = { items ->
-                            LuoShare.shareUris(this, items.map { it.uri }, chooserTitle = "Share files")
+                            LuoShare.shareUris(this@LuoShareActivity, items.map { it.uri }, chooserTitle = "Share files")
                         }
                     )
                 }
