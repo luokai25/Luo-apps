@@ -32,6 +32,7 @@ All development work stays on the `main` branch. Luo Apps currently contains fou
 - Camera's default view has been simplified: lens emulation, flash, zoom presets, OEM photo modes, document scan and advanced settings are now in one scrollable contextual panel opened by swipe-up, long-press or the compact top control. The main surface keeps the preview, capture, gallery review and photo/video mode switch.
 - Luo Gallery supports pinch-to-adjust grid density (2–6 columns) and long-press to enter multi-select.
 - Luo Files supports left-swipe to reveal favorite/share/select actions, right-swipe to dismiss the contextual row, and long-press to select; vertical list scrolling is not consumed by the horizontal-only gesture mapping.
+- Luo Notes cards now open their existing contextual action menu on long-press as well as through the visible More control.
 - Scroll surfaces do not consume one-finger drags when no swipe action is configured; this keeps normal gallery scrolling intact.
 - Added a shared, restrained open/close window-animation theme for Luo activities: short fade, slight scale and subtle translation. Android's system animation settings remain authoritative.
 - CameraX zoom limits remain authoritative; camera switching is blocked during recording and uses the existing capability-aware bind/fallback flow.
