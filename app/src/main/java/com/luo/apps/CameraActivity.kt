@@ -35,6 +35,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -60,6 +62,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicInteger
 import java.io.File
 
@@ -160,6 +163,8 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     var showPhotoReview by remember { mutableStateOf(false) }
     var focusPoint by remember { mutableStateOf<Offset?>(null) }
     var showQuickControls by remember { mutableStateOf(false) }
+    var selectedEmulationId by remember { mutableStateOf<String?>(null) }
+    val cameraScope = rememberCoroutineScope()
 
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -312,6 +317,24 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                 useCapture.takePicture(privateOutput, executor, object : ImageCapture.OnImageSavedCallback {
                     override fun onImageSaved(result: ImageCapture.OutputFileResults) {
                         ContextCompat.getMainExecutor(context).execute {
+                            val selectedProfile = selectedEmulationId?.let(CameraEmulationCatalog::find)
+                            if (selectedProfile != null) {
+                                cameraScope.launch {
+                                    val applied = applyCameraEmulation(context, Uri.fromFile(privateFile), selectedProfile)
+                                    if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                        val opened = runCatching { VaultIntents.openPrivateFile(context, privateFile) }.isSuccess
+                                        status = if (opened && applied) selectedProfile.cameraName.uppercase(java.util.Locale.US) + " · VAULT"
+                                            else if (opened) "PRIVATE PHOTO · ORIGINAL KEPT"
+                                            else "PRIVATE PHOTO READY · TAP LOCK TO SECURE"
+                                        if (!opened) pendingPrivatePhotoFile = privateFile
+                                    } else {
+                                        pendingPrivatePhotoFile = privateFile
+                                        status = "PRIVATE PHOTO READY · TAP LOCK TO SECURE"
+                                    }
+                                    busy = false
+                                }
+                                return@execute
+                            }
                             busy = false
                             if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                                 val opened = runCatching { VaultIntents.openPrivateFile(context, privateFile) }.isSuccess
@@ -355,6 +378,28 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
             useCapture.takePicture(output, executor, object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(result: ImageCapture.OutputFileResults) {
                     val savedUri = result.savedUri
+                    val selectedProfile = selectedEmulationId?.let(CameraEmulationCatalog::find)
+                    if (savedUri != null && selectedProfile != null) {
+                        cameraScope.launch {
+                            val applied = applyCameraEmulation(context, savedUri, selectedProfile)
+                            val published = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+                                runCatching {
+                                    context.contentResolver.update(savedUri, ContentValues().apply {
+                                        put(MediaStore.Images.Media.IS_PENDING, 0)
+                                    }, null, null) > 0
+                                }.getOrDefault(false)
+                            if (!published) {
+                                runCatching { context.contentResolver.delete(savedUri, null, null) }
+                                status = "PHOTO SAVE FAILED · TRY AGAIN"
+                            } else {
+                                lastPhotoUri = savedUri
+                                status = if (applied) selectedProfile.cameraName.uppercase(java.util.Locale.US) + " · SAVED"
+                                    else "ORIGINAL PHOTO SAVED · EMULATION SKIPPED"
+                            }
+                            busy = false
+                        }
+                        return
+                    }
                     val published = savedUri != null && (
                         Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
                             runCatching {
@@ -582,6 +627,22 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
             }
             Spacer(Modifier.weight(1f))
             Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    reverseLayout = true,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp)
+                ) {
+                    item(key = "camera-original") {
+                        CameraProfileChip("Original", selectedEmulationId == null) { selectedEmulationId = null }
+                    }
+                    items(CameraEmulationCatalog.profiles, key = { it.id }) { profile ->
+                        CameraProfileChip(profile.cameraName, selectedEmulationId == profile.id) {
+                            selectedEmulationId = profile.id
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                     CamControl(if (mode == "VIDEO") { if (torch) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff } else when (flash) { ImageCapture.FLASH_MODE_ON -> Icons.Rounded.FlashOn; ImageCapture.FLASH_MODE_OFF -> Icons.Rounded.FlashOff; else -> Icons.Rounded.FlashAuto }, "Flash") {
                         if (mode == "VIDEO") torch = !torch else flash = when (flash) { ImageCapture.FLASH_MODE_AUTO -> ImageCapture.FLASH_MODE_ON; ImageCapture.FLASH_MODE_ON -> ImageCapture.FLASH_MODE_OFF; else -> ImageCapture.FLASH_MODE_AUTO }
@@ -730,6 +791,33 @@ internal fun nextCameraZoom(currentZoom: Float, zoomChange: Float, minZoom: Floa
     val current = currentZoom.takeIf { it.isFinite() } ?: 1f
     if (!zoomChange.isFinite() || !minZoom.isFinite() || !maxZoom.isFinite() || minZoom > maxZoom) return current
     return (current * zoomChange).coerceIn(minZoom, maxZoom)
+}
+
+@Composable
+private fun CameraProfileChip(name: String, selected: Boolean, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier.width(66.dp).clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Surface(
+            modifier = Modifier.size(52.dp),
+            shape = CircleShape,
+            color = if (selected) Color(0xFFE9EDF4) else Color(0x77080A0E),
+            border = androidx.compose.foundation.BorderStroke(
+                if (selected) 2.dp else 1.dp,
+                if (selected) Color(0xFF8FD7FF) else Color(0x55FFFFFF)
+            )
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.CameraAlt, contentDescription = null,
+                    tint = if (selected) CamBg else CamText, modifier = Modifier.size(22.dp))
+            }
+        }
+        Text(name, color = if (selected) CamText else CamMuted, fontSize = 9.sp,
+            maxLines = 2, lineHeight = 10.sp,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
 }
 
 @Composable
