@@ -159,6 +159,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
     var cameraError by remember { mutableStateOf<String?>(null) }
     var sharpness by remember { mutableStateOf<LuoScanSharpness.Result?>(null) }
     var processedPreview by remember { mutableStateOf<Bitmap?>(null) }
+    var previewShowOriginal by remember { mutableStateOf(false) }
     var previewBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -401,6 +402,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
                                 if (currentBitmap === source) {
                                     processedPreview?.recycle()
                                     processedPreview = result.getOrNull()
+                                    previewShowOriginal = false
                                     if (processedPreview == null) {
                                         Toast.makeText(context, "Couldn't generate the processed preview.", Toast.LENGTH_LONG).show()
                                     }
@@ -466,17 +468,32 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
             onDismissRequest = {
                 preview.recycle()
                 processedPreview = null
+                previewShowOriginal = false
             },
-            title = { Text("Processed page preview") },
+            title = { Text("Compare original and processed") },
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = previewShowOriginal,
+                            onClick = { previewShowOriginal = true },
+                            label = { Text("Original") }
+                        )
+                        FilterChip(
+                            selected = !previewShowOriginal,
+                            onClick = { previewShowOriginal = false },
+                            label = { Text("Processed") }
+                        )
+                    }
+                    val comparisonBitmap = if (previewShowOriginal) currentBitmap ?: preview else preview
                     Image(
-                        preview.asImageBitmap(),
-                        contentDescription = "Processed document page preview",
+                        comparisonBitmap.asImageBitmap(),
+                        contentDescription = if (previewShowOriginal) "Original document page" else "Processed document page preview",
                         modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp)
                     )
                     Text(
-                        "This is how the page will look in the PDF.",
+                        if (previewShowOriginal) "Original capture before perspective and filter processing."
+                        else "This is how the page will look in the PDF.",
                         color = ScanMuted,
                         fontSize = 11.sp,
                         modifier = Modifier.padding(top = 8.dp)
@@ -487,6 +504,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
                 TextButton(onClick = {
                     preview.recycle()
                     processedPreview = null
+                    previewShowOriginal = false
                 }) { Text("Back to editing") }
             }
         )
