@@ -211,6 +211,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     LaunchedEffect(permitted, facing, preview, mode, selectedExtensionMode, extensionsManager, extensionsManagerAttempted) {
         val generation = bindGeneration.incrementAndGet()
         hasFlashUnit = false
+        activeExtensionMode = null
         val view = preview
         val future = ProcessCameraProvider.getInstance(context)
         if (permitted && view != null) {
