@@ -196,7 +196,7 @@ private class NotesStore(context: Context) : SQLiteOpenHelper(context, "luo_note
         }
         val current = listOf(note.title, note.body, note.tags, note.folder, note.tint.toString(), note.kind)
         if (latest != current) insertRevision(note.id, note.title, note.body, note.tags, note.folder, note.tint, note.kind, now)
-        writableDatabase.execSQL("UPDATE notes SET revision_anchor_at=? WHERE id=?", arrayOf(now, note.id))
+        writableDatabase.execSQL("UPDATE notes SET revision_anchor_at=? WHERE id=?", arrayOf<Any>(now, note.id))
     }
 
     fun listRevisions(noteId: String): List<NoteRevision> {
