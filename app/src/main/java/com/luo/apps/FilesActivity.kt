@@ -501,11 +501,17 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                     items(visible, key = { it.file.uri.toString() }) { row ->
                         val key = row.file.uri.toString()
                         val chosen = key in selected
-                            }
-                            }
-                        }
-                    }
-                    if (visible.isEmpty()) item {
+                        LuoGlassPressable(
+                            onClick = {
+                                if (selected.isNotEmpty()) selected = if (chosen) selected - key else selected + key
+                                else if (row.folder) { folderStack = folderStack + (currentUri ?: rootUri!!); currentUri = row.file.uri; selected = emptySet() }
+                                else preview(row)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(17.dp)
+                        ) {
+                            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(17.dp), color = if (chosen) Color(0x554F535B) else Color(0x99171B22), border = BorderStroke(1.dp, Color(0x1FFFFFFF))) {
+                            Row(Modifier.padding(horizontal = 13.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(if (row.folder) Icons.Rounded.Folder else fileIcon(row.name), null, tint = FilesSilver, modifier = Modifier.size(25.dp))
                                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                                     Text(row.name, color = FilesSilver, fontWeight = FontWeight.Medium, maxLines = 1)
@@ -516,6 +522,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                                     prefs.edit().putStringSet("favorites", favorites).apply()
                                 }) { Icon(if (key in favorites) Icons.Rounded.Star else Icons.Rounded.StarBorder, "Favorite", tint = if (key in favorites) Color(0xFFFFD36E) else FilesMuted) }
                                 IconButton(onClick = { selected = if (chosen) selected - key else selected + key }) { Icon(if (chosen) Icons.Rounded.CheckCircle else Icons.Rounded.MoreHoriz, "Select", tint = FilesMuted) }
+                            }
                             }
                         }
                     }
