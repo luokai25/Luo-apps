@@ -51,7 +51,7 @@ class LuoDocumentEdgeDetectorTest {
         assertNull(LuoDocumentEdgeDetector.detectGrayCorners(ByteArray(20), 300, 400))
     }
 
-    private fun assertNotNullAndReturn(value: List<Pair<Float, Float>>?): List<Pair<Float, Float>> {
+    private fun <T> assertNotNullAndReturn(value: T?): T {
         assertNotNull(value)
         return value!!
     }
