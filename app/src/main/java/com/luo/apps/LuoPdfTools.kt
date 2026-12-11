@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.Matrix
 import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
@@ -133,9 +134,12 @@ private fun compressLuoPdfRaster(input: File, output: File) {
                         val bitmap = Bitmap.createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.RGB_565)
                         try {
                             bitmap.eraseColor(Color.WHITE)
-                            sourcePage.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                            val pageWidthPt = (bitmapWidth * 72f / LUO_PDF_COMPRESS_DPI).toInt().coerceAtLeast(1)
-                            val pageHeightPt = (bitmapHeight * 72f / LUO_PDF_COMPRESS_DPI).toInt().coerceAtLeast(1)
+                            val transform = Matrix().apply {
+                                setScale(bitmapWidth.toFloat() / sourceWidth, bitmapHeight.toFloat() / sourceHeight)
+                            }
+                            sourcePage.render(bitmap, null, transform, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                            val pageWidthPt = sourceWidth
+                            val pageHeightPt = sourceHeight
                             val info = PdfDocument.PageInfo.Builder(pageWidthPt, pageHeightPt, index + 1).create()
                             val targetPage = result.startPage(info)
                             targetPage.canvas.drawColor(Color.WHITE)
