@@ -52,7 +52,9 @@ internal object LuoShareQrScanner {
         rotationDegrees: Int
     ): String? {
         if (width < 64 || height < 64 || rowStride < width || pixelStride != 1) return null
-        if (yPlane.size < rowStride * height) return null
+        if (width > Int.MAX_VALUE / height) return null
+        val requiredBytes = rowStride.toLong() * (height - 1) + width
+        if (requiredBytes > yPlane.size.toLong()) return null
         val luminance = ByteArray(width * height)
         for (row in 0 until height) {
             System.arraycopy(yPlane, row * rowStride, luminance, row * width, width)
