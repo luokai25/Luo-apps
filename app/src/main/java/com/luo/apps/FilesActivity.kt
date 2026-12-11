@@ -118,7 +118,7 @@ private fun convertLuoImagesToPdf(context: android.content.Context, images: List
                 val left = (pageWidth - width) / 2f; val top = (pageHeight - height) / 2f
                 val info = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, index + 1).create()
                 val page = pdf.startPage(info)
-                page.canvas.drawColor(Color.WHITE)
+                page.canvas.drawColor(android.graphics.Color.WHITE)
                 page.canvas.drawBitmap(bitmap, null, android.graphics.RectF(left, top, left + width, top + height), android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG))
                 pdf.finishPage(page)
                 pageCount++
