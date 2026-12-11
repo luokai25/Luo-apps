@@ -11,7 +11,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
-import kotlin.math.hypot
 import kotlin.math.sqrt
 import kotlin.math.max
 
@@ -23,6 +22,8 @@ import kotlin.math.max
  */
 internal enum class LuoMotionSwipe { LEFT, RIGHT, UP, DOWN }
 internal enum class LuoMotionCircle { CLOCKWISE, COUNTER_CLOCKWISE }
+
+private fun motionDistance(x: Float, y: Float): Float = sqrt(x * x + y * y)
 
 internal fun normalizeLuoMotionAngle(delta: Float): Float {
     if (!delta.isFinite()) return 0f
@@ -87,7 +88,7 @@ internal fun Modifier.luoMotionGestures(
                     var totalX = 0f
                     var totalY = 0f
                     var hadMultiplePointers = false
-                    val initialRadius = hypot(down.position.x - centerX, down.position.y - centerY)
+                    val initialRadius = motionDistance(down.position.x - centerX, down.position.y - centerY)
                     var previousAngle = atan2(down.position.y - centerY, down.position.x - centerX)
                     var angleTravel = 0f
                     var radialDrift = 0f
@@ -100,11 +101,11 @@ internal fun Modifier.luoMotionGestures(
                             hadMultiplePointers = true
                             val first = pressed[0]
                             val second = pressed[1]
-                            val previousDistance = hypot(
+                            val previousDistance = motionDistance(
                                 first.previousPosition.x - second.previousPosition.x,
                                 first.previousPosition.y - second.previousPosition.y
                             )
-                            val currentDistance = hypot(
+                            val currentDistance = motionDistance(
                                 first.position.x - second.position.x,
                                 first.position.y - second.position.y
                             )
@@ -121,11 +122,11 @@ internal fun Modifier.luoMotionGestures(
                                 val delta = change.position - previousPosition
                                 totalX += delta.x
                                 totalY += delta.y
-                                if (hypot(totalX, totalY) > viewConfiguration.touchSlop) {
+                                if (motionDistance(totalX, totalY) > viewConfiguration.touchSlop) {
                                     change.consume()
                                 }
 
-                                val currentRadius = hypot(
+                                val currentRadius = motionDistance(
                                     change.position.x - centerX,
                                     change.position.y - centerY
                                 )
