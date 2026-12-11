@@ -1,0 +1,312 @@
+package com.luo.apps
+
+import android.content.ContentValues
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.Preview
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageCapture.OutputFileOptions
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+
+private val ScanBg = ComposeColor(0xFF080A0E)
+private val ScanText = ComposeColor(0xFFF0F3F8)
+private val ScanMuted = ComposeColor(0xFFAAB4C2)
+
+class DocumentScanActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = Color.BLACK
+        window.navigationBarColor = Color.BLACK
+        setContent { MaterialTheme(colorScheme = darkColorScheme(background = ScanBg, surface = ComposeColor(0xFF171B22), primary = ScanText)) { LuoDocumentScanScreen { finish() } } }
+    }
+}
+
+@Composable
+private fun LuoDocumentScanScreen(onClose: () -> Unit) {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    val executor = remember(context) { ContextCompat.getMainExecutor(context) }
+    var permitted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permitted = it }
+    var previewView by remember { mutableStateOf<PreviewView?>(null) }
+    var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+    var currentBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    val pages = remember { mutableStateListOf<Bitmap>() }
+    var corners by remember { mutableStateOf(listOf(Offset(.04f,.04f), Offset(.96f,.04f), Offset(.96f,.96f), Offset(.04f,.96f))) }
+    var filter by remember { mutableStateOf("magic") }
+    var capturing by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var cameraError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    val importImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) scope.launch(Dispatchers.IO) {
+            val decoded = runCatching { context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } }.getOrNull()
+            withContext(Dispatchers.Main) {
+                if (decoded != null) { currentBitmap?.recycle(); currentBitmap = decoded; corners = listOf(Offset(.04f,.04f),Offset(.96f,.04f),Offset(.96f,.96f),Offset(.04f,.96f)) }
+                else Toast.makeText(context, "This image could not be opened.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    LaunchedEffect(permitted, previewView) {
+        val view = previewView
+        if (permitted && view != null) {
+            val future = ProcessCameraProvider.getInstance(context)
+            future.addListener({
+                runCatching {
+                    val provider = future.get()
+                    val preview = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
+                    val capture = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).build()
+                    provider.unbindAll()
+                    provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
+                    imageCapture = capture
+                    cameraError = null
+                }.onFailure { cameraError = it.localizedMessage ?: "Camera unavailable" }
+            }, executor)
+        }
+    }
+
+    fun capturePage() {
+        val capture = imageCapture ?: return
+        if (capturing) return
+        capturing = true
+        val file = File(context.cacheDir, "luo-scan-${System.nanoTime()}.jpg")
+        capture.takePicture(OutputFileOptions.Builder(file).build(), executor, object : ImageCapture.OnImageSavedCallback {
+            override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                val bitmap = BitmapFactory.decodeFile(file.absolutePath)
+                file.delete()
+                currentBitmap?.recycle()
+                currentBitmap = bitmap
+                corners = listOf(Offset(.04f,.04f),Offset(.96f,.04f),Offset(.96f,.96f),Offset(.04f,.96f))
+                capturing = false
+                if (bitmap == null) Toast.makeText(context, "Couldn't read captured image.", Toast.LENGTH_SHORT).show()
+            }
+            override fun onError(exception: ImageCaptureException) {
+                file.delete(); capturing = false
+                Toast.makeText(context, exception.localizedMessage ?: "Capture failed", Toast.LENGTH_LONG).show()
+            }
+        })
+    }
+
+    fun addPage() {
+        val source = currentBitmap ?: return
+        val processed = runCatching { perspectiveCrop(source, corners, filter) }.getOrNull()
+        if (processed == null) { Toast.makeText(context, "Couldn't process this page. Adjust the corners and retry.", Toast.LENGTH_LONG).show(); return }
+        pages.add(processed)
+        source.recycle()
+        currentBitmap = null
+        corners = listOf(Offset(.04f,.04f),Offset(.96f,.04f),Offset(.96f,.96f),Offset(.04f,.96f))
+        Toast.makeText(context, "Page added · ${pages.size} total", Toast.LENGTH_SHORT).show()
+    }
+
+    fun exportPdf() {
+        if (pages.isEmpty() || saving) return
+        saving = true
+        val snapshot = pages.toList()
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { saveScanPdf(context, snapshot) } }
+            saving = false
+            result.onSuccess { uri ->
+                Toast.makeText(context, "PDF saved to Documents/Luo Apps/Scans", Toast.LENGTH_LONG).show()
+                pages.forEach { runCatching { it.recycle() } }
+                pages.clear()
+                runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW).apply { setDataAndType(uri, "application/pdf"); addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }) }
+            }.onFailure { Toast.makeText(context, "PDF export failed: ${it.localizedMessage ?: "unknown error"}", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(ScanBg).statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp)) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { currentBitmap?.recycle(); pages.forEach { runCatching { it.recycle() } }; onClose() }) { Icon(Icons.Rounded.ArrowBack, "Back", tint = ScanText) }
+            Column(Modifier.weight(1f)) {
+                Text("DOCUMENT SCAN", color = ScanText, fontSize = 12.sp, letterSpacing = 1.8.sp)
+                Text(if (currentBitmap == null) "Optional camera tool" else "Adjust the four page corners", color = ScanMuted, fontSize = 11.sp)
+            }
+            Text("${pages.size} PAGES", color = ScanMuted, fontSize = 10.sp)
+        }
+        if (currentBitmap == null) {
+            Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(ComposeColor(0xFF121720)), contentAlignment = Alignment.Center) {
+                if (permitted) AndroidView(factory = { ctx -> PreviewView(ctx).also { it.scaleType = PreviewView.ScaleType.FILL_CENTER; previewView = it } }, modifier = Modifier.fillMaxSize())
+                else Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Rounded.CameraAlt, null, tint = ScanMuted, modifier = Modifier.size(48.dp))
+                    Text("Camera access is needed to scan", color = ScanText, modifier = Modifier.padding(12.dp))
+                    Button(onClick = { permission.launch(android.Manifest.permission.CAMERA) }) { Text("Allow camera") }
+                }
+                cameraError?.let { Text(it, color = ComposeColor(0xFFFFA0A0), modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)) }
+                if (pages.isNotEmpty()) Surface(Modifier.align(Alignment.TopEnd).padding(12.dp), color = ComposeColor(0xCC080A0E), shape = CircleShape) { Text("${pages.size} saved", color = ScanText, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp), fontSize = 11.sp) }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { importImage.launch("image/*") }) { Icon(Icons.Rounded.PhotoLibrary, "Import image", tint = ScanText) }
+                Box(Modifier.size(76.dp).border(3.dp, ScanText, CircleShape).padding(6.dp).clip(CircleShape).background(ScanText).clickable(enabled = !capturing && permitted) { capturePage() }, contentAlignment = Alignment.Center) {
+                    if (capturing) CircularProgressIndicator(color = ScanBg, modifier = Modifier.size(26.dp)) else Icon(Icons.Rounded.DocumentScanner, "Capture page", tint = ScanBg, modifier = Modifier.size(30.dp))
+                }
+                IconButton(onClick = { if (pages.isNotEmpty()) exportPdf() else Toast.makeText(context, "Capture or import a page first.", Toast.LENGTH_SHORT).show() }) { Icon(Icons.Rounded.PictureAsPdf, "Create PDF", tint = ScanText) }
+            }
+        } else {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                val bitmap = currentBitmap!!
+                val latestCorners = rememberUpdatedState(corners)
+                var activeCorner by remember(bitmap) { mutableIntStateOf(0) }
+                Box(Modifier.fillMaxWidth().aspectRatio(bitmap.width.toFloat() / bitmap.height.toFloat()).clip(RoundedCornerShape(16.dp)).background(ComposeColor(0xFF171B22))) {
+                    Image(bitmap.asImageBitmap(), contentDescription = "Captured page", modifier = Modifier.fillMaxSize())
+                    Canvas(Modifier.fillMaxSize().pointerInput(bitmap) {
+                        detectDragGestures(onDragStart = { pos ->
+                            val current = latestCorners.value
+                            activeCorner = current.indices.minByOrNull { hypot((current[it].x * size.width - pos.x), (current[it].y * size.height - pos.y)) } ?: 0
+                        }, onDrag = { change, drag ->
+                            change.consume()
+                            val index = activeCorner
+                            corners = latestCorners.value.toMutableList().also { list -> list[index] = Offset((list[index].x + drag.x / size.width).coerceIn(0f,1f), (list[index].y + drag.y / size.height).coerceIn(0f,1f)) }
+                        })
+                    }) {
+                        val pts = corners.map { Offset(it.x * size.width, it.y * size.height) }
+                        val path = Path().apply { moveTo(pts[0].x,pts[0].y); for (i in 1..3) lineTo(pts[i].x,pts[i].y); close() }
+                        drawPath(path, ComposeColor(0xFFE9EDF4), style = Stroke(width = 3.dp.toPx()))
+                        pts.forEach { drawCircle(ComposeColor(0xFFE9EDF4), radius = 9.dp.toPx(), center = it); drawCircle(ComposeColor(0xFF101319), radius = 4.dp.toPx(), center = it) }
+                    }
+                }
+                Text("Drag each corner to fit the paper", color = ScanMuted, fontSize = 11.sp, modifier = Modifier.padding(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    listOf("orig" to "Original", "magic" to "Magic", "gray" to "Gray", "bw" to "B&W").forEach { (id,label) ->
+                        FilterChip(selected = filter == id, onClick = { filter = id }, label = { Text(label) }, modifier = Modifier.padding(horizontal = 3.dp))
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { currentBitmap?.recycle(); currentBitmap = null }, modifier = Modifier.weight(1f)) { Text("Retake") }
+                    Button(onClick = { addPage() }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = ScanText, contentColor = ScanBg)) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("Add page") }
+                }
+            }
+        }
+        if (pages.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("${pages.size} page(s) ready", color = ScanMuted, modifier = Modifier.weight(1f))
+            TextButton(onClick = { pages.clear() }) { Text("Clear") }
+            Button(onClick = { exportPdf() }, enabled = !saving, colors = ButtonDefaults.buttonColors(containerColor = ScanText, contentColor = ScanBg)) { if (saving) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.PictureAsPdf, null); Spacer(Modifier.width(6.dp)); Text(if (saving) "Creating…" else "Create PDF") }
+        }
+    }
+}
+
+
+private fun perspectiveCrop(source: Bitmap, normalized: List<Offset>, filter: String): Bitmap {
+    val src = FloatArray(8)
+    normalized.forEachIndexed { i, p -> src[i * 2] = p.x * source.width; src[i * 2 + 1] = p.y * source.height }
+    fun distance(a: Int, b: Int): Float = hypot(src[a*2] - src[b*2], src[a*2+1] - src[b*2+1])
+    val outW = max(400, max(distance(0,1), distance(2,3)).toInt()).coerceAtMost(2600)
+    val outH = max(400, max(distance(1,2), distance(3,0)).toInt()).coerceAtMost(3400)
+    val dst = floatArrayOf(0f,0f,outW.toFloat(),0f,outW.toFloat(),outH.toFloat(),0f,outH.toFloat())
+    val matrix = Matrix()
+    check(matrix.setPolyToPoly(src, 0, dst, 0, 4)) { "Invalid page corners" }
+    val warped = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+    Canvas(warped).drawBitmap(source, matrix, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+    if (filter == "orig") return warped
+    val pixels = IntArray(outW * outH)
+    warped.getPixels(pixels,0,outW,0,0,outW,outH)
+    if (filter == "gray" || filter == "bw") {
+        for (i in pixels.indices) {
+            val c = pixels[i]; val lum = (Color.red(c)*77 + Color.green(c)*150 + Color.blue(c)*29) shr 8
+            val v = if (filter == "bw") if (lum < 168) 0 else 255 else lum
+            pixels[i] = Color.rgb(v,v,v)
+        }
+    } else {
+        for (i in pixels.indices) {
+            val c = pixels[i]
+            val r = (Color.red(c) * 1.12f + 10f).toInt().coerceIn(0,255)
+            val g = (Color.green(c) * 1.12f + 10f).toInt().coerceIn(0,255)
+            val b = (Color.blue(c) * 1.12f + 10f).toInt().coerceIn(0,255)
+            pixels[i] = Color.rgb(r,g,b)
+        }
+    }
+    warped.setPixels(pixels,0,outW,0,0,outW,outH)
+    return warped
+}
+
+private fun saveScanPdf(context: android.content.Context, pages: List<Bitmap>): Uri {
+    val document = PdfDocument()
+    try {
+        pages.forEachIndexed { index, bitmap ->
+            val landscape = bitmap.width > bitmap.height
+            val pageWidth = if (landscape) 842 else 595
+            val pageHeight = if (landscape) 595 else 842
+            val info = PdfDocument.PageInfo.Builder(pageWidth,pageHeight,index+1).create()
+            val page = document.startPage(info)
+            val scale = minOf(pageWidth.toFloat()/bitmap.width, pageHeight.toFloat()/bitmap.height)
+            val w = bitmap.width * scale; val h = bitmap.height * scale
+            val left = (pageWidth - w)/2f; val top = (pageHeight - h)/2f
+            page.canvas.drawColor(Color.WHITE)
+            page.canvas.drawBitmap(bitmap,null,android.graphics.RectF(left,top,left+w,top+h),Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            document.finishPage(page)
+        }
+        val name = "Luo-Scan-${System.currentTimeMillis()}.pdf"
+        if (Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME,name); put(MediaStore.MediaColumns.MIME_TYPE,"application/pdf"); put(MediaStore.MediaColumns.RELATIVE_PATH,"Documents/Luo Apps/Scans"); put(MediaStore.MediaColumns.IS_PENDING,1) }
+            val uri = context.contentResolver.insert(MediaStore.Files.getContentUri("external"),values) ?: error("Could not create PDF file")
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { document.writeTo(it) } ?: error("Could not write PDF")
+                context.contentResolver.update(uri,ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING,0) },null,null)
+                return uri
+            } catch (error: Exception) { context.contentResolver.delete(uri,null,null); throw error }
+        } else {
+            val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: context.filesDir,"Luo Apps/Scans")
+            check(dir.exists() || dir.mkdirs()) { "Cannot create scan folder" }
+            val file = File(dir,name)
+            FileOutputStream(file).use { document.writeTo(it) }
+            return androidx.core.content.FileProvider.getUriForFile(context,"${context.packageName}.provider",file)
+        }
+    } finally { document.close() }
+}

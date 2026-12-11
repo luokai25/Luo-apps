@@ -39,6 +39,7 @@
         <activity android:name=".LuoAiActivity" android:exported="false" />
         <activity android:name=".FilesActivity" android:exported="false" />
         <activity android:name=".PlannerActivity" android:exported="false" />
+        <activity android:name=".DocumentScanActivity" android:exported="false" />
         <activity android:name=".CameraActivity" android:exported="false" />
         <activity android:name=".MusicActivity" android:exported="false" />
         <activity android:name=".GalleryActivity" android:exported="true">

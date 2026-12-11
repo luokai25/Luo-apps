@@ -6,4 +6,5 @@
     <cache-path name="vaultShare" path="vault-share/" />
     <external-files-path name="cameraLegacy" path="Pictures/Luo Apps/" />
     <external-files-path name="browserDownloads" path="Download/" />
+    <external-files-path name="documentScans" path="Documents/Luo Apps/Scans/" />
 </paths>

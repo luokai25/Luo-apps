@@ -563,6 +563,9 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                     }
                 }
                 Spacer(Modifier.width(8.dp))
+                CamControl(Icons.Rounded.DocumentScanner, "Document scan", onClick = {
+                    if (recording == null) context.startActivity(Intent(context, DocumentScanActivity::class.java))
+                })
                 CamControl(Icons.Rounded.Tune, "Camera controls", onClick = { showQuickControls = true })
             }
             Spacer(Modifier.weight(1f))
