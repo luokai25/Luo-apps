@@ -45,10 +45,11 @@ internal object LuoShareStream {
     }
 
     fun safeDisplayName(value: String?): String {
-        val cleaned = value.orEmpty()
+        val leafName = value.orEmpty()
+            .replace("\\\\", "/")
+            .substringAfterLast('/')
+        val cleaned = leafName
             .replace(Regex("[\\u0000-\\u001F\\u007F]"), "")
-            .replace('/', '_')
-            .replace('\\\\', '_')
             .trim()
             .take(180)
         return cleaned.takeIf { it.isNotBlank() && it != "." && it != ".." } ?: "unnamed-file"
