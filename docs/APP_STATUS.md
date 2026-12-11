@@ -70,6 +70,7 @@ All development work stays on the `main` branch. Luo Apps currently contains fou
 - Output dimensions are capped at 2,200 px on the longest edge and 4 million pixels per page; a session is capped at 24 million retained pixels to reduce memory pressure.
 - Page thumbnails now expose explicit left/right reorder controls; the exported PDF follows the displayed page order.
 - Added a bounded, offline sharpness estimate (maximum 900 px analysis edge) for captured and imported pages. Low-confidence blank/low-detail pages are left unclassified; likely blur produces a non-blocking retake suggestion.
+- Added an on-demand processed-page preview before adding a page. The preview runs perspective crop and the selected filter off the UI thread, shows the actual output in a dismissible modal, and releases its temporary bitmap on dismissal. Page replacement/addition is disabled while the preview is rendering.
 - Added deterministic JVM coverage for crisp edges, softened edges, blank pages, and invalid sharpness input. Android CI run #386 passed unit tests, emulator crypto instrumentation, debug APK build, and artifact upload; physical-device blur-threshold validation remains outstanding.
 - Remaining source parity work: before/after comparison, advanced illumination/white-balance cleanup, finger/edge removal, document classification, book-spread splitting with RTL/LTR order, OCR, annotations, and true curved-page dewarping.
 - Scanner detector accuracy still needs dedicated deterministic native test fixtures and physical-device validation.
