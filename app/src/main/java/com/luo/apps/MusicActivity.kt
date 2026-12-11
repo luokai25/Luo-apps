@@ -74,6 +74,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var tracks by remember { mutableStateOf<List<MusicTrack>>(emptyList()) }
     var currentTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var swipedTrackKey by remember { mutableStateOf<String?>(null) }
     var player by remember { mutableStateOf<MediaController?>(null) }
     var playing by remember { mutableStateOf(false) }
     var prepared by remember { mutableStateOf(false) }
@@ -456,12 +457,19 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                             Row(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                                     .background(if (currentTrack?.uri == item.uri) Color(0x332F3A49) else Color(0x00171B22))
-                                    .luoMotionGestures(onLongPress = {
-                                        if (!LuoShare.shareUris(context, listOf(item.uri), "audio/*", "Share track")) {
-                                            Toast.makeText(context, "Couldn't share this track.", Toast.LENGTH_LONG).show()
+                                    .luoMotionGestures(
+                                        swipeDirections = setOf(LuoMotionSwipe.LEFT, LuoMotionSwipe.RIGHT),
+                                        onSwipe = { direction ->
+                                            swipedTrackKey = if (direction == LuoMotionSwipe.LEFT) item.uri.toString() else null
+                                        },
+                                        onLongPress = {
+                                            if (!LuoShare.shareUris(context, listOf(item.uri), "audio/*", "Share track")) {
+                                                Toast.makeText(context, "Couldn't share this track.", Toast.LENGTH_LONG).show()
+                                            }
                                         }
-                                    })
+                                    )
                                     .clickable {
+                                        swipedTrackKey = null
                                         val chosen = visibleTracks.map { it.uri.toString() }
                                         queueUris = if (shuffleEnabled) chosen.shuffled() else chosen
                                         queueCustomized = true
@@ -479,27 +487,43 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                                     Text(item.artist + " · " + item.album, color = MusicMuted, fontSize = 10.sp, maxLines = 1)
                                 }
                                 Text(timeLabel(item.durationMs), color = MusicMuted, fontSize = 10.sp)
-                                IconButton(onClick = {
-                                    val activeName = activePlaylist
-                                    if (activeName != null) {
-                                        playlists = playlists + (activeName to playlists[activeName].orEmpty().filterNot { it == item.uri.toString() })
-                                        val root = org.json.JSONObject()
-                                        playlists.forEach { (playlistName, uris) -> root.put(playlistName, org.json.JSONArray().apply { uris.forEach { put(it) } }) }
-                                        musicPrefs.edit().putString("playlists_json", root.toString()).apply()
-                                    } else pendingPlaylistTrack = item
-                                }) {
-                                    Icon(
-                                        if (activePlaylist != null) Icons.Rounded.PlaylistRemove else Icons.Rounded.PlaylistAdd,
-                                        if (activePlaylist != null) "Remove from playlist" else "Add track to playlist",
-                                        tint = MusicMuted
-                                    )
-                                }
-                                IconButton(onClick = { toggleFavorite(item) }) {
-                                    Icon(
-                                        if (item.uri.toString() in favoriteUris) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                                        contentDescription = if (item.uri.toString() in favoriteUris) "Remove favourite" else "Add favourite",
-                                        tint = if (item.uri.toString() in favoriteUris) Color(0xFFFFD66B) else MusicMuted
-                                    )
+                                if (swipedTrackKey == item.uri.toString()) {
+                                    IconButton(onClick = {
+                                        if (!LuoShare.shareUris(context, listOf(item.uri), "audio/*", "Share track")) {
+                                            Toast.makeText(context, "Couldn't share this track.", Toast.LENGTH_LONG).show()
+                                        }
+                                        swipedTrackKey = null
+                                    }) { Icon(Icons.Rounded.Share, "Share track", tint = MusicSilver) }
+                                    IconButton(onClick = {
+                                        val activeName = activePlaylist
+                                        if (activeName != null) {
+                                            playlists = playlists + (activeName to playlists[activeName].orEmpty().filterNot { it == item.uri.toString() })
+                                            val root = org.json.JSONObject()
+                                            playlists.forEach { (playlistName, uris) -> root.put(playlistName, org.json.JSONArray().apply { uris.forEach { put(it) } }) }
+                                            musicPrefs.edit().putString("playlists_json", root.toString()).apply()
+                                        } else pendingPlaylistTrack = item
+                                        swipedTrackKey = null
+                                    }) {
+                                        Icon(
+                                            if (activePlaylist != null) Icons.Rounded.PlaylistRemove else Icons.Rounded.PlaylistAdd,
+                                            if (activePlaylist != null) "Remove from playlist" else "Add track to playlist",
+                                            tint = MusicMuted
+                                        )
+                                    }
+                                    IconButton(onClick = { toggleFavorite(item); swipedTrackKey = null }) {
+                                        Icon(
+                                            if (item.uri.toString() in favoriteUris) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                            contentDescription = if (item.uri.toString() in favoriteUris) "Remove favourite" else "Add favourite",
+                                            tint = if (item.uri.toString() in favoriteUris) Color(0xFFFFD66B) else MusicMuted
+                                        )
+                                    }
+                                    IconButton(onClick = { swipedTrackKey = null }) {
+                                        Icon(Icons.Rounded.Close, "Close track actions", tint = MusicMuted)
+                                    }
+                                } else {
+                                    IconButton(onClick = { swipedTrackKey = item.uri.toString() }) {
+                                        Icon(Icons.Rounded.MoreHoriz, "Track actions", tint = MusicMuted)
+                                    }
                                 }
                             }
                         }
