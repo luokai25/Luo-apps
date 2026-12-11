@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="LuoWindowAnimation">
+        <item name="android:activityOpenEnterAnimation">@anim/luo_activity_enter</item>
+        <item name="android:activityOpenExitAnimation">@anim/luo_activity_exit</item>
+        <item name="android:activityCloseEnterAnimation">@anim/luo_activity_return_enter</item>
+        <item name="android:activityCloseExitAnimation">@anim/luo_activity_return_exit</item>
+    </style>
+
+    <style name="LuoAppTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowAnimationStyle">@style/LuoWindowAnimation</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>
