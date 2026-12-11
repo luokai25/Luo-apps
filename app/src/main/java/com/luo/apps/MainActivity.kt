@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Brush
@@ -55,6 +56,7 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 
 private val Ink = Color(0xFF08090C)
 private val Silver = Color(0xFFE8EDF5)
@@ -70,6 +72,7 @@ private enum class LuoApp(val title: String, val icon: ImageVector) {
     Recorder("Luo Recorder", Icons.Rounded.Mic),
     Network("Luo Network", Icons.Rounded.Wifi),
     Ai("Luo AI", Icons.Rounded.AutoAwesome),
+    Vault("Luo Vault", Icons.Rounded.Lock),
     Browser("Luo Browser", Icons.Rounded.Language),
     Mail("Luo Mail", Icons.Rounded.Email),
     Paint("Luo Paint", Icons.Rounded.Brush)
@@ -104,7 +107,8 @@ class MainActivity : ComponentActivity() {
             LuoApp.Mail -> MailActivity::class.java
             LuoApp.Paint -> LuoPaintStudioActivity::class.java
         }
-        if (app != LuoApp.Settings && AppLockPrefs.isEnabled(this)) {
+        val requiresVaultLock = app == LuoApp.Vault && AppLockPrefs.hasPin(this)
+        if (app != LuoApp.Settings && (AppLockPrefs.isEnabled(this) || requiresVaultLock)) {
             startActivity(Intent(this, AppLockActivity::class.java).putExtra(AppLockActivity.EXTRA_TARGET, target.simpleName))
         } else {
             startActivity(Intent(this, target))
@@ -201,34 +205,46 @@ private fun LuoHome(onOpen: (LuoApp) -> Unit) {
         )
 
         apps.forEachIndexed { index, app ->
-            val ringIndex = index / appsPerRing
-            val indexInRing = index % appsPerRing
-            val itemsInRing = min(appsPerRing, apps.size - ringIndex * appsPerRing).coerceAtLeast(1)
-            val ringFraction = (ringIndex + 1f) / ringCount
-            val angle = Math.toRadians((animatedRotation + indexInRing * (360.0 / itemsInRing) + ringIndex * 22.5f))
-            val depth = ((sin(angle).toFloat() + 1f) / 2f)
-            val scale = (0.84f + depth * 0.20f) * orbitScale
-            val x = cos(angle).toFloat() * radiusX * ringFraction * animatedZoom
-            val y = sin(angle).toFloat() * radiusY * ringFraction * animatedZoom
-            val elevationAlpha = 0.78f + depth * 0.22f
-
-            AppOrb(
-                app = app,
-                size = orbSize,
-                modifier = Modifier
-                    .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        alpha = elevationAlpha
-                        rotationX = animatedTilt * -0.35f
-                        cameraDistance = 28f * density.density
-                    },
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onOpen(app)
+            key(app) {
+                var entered by remember { mutableStateOf(false) }
+                LaunchedEffect(app) {
+                    delay(index * 42L)
+                    entered = true
                 }
-            )
+                val entrance by animateFloatAsState(
+                    targetValue = if (entered) 1f else 0.12f,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+                    label = "launcherOrbEntrance"
+                )
+                val ringIndex = index / appsPerRing
+                val indexInRing = index % appsPerRing
+                val itemsInRing = min(appsPerRing, apps.size - ringIndex * appsPerRing).coerceAtLeast(1)
+                val ringFraction = (ringIndex + 1f) / ringCount
+                val angle = Math.toRadians((animatedRotation + indexInRing * (360.0 / itemsInRing) + ringIndex * 22.5f))
+                val depth = ((sin(angle).toFloat() + 1f) / 2f)
+                val scale = (0.84f + depth * 0.20f) * orbitScale * entrance
+                val x = cos(angle).toFloat() * radiusX * ringFraction * animatedZoom
+                val y = sin(angle).toFloat() * radiusY * ringFraction * animatedZoom
+                val elevationAlpha = (0.78f + depth * 0.22f) * entrance
+
+                AppOrb(
+                    app = app,
+                    size = orbSize,
+                    modifier = Modifier
+                        .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            alpha = elevationAlpha
+                            rotationX = animatedTilt * -0.35f
+                            cameraDistance = 28f * density.density
+                        },
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onOpen(app)
+                    }
+                )
+            }
         }
     }
 }
