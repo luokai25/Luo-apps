@@ -168,10 +168,19 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
     var lastVideoUri by remember { mutableStateOf<Uri?>(null) }
     var showPhotoReview by remember { mutableStateOf(false) }
     var focusPoint by remember { mutableStateOf<Offset?>(null) }
+    var focusStatus by remember { mutableStateOf<Boolean?>(null) }
+    val focusRequestGeneration = remember { AtomicInteger(0) }
+    val latestZoom by rememberUpdatedState(zoom)
     var showQuickControls by remember { mutableStateOf(false) }
     var selectedEmulationId by remember { mutableStateOf<String?>(null) }
     var cameraCapabilities by remember { mutableStateOf<List<CameraCapabilitySnapshot>>(emptyList()) }
     val cameraScope = rememberCoroutineScope()
+
+    LaunchedEffect(camera) {
+        focusRequestGeneration.incrementAndGet()
+        focusPoint = null
+        focusStatus = null
+    }
 
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -591,7 +600,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                             val activeCamera = camera
                             val limits = activeCamera?.cameraInfo?.zoomState?.value
                             if (activeCamera != null && limits != null && zoomChange != 1f) {
-                                zoom = nextCameraZoom(zoom, zoomChange, limits.minZoomRatio, limits.maxZoomRatio)
+                                zoom = nextCameraZoom(latestZoom, zoomChange, limits.minZoomRatio, limits.maxZoomRatio)
                             }
                         }
                     }
@@ -607,7 +616,16 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                                     val action = FocusMeteringAction.Builder(meteringPoint)
                                         .setAutoCancelDuration(3, TimeUnit.SECONDS)
                                         .build()
-                                    activeCamera.cameraControl.startFocusAndMetering(action)
+                                    focusStatus = null
+                                    val focusToken = focusRequestGeneration.incrementAndGet()
+                                    val focusFuture = activeCamera.cameraControl.startFocusAndMetering(action)
+                                    focusFuture.addListener({
+                                        if (focusRequestGeneration.get() == focusToken) {
+                                            val focused = runCatching { focusFuture.get().isFocusSuccessful }.getOrDefault(false)
+                                            focusStatus = focused
+                                            status = if (focused) "FOCUS LOCKED" else "FOCUS NOT LOCKED"
+                                        }
+                                    }, executor)
                                     status = "FOCUSING"
                                 }
                             }
@@ -625,11 +643,16 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
             focusPoint?.let { point ->
                 Canvas(Modifier.fillMaxSize()) {
                     val radius = 27.dp.toPx()
-                    drawCircle(Color.White.copy(alpha = 0.92f), radius, point, style = Stroke(2.dp.toPx()))
-                    drawLine(Color.White.copy(alpha = 0.92f), Offset(point.x - radius - 7.dp.toPx(), point.y), Offset(point.x - radius + 7.dp.toPx(), point.y), 2.dp.toPx())
-                    drawLine(Color.White.copy(alpha = 0.92f), Offset(point.x + radius - 7.dp.toPx(), point.y), Offset(point.x + radius + 7.dp.toPx(), point.y), 2.dp.toPx())
-                    drawLine(Color.White.copy(alpha = 0.92f), Offset(point.x, point.y - radius - 7.dp.toPx()), Offset(point.x, point.y - radius + 7.dp.toPx()), 2.dp.toPx())
-                    drawLine(Color.White.copy(alpha = 0.92f), Offset(point.x, point.y + radius - 7.dp.toPx()), Offset(point.x, point.y + radius + 7.dp.toPx()), 2.dp.toPx())
+                    val reticleColor = when (focusStatus) {
+                        true -> Color(0xFF8FE2C0)
+                        false -> Color(0xFFFF7378)
+                        null -> Color.White.copy(alpha = 0.92f)
+                    }
+                    drawCircle(reticleColor, radius, point, style = Stroke(2.dp.toPx()))
+                    drawLine(reticleColor, Offset(point.x - radius - 7.dp.toPx(), point.y), Offset(point.x - radius + 7.dp.toPx(), point.y), 2.dp.toPx())
+                    drawLine(reticleColor, Offset(point.x + radius - 7.dp.toPx(), point.y), Offset(point.x + radius + 7.dp.toPx(), point.y), 2.dp.toPx())
+                    drawLine(reticleColor, Offset(point.x, point.y - radius - 7.dp.toPx()), Offset(point.x, point.y - radius + 7.dp.toPx()), 2.dp.toPx())
+                    drawLine(reticleColor, Offset(point.x, point.y + radius - 7.dp.toPx()), Offset(point.x, point.y + radius + 7.dp.toPx()), 2.dp.toPx())
                 }
             }
         } else {
@@ -845,6 +868,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
         if (focusPoint != null) {
             delay(1800)
             focusPoint = null
+            focusStatus = null
         }
     }
 
