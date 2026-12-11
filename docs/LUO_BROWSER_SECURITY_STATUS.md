@@ -26,7 +26,7 @@ The browser download client uses a separate HTTPS-only request path:
 - Browser cookies, authorization headers and other browser credentials are not forwarded.
 - Download sizes are bounded (512 MiB default), declared length and available storage are checked, and actual bytes are counted.
 - Content-Disposition filenames are sanitized; MIME types are validated.
-- Data is written to a private partial file, flushed, then renamed only after a complete response.
+- Data is written to an app-specific partial file, flushed, then renamed only after a complete response.
 - Resume records are bounded and validated; range resume requires a matching validator and exact server offset.
 
 ## Remaining limitations
