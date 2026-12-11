@@ -14,7 +14,7 @@ Luo Engine is the independently designed web-platform engine inside the Luo Apps
 
 ## Workspace
 
-- `crates/luo_dom`: dependency-free, deliberately limited HTML fragment parser and document tree.
+- `crates/luo_dom`: dependency-free, deliberately limited HTML fragment parser and document tree, with initial implied-end-tag and malformed-closing-tag recovery.
 - `docs/ARCHITECTURE.md`: subsystem boundaries and process model.
 - `docs/THIRD_PARTY_COMPONENTS.md`: source and license intake ledger.
 - `docs/ROADMAP.md`: project milestones.
@@ -29,4 +29,4 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-The initial parser is not HTML Living Standard compliant and must not be used for production navigation or untrusted content.
+The initial parser is not HTML Living Standard compliant and must not be used for production navigation or untrusted content. Its error recovery is deliberately limited and does not implement insertion modes, foster parenting, adoption-agency handling or foreign-content parsing.
