@@ -142,6 +142,7 @@ private fun LuoShareScreen(
     var selected by remember { mutableStateOf(initialItems) }
     var activeTab by remember { mutableStateOf("nearby") }
     var notice by remember { mutableStateOf("Choose files to prepare a transfer.") }
+    var showQrScanner by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
             selected = (selected + loadItems(uris)).distinctBy { it.uri }
@@ -186,12 +187,28 @@ private fun LuoShareScreen(
                     body = "Send to another person across different networks using an expiring invitation. The remote service must relay encrypted chunks only, with clear retention and quota rules.",
                     status = "Remote service not deployed yet"
                 )
-                else -> ShareInfoCard(
-                    icon = Icons.Rounded.QrCodeScanner,
-                    title = "Receive files",
-                    body = "The receiver will be able to scan a QR invitation or accept a trusted incoming transfer. Nothing is accepted silently.",
-                    status = "Waiting for a transfer connection"
-                )
+                else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ShareInfoCard(
+                        icon = Icons.Rounded.QrCodeScanner,
+                        title = "Receive files",
+                        body = "Scan a short-lived Luo Share invitation. The code is checked against the active Wi-Fi network before any connection can be attempted.",
+                        status = "Secure connection is not enabled yet"
+                    )
+                    Button(
+                        onClick = { showQrScanner = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = ShareBlue, contentColor = ShareInk)
+                    ) {
+                        Icon(Icons.Rounded.QrCodeScanner, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Open QR scanner")
+                    }
+                }
+            }
+        }
+        if (activeTab == "receive" && showQrScanner) {
+            item {
+                LuoShareQrCamera(onClose = { showQrScanner = false })
             }
         }
         item {
