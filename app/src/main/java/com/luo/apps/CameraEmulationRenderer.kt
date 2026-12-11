@@ -8,9 +8,8 @@ import kotlin.math.sqrt
 /**
  * Applies a camera profile to an already-decoded capture.
  *
- * The renderer mutates the supplied bitmap in place and uses only three scanlines
- * of scratch memory. It therefore avoids a second full-resolution pixel buffer.
- * Call from a worker thread, never from the camera/Compose main thread.
+ * The renderer mutates the supplied bitmap in place and uses only scanline-sized
+ * scratch buffers. Call from a worker thread, never from the camera/Compose main thread.
  */
 internal object CameraEmulationRenderer {
     fun render(bitmap: Bitmap, profile: CameraEmulationProfile, seed: Long = 0x4C554F43414DL) {
@@ -49,8 +48,11 @@ internal object CameraEmulationRenderer {
                 val nx = (x - (width - 1) / 2f) / safeRadius
                 val distance = (nx * nx + ny * ny).coerceIn(0f, 1f)
                 val grain = noise(seed, x, y) * profile.grain * 18f
-                output[x] = transformPixel(base, profile.saturation, profile.contrast, profile.warmth,
-                    profile.vignette, profile.halation, distance, grain)
+                output[x] = transformPixel(
+                    base, profile.saturation, profile.contrast, profile.warmth,
+                    profile.vignette, profile.halation, distance, grain,
+                    profile.highlightRollOff
+                )
             }
             bitmap.setPixels(output, 0, width, 0, y, width, 1)
         }
@@ -64,7 +66,8 @@ internal object CameraEmulationRenderer {
         vignette: Float,
         halation: Float,
         normalizedDistanceSquared: Float,
-        grainNoise: Float
+        grainNoise: Float,
+        highlightRollOff: Float = 0.16f
     ): Int {
         var r = ((argb ushr 16) and 0xFF).toFloat()
         var g = ((argb ushr 8) and 0xFF).toFloat()
@@ -79,9 +82,18 @@ internal object CameraEmulationRenderer {
         g = (g - 127.5f) * contrast + 127.5f + warmth * 3f
         b = (b - 127.5f) * contrast + 127.5f - warmth * 11f
 
-        val highlight = ((luma - 190f) / 65f).coerceIn(0f, 1f) * halation
-        r += highlight * 18f
-        g += highlight * 7f
+        val highlight = ((luma - 190f) / 65f).coerceIn(0f, 1f)
+        val glow = highlight * halation
+        r += glow * 18f
+        g += glow * 7f
+
+        // A gentle film-like shoulder retains highlight separation instead of clipping
+        // every bright channel abruptly at white. Midtones and shadows are untouched.
+        val shoulder = highlight * highlight * highlightRollOff.coerceIn(0f, 1f) * 35f
+        r -= shoulder
+        g -= shoulder
+        b -= shoulder
+
         val edgeShade = (1f - vignette * normalizedDistanceSquared.coerceIn(0f, 1f)).coerceIn(0f, 1f)
         r = r * edgeShade + grainNoise
         g = g * edgeShade + grainNoise
