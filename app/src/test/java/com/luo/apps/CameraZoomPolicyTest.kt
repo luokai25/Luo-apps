@@ -26,3 +26,20 @@ class CameraZoomPolicyTest {
         assertEquals(1.2f, nextCameraZoom(Float.NaN, 1.2f, 1f, 8f), 0.001f)
     }
 }
+
+
+class CameraExposureLabelTest {
+    @Test fun formatsPositiveExposureInEv() {
+        assertEquals("+1.0 EV", cameraExposureEvLabel(2, 0.5f))
+    }
+
+    @Test fun formatsNegativeExposureInEv() {
+        assertEquals("-1.5 EV", cameraExposureEvLabel(-3, 0.5f))
+    }
+
+    @Test fun formatsZeroAndUnsupportedStepsSafely() {
+        assertEquals("0.0 EV", cameraExposureEvLabel(0, 0.5f))
+        assertEquals("0.0 EV", cameraExposureEvLabel(3, 0f))
+        assertEquals("0.0 EV", cameraExposureEvLabel(3, Float.NaN))
+    }
+}
