@@ -1,0 +1,56 @@
+package com.luo.apps
+
+/**
+ * A camera emulation profile describes capture/render characteristics, not a color filter.
+ * Values are normalized so the renderer can map them to device-independent operations.
+ */
+internal data class CameraEmulationProfile(
+    val id: String,
+    val cameraName: String,
+    val maker: String,
+    val era: String,
+    val lensCharacter: String,
+    val saturation: Float,
+    val contrast: Float,
+    val warmth: Float,
+    val grain: Float,
+    val vignette: Float,
+    val halation: Float,
+    val softness: Float,
+    val aspectRatio: String
+) {
+    init {
+        require(id.isNotBlank() && cameraName.isNotBlank() && maker.isNotBlank())
+        require(saturation in 0f..2f)
+        require(contrast in 0.5f..1.8f)
+        require(warmth in -1f..1f)
+        require(grain in 0f..1f && vignette in 0f..1f)
+        require(halation in 0f..1f && softness in 0f..1f)
+        require(aspectRatio.matches(Regex("""\d+:\d+""")))
+    }
+}
+
+internal object CameraEmulationCatalog {
+    val profiles = listOf(
+        CameraEmulationProfile("leica-m3", "Leica M3", "Leica", "1950s–1960s", "Classic 50mm rangefinder", 0.92f, 1.12f, 0.04f, 0.12f, 0.10f, 0.04f, 0.10f, "3:2"),
+        CameraEmulationProfile("nikon-f", "Nikon F", "Nikon", "1960s", "Classic Nikkor SLR", 0.96f, 1.10f, 0.02f, 0.10f, 0.08f, 0.03f, 0.08f, "3:2"),
+        CameraEmulationProfile("canonet-q l17", "Canonet QL17", "Canon", "1960s", "40mm fast rangefinder", 0.90f, 1.08f, 0.10f, 0.16f, 0.14f, 0.06f, 0.12f, "3:2"),
+        CameraEmulationProfile("olympus-trip-35", "Olympus Trip 35", "Olympus", "1960s", "40mm zone-focus compact", 0.88f, 1.04f, 0.12f, 0.18f, 0.12f, 0.08f, 0.16f, "3:2"),
+        CameraEmulationProfile("minolta-srt101", "Minolta SRT-101", "Minolta", "1960s", "Rokkor SLR lens", 0.94f, 1.10f, 0.06f, 0.14f, 0.10f, 0.05f, 0.10f, "3:2"),
+        CameraEmulationProfile("hasselblad-500c", "Hasselblad 500C", "Hasselblad", "1960s", "Medium-format Zeiss", 1.02f, 1.14f, 0.02f, 0.08f, 0.06f, 0.03f, 0.04f, "1:1"),
+        CameraEmulationProfile("kodak-instamatic- instamatic", "Kodak Instamatic", "Kodak", "1960s", "Simple fixed-focus snapshot", 0.78f, 1.02f, 0.14f, 0.28f, 0.20f, 0.12f, 0.30f, "3:2"),
+        CameraEmulationProfile("polaroid-land-100", "Polaroid Land Camera 100", "Polaroid", "1960s", "Instant-film folding lens", 0.82f, 1.02f, 0.16f, 0.08f, 0.16f, 0.18f, 0.16f, "1:1"),
+        CameraEmulationProfile("rolleiflex-2-8f", "Rolleiflex 2.8F", "Rollei", "1960s", "80mm medium-format", 0.98f, 1.12f, 0.04f, 0.10f, 0.08f, 0.04f, 0.06f, "1:1"),
+        CameraEmulationProfile("yashica-mat-124", "Yashica Mat-124", "Yashica", "1960s", "80mm TLR", 0.90f, 1.08f, 0.08f, 0.14f, 0.10f, 0.05f, 0.10f, "1:1"),
+        CameraEmulationProfile("kodak-brownie", "Kodak Brownie", "Kodak", "1900s–1960s", "Simple meniscus lens", 0.72f, 0.98f, 0.18f, 0.32f, 0.28f, 0.10f, 0.42f, "4:3"),
+        CameraEmulationProfile("agfa-isoly", "Agfa Isoly", "Agfa", "1960s", "Compact medium-format", 0.84f, 1.04f, 0.10f, 0.22f, 0.16f, 0.08f, 0.20f, "4:3"),
+        CameraEmulationProfile("canon-ae1", "Canon AE-1", "Canon", "1970s", "FD SLR lens", 1.00f, 1.10f, 0.02f, 0.12f, 0.08f, 0.04f, 0.08f, "3:2"),
+        CameraEmulationProfile("nikon-fm2", "Nikon FM2", "Nikon", "1980s", "Nikkor manual SLR", 1.02f, 1.12f, 0.00f, 0.10f, 0.06f, 0.03f, 0.06f, "3:2"),
+        CameraEmulationProfile("contax-t2", "Contax T2", "Contax", "1990s", "Sonnar compact lens", 1.08f, 1.14f, 0.02f, 0.08f, 0.08f, 0.04f, 0.04f, "3:2"),
+        CameraEmulationProfile("fuji-disposable", "Fujicolor QuickSnap", "Fujifilm", "1980s–today", "Disposable fixed lens", 0.96f, 1.08f, 0.06f, 0.24f, 0.18f, 0.10f, 0.22f, "3:2"),
+        CameraEmulationProfile("holga-120", "Holga 120", "Holga", "1980s", "Toy-camera plastic lens", 0.82f, 1.06f, 0.08f, 0.26f, 0.42f, 0.12f, 0.46f, "1:1"),
+        CameraEmulationProfile("lomo-lc-a", "Lomo LC-A", "Lomo", "1980s", "Wide Minitar lens", 1.12f, 1.20f, 0.04f, 0.20f, 0.34f, 0.08f, 0.18f, "3:2")
+    )
+
+    fun find(id: String): CameraEmulationProfile? = profiles.firstOrNull { it.id == id }
+}
