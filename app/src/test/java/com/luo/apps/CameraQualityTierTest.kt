@@ -49,6 +49,21 @@ class CameraQualityTierTest {
         )
     }
 
+    @Test fun megapixelCountAloneDoesNotClaimAdvancedHardware() {
+        assertEquals(
+            CameraQualityTier.STANDARD,
+            CameraQualityTier.from(
+                hardwareLevel = CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED,
+                sensorMegapixels = 108f,
+                supportsRaw = false,
+                supportsManualSensor = false,
+                supportsOpticalStabilization = false,
+                supportsHardwareNoiseReduction = true,
+                supportsBurstCapture = false
+            )
+        )
+    }
+
     @Test fun legacySmallSensorRemainsStandard() {
         assertEquals(
             CameraQualityTier.STANDARD,
