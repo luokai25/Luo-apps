@@ -49,6 +49,58 @@ class DocumentScanLogicTest {
     }
 
     @Test
+    fun crispDocumentEdgesAreNotFlaggedAsBlurry() {
+        val width = 240
+        val height = 240
+        val gray = ByteArray(width * height) { index ->
+            val x = index % width
+            if ((x / 12) % 2 == 0) 24.toByte() else 232.toByte()
+        }
+
+        val result = LuoScanSharpness.analyze(gray, width, height)
+
+        assertTrue(result.known)
+        assertFalse(result.blurry)
+        assertTrue(result.ratio >= 1.45f)
+    }
+
+    @Test
+    fun softenedDocumentEdgesTriggerANonBlockingBlurWarning() {
+        val width = 240
+        val height = 240
+        val gray = ByteArray(width * height)
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val base = if ((x / 12) % 2 == 0) 24 else 232
+                val left = if (x > 0) (if (((x - 1) / 12) % 2 == 0) 24 else 232) else base
+                val right = if (x < width - 1) (if (((x + 1) / 12) % 2 == 0) 24 else 232) else base
+                gray[y * width + x] = ((left + 2 * base + right + 2) / 4).toByte()
+            }
+        }
+
+        val result = LuoScanSharpness.analyze(gray, width, height)
+
+        assertTrue(result.known)
+        assertTrue(result.blurry)
+        assertTrue(result.ratio < 1.45f)
+    }
+
+    @Test
+    fun blankPagesReturnUnknownSharpnessInsteadOfFalseBlurWarnings() {
+        val result = LuoScanSharpness.analyze(ByteArray(100 * 100) { 245.toByte() }, 100, 100)
+
+        assertFalse(result.known)
+        assertFalse(result.blurry)
+    }
+
+    @Test
+    fun invalidSharpnessDimensionsAreRejected() {
+        assertThrows(IllegalArgumentException::class.java) {
+            LuoScanSharpness.analyze(ByteArray(10), 4, 4)
+        }
+    }
+
+    @Test
     fun invalidPageMovesDoNotMutateTheList() {
         val pages = mutableListOf("one", "two")
         assertFalse(moveLuoScanItem(pages, -1, 0))
