@@ -791,7 +791,6 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             )
         }
     }
-}
 
 private fun hasGalleryPermission(context: android.content.Context): Boolean = when {
     Build.VERSION.SDK_INT >= 34 -> {
