@@ -17,6 +17,8 @@ Luo Share is a native, unified transfer service for Luo Apps. It should share co
 
 ## Proposed architecture
 
+The detailed v1 local pairing and transfer protocol, including its security invariants and release gates, is specified in [Luo Share Protocol v1](LUO_SHARE_PROTOCOL_V1.md). It is a design document only; Nearby transfer is not yet implemented.
+
 ### 1. Share API
 
 A small app-internal API accepts content URIs and metadata from Gallery, Camera, Files, Notes, Recorder, Browser and other Luo apps. It validates URI grants and streams content; it must not assume every URI has a filesystem path.
