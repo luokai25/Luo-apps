@@ -70,7 +70,7 @@ All development work stays on the `main` branch. Luo Apps currently contains fou
 - Output dimensions are capped at 2,200 px on the longest edge and 4 million pixels per page; a session is capped at 24 million retained pixels to reduce memory pressure.
 - Page thumbnails now expose explicit left/right reorder controls; the exported PDF follows the displayed page order.
 - Added a bounded, offline sharpness estimate (maximum 900 px analysis edge) for captured and imported pages. Low-confidence blank/low-detail pages are left unclassified; likely blur produces a non-blocking retake suggestion.
-- Added deterministic JVM coverage for crisp edges, softened edges, blank pages, and invalid sharpness input. The new Android CI run is still pending; do not treat these tests as green until that run completes.
+- Added deterministic JVM coverage for crisp edges, softened edges, blank pages, and invalid sharpness input. Android CI run #386 passed unit tests, emulator crypto instrumentation, debug APK build, and artifact upload; physical-device blur-threshold validation remains outstanding.
 - Remaining source parity work: before/after comparison, advanced illumination/white-balance cleanup, finger/edge removal, document classification, book-spread splitting with RTL/LTR order, OCR, annotations, and true curved-page dewarping.
 - Scanner detector accuracy still needs dedicated deterministic native test fixtures and physical-device validation.
 
@@ -169,7 +169,7 @@ All development work stays on the `main` branch. Luo Apps currently contains fou
 - Added `docs/LUO_PDF_CONVERTER_INTEGRATION.md` with the source-derived feature inventory, existing Luo Files coverage, security gates, validation results, and staged integration plan.
 - Luo PDF geometry and Phase 1 image-processing tests pass. The source archive omits complete detector fixtures; a regenerated combined stress suite currently produces corner-error failures, so detector parity is not verified.
 - Converter and PDF JavaScript modules pass syntax checks. The supplied legacy WebView hosts are not to be copied unchanged; secure local asset serving, a restricted bridge, SAF storage, resource limits, and license inventory are required first.
-- The scanner and PDF subset are already native features in Luo Apps; the supplied full scanner feature set is only partially ported. The full universal-conversion engine has not yet been imported; current Files features remain a partial native subset.
+- The scanner and PDF subset are already native features in Luo Apps; the supplied full scanner feature set is only partially ported. Files already has native image/PDF/video-frame conversions. A new explicit conversion planner now handles mixed selections and reports unsupported/skipped inputs instead of silently ignoring them; CI #389 is validating that change. The full universal-conversion engine has not yet been imported.
 
 ## Engineering and verification
 
