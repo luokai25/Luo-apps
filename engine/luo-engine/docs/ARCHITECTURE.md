@@ -4,7 +4,7 @@
 
 ## Product boundary
 
-Luo Engine is a reusable web-platform runtime. Luo Browser is a separate Android-first host application under `apps/luo-browser`. Browser chrome, tabs, bookmarks, downloads UI, profiles, and settings belong to the browser. Parsing, DOM, CSS, script execution, networking contracts, rendering, and web security belong to the engine.
+Luo Engine is a reusable web-platform runtime. Luo Browser is the Android-first host experience inside the Luo Apps Android application (`app/src/main/java/com/luo/apps/BrowserActivity.kt`). It currently delegates web content execution to Android System WebView; it does not yet embed Luo Engine. Browser chrome, tabs, bookmarks, downloads UI, profiles, and settings belong to the browser. Parsing, DOM, CSS, script execution, networking contracts, rendering, and web security belong to the engine.
 
 ## Target process model
 
