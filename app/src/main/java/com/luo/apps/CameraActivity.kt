@@ -898,15 +898,9 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         showPhotoReview = false
                     }
                     CamControl(Icons.Rounded.Share, "Share captured photo") {
-                        runCatching {
-                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "image/jpeg"
-                                putExtra(Intent.EXTRA_STREAM, reviewPhotoUri)
-                                clipData = android.content.ClipData.newUri(context.contentResolver, "Luo photo", reviewPhotoUri)
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }
-                            context.startActivity(Intent.createChooser(shareIntent, "Share photo"))
-                        }.onFailure { status = "COULD NOT SHARE PHOTO" }
+                        if (LuoShare.shareUris(context, listOf(reviewPhotoUri), "image/jpeg", "Share photo")) {
+                            status = "SHARE READY"
+                        } else status = "COULD NOT SHARE PHOTO"
                     }
                     CamControl(Icons.Rounded.Close, "Close photo review") { showPhotoReview = false }
                 }
