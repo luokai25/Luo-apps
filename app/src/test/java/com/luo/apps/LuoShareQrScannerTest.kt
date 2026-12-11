@@ -33,6 +33,36 @@ class LuoShareQrScannerTest {
         )
     }
 
+    @Test fun decodesQrWithCameraRowAndPixelStridePadding() {
+        val payload = """{"v":1,"sid":"padded-camera-frame"}"""
+        val matrix = LuoShareQr.encodeMatrix(payload, 480, 480)
+        val pixelStride = 2
+        val rowStride = matrix.width * pixelStride + 16
+        val bytes = ByteArray(rowStride * (matrix.height - 1) + pixelStride * (matrix.width - 1) + 1)
+        for (y in 0 until matrix.height) {
+            for (x in 0 until matrix.width) {
+                bytes[y * rowStride + x * pixelStride] = if (matrix[x, y]) 0x20 else 0xF0.toByte()
+            }
+        }
+        assertEquals(
+            payload,
+            LuoShareQrScanner.decodeYPlane(
+                matrix.width, matrix.height, bytes,
+                rowStride = rowStride, pixelStride = pixelStride, rotationDegrees = 0
+            )
+        )
+    }
+
+    @Test fun rejectsInvalidCameraRotation() {
+        val matrix = LuoShareQr.encodeMatrix("camera", 128, 128)
+        assertNull(
+            LuoShareQrScanner.decodeYPlane(
+                matrix.width, matrix.height, ByteArray(matrix.width * matrix.height),
+                rowStride = matrix.width, pixelStride = 1, rotationDegrees = 45
+            )
+        )
+    }
+
     @Test fun rejectsInvalidCameraPlaneLayout() {
         assertNull(LuoShareQrScanner.decodeYPlane(128, 128, ByteArray(16), 128, 1, 0))
     }
