@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.net.NetworkInfo
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -51,6 +50,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.net.InetAddress
 import java.util.concurrent.Executors
 
+private val QrText = androidx.compose.ui.graphics.Color(0xFFF2F6FC)
+private val QrMuted = androidx.compose.ui.graphics.Color(0xFFA8B6C8)
+private val QrBlue = androidx.compose.ui.graphics.Color(0xFF83B8FF)
+private val QrInk = androidx.compose.ui.graphics.Color(0xFF080B12)
+private val QrPanel = androidx.compose.ui.graphics.Color(0xFF151C28)
+
 @Composable
 internal fun LuoShareQrCamera(onClose: () -> Unit) {
     val context = LocalContext.current
@@ -73,23 +78,23 @@ internal fun LuoShareQrCamera(onClose: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Scan a Luo invitation", color = ShareText)
-                Text("Only short-lived, private-network invitations are accepted.", color = ShareMuted)
+                Text("Scan a Luo invitation", color = QrText)
+                Text("Only short-lived, private-network invitations are accepted.", color = QrMuted)
             }
             IconButton(onClick = latestClose) {
-                Icon(Icons.Rounded.Close, contentDescription = "Close scanner", tint = ShareMuted)
+                Icon(Icons.Rounded.Close, contentDescription = "Close scanner", tint = QrMuted)
             }
         }
 
         if (!hasPermission) {
             Column(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                    .background(SharePanel).padding(20.dp),
+                    .background(QrPanel).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Icon(Icons.Rounded.CameraAlt, contentDescription = null, tint = ShareBlue)
-                Text("Camera access is needed to scan a QR code.", color = ShareText)
+                Icon(Icons.Rounded.CameraAlt, contentDescription = null, tint = QrBlue)
+                Text("Camera access is needed to scan a QR code.", color = QrText)
                 Button(onClick = { permissionRequest.launch(Manifest.permission.CAMERA) }) {
                     Text("Allow camera")
                 }
@@ -136,7 +141,7 @@ internal fun LuoShareQrCamera(onClose: () -> Unit) {
             }
             Box(
                 modifier = Modifier.fillMaxWidth().height(340.dp)
-                    .clip(RoundedCornerShape(22.dp)).background(SharePanel)
+                    .clip(RoundedCornerShape(22.dp)).background(QrPanel)
             ) {
                 AndroidView(
                     factory = { viewContext ->
@@ -152,30 +157,30 @@ internal fun LuoShareQrCamera(onClose: () -> Unit) {
                     modifier = Modifier.align(Alignment.Center).padding(36.dp),
                     color = androidx.compose.ui.graphics.Color.Transparent,
                     shape = RoundedCornerShape(18.dp),
-                    border = androidx.compose.foundation.BorderStroke(2.dp, ShareBlue.copy(alpha = 0.9f))
+                    border = androidx.compose.foundation.BorderStroke(2.dp, QrBlue.copy(alpha = 0.9f))
                 ) {
                     Box(modifier = Modifier.padding(54.dp)) {
-                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = "QR scan area", tint = ShareBlue)
+                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = "QR scan area", tint = QrBlue)
                     }
                 }
                 Text(
                     "Align the QR inside the frame",
                     modifier = Modifier.align(Alignment.BottomCenter).padding(14.dp),
-                    color = ShareText
+                    color = QrText
                 )
             }
-            Text("The invitation is checked locally. No file transfer begins from scanning alone.", color = ShareMuted)
+            Text("The invitation is checked locally. No file transfer begins from scanning alone.", color = QrMuted)
         } else {
             Column(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                    .background(SharePanel).padding(18.dp),
+                    .background(QrPanel).padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(if (isValid) "Invitation checked" else "QR not accepted", color = if (isValid) ShareBlue else ShareText)
-                Text(result.orEmpty(), color = ShareMuted)
+                Text(if (isValid) "Invitation checked" else "QR not accepted", color = if (isValid) QrBlue else QrText)
+                Text(result.orEmpty(), color = QrMuted)
                 Button(
                     onClick = { result = null; isValid = false; scanAttempt++ },
-                    colors = ButtonDefaults.buttonColors(containerColor = ShareBlue, contentColor = ShareInk)
+                    colors = ButtonDefaults.buttonColors(containerColor = QrBlue, contentColor = QrInk)
                 ) {
                     Icon(Icons.Rounded.Refresh, contentDescription = null)
                     Text("Scan again", modifier = Modifier.padding(start = 8.dp))
