@@ -53,7 +53,7 @@ Existing CameraX capture, video recording, flash, OEM extensions, exposure, priv
 ## Current implementation status
 
 - **Camera:** preview gestures and a compact advanced-control panel; tap focus, double-tap reset, pinch/circular zoom, swipe lens switching and reveal/dismiss controls.
-- **Gallery:** pinch changes grid density between 2 and 6 columns; long-press enters multi-select.
+- **Gallery:** pinch changes grid density between 2 and 6 columns; long-press enters multi-select; left/right horizontal swipes reveal/dismiss share and More actions on each media tile.
 - **Files:** left/right horizontal swipes reveal/dismiss file actions; long-press selects. The direction filter leaves vertical list scrolling unconsumed.
 - **Notes:** long-press opens the same contextual action menu as the visible More control.
 - **Music:** long-press a track to share it without adding a permanent action button.
