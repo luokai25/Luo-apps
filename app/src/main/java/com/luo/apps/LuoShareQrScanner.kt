@@ -6,6 +6,10 @@ import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.PlanarYUVLuminanceSource
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
+import java.nio.ByteBuffer
 import com.google.zxing.common.HybridBinarizer
 
 /**
@@ -37,6 +41,78 @@ internal object LuoShareQrScanner {
             null
         } finally {
             reader.reset()
+        }
+    }
+    internal fun decodeYPlane(
+        width: Int,
+        height: Int,
+        yPlane: ByteArray,
+        rowStride: Int,
+        pixelStride: Int,
+        rotationDegrees: Int
+    ): String? {
+        if (width < 64 || height < 64 || rowStride < width || pixelStride != 1) return null
+        if (yPlane.size < rowStride * height) return null
+        val luminance = ByteArray(width * height)
+        for (row in 0 until height) {
+            System.arraycopy(yPlane, row * rowStride, luminance, row * width, width)
+        }
+        val source = PlanarYUVLuminanceSource(
+            luminance, width, height, 0, 0, width, height, false
+        )
+        val rotated = when (rotationDegrees) {
+            90 -> source.rotateCounterClockwise()
+            180 -> source.rotateCounterClockwise().rotateCounterClockwise()
+            270 -> source.rotateCounterClockwise().rotateCounterClockwise().rotateCounterClockwise()
+            0 -> source
+            else -> return null
+        }
+        val reader = MultiFormatReader()
+        return try {
+            reader.setHints(
+                mapOf(
+                    DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
+                    DecodeHintType.TRY_HARDER to true,
+                    DecodeHintType.CHARACTER_SET to "UTF-8"
+                )
+            )
+            reader.decodeWithState(BinaryBitmap(HybridBinarizer(rotated))).text
+        } catch (_: Exception) {
+            null
+        } finally {
+            reader.reset()
+        }
+    }
+}
+
+/** CameraX analyzer. Always closes each frame, including on decode failures. */
+internal class LuoShareQrAnalyzer(
+    private val onPayload: (String) -> Unit
+) : ImageAnalysis.Analyzer {
+    @Volatile private var delivered = false
+
+    override fun analyze(image: ImageProxy) {
+        try {
+            if (delivered) return
+            val plane = image.planes.firstOrNull() ?: return
+            if (plane.pixelStride != 1) return
+            val buffer = plane.buffer.duplicate()
+            val bytes = ByteArray(buffer.remaining())
+            buffer.get(bytes)
+            val payload = LuoShareQrScanner.decodeYPlane(
+                image.width,
+                image.height,
+                bytes,
+                plane.rowStride,
+                plane.pixelStride,
+                image.imageInfo.rotationDegrees
+            )
+            if (payload != null && !delivered) {
+                delivered = true
+                onPayload(payload)
+            }
+        } finally {
+            image.close()
         }
     }
 }
