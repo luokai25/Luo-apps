@@ -207,21 +207,21 @@ private fun LuoShareScreen(
                 "nearby" -> ShareInfoCard(
                     icon = Icons.Rounded.BluetoothSearching,
                     title = "Nearby transfer",
-                    body = "Pair two phones with a short-lived QR invitation and a matching security code. Luo Share will choose the fastest verified local transport, with Bluetooth Classic as an offline fallback.",
-                    status = "Secure pairing is in validation"
+                    body = "Planned: pair two phones on the same local network using a short-lived QR invitation and matching security code. Wi-Fi Direct and Bluetooth are future transport options; neither is connected yet.",
+                    status = "QR validation only — no connection yet"
                 )
                 "anywhere" -> ShareInfoCard(
                     icon = Icons.Rounded.Public,
                     title = "Send anywhere",
-                    body = "Direct peer-to-peer transfer only. Luo Share will try reachable IPv6/IPv4 paths and supported NAT traversal without sending file data through a relay. Some networks block direct connections.",
+                    body = "Planned direct peer-to-peer transfer only, with no file relay. Reachable IPv4/IPv6 paths and carefully reviewed NAT traversal are future work; some networks will prevent a direct connection.",
                     status = "Direct internet transport is not implemented yet"
                 )
                 else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     ShareInfoCard(
                         icon = Icons.Rounded.QrCodeScanner,
                         title = "Receive files",
-                        body = "Scan a short-lived Luo Share invitation. The code is checked against the active Wi-Fi network before any connection can be attempted.",
-                        status = "Secure connection is not enabled yet"
+                        body = "Scan a short-lived Luo Share invitation. The QR is validated against the active local network; scanning does not connect or start a transfer.",
+                        status = "QR scanner only — secure connection disabled"
                     )
                     Button(
                         onClick = { showQrScanner = true },
