@@ -36,6 +36,15 @@ class LuoShareInvitationTest {
         }
     }
 
+    @Test fun acceptsEndpointObjectWithAddressAsLastField() {
+        val encoded = validInvitation().encode(now, lanCheck)
+        val reordered = encoded.replace(
+            """{"address":"192.168.1.20","port":43821}""",
+            """{"port":43821,"address":"192.168.1.20"}"""
+        )
+        assertEquals(validInvitation(), LuoShareInvitation.decode(reordered, now, lanCheck))
+    }
+
     @Test fun rejectsDuplicateNestedEndpointKeys() {
         val encoded = validInvitation().encode(now, lanCheck)
         val duplicate = encoded.replaceFirst(
