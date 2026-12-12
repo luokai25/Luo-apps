@@ -145,4 +145,11 @@ class LuoShareInvitationTest {
             validInvitation().copy(endpoints = listOf(LuoShareEndpoint("192.168.001.20", 43821))).validate(now, lanCheck)
         }
     }
+
+    @Test fun acceptsShortInvitationLifetimeNearLongMaximumWithoutOverflow() {
+        val nearMaximumNow = Long.MAX_VALUE - 30L
+        validInvitation().copy(expiresAtEpochSeconds = Long.MAX_VALUE)
+            .validate(nearMaximumNow, lanCheck)
+    }
+
 }
