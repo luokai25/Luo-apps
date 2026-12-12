@@ -59,7 +59,7 @@ All development work stays on the `main` branch. Luo Apps currently contains fif
 - The screen separates Nearby, Anywhere and Receive flows and labels unavailable transports honestly.
 - Added ZXing Core 3.5.4 (Apache-2.0), QR encoder/decoder, CameraX Y-plane analyzer and a native CameraX live preview in the Receive tab.
 - Scanned payloads are decoded as strict Luo Share invitations and checked for expiry, private LAN addresses and membership in the active Wi-Fi/Ethernet subnet. Invalid codes are rejected; a valid code is reported as validated only.
-- Scanning does not start a socket, authenticate a peer or transfer files. TLS pairing/handshake, Bluetooth, remote rendezvous/relay, resume persistence and two-device integration tests remain non-operational. See `LUO_SHARE_PROTOCOL_V1.md`, `LUO_SHARE_PAIRING_HANDSHAKE_DRAFT.md` and `LUO_SHARE_TRANSPORT_ROADMAP.md`.
+- Scanning does not start a socket, authenticate a peer or transfer files. TLS pairing/handshake, Bluetooth, direct internet P2P, resume persistence and two-device integration tests remain non-operational. Luo Share must never use a file relay, TURN, cloud object storage or hosted file proxy; if direct connectivity fails, it reports the limitation and offers a nearby transport. See `LUO_SHARE_PROTOCOL_V1.md`, `LUO_SHARE_PAIRING_HANDSHAKE_DRAFT.md` and `LUO_SHARE_TRANSPORT_ROADMAP.md`.
 
 ## Luo Camera
 
