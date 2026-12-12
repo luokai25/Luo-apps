@@ -33,7 +33,12 @@ internal data class LuoShareInvitation(
         require(decodeBase64Url(secret, SECRET_BYTES).size == SECRET_BYTES) { "Invalid invitation secret" }
         require(certificateSha256.matches(Regex("^[0-9a-f]{64}$"))) { "Invalid certificate fingerprint" }
         require(expiresAtEpochSeconds > nowEpochSeconds) { "Invitation expired" }
-        require(expiresAtEpochSeconds <= nowEpochSeconds + MAX_INVITATION_LIFETIME_SECONDS) { "Invitation lifetime too long" }
+        val latestAllowedExpiry = if (nowEpochSeconds > Long.MAX_VALUE - MAX_INVITATION_LIFETIME_SECONDS) {
+            Long.MAX_VALUE
+        } else {
+            nowEpochSeconds + MAX_INVITATION_LIFETIME_SECONDS
+        }
+        require(expiresAtEpochSeconds <= latestAllowedExpiry) { "Invitation lifetime too long" }
         require(endpoints.isNotEmpty() && endpoints.size <= MAX_ENDPOINTS) { "Invalid endpoint count" }
         val endpointKeys = mutableSetOf<String>()
         endpoints.forEach { endpoint ->
