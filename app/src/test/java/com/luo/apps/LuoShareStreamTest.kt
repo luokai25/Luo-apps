@@ -1,6 +1,10 @@
 package com.luo.apps
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.Job
+import java.util.concurrent.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -87,6 +91,32 @@ class LuoShareStreamTest {
         val safe = LuoShareStream.safeDisplayName(name)
         assertEquals(180, safe.codePointCount(0, safe.length))
         assertEquals("😀".repeat(180), safe)
+    }
+
+
+    @Test fun doesNotWriteBytesReturnedByAReadAfterCancellation() = runBlocking {
+        lateinit var transferJob: Job
+        val input = object : java.io.InputStream() {
+            override fun read(): Int = -1
+            override fun read(target: ByteArray, offset: Int, length: Int): Int {
+                target[offset] = 42
+                transferJob.cancel()
+                return 1
+            }
+        }
+        val output = ByteArrayOutputStream()
+        val transfer = async {
+            transferJob = currentCoroutineContext()[Job]!!
+            LuoShareStream.copyAndDigest(input, output, 1L)
+        }
+
+        try {
+            transfer.await()
+            throw AssertionError("Expected cancellation")
+        } catch (_: CancellationException) {
+            // Expected: the post-read cancellation check rejects the returned bytes.
+        }
+        assertEquals(0, output.size())
     }
 
 }

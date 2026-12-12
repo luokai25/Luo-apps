@@ -30,6 +30,9 @@ internal object LuoShareStream {
         while (true) {
             coroutineContext.ensureActive()
             val count = input.read(buffer)
+            // A blocking read may return after cancellation. Re-check before allowing
+            // those newly-read bytes to reach the destination.
+            coroutineContext.ensureActive()
             if (count < 0) break
             if (count == 0) continue
 
