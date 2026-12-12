@@ -21,7 +21,7 @@ class LuoShareStreamTest {
         assertTrue(progress.all { it <= payload.size.toLong() })
     }
 
-    @Test fun rejectsUnexpectedLength() = runBlocking {
+    @Test fun rejectsUnexpectedLengthWhenStreamEndsEarly() = runBlocking {
         val output = ByteArrayOutputStream()
         try {
             LuoShareStream.copyAndDigest(ByteArrayInputStream(byteArrayOf(1, 2, 3)), output, 4)
@@ -29,6 +29,24 @@ class LuoShareStreamTest {
         } catch (expected: IllegalStateException) {
             assertEquals("Transfer length mismatch", expected.message)
         }
+    }
+
+    @Test fun rejectsBytesBeyondDeclaredLengthBeforeWritingThem() = runBlocking {
+        val output = ByteArrayOutputStream()
+        try {
+            LuoShareStream.copyAndDigest(ByteArrayInputStream(byteArrayOf(1, 2, 3)), output, 2)
+            throw AssertionError("Expected an overrun rejection")
+        } catch (expected: IllegalStateException) {
+            assertEquals("Transfer exceeds expected byte count", expected.message)
+            assertTrue("Overrun bytes must not reach the destination", output.size() == 0)
+        }
+    }
+
+    @Test fun acceptsAnExactDeclaredLength() = runBlocking {
+        val source = byteArrayOf(7, 8, 9)
+        val output = ByteArrayOutputStream()
+        LuoShareStream.copyAndDigest(ByteArrayInputStream(source), output, source.size.toLong())
+        assertTrue(source.contentEquals(output.toByteArray()))
     }
 
     @Test fun sanitizesUntrustedDisplayNames() {
