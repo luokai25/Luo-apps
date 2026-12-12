@@ -29,12 +29,20 @@ internal object LuoShareStream {
         var transferred = 0L
         while (true) {
             coroutineContext.ensureActive()
-            val count = input.read(buffer)
+            var count = input.read(buffer)
             // A blocking read may return after cancellation. Re-check before allowing
             // those newly-read bytes to reach the destination.
             coroutineContext.ensureActive()
             if (count < 0) break
-            if (count == 0) continue
+            if (count == 0) {
+                // A few provider streams incorrectly return zero for a non-empty read.
+                // Fall back to one byte so a broken implementation cannot spin forever.
+                val singleByte = input.read()
+                coroutineContext.ensureActive()
+                if (singleByte < 0) break
+                buffer[0] = singleByte.toByte()
+                count = 1
+            }
 
             // Check arithmetic and the declared limit before writing any bytes from this read.
             val nextTransferred = Math.addExact(transferred, count.toLong())

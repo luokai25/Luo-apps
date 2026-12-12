@@ -46,6 +46,25 @@ class LuoShareStreamTest {
         }
     }
 
+    @Test fun handlesStreamsThatReturnZeroForNonEmptyBulkReads() = runBlocking {
+        val source = byteArrayOf(10, 20, 30, 40)
+        var bulkReads = 0
+        var next = 0
+        val input = object : java.io.InputStream() {
+            override fun read(): Int =
+                if (next < source.size) source[next++].toInt() and 0xff else -1
+
+            override fun read(target: ByteArray, offset: Int, length: Int): Int {
+                bulkReads++
+                if (bulkReads == 1) return 0
+                return super.read(target, offset, length)
+            }
+        }
+        val output = ByteArrayOutputStream()
+        LuoShareStream.copyAndDigest(input, output, source.size.toLong())
+        assertTrue(source.contentEquals(output.toByteArray()))
+    }
+
     @Test fun acceptsAnExactDeclaredLength() = runBlocking {
         val source = byteArrayOf(7, 8, 9)
         val output = ByteArrayOutputStream()
