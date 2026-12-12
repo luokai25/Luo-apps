@@ -120,6 +120,10 @@ The handshake draft already requires each device to send PAIR_CONFIRM only after
 ### D11 — Protocol overview message registry is stale relative to schema
 Section 5 of `LUO_SHARE_PROTOCOL_V1.md` still lists `PAIR_ACCEPT`/`PAIR_REJECT` and `TRANSFER_ACCEPT`/`TRANSFER_REJECT`, while the newer schema assigns `PAIR_RESULT`, `PAIR_CONFIRM`, and `TRANSFER_DECISION`. The overview also describes `PAIR_PROOF` without explicitly enumerating the challenge/result/confirmation sequence. The documents need one authoritative registry and consistent references; do not infer that the schema silently supersedes the overview because the schema explicitly declares itself subordinate to the protocol overview.
 
+
+### D12 — “Canonical UTF-8 JSON” is not a complete wire rule
+The message schema labels HELLO and TRANSFER_OFFER as canonical UTF-8 JSON, but it does not define the canonicalization profile. The current invitation parser intentionally accepts semantically equivalent field ordering and whitespace, while its encoder delegates serialization to Android's JSONObject. Before any JSON message is hashed, signed, transcript-bound, compared byte-for-byte, or used for deterministic interoperability, the protocol must specify whether canonicality means a named canonical JSON profile (including key ordering, number formatting, escaping and Unicode handling) or merely strict UTF-8 JSON with duplicate-key rejection and schema validation. If exact wire bytes are transcript-bound, state that explicitly and define whether semantically equivalent re-encodings are valid. Add cross-implementation vectors for accepted and rejected encodings. This is a specification gap, not evidence that the current invitation parser is exploitable.
+
 ## 8. Required implementation gate
 
 Do not implement listeners, sockets, TLS pairing, transfer framing, or enable Nearby Receive until:
