@@ -194,27 +194,12 @@ private fun isOnActiveWifiSubnet(context: Context, address: InetAddress): Boolea
     val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
     val network = manager.activeNetwork ?: return false
     val capabilities = manager.getNetworkCapabilities(network) ?: return false
+    if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return false
     if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
         !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
     ) return false
     val properties = manager.getLinkProperties(network) ?: return false
-    val target = address.address
     return properties.linkAddresses.any { link ->
-        val local = link.address.address
-        if (local.size != target.size) return@any false
-        val prefix = link.prefixLength
-        if (prefix !in 0..(target.size * 8)) return@any false
-        val fullBytes = prefix / 8
-        val remainingBits = prefix % 8
-        for (index in 0 until fullBytes) {
-            if (local[index] != target[index]) return@any false
-        }
-        if (remainingBits > 0) {
-            val mask = (0xFF shl (8 - remainingBits)) and 0xFF
-            if ((local[fullBytes].toInt() and 0xFF and mask) !=
-                (target[fullBytes].toInt() and 0xFF and mask)
-            ) return@any false
-        }
-        true
+        LuoShareLanDiscovery.isUsablePeerOnSubnet(link.address, link.prefixLength, address)
     }
 }
