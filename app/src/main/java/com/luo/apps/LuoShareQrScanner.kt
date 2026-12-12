@@ -17,15 +17,28 @@ import com.google.zxing.common.HybridBinarizer
  * Decoded text is untrusted and MUST pass LuoShareInvitation.decode before use.
  */
 internal object LuoShareQrScanner {
+    // QR decoding needs far less than a full-resolution camera image. Hard caps prevent
+    // malformed dimensions or oversized camera planes from driving unbounded allocations.
+    const val MAX_QR_PIXELS = 16 * 1024 * 1024
+    const val MAX_CAMERA_PLANE_BYTES = 32 * 1024 * 1024
+
+    private fun safePixelCount(width: Int, height: Int): Int? {
+        if (width < 64 || height < 64 || width > MAX_QR_PIXELS / height) return null
+        return width * height
+    }
+
+    private fun validRotation(rotationDegrees: Int) = rotationDegrees in setOf(0, 90, 180, 270)
+
     fun decode(bitmap: Bitmap): String? {
-        if (bitmap.width < 64 || bitmap.height < 64 || bitmap.width > Int.MAX_VALUE / bitmap.height) return null
-        val pixels = IntArray(bitmap.width * bitmap.height)
+        val pixelCount = safePixelCount(bitmap.width, bitmap.height) ?: return null
+        val pixels = IntArray(pixelCount)
         bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
         return decodePixels(bitmap.width, bitmap.height, pixels)
     }
 
     internal fun decodePixels(width: Int, height: Int, pixels: IntArray): String? {
-        if (width < 64 || height < 64 || width > Int.MAX_VALUE / height || pixels.size != width * height) return null
+        val pixelCount = safePixelCount(width, height) ?: return null
+        if (pixels.size != pixelCount) return null
         val source = RGBLuminanceSource(width, height, pixels)
         val reader = MultiFormatReader()
         return try {
@@ -43,6 +56,8 @@ internal object LuoShareQrScanner {
             reader.reset()
         }
     }
+    internal fun safeImageDimensions(width: Int, height: Int): Boolean = safePixelCount(width, height) != null
+
     internal fun decodeYPlane(
         width: Int,
         height: Int,
@@ -51,11 +66,11 @@ internal object LuoShareQrScanner {
         pixelStride: Int,
         rotationDegrees: Int
     ): String? {
-        if (width < 64 || height < 64 || pixelStride < 1 || rowStride < width.toLong() * pixelStride) return null
-        if (width > Int.MAX_VALUE / height) return null
+        val pixelCount = safePixelCount(width, height) ?: return null
+        if (pixelStride < 1 || rowStride < width.toLong() * pixelStride || !validRotation(rotationDegrees)) return null
         val requiredBytes = rowStride.toLong() * (height - 1) + pixelStride.toLong() * (width - 1) + 1L
-        if (requiredBytes > yPlane.size.toLong()) return null
-        val luminance = ByteArray(width * height)
+        if (requiredBytes > MAX_CAMERA_PLANE_BYTES || requiredBytes > yPlane.size.toLong()) return null
+        val luminance = ByteArray(pixelCount)
         for (row in 0 until height) {
             if (pixelStride == 1) {
                 System.arraycopy(yPlane, row * rowStride, luminance, row * width, width)
@@ -108,7 +123,9 @@ internal class LuoShareQrAnalyzer(
         try {
             if (deliveryGate.isClosed || deliveryGate.isDelivered) return
             val plane = image.planes.firstOrNull() ?: return
+            if (safeImageDimensions(image.width, image.height).not()) return
             val buffer = plane.buffer.duplicate()
+            if (buffer.remaining() > MAX_CAMERA_PLANE_BYTES) return
             val bytes = ByteArray(buffer.remaining())
             buffer.get(bytes)
             val payload = LuoShareQrScanner.decodeYPlane(

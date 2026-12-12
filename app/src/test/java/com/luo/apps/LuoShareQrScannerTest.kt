@@ -76,6 +76,29 @@ class LuoShareQrScannerTest {
         assertNull(LuoShareQrScanner.decodePixels(128, 128, IntArray(4)))
     }
 
+    @Test fun rejectsImagesAboveQrPixelBudgetBeforeAllocation() {
+        assertNull(LuoShareQrScanner.decodePixels(4096, 4096, IntArray(0)))
+        assertEquals(false, LuoShareQrScanner.safeImageDimensions(4096, 4096))
+    }
+
+    @Test fun rejectsOversizedCameraPlaneAndInvalidRotation() {
+        val matrix = LuoShareQr.encodeMatrix("camera", 128, 128)
+        assertNull(
+            LuoShareQrScanner.decodeYPlane(
+                matrix.width, matrix.height,
+                ByteArray(LuoShareQrScanner.MAX_CAMERA_PLANE_BYTES + 1),
+                rowStride = matrix.width, pixelStride = 1, rotationDegrees = 45
+            )
+        )
+        assertNull(
+            LuoShareQrScanner.decodeYPlane(
+                matrix.width, matrix.height,
+                ByteArray(matrix.width * matrix.height),
+                rowStride = matrix.width, pixelStride = 1, rotationDegrees = 45
+            )
+        )
+    }
+
     @Test fun rejectsDimensionsWhosePixelCountWouldOverflow() {
         assertNull(LuoShareQrScanner.decodePixels(Int.MAX_VALUE, 64, IntArray(0)))
     }
