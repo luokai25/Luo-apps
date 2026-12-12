@@ -56,6 +56,7 @@ class LuoShareStagedFileTest {
         staged.close()
         assertFalse(stagedFiles.single().exists())
         cache.deleteRecursively()
+        Unit
     }
 
     @Test fun rejectsInvalidDigestBeforeCreatingStagingFile() = runBlocking {
@@ -68,5 +69,6 @@ class LuoShareStagedFileTest {
         }
         assertEquals(0, cache.listFiles()?.size ?: 0)
         cache.deleteRecursively()
+        Unit
     }
 }
