@@ -87,7 +87,6 @@ class LuoShareStreamTest {
         val safe = LuoShareStream.safeDisplayName(name)
         assertEquals(180, safe.codePointCount(0, safe.length))
         assertEquals("😀".repeat(180), safe)
-        assertTrue(safe.none { Character.isSurrogate(it) && !Character.isHighSurrogate(it) })
     }
 
 }
