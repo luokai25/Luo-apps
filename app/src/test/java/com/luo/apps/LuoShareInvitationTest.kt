@@ -51,7 +51,7 @@ class LuoShareInvitationTest {
         val encoded = validInvitation().encode()
         val duplicate = encoded.replaceFirst(
             """"address":"192.168.1.20"""",
-            """"address":"192.168.1.20","add\\u0072ess":"10.0.0.8""""
+            """"address":"192.168.1.20","add\u0072ess":"10.0.0.8""""
         )
         assertThrows(IllegalArgumentException::class.java) {
             LuoShareInvitation.decode(duplicate, now, lanCheck)
