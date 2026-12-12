@@ -77,8 +77,8 @@ Do not label a transport available until it passes real two-device tests. Do not
 The Android implementation now exposes a discovery-only helper for the active default network:
 
 - It accepts only Wi-Fi or Ethernet transports; cellular and VPN default networks are rejected.
-- It considers RFC 1918 IPv4, IPv4 link-local, and IPv6 Unique Local Addresses (ULA).
-- It rejects loopback, unspecified, multicast and public addresses.
+- It considers RFC 1918 private IPv4 and IPv6 Unique Local Addresses (ULA) only.
+- It rejects IPv4 link-local (169.254/16), IPv6 link-local (until scoped endpoints are supported), loopback, unspecified, multicast and public addresses.
 - It returns the selected Android `Network` object and interface name with each candidate so a future listener can bind its socket to the same network explicitly.
 - IPv6 link-local addresses are intentionally not advertised yet because the current invitation endpoint format has no interface scope identifier.
 
