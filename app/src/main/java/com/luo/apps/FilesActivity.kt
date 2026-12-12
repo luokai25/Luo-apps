@@ -1003,7 +1003,12 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                     if (plan.imagesToPdf) Text("Selected images will become one multi-page PDF.", color = FilesMuted, fontSize = 11.sp)
                     if (plan.rasterizePdfs) Text("PDF pages will be exported as ${convertFormat.uppercase()} images.", color = FilesMuted, fontSize = 11.sp)
                     if (plan.extractVideoFrames) Text("A representative frame from each video will be exported as JPG.", color = FilesMuted, fontSize = 11.sp)
-                    if (plan.unsupportedCount > 0) Text("${plan.unsupportedCount} selected item(s) cannot be converted with this output choice and will be left unchanged.", color = Color(0xFFFFC477), fontSize = 11.sp)
+                    if (plan.unsupportedCount > 0) {
+                        Text("${plan.unsupportedCount} selected item(s) have no verified route for this output and will be left unchanged.", color = Color(0xFFFFC477), fontSize = 11.sp)
+                        plan.itemPlans.filterNot { it.supported }.take(3).forEach { item ->
+                            Text("• ${item.sourceName}: ${item.unsupportedReason}", color = FilesMuted, fontSize = 10.sp, maxLines = 2)
+                        }
+                    }
                     if (convertFormat != "png") {
                         Text("Quality · ${convertQuality.toInt()}%", color = FilesMuted)
                         Slider(value = convertQuality, onValueChange = { convertQuality = it }, valueRange = 55f..100f)
