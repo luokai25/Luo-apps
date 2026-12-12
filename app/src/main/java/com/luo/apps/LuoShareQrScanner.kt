@@ -99,6 +99,11 @@ internal class LuoShareQrAnalyzer(
 ) : ImageAnalysis.Analyzer {
     private val deliveryGate = LuoShareQrDeliveryGate()
 
+    val isClosed: Boolean
+        get() = deliveryGate.isClosed
+
+    fun close() = deliveryGate.close()
+
     override fun analyze(image: ImageProxy) {
         try {
             if (deliveryGate.isDelivered) return

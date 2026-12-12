@@ -36,4 +36,25 @@ class LuoShareQrDeliveryGateTest {
         assertEquals(false, gate.deliver("late-payload") { callbacks.incrementAndGet() })
         assertEquals(1, callbacks.get())
     }
+
+    @Test fun closingGatePreventsAnyLaterDelivery() {
+        val gate = LuoShareQrDeliveryGate()
+        val callbacks = AtomicInteger(0)
+        gate.close()
+        assertTrue(gate.isClosed)
+        assertEquals(false, gate.deliver("late", callbacks::incrementAndGet))
+        assertEquals(0, callbacks.get())
+    }
+
+    @Test fun closeAfterDeliveryMarksQueuedUiCallbackAsStale() {
+        val gate = LuoShareQrDeliveryGate()
+        val callbacks = AtomicInteger(0)
+        assertTrue(gate.deliver("first", callbacks::incrementAndGet))
+        gate.close()
+        assertTrue(gate.isClosed)
+        assertEquals(1, callbacks.get())
+        assertEquals(false, gate.deliver("second", callbacks::incrementAndGet))
+        assertEquals(1, callbacks.get())
+    }
+
 }

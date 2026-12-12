@@ -107,9 +107,10 @@ internal fun LuoShareQrCamera(onClose: () -> Unit) {
                 }
             }
             val analyzer = remember(scanAttempt) {
-                LuoShareQrAnalyzer { payload ->
+                lateinit var createdAnalyzer: LuoShareQrAnalyzer
+                createdAnalyzer = LuoShareQrAnalyzer { payload ->
                     Handler(Looper.getMainLooper()).post {
-                        if (result == null) {
+                        if (!createdAnalyzer.isClosed && result == null) {
                             val validation = runCatching {
                                 LuoShareInvitation.decode(
                                     payload,
@@ -128,15 +129,17 @@ internal fun LuoShareQrCamera(onClose: () -> Unit) {
                         }
                     }
                 }
+                createdAnalyzer
             }
             DisposableEffect(controller, lifecycleOwner, analyzer) {
                 val executor = Executors.newSingleThreadExecutor()
                 controller.setImageAnalysisAnalyzer(executor, analyzer)
                 controller.bindToLifecycle(lifecycleOwner)
                 onDispose {
+                    analyzer.close()
                     controller.clearImageAnalysisAnalyzer()
                     controller.unbind()
-                    executor.shutdown()
+                    executor.shutdownNow()
                 }
             }
             Box(

@@ -1,23 +1,26 @@
 package com.luo.apps
 
-import java.util.concurrent.atomic.AtomicBoolean
-
 /**
  * Allows at most one QR payload to leave a camera analysis stream.
- *
- * CameraX may invoke analyzers concurrently when frames overlap. A volatile
- * check followed by assignment is not atomic; compareAndSet makes delivery
- * exactly-once even when two frames decode at the same time.
+ * Delivery and close are serialized so disposal cannot race a new callback.
  */
 internal class LuoShareQrDeliveryGate {
-    private val delivered = AtomicBoolean(false)
+    @Volatile private var delivered = false
+    @Volatile private var closed = false
 
-    val isDelivered: Boolean
-        get() = delivered.get()
+    val isDelivered: Boolean get() = delivered
+    val isClosed: Boolean get() = closed
 
+    @Synchronized
     fun deliver(payload: String, onPayload: (String) -> Unit): Boolean {
-        if (!delivered.compareAndSet(false, true)) return false
+        if (closed || delivered) return false
+        delivered = true
         onPayload(payload)
         return true
+    }
+
+    @Synchronized
+    fun close() {
+        closed = true
     }
 }
