@@ -75,7 +75,7 @@ Choose one encoding. The least redundant candidate is HELLO carrying the version
 Either add a dedicated server-proof message with an assigned code, direction, 32-byte payload, ordering and tests, or redesign the proof exchange. Do not overload the one-byte PAIR_RESULT.
 
 ### D4 — Dual SAS confirmation
-Specify which peer sends first, whether either positive confirmation may be sent before the local user confirms, how duplicates are handled, and the exact condition under which both sides enter PAIRED. Neither side may send or accept an offer before both confirmations are complete.
+The handshake draft already says each role sends PAIR_CONFIRM only after its own user explicitly confirms the displayed SAS; therefore a sender-first ordering is not inherently required. The normative rule should state that each peer sends exactly one role-bound confirmation after local consent, and enters PAIRED only when its own local confirmation has been sent and one valid positive confirmation from the authenticated peer has been received. A negative confirmation, SAS mismatch, duplicate confirmation, wrong-role confirmation, timeout, or connection change is terminal. Specify whether an early peer confirmation may be buffered while local consent is pending; it must never by itself authorize an offer. Neither side may send or accept an offer until both local and peer confirmation conditions hold.
 
 ### D5 — Invitation consumption and concurrency
 Specify the atomic consume point, behavior for simultaneous connections, failed proof attempts, process death during consume, and whether any failure permanently invalidates the invitation.
@@ -106,7 +106,21 @@ Before networking is implemented, tests must prove at least:
 - Invitation expiry, simultaneous attempts, process death, app lock, network switch, timeout, and disconnect revoke all authorization.
 - No rejected or aborted path overwrites an existing destination or leaves a user-visible partial file.
 
-## 6. Required implementation gate
+
+## 7. Additional wire-schema consistency findings
+
+A second pass across the exact schema and handshake documents found these issues. They are review findings, not protocol changes.
+
+### D9 — ITEM_COMPLETE integer signedness
+Section 1 of `LUO_SHARE_MESSAGE_SCHEMA_V1.md` says sizes and offsets are non-negative signed 64-bit values so they map to Kotlin/Java `Long`. Section 4.6 then describes ITEM_COMPLETE's final item size as an **unsigned** 64-bit integer. Those are not the same wire contract: values above Long.MAX_VALUE cannot map to the declared application type and would undermine the stated overflow rules. Choose one rule and use it consistently in the schema, codec, parser and tests. The natural fit with the existing stated constraints is non-negative signed 64-bit, but that is a recommendation only and requires approval.
+
+### D10 — Confirmation state semantics
+The handshake draft already requires each device to send PAIR_CONFIRM only after its local user confirms the matching SAS. This supports a symmetric two-condition transition rather than a sender-first protocol: local user confirmation plus one valid positive peer confirmation. The schema still needs to normatively define duplicate handling, role binding, whether an early peer confirmation is buffered, and the exact transition/timeout behavior. This clarification avoids imposing an unnecessary sender-first ordering while preserving the invariant that neither side can proceed alone.
+
+### D11 — Protocol overview message registry is stale relative to schema
+Section 5 of `LUO_SHARE_PROTOCOL_V1.md` still lists `PAIR_ACCEPT`/`PAIR_REJECT` and `TRANSFER_ACCEPT`/`TRANSFER_REJECT`, while the newer schema assigns `PAIR_RESULT`, `PAIR_CONFIRM`, and `TRANSFER_DECISION`. The overview also describes `PAIR_PROOF` without explicitly enumerating the challenge/result/confirmation sequence. The documents need one authoritative registry and consistent references; do not infer that the schema silently supersedes the overview because the schema explicitly declares itself subordinate to the protocol overview.
+
+## 8. Required implementation gate
 
 Do not implement listeners, sockets, TLS pairing, transfer framing, or enable Nearby Receive until:
 
