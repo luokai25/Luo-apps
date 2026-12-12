@@ -32,9 +32,16 @@ internal object LuoShareStream {
             val count = input.read(buffer)
             if (count < 0) break
             if (count == 0) continue
+
+            // Check arithmetic and the declared limit before writing any bytes from this read.
+            val nextTransferred = Math.addExact(transferred, count.toLong())
+            if (expectedBytes != null && nextTransferred > expectedBytes) {
+                throw IllegalStateException("Transfer exceeds expected byte count")
+            }
+
             output.write(buffer, 0, count)
             digest.update(buffer, 0, count)
-            transferred = Math.addExact(transferred, count.toLong())
+            transferred = nextTransferred
             onProgress(transferred)
         }
         output.flush()
