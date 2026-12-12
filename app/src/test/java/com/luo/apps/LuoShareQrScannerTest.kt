@@ -3,6 +3,7 @@ package com.luo.apps
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.nio.ByteBuffer
 
 class LuoShareQrScannerTest {
     @Test fun decodesQrProducedByLuoShareEncoder() {
@@ -28,6 +29,29 @@ class LuoShareQrScannerTest {
             payload,
             LuoShareQrScanner.decodeYPlane(
                 matrix.width, matrix.height, luminance,
+                rowStride = matrix.width, pixelStride = 1, rotationDegrees = 0
+            )
+        )
+    }
+
+    @Test fun decodesQrFromSlicedCameraByteBufferWithoutCopyingTheWholePlane() {
+        val payload = """{"v":1,"sid":"buffer-view"}"""
+        val matrix = LuoShareQr.encodeMatrix(payload, 480, 480)
+        val luminance = ByteArray(matrix.width * matrix.height) { index ->
+            val x = index % matrix.width
+            val y = index / matrix.width
+            if (matrix[x, y]) 0x20 else 0xF0.toByte()
+        }
+        val wrapped = ByteBuffer.allocate(luminance.size + 12)
+        wrapped.position(6)
+        wrapped.put(luminance)
+        wrapped.position(6)
+        wrapped.limit(6 + luminance.size)
+
+        assertEquals(
+            payload,
+            LuoShareQrScanner.decodeYPlane(
+                matrix.width, matrix.height, wrapped,
                 rowStride = matrix.width, pixelStride = 1, rotationDegrees = 0
             )
         )

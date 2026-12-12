@@ -9,6 +9,7 @@ import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.PlanarYUVLuminanceSource
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
+import java.nio.ByteBuffer
 import com.google.zxing.common.HybridBinarizer
 
 /**
@@ -65,18 +66,36 @@ internal object LuoShareQrScanner {
         rowStride: Int,
         pixelStride: Int,
         rotationDegrees: Int
+    ): String? = decodeYPlane(
+        width, height, ByteBuffer.wrap(yPlane), rowStride, pixelStride, rotationDegrees
+    )
+
+    /**
+     * Reads the camera plane through a bounded ByteBuffer view. This avoids copying the
+     * entire camera plane into a second ByteArray before constructing the QR luminance.
+     */
+    internal fun decodeYPlane(
+        width: Int,
+        height: Int,
+        yPlane: ByteBuffer,
+        rowStride: Int,
+        pixelStride: Int,
+        rotationDegrees: Int
     ): String? {
         val pixelCount = safePixelCount(width, height) ?: return null
         if (pixelStride < 1 || rowStride < width.toLong() * pixelStride || !validRotation(rotationDegrees)) return null
+        val plane = yPlane.slice()
         val requiredBytes = rowStride.toLong() * (height - 1) + pixelStride.toLong() * (width - 1) + 1L
-        if (requiredBytes > MAX_CAMERA_PLANE_BYTES || requiredBytes > yPlane.size.toLong()) return null
+        if (requiredBytes > MAX_CAMERA_PLANE_BYTES || requiredBytes > plane.remaining().toLong()) return null
         val luminance = ByteArray(pixelCount)
         for (row in 0 until height) {
             if (pixelStride == 1) {
-                System.arraycopy(yPlane, row * rowStride, luminance, row * width, width)
+                val rowBuffer = plane.duplicate()
+                rowBuffer.position(row * rowStride)
+                rowBuffer.get(luminance, row * width, width)
             } else {
                 for (column in 0 until width) {
-                    luminance[row * width + column] = yPlane[row * rowStride + column * pixelStride]
+                    luminance[row * width + column] = plane.get(row * rowStride + column * pixelStride)
                 }
             }
         }
@@ -126,12 +145,10 @@ internal class LuoShareQrAnalyzer(
             if (safeImageDimensions(image.width, image.height).not()) return
             val buffer = plane.buffer.duplicate()
             if (buffer.remaining() > MAX_CAMERA_PLANE_BYTES) return
-            val bytes = ByteArray(buffer.remaining())
-            buffer.get(bytes)
             val payload = LuoShareQrScanner.decodeYPlane(
                 image.width,
                 image.height,
-                bytes,
+                buffer,
                 plane.rowStride,
                 plane.pixelStride,
                 image.imageInfo.rotationDegrees
