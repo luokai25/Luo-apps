@@ -6,7 +6,7 @@ This document resolves the message and transfer-ID gaps identified in the frame-
 
 ## 1. Encoding rules
 
-- All integers are unsigned big-endian unless explicitly described otherwise.
+- All integer fields are big-endian. Sequence numbers, sizes, totals and offsets use non-negative signed 64-bit values (0 through 9,223,372,036,854,775,807) so they map exactly to Kotlin/Java `Long` and overflow-checked stream arithmetic. The 32-bit frame length and item index fields are unsigned.
 - Reject truncated values, trailing bytes, unknown mandatory message types, invalid UTF-8, duplicate JSON object keys, and non-canonical encodings.
 - UTF-8 text is decoded with malformed/unmappable input set to REPORT; never replace invalid bytes silently.
 - No message contains a filesystem path, absolute URI, credential, invitation secret, TLS exporter output, or raw private key.
@@ -22,7 +22,7 @@ The current 18-byte codec header is a prototype and is not the v1 wire header. T
 | 0 | 4 | Magic | ASCII `LUOS` |
 | 4 | 1 | Version | `1` |
 | 5 | 1 | Message type | Assigned in section 3 |
-| 6 | 8 | Sequence | Unsigned 64-bit; starts at zero independently in each direction and increases by exactly one |
+| 6 | 8 | Sequence | Non-negative signed 64-bit; starts at zero independently in each direction and increases by exactly one; values above Long.MAX_VALUE are invalid |
 | 14 | 16 | Transfer ID | All zero for session/pairing messages; non-zero random 128-bit ID for transfer-scoped messages |
 | 30 | 4 | Payload length | Unsigned 32-bit; validate against message-specific limit before allocation |
 | 34 | N | Payload | Exact declared length; next frame begins immediately afterward |
@@ -80,13 +80,13 @@ Exact top-level keys: `v`, `items`, `total_bytes`.
 
 - `v`: integer 1.
 - `items`: array containing 1–64 entries.
-- `total_bytes`: unsigned 64-bit aggregate declared size represented as a canonical decimal string to avoid JSON number precision loss.
+- `total_bytes`: non-negative signed 64-bit aggregate declared size represented as a canonical decimal string to avoid JSON number precision loss.
 
 Each item has exact keys: `index`, `name`, `size`, `mime`.
 
 - `index`: integer in 0–63, unique and contiguous starting at zero.
 - `name`: display name only, 1–180 Unicode code points after normalization; reject path separators, control characters, dot segments, and names that normalize to a duplicate under the receiver's documented normalization policy. The receiver still generates the destination name.
-- `size`: non-negative 64-bit declared byte count as a canonical decimal string.
+- `size`: non-negative signed 64-bit declared byte count as a canonical decimal string, no greater than Long.MAX_VALUE.
 - `mime`: optional advisory media type, max 127 ASCII bytes; never use it as a safety decision.
 
 The receiver recomputes the aggregate using overflow-checked arithmetic and requires exact equality with `total_bytes`. It enforces local free-space and user policy independently. No fixed product-wide file-size ceiling is implied by this schema.
@@ -102,7 +102,7 @@ Payload layout:
 | Offset | Width | Field |
 |---:|---:|---|
 | 0 | 4 | Item index, unsigned 32-bit |
-| 4 | 8 | Item offset, unsigned 64-bit |
+| 4 | 8 | Item offset, non-negative signed 64-bit |
 | 12 | 1–65,524 | Raw file bytes |
 
 The item index must exist in the accepted offer. Offset must equal the receiver's next expected byte offset for that item. Empty chunks are invalid. The receiver checks offset plus data length for overflow and against the declared item size before writing. Chunks for different items may not interleave in v1; the sender completes one item before beginning the next. This deliberately simplifies state and staging correctness.
