@@ -58,7 +58,12 @@ internal object LuoShareStream {
         val cleaned = leafName
             .replace(Regex("[\\u0000-\\u001F\\u007F]"), "")
             .trim()
-            .take(180)
-        return cleaned.takeIf { it.isNotBlank() && it != "." && it != ".." } ?: "unnamed-file"
+        val codePointCount = cleaned.codePointCount(0, cleaned.length)
+        val bounded = if (codePointCount > 180) {
+            cleaned.substring(0, cleaned.offsetByCodePoints(0, 180))
+        } else {
+            cleaned
+        }
+        return bounded.takeIf { it.isNotBlank() && it != "." && it != ".." } ?: "unnamed-file"
     }
 }
