@@ -23,6 +23,13 @@ class LuoShareFrameCodecTest {
         assertArrayEquals(payload, decoded.payload)
     }
 
+    @Test fun frameTakesAnImmutableSnapshotOfCallerPayload() {
+        val source = byteArrayOf(4, 5, 6)
+        val frame = LuoShareFrameCodec.Frame(LuoShareFrameCodec.Type.FILE_CHUNK, 0L, source)
+        source[0] = 99
+        assertArrayEquals(byteArrayOf(4, 5, 6), frame.payload)
+    }
+
     @Test fun acceptsEmptyControlFrames() {
         val output = ByteArrayOutputStream()
         LuoShareFrameCodec.write(
