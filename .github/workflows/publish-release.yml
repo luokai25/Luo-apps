@@ -1,10 +1,6 @@
 name: Build and Publish Luo Apps Release
 
 on:
-  workflow_run:
-    workflows: ["Android CI"]
-    types: [completed]
-    branches: [main]
   workflow_dispatch:
     inputs:
       version_name:
@@ -18,7 +14,7 @@ concurrency:
 
 jobs:
   release:
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push') }}
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -29,9 +25,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           INPUT_VERSION_NAME: ${{ inputs.version_name }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_VERSION_NAME" ]; then
+          if [ -n "$INPUT_VERSION_NAME" ]; then
             VERSION="$INPUT_VERSION_NAME"
-          elif [ "$GITHUB_EVENT_NAME" = "workflow_run" ] || [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+          else
             LATEST_TAG="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '[.[] | .tagName | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))] | sort_by(ltrimstr("v") | split(".") | map(tonumber)) | last // empty')"
             if [ -z "$LATEST_TAG" ]; then
               VERSION="1.0.0"
@@ -39,11 +35,8 @@ jobs:
               IFS='.' read -r MAJOR MINOR PATCH <<< "${LATEST_TAG#v}"
               VERSION="$MAJOR.$MINOR.$((PATCH + 1))"
             fi
-          else
-            echo "::error::Unsupported release trigger."
-            exit 1
           fi
-          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [[ ! "$VERSION" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then
             echo "::error::Release version must use MAJOR.MINOR.PATCH (for example 1.2.0)."
             exit 1
           fi
@@ -51,8 +44,6 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -189,7 +180,7 @@ jobs:
           token: ${{ github.token }}
           tag_name: v${{ steps.release-version.outputs.version }}
           name: Luo Apps v${{ steps.release-version.outputs.version }}
-          target_commitish: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          target_commitish: ${{ github.sha }}
           generate_release_notes: true
           files: |
             release-assets/Luo-Apps-${{ steps.release-version.outputs.version }}.apk
