@@ -31,6 +31,17 @@ class LuoConversionSafetyTest {
     }
 
     @Test
+    fun decodePlanNeverExceedsConfiguredMaximumSampleSize() {
+        assertNull(
+            calculateLuoConversionBitmapDecodePlan(
+                8000,
+                6000,
+                maxSampleSize = 3
+            )
+        )
+    }
+
+    @Test
     fun decodePlanKeepsSmallImagesAtFullResolution() {
         val plan = calculateLuoConversionBitmapDecodePlan(1200, 800)
 
