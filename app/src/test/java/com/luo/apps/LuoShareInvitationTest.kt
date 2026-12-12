@@ -166,6 +166,9 @@ class LuoShareInvitationTest {
             validInvitation().copy(expiresAtEpochSeconds = now).encode(now, lanCheck)
         }
         assertThrows(IllegalArgumentException::class.java) {
+            validInvitation().encode(now) { false }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
             validInvitation().copy(capabilities = listOf("sha256", "sha256")).encode(now, lanCheck)
         }
     }
