@@ -146,6 +146,14 @@ class LuoShareInvitationTest {
         }
     }
 
+    @Test fun rejectsNonAsciiDigitsInIpv4Endpoints() {
+        assertThrows(IllegalArgumentException::class.java) {
+            validInvitation().copy(
+                endpoints = listOf(LuoShareEndpoint("١٩٢.١٦٨.١.٢٠", 43821))
+            ).validate(now, lanCheck)
+        }
+    }
+
     @Test fun acceptsShortInvitationLifetimeNearLongMaximumWithoutOverflow() {
         val nearMaximumNow = Long.MAX_VALUE - 30L
         validInvitation().copy(expiresAtEpochSeconds = Long.MAX_VALUE)
