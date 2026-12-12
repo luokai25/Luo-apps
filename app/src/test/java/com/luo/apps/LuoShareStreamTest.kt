@@ -81,4 +81,13 @@ class LuoShareStreamTest {
         assertEquals(180, LuoShareStream.safeDisplayName("x".repeat(240)).length)
     }
 
+
+    @Test fun truncatesDisplayNamesByUnicodeCodePointWithoutSplittingSurrogatePairs() {
+        val name = "😀".repeat(181) + ".pdf"
+        val safe = LuoShareStream.safeDisplayName(name)
+        assertEquals(180, safe.codePointCount(0, safe.length))
+        assertEquals("😀".repeat(180), safe)
+        assertTrue(safe.none { Character.isSurrogate(it) && !Character.isHighSurrogate(it) })
+    }
+
 }
