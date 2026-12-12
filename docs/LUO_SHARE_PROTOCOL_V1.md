@@ -69,7 +69,7 @@ Initial message types:
 
 Use a maximum 64 KiB chunk payload in v1. Stream chunks directly to staging; never buffer an entire item in memory. The receiver validates declared sizes and aggregate arithmetic independently.
 
-The app now contains a bounded frame-codec primitive (`LuoShareFrameCodec`) with a fixed 18-byte header, magic/version/type validation, non-negative sequence numbers, a 64 KiB payload ceiling and exact-length reads. Its unit tests cover round trips, malformed headers/types, oversized declared lengths and truncated input. This is only a serialization primitive: it does not open a socket, authenticate a peer, encrypt traffic, enforce transfer ordering across a session or publish received files. The protocol message mapping must be finalized during the reviewed handshake/transport integration.
+The app now contains a bounded frame-codec primitive (`LuoShareFrameCodec`) with a fixed 18-byte header, magic/version/type validation, non-negative sequence numbers, a 64 KiB payload ceiling and exact-length reads. Its unit tests cover round trips, malformed headers/types, oversized declared lengths and truncated input. This is only a serialization primitive: it does not open a socket, authenticate a peer, encrypt traffic, enforce transfer ordering across a session or publish received files. **The current codec applies one global payload ceiling and only checks that each sequence number is non-negative; it does not yet enforce stricter per-message-type payload limits or monotonic/contiguous sequence progression. Those checks belong in the session protocol layer and are mandatory before network integration.** The protocol message mapping must be finalized during the reviewed handshake/transport integration.
 
 ## 6. File safety and publication
 
