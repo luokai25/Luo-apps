@@ -217,6 +217,9 @@ internal data class LuoShareInvitation(
                             val currentObject = objectKeys.lastOrNull() ?: return false
                             if (!currentObject.add(key)) return false
                         }
+                        // The loop increment below must advance past the closing quote only.
+                        // Do not skip the following delimiter: it may be the object's closing brace.
+                        index--
                     }
                     '{' -> objectKeys.add(mutableSetOf())
                     '}' -> if (objectKeys.isEmpty()) return false else objectKeys.removeAt(objectKeys.lastIndex)
