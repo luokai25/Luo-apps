@@ -156,6 +156,11 @@ class LuoShareInvitationTest {
         assertThrows(IllegalArgumentException::class.java) {
             invalid.encode(now, lanCheck)
         }
+        val malformedQrPayload = validInvitation().encode(now, lanCheck)
+            .replace("192.168.1.20", "١٩٢.١٦٨.١.٢٠")
+        assertThrows(IllegalArgumentException::class.java) {
+            LuoShareInvitation.decode(malformedQrPayload, now, lanCheck)
+        }
     }
 
     @Test fun acceptsShortInvitationLifetimeNearLongMaximumWithoutOverflow() {
