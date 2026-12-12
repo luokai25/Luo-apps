@@ -76,8 +76,8 @@ class LuoShareStreamTest {
     }
 
     @Test fun sanitizesWindowsPathsControlCharactersAndLongNames() {
-        assertEquals("report.pdf", LuoShareStream.safeDisplayName("..\\\\private\\\\report.pdf"))
-        assertEquals("report.pdf", LuoShareStream.safeDisplayName("report\\u0000\\u0001.pdf"))
+        assertEquals("report.pdf", LuoShareStream.safeDisplayName("..\\private\\report.pdf"))
+        assertEquals("report.pdf", LuoShareStream.safeDisplayName("report\u0000\u0001.pdf"))
         assertEquals(180, LuoShareStream.safeDisplayName("x".repeat(240)).length)
     }
 
