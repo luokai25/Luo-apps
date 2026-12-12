@@ -107,9 +107,16 @@ private fun convertLuoImage(context: android.content.Context, source: DocumentFi
         var name = "$base.$suffix"; var index = 2
         while (destination.findFile(name) != null) { name = "$base ($index).$suffix"; index++ }
         val output = destination.createFile(mime, name) ?: return false
-        val saved = context.contentResolver.openOutputStream(output.uri, "w")?.use { bitmap.compress(codec, quality.coerceIn(55, 100), it) } ?: false
-        if (!saved) output.delete()
-        return saved
+        try {
+            val saved = context.contentResolver.openOutputStream(output.uri, "w")?.use {
+                bitmap.compress(codec, quality.coerceIn(55, 100), it)
+            } ?: false
+            if (!saved) output.delete()
+            return saved
+        } catch (failure: Throwable) {
+            runCatching { output.delete() }
+            throw failure
+        }
     } finally { bitmap.recycle() }
 }
 
@@ -149,9 +156,17 @@ private suspend fun convertLuoImagesToPdf(context: android.content.Context, imag
         if (pageCount == 0) return false
         val stem = (images.first().name ?: "Images").substringBeforeLast('.', "Images").ifBlank { "Images" }
         val output = destination.createFile("application/pdf", uniqueConvertedName(destination, "$stem-collection", "pdf")) ?: return false
-        val saved = context.contentResolver.openOutputStream(output.uri, "w")?.use { pdf.writeTo(it); true } ?: false
-        if (!saved) output.delete()
-        return saved
+        try {
+            val saved = context.contentResolver.openOutputStream(output.uri, "w")?.use {
+                pdf.writeTo(it)
+                true
+            } ?: false
+            if (!saved) output.delete()
+            return saved
+        } catch (failure: Throwable) {
+            runCatching { output.delete() }
+            throw failure
+        }
     } finally { pdf.close() }
 }
 
@@ -212,9 +227,16 @@ private fun convertLuoVideoFrame(context: android.content.Context, source: Docum
         try {
             val stem = (source.name ?: "Video").substringBeforeLast('.', "Video").ifBlank { "Video" }
             val output = destination.createFile("image/jpeg", uniqueConvertedName(destination, "$stem-frame", "jpg")) ?: return false
-            val saved = context.contentResolver.openOutputStream(output.uri, "w")?.use { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) } ?: false
-            if (!saved) output.delete()
-            return saved
+            try {
+                val saved = context.contentResolver.openOutputStream(output.uri, "w")?.use {
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it)
+                } ?: false
+                if (!saved) output.delete()
+                return saved
+            } catch (failure: Throwable) {
+                runCatching { output.delete() }
+                throw failure
+            }
         } finally { bitmap.recycle() }
     } finally { runCatching { retriever.release() } }
 }
