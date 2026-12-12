@@ -142,9 +142,9 @@ internal class LuoShareQrAnalyzer(
         try {
             if (deliveryGate.isClosed || deliveryGate.isDelivered) return
             val plane = image.planes.firstOrNull() ?: return
-            if (safeImageDimensions(image.width, image.height).not()) return
+            if (!LuoShareQrScanner.safeImageDimensions(image.width, image.height)) return
             val buffer = plane.buffer.duplicate()
-            if (buffer.remaining() > MAX_CAMERA_PLANE_BYTES) return
+            if (buffer.remaining() > LuoShareQrScanner.MAX_CAMERA_PLANE_BYTES) return
             val payload = LuoShareQrScanner.decodeYPlane(
                 image.width,
                 image.height,
