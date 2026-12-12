@@ -18,14 +18,14 @@ import com.google.zxing.common.HybridBinarizer
  */
 internal object LuoShareQrScanner {
     fun decode(bitmap: Bitmap): String? {
-        if (bitmap.width < 64 || bitmap.height < 64) return null
+        if (bitmap.width < 64 || bitmap.height < 64 || bitmap.width > Int.MAX_VALUE / bitmap.height) return null
         val pixels = IntArray(bitmap.width * bitmap.height)
         bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
         return decodePixels(bitmap.width, bitmap.height, pixels)
     }
 
     internal fun decodePixels(width: Int, height: Int, pixels: IntArray): String? {
-        if (width < 64 || height < 64 || pixels.size != width * height) return null
+        if (width < 64 || height < 64 || width > Int.MAX_VALUE / height || pixels.size != width * height) return null
         val source = RGBLuminanceSource(width, height, pixels)
         val reader = MultiFormatReader()
         return try {
@@ -106,7 +106,7 @@ internal class LuoShareQrAnalyzer(
 
     override fun analyze(image: ImageProxy) {
         try {
-            if (deliveryGate.isDelivered) return
+            if (deliveryGate.isClosed || deliveryGate.isDelivered) return
             val plane = image.planes.firstOrNull() ?: return
             val buffer = plane.buffer.duplicate()
             val bytes = ByteArray(buffer.remaining())

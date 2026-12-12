@@ -75,4 +75,8 @@ class LuoShareQrScannerTest {
     @Test fun rejectsMismatchedPixelBuffer() {
         assertNull(LuoShareQrScanner.decodePixels(128, 128, IntArray(4)))
     }
+
+    @Test fun rejectsDimensionsWhosePixelCountWouldOverflow() {
+        assertNull(LuoShareQrScanner.decodePixels(Int.MAX_VALUE, 64, IntArray(0)))
+    }
 }
