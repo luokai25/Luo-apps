@@ -89,6 +89,20 @@ class LuoShareInvitationTest {
         }
     }
 
+    @Test fun rejectsIpv4LinkLocalButAcceptsRfc1918Addresses() {
+        validInvitation().copy(
+            endpoints = listOf(LuoShareEndpoint("169.254.10.20", 43821))
+        ).also { invitation ->
+            assertThrows(IllegalArgumentException::class.java) {
+                invitation.validate(now, lanCheck)
+            }
+        }
+
+        validInvitation().copy(
+            endpoints = listOf(LuoShareEndpoint("192.168.1.20", 43821))
+        ).validate(now, lanCheck)
+    }
+
     @Test fun rejectsUnscopedIpv6LinkLocalButAcceptsUniqueLocalIpv6() {
         val uniqueLocal = validInvitation().copy(
             endpoints = listOf(LuoShareEndpoint("fd12:3456:789a::2", 43821))
