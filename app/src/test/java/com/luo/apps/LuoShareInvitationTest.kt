@@ -147,10 +147,14 @@ class LuoShareInvitationTest {
     }
 
     @Test fun rejectsNonAsciiDigitsInIpv4Endpoints() {
+        val invalid = validInvitation().copy(
+            endpoints = listOf(LuoShareEndpoint("١٩٢.١٦٨.١.٢٠", 43821))
+        )
         assertThrows(IllegalArgumentException::class.java) {
-            validInvitation().copy(
-                endpoints = listOf(LuoShareEndpoint("١٩٢.١٦٨.١.٢٠", 43821))
-            ).validate(now, lanCheck)
+            invalid.validate(now, lanCheck)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            invalid.encode(now, lanCheck)
         }
     }
 
