@@ -154,8 +154,7 @@ internal data class LuoShareInvitation(
                 val a = bytes[0]
                 val b = bytes[1]
                 !address.isAnyLocalAddress && !address.isLoopbackAddress && !address.isMulticastAddress &&
-                    (a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168) ||
-                        (a == 169 && b == 254))
+                    (a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168))
             }
             is Inet6Address -> {
                 val first = address.address[0].toInt() and 0xff
