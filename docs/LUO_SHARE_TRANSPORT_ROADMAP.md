@@ -71,3 +71,15 @@ CGNAT, symmetric NAT, carrier firewalls and restrictive routers can make direct 
 7. Desktop clients using the same documented identity and transfer protocol.
 
 Do not label a transport available until it passes real two-device tests. Do not claim worldwide transfer is universal. No release may silently use a relay.
+
+## LAN address discovery foundation
+
+The Android implementation now exposes a discovery-only helper for the active default network:
+
+- It accepts only Wi-Fi or Ethernet transports; cellular and VPN default networks are rejected.
+- It considers RFC 1918 IPv4, IPv4 link-local, and IPv6 Unique Local Addresses (ULA).
+- It rejects loopback, unspecified, multicast and public addresses.
+- It returns the selected Android `Network` object and interface name with each candidate so a future listener can bind its socket to the same network explicitly.
+- IPv6 link-local addresses are intentionally not advertised yet because the current invitation endpoint format has no interface scope identifier.
+
+This helper does not open a listener, advertise an invitation, connect to peers, or transfer data. The next gate is a reviewed TLS 1.3 pairing implementation before any receiver socket is exposed.
