@@ -34,7 +34,7 @@ The QR payload is a versioned UTF-8 JSON envelope with a strict maximum encoded 
 - `expires_at`: Unix timestamp; receiver remains authoritative for expiry.
 - `caps`: bounded protocol capability identifiers, not arbitrary feature names.
 
-Reject unknown required versions, duplicate JSON keys, oversized payloads, malformed base64url, non-local endpoints, expired invitations and invalid fingerprint encodings. Do not follow a URL or hostname supplied by the QR code.
+Reject unknown required versions, duplicate JSON keys, duplicate endpoints after binary-address normalization, oversized payloads, malformed base64url, non-local endpoints, expired invitations and invalid fingerprint encodings. Do not follow a URL or hostname supplied by the QR code.
 
 The invitation is a bearer capability and must be shown only while the user is on the Receive screen. Clear it from memory and invalidate it on timeout, app background/lock, cancellation or successful pairing.
 
