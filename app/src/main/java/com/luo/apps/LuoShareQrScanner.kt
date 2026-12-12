@@ -97,11 +97,11 @@ internal object LuoShareQrScanner {
 internal class LuoShareQrAnalyzer(
     private val onPayload: (String) -> Unit
 ) : ImageAnalysis.Analyzer {
-    @Volatile private var delivered = false
+    private val deliveryGate = LuoShareQrDeliveryGate()
 
     override fun analyze(image: ImageProxy) {
         try {
-            if (delivered) return
+            if (deliveryGate.isDelivered) return
             val plane = image.planes.firstOrNull() ?: return
             val buffer = plane.buffer.duplicate()
             val bytes = ByteArray(buffer.remaining())
@@ -114,9 +114,8 @@ internal class LuoShareQrAnalyzer(
                 plane.pixelStride,
                 image.imageInfo.rotationDegrees
             )
-            if (payload != null && !delivered) {
-                delivered = true
-                onPayload(payload)
+            if (payload != null) {
+                deliveryGate.deliver(payload, onPayload)
             }
         } finally {
             image.close()
