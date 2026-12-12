@@ -56,7 +56,6 @@ class LuoConversionPlanTest {
         assertTrue(plan.convertImages)
         assertTrue(plan.rasterizePdfs)
     }
-}
 
     @Test
     fun registryExposesOnlyImplementedRoutesAndExplainsUnsupportedFormats() {
@@ -99,3 +98,4 @@ class LuoConversionPlanTest {
         assertEquals(LuoConversionOperation.PDF_TO_IMAGES, pdf.route?.operation)
         assertFalse(pdf.route!!.lossless)
     }
+}
