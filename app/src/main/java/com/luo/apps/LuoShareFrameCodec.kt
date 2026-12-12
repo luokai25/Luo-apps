@@ -36,11 +36,12 @@ internal object LuoShareFrameCodec {
     }
 
     class Frame(val type: Type, val sequence: Long, payload: ByteArray) {
-        val payload: ByteArray = payload.copyOf()
+        private val content: ByteArray = payload.copyOf()
+        val payload: ByteArray get() = content.copyOf()
 
         init {
             require(sequence >= 0L) { "Frame sequence must not be negative" }
-            require(this.payload.size <= MAX_PAYLOAD_BYTES) { "Frame payload exceeds the limit" }
+            require(content.size <= MAX_PAYLOAD_BYTES) { "Frame payload exceeds the limit" }
         }
     }
 
