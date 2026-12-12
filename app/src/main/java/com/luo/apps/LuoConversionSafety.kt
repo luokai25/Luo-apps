@@ -29,7 +29,9 @@ internal fun calculateLuoConversionBitmapDecodePlan(
         if (width <= maxEdge && height <= maxEdge && pixels <= maxPixels) {
             return LuoConversionBitmapDecodePlan(sample, width.toInt(), height.toInt())
         }
-        if (sample >= maxSampleSize || sample > Int.MAX_VALUE / 2) return null
-        sample *= 2
+        if (sample > Int.MAX_VALUE / 2) return null
+        val nextSample = sample * 2
+        if (nextSample > maxSampleSize) return null
+        sample = nextSample
     }
 }
