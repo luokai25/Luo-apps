@@ -6,8 +6,6 @@ import java.io.FileOutputStream
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.security.MessageDigest
-import java.util.Locale
-import java.util.UUID
 
 /**
  * Verified receive staging. Network bytes remain in app-private cache until the
@@ -51,10 +49,12 @@ internal class LuoShareStagedFile private constructor(
         }
     }
 
+    @Synchronized
     override fun close() {
         if (ownsStagedFile) {
+            // Keep ownership if deletion fails so a caller can retry cleanup.
+            Files.deleteIfExists(stagedFile.toPath())
             ownsStagedFile = false
-            stagedFile.delete()
         }
     }
 
@@ -89,7 +89,11 @@ internal class LuoShareStagedFile private constructor(
                 }
                 return LuoShareStagedFile(temp)
             } catch (failure: Throwable) {
-                temp.delete()
+                try {
+                    Files.deleteIfExists(temp.toPath())
+                } catch (cleanupFailure: Throwable) {
+                    failure.addSuppressed(cleanupFailure)
+                }
                 throw failure
             }
         }

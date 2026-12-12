@@ -71,4 +71,76 @@ class LuoShareStagedFileTest {
         cache.deleteRecursively()
         Unit
     }
+
+
+    @Test fun failedEarlyReceiveDeletesPartialStagingFile() = runBlocking {
+        val cache = Files.createTempDirectory("luo-share-stage-early-eof").toFile()
+        try {
+            try {
+                LuoShareStagedFile.receive(cache, ByteArrayInputStream(byteArrayOf(1, 2)), 3, sha256(byteArrayOf(1, 2, 3)))
+                throw AssertionError("Expected early EOF rejection")
+            } catch (expected: IllegalStateException) {
+                assertEquals("Transfer length mismatch", expected.message)
+            }
+            assertEquals(0, cache.listFiles()?.size ?: 0)
+        } finally {
+            cache.deleteRecursively()
+        }
+        Unit
+    }
+
+    @Test fun failedOverrunReceiveDeletesPartialStagingFile() = runBlocking {
+        val cache = Files.createTempDirectory("luo-share-stage-overrun").toFile()
+        try {
+            try {
+                LuoShareStagedFile.receive(cache, ByteArrayInputStream(byteArrayOf(1, 2, 3)), 2, sha256(byteArrayOf(1, 2)))
+                throw AssertionError("Expected overrun rejection")
+            } catch (expected: IllegalStateException) {
+                assertEquals("Transfer exceeds expected byte count", expected.message)
+            }
+            assertEquals(0, cache.listFiles()?.size ?: 0)
+        } finally {
+            cache.deleteRecursively()
+        }
+        Unit
+    }
+
+    @Test fun closeIsIdempotentAndPreventsLaterCommit() = runBlocking {
+        val root = Files.createTempDirectory("luo-share-stage-closed").toFile()
+        try {
+            val cache = File(root, "cache")
+            val destination = File(root, "received").apply { mkdirs() }
+            val payload = byteArrayOf(4, 5, 6)
+            val staged = LuoShareStagedFile.receive(cache, ByteArrayInputStream(payload), payload.size.toLong(), sha256(payload))
+            staged.close()
+            staged.close()
+            assertEquals(0, cache.listFiles()?.size ?: 0)
+            org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+                staged.commitTo(destination, "closed.bin")
+            }
+            assertEquals(0, destination.listFiles()?.size ?: 0)
+        } finally {
+            root.deleteRecursively()
+        }
+        Unit
+    }
+
+    @Test fun commitSanitizesUntrustedDisplayNameBeforeCreatingDestination() = runBlocking {
+        val root = Files.createTempDirectory("luo-share-stage-name").toFile()
+        try {
+            val cache = File(root, "cache")
+            val destination = File(root, "received").apply { mkdirs() }
+            val payload = byteArrayOf(7, 8)
+            val staged = LuoShareStagedFile.receive(cache, ByteArrayInputStream(payload), payload.size.toLong(), sha256(payload))
+            val committed = staged.commitTo(destination, "../../outside/secret.txt")
+            assertEquals("secret.txt", committed.name)
+            assertEquals(destination.canonicalPath, committed.parentFile.canonicalPath)
+            assertTrue(committed.readBytes().contentEquals(payload))
+            staged.close()
+        } finally {
+            root.deleteRecursively()
+        }
+        Unit
+    }
+
 }
