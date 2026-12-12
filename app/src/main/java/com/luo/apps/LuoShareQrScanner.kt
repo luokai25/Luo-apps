@@ -9,7 +9,6 @@ import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.PlanarYUVLuminanceSource
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
-import java.nio.ByteBuffer
 import com.google.zxing.common.HybridBinarizer
 
 /**
@@ -27,7 +26,8 @@ internal object LuoShareQrScanner {
         return width * height
     }
 
-    private fun validRotation(rotationDegrees: Int) = rotationDegrees in setOf(0, 90, 180, 270)
+    private fun validRotation(rotationDegrees: Int) =
+        rotationDegrees == 0 || rotationDegrees == 90 || rotationDegrees == 180 || rotationDegrees == 270
 
     fun decode(bitmap: Bitmap): String? {
         val pixelCount = safePixelCount(bitmap.width, bitmap.height) ?: return null

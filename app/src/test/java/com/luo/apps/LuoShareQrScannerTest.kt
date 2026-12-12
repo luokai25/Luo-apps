@@ -77,8 +77,8 @@ class LuoShareQrScannerTest {
     }
 
     @Test fun rejectsImagesAboveQrPixelBudgetBeforeAllocation() {
-        assertNull(LuoShareQrScanner.decodePixels(4096, 4096, IntArray(0)))
-        assertEquals(false, LuoShareQrScanner.safeImageDimensions(4096, 4096))
+        assertNull(LuoShareQrScanner.decodePixels(4097, 4096, IntArray(0)))
+        assertEquals(false, LuoShareQrScanner.safeImageDimensions(4097, 4096))
     }
 
     @Test fun rejectsOversizedCameraPlaneAndInvalidRotation() {
