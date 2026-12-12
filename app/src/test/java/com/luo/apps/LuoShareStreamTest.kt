@@ -54,4 +54,31 @@ class LuoShareStreamTest {
         assertEquals("unnamed-file", LuoShareStream.safeDisplayName(".."))
         assertEquals("unnamed-file", LuoShareStream.safeDisplayName("   "))
     }
+
+    @Test fun rejectsNegativeDeclaredLengthWithoutWriting() = runBlocking {
+        val output = ByteArrayOutputStream()
+        try {
+            LuoShareStream.copyAndDigest(ByteArrayInputStream(byteArrayOf(1)), output, -1L)
+            throw AssertionError("Expected a negative length rejection")
+        } catch (expected: IllegalArgumentException) {
+            assertEquals("Invalid expected byte count", expected.message)
+            assertTrue(output.size() == 0)
+        }
+    }
+
+    @Test fun acceptsAnEmptyStreamWithZeroDeclaredLength() = runBlocking {
+        val output = ByteArrayOutputStream()
+        val digest = LuoShareStream.copyAndDigest(ByteArrayInputStream(byteArrayOf()), output, 0L)
+        val expected = MessageDigest.getInstance("SHA-256")
+            .digest(byteArrayOf()).joinToString("") { "%02x".format(it) }
+        assertEquals(expected, digest)
+        assertEquals(0, output.size())
+    }
+
+    @Test fun sanitizesWindowsPathsControlCharactersAndLongNames() {
+        assertEquals("report.pdf", LuoShareStream.safeDisplayName("..\\\\private\\\\report.pdf"))
+        assertEquals("report.pdf", LuoShareStream.safeDisplayName("report\\u0000\\u0001.pdf"))
+        assertEquals(180, LuoShareStream.safeDisplayName("x".repeat(240)).length)
+    }
+
 }
