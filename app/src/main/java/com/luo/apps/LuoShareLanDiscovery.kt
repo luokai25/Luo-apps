@@ -43,16 +43,16 @@ internal object LuoShareLanDiscovery {
             .map { it.address }
             .filter(::isAdvertisableLanAddress)
             .distinctBy { it.hostAddress }
-            .sortedWith(compareBy<InetAddress>({ it !is Inet4Address }, { it.hostAddress }))
-            .map { address ->
+            .sortedWith(compareBy<InetAddress>({ it !is Inet4Address }, { it.hostAddress.orEmpty() }))
+            .mapNotNull { address ->
+                val addressText = address.hostAddress ?: return@mapNotNull null
                 Candidate(
                     network = active,
                     address = address,
-                    addressText = address.hostAddress ?: return@map null,
+                    addressText = addressText,
                     isIpv6 = address is Inet6Address
                 )
             }
-            .filterNotNull()
             .toList()
     }
 
