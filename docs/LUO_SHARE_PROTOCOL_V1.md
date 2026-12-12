@@ -24,7 +24,7 @@ Out of scope for v1: internet rendezvous, anonymous receive, background auto-acc
 
 ## 3. Invitation format
 
-The QR payload is a versioned UTF-8 JSON envelope with a strict maximum encoded size of 2 KiB. Each endpoint is a numeric address/port pair. For this local protocol, endpoints must be RFC 1918 private IPv4 or IPv6 Unique Local Addresses (ULA), verified against the active Android Network. IPv6 link-local addresses are excluded until the invitation format can safely encode and validate an interface scope identifier:
+The QR payload is a versioned UTF-8 JSON envelope with a strict maximum encoded size of 2 KiB. Each endpoint is a numeric address/port pair. For this local protocol, endpoints must be RFC 1918 private IPv4 or IPv6 Unique Local Addresses (ULA), verified against the active Android Network. IPv4 link-local (169.254/16) and IPv6 link-local addresses are excluded; IPv6 link-local remains unsupported until the invitation format can safely encode and validate an interface scope identifier:
 
 - `v`: protocol version, initially 1.
 - `sid`: 128-bit random invitation/session identifier, base64url encoded.
