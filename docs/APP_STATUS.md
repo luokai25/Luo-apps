@@ -125,6 +125,7 @@ All development work stays on the `main` branch. Luo Apps currently contains fif
 - Large imports, recursive copy/move and ZIP extraction stream data in bounded buffers and check coroutine cancellation between chunks; failed imports and canceled/failed tree copies clean up their partial destination where the storage provider permits it. A failed move also attempts to roll back its copied destination instead of leaving an unexpected duplicate.
 - Android-compatible apps are used for formats that are better handled externally.
 - Luo Converter now plans each selected item against an explicit registry of conversion routes implemented in this build; unsupported formats show a reason and remain unchanged instead of being implied as convertible. Current routes cover supported raster-image conversion, image collections to PDF, PDF-page raster export and representative video-frame extraction.
+- Image decode now refuses inputs that cannot fit its bounded working dimensions/pixel budget; image-to-PDF and PDF-page export enforce page/pixel budgets, check coroutine cancellation between pages, and roll back all page images if a multi-page export fails.
 - Android cannot execute Windows/macOS desktop applications; unsupported formats require a compatible Android viewer, conversion or remote-computing workflow.
 - Global recent/favourites behavior and robust paging for very large folders remain quality targets.
 
