@@ -117,6 +117,26 @@ class LuoShareInvitationTest {
         }
     }
 
+    @Test fun rejectsDuplicateEndpointsAfterAddressNormalization() {
+        val duplicateIpv6 = validInvitation().copy(
+            endpoints = listOf(
+                LuoShareEndpoint("fd12:3456:789a::2", 43821),
+                LuoShareEndpoint("fd12:3456:789a:0:0:0:0:2", 43821)
+            )
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            duplicateIpv6.validate(now, lanCheck)
+        }
+
+        // The same address on a different port is a distinct connection candidate.
+        validInvitation().copy(
+            endpoints = listOf(
+                LuoShareEndpoint("192.168.1.20", 43821),
+                LuoShareEndpoint("192.168.1.20", 43822)
+            )
+        ).validate(now, lanCheck)
+    }
+
     @Test fun rejectsInvalidPortsAndNonCanonicalIpv4() {
         assertThrows(IllegalArgumentException::class.java) {
             validInvitation().copy(endpoints = listOf(LuoShareEndpoint("192.168.1.20", 0))).validate(now, lanCheck)
