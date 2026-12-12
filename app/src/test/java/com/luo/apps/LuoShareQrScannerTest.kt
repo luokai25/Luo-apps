@@ -86,8 +86,8 @@ class LuoShareQrScannerTest {
         assertNull(
             LuoShareQrScanner.decodeYPlane(
                 matrix.width, matrix.height,
-                ByteArray(LuoShareQrScanner.MAX_CAMERA_PLANE_BYTES + 1),
-                rowStride = matrix.width, pixelStride = 1, rotationDegrees = 45
+                ByteArray(16),
+                rowStride = Int.MAX_VALUE, pixelStride = 1, rotationDegrees = 0
             )
         )
         assertNull(
