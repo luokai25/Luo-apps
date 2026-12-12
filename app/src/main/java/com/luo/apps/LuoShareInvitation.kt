@@ -160,7 +160,7 @@ internal data class LuoShareInvitation(
             is Inet6Address -> {
                 val first = address.address[0].toInt() and 0xff
                 !address.isAnyLocalAddress && !address.isLoopbackAddress && !address.isMulticastAddress &&
-                    (address.isLinkLocalAddress || (first and 0xfe) == 0xfc)
+                    !address.isLinkLocalAddress && (first and 0xfe) == 0xfc
             }
             else -> false
         }
