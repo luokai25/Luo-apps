@@ -22,14 +22,14 @@ class LuoShareInvitationTest {
 
     @Test fun encodesAndDecodesAValidShortLivedInvitation() {
         val original = validInvitation()
-        val encoded = original.encode()
+        val encoded = original.encode(now, lanCheck)
         val decoded = LuoShareInvitation.decode(encoded, now, lanCheck)
         assertEquals(original, decoded)
         assertTrue(encoded.toByteArray(Charsets.UTF_8).size <= LuoShareInvitation.MAX_PAYLOAD_BYTES)
     }
 
     @Test fun rejectsDuplicateRootKeys() {
-        val encoded = validInvitation().encode()
+        val encoded = validInvitation().encode(now, lanCheck)
         val duplicate = encoded.replaceFirst(""" "v":1 """.trim(), """ "v":1,"v":1 """.trim())
         assertThrows(IllegalArgumentException::class.java) {
             LuoShareInvitation.decode(duplicate, now, lanCheck)
@@ -37,7 +37,7 @@ class LuoShareInvitationTest {
     }
 
     @Test fun rejectsDuplicateNestedEndpointKeys() {
-        val encoded = validInvitation().encode()
+        val encoded = validInvitation().encode(now, lanCheck)
         val duplicate = encoded.replaceFirst(
             """"address":"192.168.1.20"""",
             """"address":"192.168.1.20","address":"10.0.0.8""""
@@ -48,7 +48,7 @@ class LuoShareInvitationTest {
     }
 
     @Test fun rejectsEscapedDuplicateNestedKeysAfterJsonDecoding() {
-        val encoded = validInvitation().encode()
+        val encoded = validInvitation().encode(now, lanCheck)
         val duplicate = encoded.replaceFirst(
             """"address":"192.168.1.20"""",
             """"address":"192.168.1.20","add\u0072ess":"10.0.0.8""""
@@ -83,7 +83,7 @@ class LuoShareInvitationTest {
         assertThrows(IllegalArgumentException::class.java) {
             validInvitation().copy(secret = "not-a-secret").validate(now, lanCheck)
         }
-        val encoded = validInvitation().encode().dropLast(1) + ""","extra":true}"""
+        val encoded = validInvitation().encode(now, lanCheck).dropLast(1) + ""","extra":true}"""
         assertThrows(IllegalArgumentException::class.java) {
             LuoShareInvitation.decode(encoded, now, lanCheck)
         }
@@ -150,6 +150,24 @@ class LuoShareInvitationTest {
         val nearMaximumNow = Long.MAX_VALUE - 30L
         validInvitation().copy(expiresAtEpochSeconds = Long.MAX_VALUE)
             .validate(nearMaximumNow, lanCheck)
+    }
+
+
+    @Test fun rejectsInvalidInvitationsBeforeEncodingQrPayload() {
+        assertThrows(IllegalArgumentException::class.java) {
+            validInvitation().copy(secret = "invalid").encode(now, lanCheck)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validInvitation().copy(
+                endpoints = listOf(LuoShareEndpoint("8.8.8.8", 443))
+            ).encode(now, lanCheck)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validInvitation().copy(expiresAtEpochSeconds = now).encode(now, lanCheck)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validInvitation().copy(capabilities = listOf("sha256", "sha256")).encode(now, lanCheck)
+        }
     }
 
 }
