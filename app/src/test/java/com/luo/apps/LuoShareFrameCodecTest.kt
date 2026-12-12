@@ -100,6 +100,37 @@ class LuoShareFrameCodecTest {
         }
     }
 
+    @Test fun sequenceGuardAcceptsOnlyContiguousFrames() {
+        val guard = LuoShareFrameCodec.SequenceGuard()
+        guard.accept(LuoShareFrameCodec.Frame(LuoShareFrameCodec.Type.SESSION_METADATA, 0L, byteArrayOf()))
+        guard.accept(LuoShareFrameCodec.Frame(LuoShareFrameCodec.Type.FILE_METADATA, 1L, byteArrayOf()))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            guard.accept(LuoShareFrameCodec.Frame(LuoShareFrameCodec.Type.FILE_CHUNK, 1L, byteArrayOf()))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            guard.accept(LuoShareFrameCodec.Frame(LuoShareFrameCodec.Type.FILE_CHUNK, 3L, byteArrayOf()))
+        }
+    }
+
+    @Test fun sequenceGuardSupportsExplicitInitialSequenceAndRejectsNegativeStart() {
+        val guard = LuoShareFrameCodec.SequenceGuard(8L)
+        guard.accept(LuoShareFrameCodec.Frame(LuoShareFrameCodec.Type.SESSION_METADATA, 8L, byteArrayOf()))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            LuoShareFrameCodec.SequenceGuard(-1L)
+        }
+    }
+
+    @Test fun sequenceGuardDoesNotWrapAfterMaximumSequence() {
+        val guard = LuoShareFrameCodec.SequenceGuard(Long.MAX_VALUE)
+        guard.accept(LuoShareFrameCodec.Frame(LuoShareFrameCodec.Type.CANCEL, Long.MAX_VALUE, byteArrayOf()))
+
+        assertThrows(IllegalStateException::class.java) {
+            guard.accept(LuoShareFrameCodec.Frame(LuoShareFrameCodec.Type.CANCEL, Long.MAX_VALUE, byteArrayOf()))
+        }
+    }
+
     private fun encodedFrame(): ByteArray {
         val output = ByteArrayOutputStream()
         LuoShareFrameCodec.write(
