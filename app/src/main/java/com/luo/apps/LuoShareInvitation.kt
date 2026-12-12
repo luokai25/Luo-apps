@@ -35,11 +35,21 @@ internal data class LuoShareInvitation(
         require(expiresAtEpochSeconds > nowEpochSeconds) { "Invitation expired" }
         require(expiresAtEpochSeconds <= nowEpochSeconds + MAX_INVITATION_LIFETIME_SECONDS) { "Invitation lifetime too long" }
         require(endpoints.isNotEmpty() && endpoints.size <= MAX_ENDPOINTS) { "Invalid endpoint count" }
+        val endpointKeys = mutableSetOf<String>()
         endpoints.forEach { endpoint ->
             require(endpoint.port in 1..65535) { "Invalid endpoint port" }
             val parsed = parseNumericAddress(endpoint.address)
             require(isPrivateLanAddress(parsed)) { "Endpoint is not a private LAN address" }
             require(isOnActiveNetwork(parsed)) { "Endpoint is not on the active network" }
+
+            // Compare parsed address bytes rather than text so equivalent IPv6 spellings
+            // cannot create duplicate connection candidates.
+            val addressKey = parsed.address.joinToString("") { byte ->
+                "%02x".format(byte.toInt() and 0xff)
+            }
+            require(endpointKeys.add("$addressKey:${endpoint.port}")) {
+                "Duplicate invitation endpoint"
+            }
         }
         require(capabilities.size <= MAX_CAPABILITIES) { "Too many capabilities" }
         require(capabilities.all { it.matches(Regex("^[a-z0-9][a-z0-9._-]{0,31}$")) }) { "Invalid capability" }
