@@ -30,7 +30,7 @@ internal object LuoShareFrameCodec {
 
         companion object {
             fun fromWireCode(code: Int): Type =
-                entries.firstOrNull { it.wireCode == code }
+                values().firstOrNull { it.wireCode == code }
                     ?: throw IllegalArgumentException("Unknown Luo Share frame type")
         }
     }
