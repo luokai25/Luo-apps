@@ -27,6 +27,8 @@ class LuoShareFrameCodecTest {
         val source = byteArrayOf(4, 5, 6)
         val frame = LuoShareFrameCodec.Frame(LuoShareFrameCodec.Type.FILE_CHUNK, 0L, source)
         source[0] = 99
+        val exposed = frame.payload
+        exposed[1] = 88
         assertArrayEquals(byteArrayOf(4, 5, 6), frame.payload)
     }
 
