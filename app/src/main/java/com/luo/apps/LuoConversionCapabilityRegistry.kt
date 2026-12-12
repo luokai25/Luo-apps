@@ -44,7 +44,7 @@ internal object LuoConversionCapabilityRegistry {
 
         val route = when {
             extension in imageInputs && target in imageOutputs ->
-                LuoConversionRoute(extension, target, LuoConversionOperation.IMAGE_TO_IMAGE, target == "png", target)
+                LuoConversionRoute(extension, target, LuoConversionOperation.IMAGE_TO_IMAGE, target == "png" && extension in setOf("png", "bmp"), target)
             extension in imageInputs && target == "pdf" ->
                 LuoConversionRoute(extension, "pdf", LuoConversionOperation.IMAGES_TO_PDF, false, "pdf")
             extension == "pdf" && target in imageOutputs ->
