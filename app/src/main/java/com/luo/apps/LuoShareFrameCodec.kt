@@ -45,6 +45,30 @@ internal object LuoShareFrameCodec {
         }
     }
 
+    /**
+     * Validates one independent sequence per direction of an authenticated session.
+     * The first frame must use [firstSequence], and every later frame must be contiguous.
+     */
+    class SequenceGuard(firstSequence: Long = 0L) {
+        private var nextSequence = firstSequence
+        private var exhausted = false
+
+        init {
+            require(firstSequence >= 0L) { "First frame sequence must not be negative" }
+        }
+
+        @Synchronized
+        fun accept(frame: Frame) {
+            check(!exhausted) { "Frame sequence space is exhausted" }
+            require(frame.sequence == nextSequence) { "Unexpected Luo Share frame sequence" }
+            if (nextSequence == Long.MAX_VALUE) {
+                exhausted = true
+            } else {
+                nextSequence += 1L
+            }
+        }
+    }
+
     fun write(output: OutputStream, frame: Frame) {
         val payload = frame.payload
         require(payload.size <= MAX_PAYLOAD_BYTES) { "Frame payload exceeds the limit" }
