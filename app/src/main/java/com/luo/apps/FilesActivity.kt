@@ -83,15 +83,13 @@ private val textExtensions = setOf("txt", "md", "csv", "tsv", "json", "xml", "ht
 private fun decodeLuoConversionBitmap(context: android.content.Context, uri: Uri, maxEdge: Int = 2600): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-    var sample = 1
-    while (maxOf(bounds.outWidth / sample, bounds.outHeight / sample) > maxEdge ||
-        (bounds.outWidth.toLong() / sample) * (bounds.outHeight.toLong() / sample) > 8_000_000L) {
-        if (sample >= 64) break
-        sample *= 2
-    }
+    val decodePlan = calculateLuoConversionBitmapDecodePlan(
+        bounds.outWidth,
+        bounds.outHeight,
+        maxEdge = maxEdge
+    ) ?: return null
     val options = BitmapFactory.Options().apply {
-        inSampleSize = sample
+        inSampleSize = decodePlan.sampleSize
         inPreferredConfig = Bitmap.Config.ARGB_8888
     }
     return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
@@ -123,14 +121,19 @@ private fun uniqueConvertedName(destination: DocumentFile, base: String, suffix:
 }
 
 
-private fun convertLuoImagesToPdf(context: android.content.Context, images: List<DocumentFile>, destination: DocumentFile): Boolean {
+private suspend fun convertLuoImagesToPdf(context: android.content.Context, images: List<DocumentFile>, destination: DocumentFile): Boolean {
     if (images.isEmpty()) return false
+    require(images.size <= 100) { "Image-to-PDF supports up to 100 pages per document." }
     val pdf = PdfDocument()
     var pageCount = 0
+    var totalPixels = 0L
     try {
         images.forEachIndexed { index, source ->
+            currentCoroutineContext().ensureActive()
             val bitmap = decodeLuoConversionBitmap(context, source.uri) ?: return false
             try {
+                totalPixels += bitmap.width.toLong() * bitmap.height.toLong()
+                require(totalPixels <= 48_000_000L) { "Selected images exceed Luo Converter's safe PDF pixel budget." }
                 val pageWidth = 595; val pageHeight = 842; val margin = 22f
                 val scale = minOf((pageWidth - margin * 2) / bitmap.width.toFloat(), (pageHeight - margin * 2) / bitmap.height.toFloat())
                 val width = bitmap.width * scale; val height = bitmap.height * scale
@@ -152,34 +155,50 @@ private fun convertLuoImagesToPdf(context: android.content.Context, images: List
     } finally { pdf.close() }
 }
 
-private fun convertLuoPdfToImages(context: android.content.Context, source: DocumentFile, destination: DocumentFile, format: String, quality: Int): Int {
+private suspend fun convertLuoPdfToImages(context: android.content.Context, source: DocumentFile, destination: DocumentFile, format: String, quality: Int): Int {
     val descriptor = context.contentResolver.openFileDescriptor(source.uri, "r") ?: return 0
     var renderer: PdfRenderer? = null
     var converted = 0
+    var totalPixels = 0L
+    val createdOutputs = mutableListOf<DocumentFile>()
     val stem = (source.name ?: "Document").substringBeforeLast('.', "Document").ifBlank { "Document" }
     try {
         val activeRenderer = PdfRenderer(descriptor)
         renderer = activeRenderer
+        require(activeRenderer.pageCount in 1..100) { "PDF image export supports 1–100 pages per file." }
         for (index in 0 until activeRenderer.pageCount) {
-            val page = renderer.openPage(index)
-            val scale = minOf(2.2f, 1800f / maxOf(page.width, page.height).toFloat())
-            val width = (page.width * scale).toInt().coerceAtLeast(1)
-            val height = (page.height * scale).toInt().coerceAtLeast(1)
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            currentCoroutineContext().ensureActive()
+            val page = activeRenderer.openPage(index)
             try {
-                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                val png = format.equals("png", true)
-                val webp = format.equals("webp", true)
-                val suffix = if (png) "png" else if (webp) "webp" else "jpg"
-                val mime = if (png) "image/png" else if (webp) "image/webp" else "image/jpeg"
-                val name = uniqueConvertedName(destination, "$stem-page-${index + 1}", suffix)
-                val output = destination.createFile(mime, name) ?: continue
-                val saved = context.contentResolver.openOutputStream(output.uri, "w")?.use {
-                    bitmap.compress(if (png) Bitmap.CompressFormat.PNG else if (webp) Bitmap.CompressFormat.WEBP else Bitmap.CompressFormat.JPEG, quality.coerceIn(55, 100), it)
-                } ?: false
-                if (saved) converted++ else output.delete()
-            } finally { bitmap.recycle(); page.close() }
+                require(page.width > 0 && page.height > 0) { "PDF contains an invalid page size." }
+                val scale = minOf(2.2f, 1800f / maxOf(page.width, page.height).toFloat())
+                val width = (page.width * scale).toInt().coerceAtLeast(1)
+                val height = (page.height * scale).toInt().coerceAtLeast(1)
+                totalPixels += width.toLong() * height.toLong()
+                require(totalPixels <= 48_000_000L) {
+                    "PDF exceeds Luo Converter's safe raster pixel budget. Split it into smaller page ranges first."
+                }
+                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                try {
+                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    val png = format.equals("png", true)
+                    val webp = format.equals("webp", true)
+                    val suffix = if (png) "png" else if (webp) "webp" else "jpg"
+                    val mime = if (png) "image/png" else if (webp) "image/webp" else "image/jpeg"
+                    val name = uniqueConvertedName(destination, "$stem-page-${index + 1}", suffix)
+                    val output = destination.createFile(mime, name) ?: error("Couldn't create exported page ${index + 1}.")
+                    createdOutputs += output
+                    val saved = context.contentResolver.openOutputStream(output.uri, "w")?.use {
+                        bitmap.compress(if (png) Bitmap.CompressFormat.PNG else if (webp) Bitmap.CompressFormat.WEBP else Bitmap.CompressFormat.JPEG, quality.coerceIn(55, 100), it)
+                    } ?: false
+                    require(saved) { "Couldn't save exported page ${index + 1}." }
+                    converted++
+                } finally { bitmap.recycle() }
+            } finally { page.close() }
         }
+    } catch (failure: Throwable) {
+        createdOutputs.forEach { output -> runCatching { output.delete() } }
+        throw failure
     } finally { runCatching { renderer?.close() }; descriptor.close() }
     return converted
 }
