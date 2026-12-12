@@ -19,7 +19,7 @@ internal object LuoShareNetworkAddress {
     internal data class Candidate(
         val address: InetAddress,
         val interfaceName: String,
-        val networkHandle: Long
+        val network: Network
     )
 
     fun discover(context: Context): List<Candidate> {
@@ -36,7 +36,7 @@ internal object LuoShareNetworkAddress {
         return properties.linkAddresses.mapNotNull { linkAddress ->
             val address = linkAddress.address
             if (isAdvertisableLanAddress(address)) {
-                Candidate(address, interfaceName, network.networkHandle)
+                Candidate(address, interfaceName, network)
             } else {
                 null
             }
