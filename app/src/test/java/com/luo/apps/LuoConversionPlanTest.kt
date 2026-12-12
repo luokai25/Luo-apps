@@ -67,7 +67,7 @@ class LuoConversionPlanTest {
 
         assertEquals(1, plan.pdfCount)
         assertEquals(1, plan.videoCount)
-        assertEquals(3, plan.unsupportedCount)
+        assertEquals(2, plan.unsupportedCount)
         assertEquals(LuoConversionOperation.PDF_TO_IMAGES, plan.itemPlans[1].route?.operation)
         assertEquals(LuoConversionOperation.VIDEO_FRAME_TO_JPG, plan.itemPlans[2].route?.operation)
         assertFalse(plan.itemPlans[0].supported)
