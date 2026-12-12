@@ -61,7 +61,12 @@ internal data class LuoShareInvitation(
         require(capabilities.distinct().size == capabilities.size) { "Duplicate capability" }
     }
 
-    fun encode(): String {
+    fun encode(
+        nowEpochSeconds: Long,
+        isOnActiveNetwork: (InetAddress) -> Boolean
+    ): String {
+        // Do not let callers render a QR invitation that the strict decoder would reject.
+        validate(nowEpochSeconds, isOnActiveNetwork)
         val root = JSONObject()
             .put("v", version)
             .put("sid", sessionId)
