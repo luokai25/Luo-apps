@@ -288,7 +288,7 @@ private fun LuoHome(
         val maxOrbSize = (minSide * 0.19f).coerceIn(48f, 72f)
         val availableRadius = (minSide * 0.48f - maxOrbSize * 0.5f).coerceAtLeast(1f)
         val latticeSpacing = availableRadius / outerRing
-        val orbSize = min(maxOrbSize, latticeSpacing * 0.82f).dp
+        val orbSize = min(maxOrbSize, latticeSpacing * 0.68f).dp
         val orbitScale = animatedZoom * ambient
 
         val flow = rememberInfiniteTransition(label = "launcherFlow")
@@ -301,6 +301,10 @@ private fun LuoHome(
         val rotationRadians = Math.toRadians(animatedRotation.toDouble())
         val rotationCos = cos(rotationRadians).toFloat()
         val rotationSin = sin(rotationRadians).toFloat()
+        // Move the constellation as one rigid field. Per-icon drift changes pairwise
+        // distances and caused neighbouring glass orbs to collide on real screens.
+        val fieldX = kotlin.math.sin(flowPhase) * minSide * 0.035f
+        val fieldY = kotlin.math.sin(flowPhase + 1.35f) * minSide * 0.025f
         apps.forEachIndexed { index, app ->
             val point = positions[index]
             val phase = flowPhase + index * 0.83f
@@ -308,12 +312,11 @@ private fun LuoHome(
             val rawY = point.y * latticeSpacing
             val baseX = rawX * rotationCos - rawY * rotationSin
             val baseY = rawX * rotationSin + rawY * rotationCos
-            val sideDrift = kotlin.math.sin(phase) * minSide * 0.105f
-            val verticalDrift = kotlin.math.sin(phase + 1.35f) * minSide * 0.105f
-            val x = (baseX + sideDrift) * animatedZoom
-            val y = (baseY + verticalDrift) * animatedZoom
-            val fadeEdge = kotlin.math.abs(kotlin.math.sin(phase + 1.35f))
-            val edgeFade = (1f - ((fadeEdge - 0.78f) / 0.22f).coerceIn(0f, 1f)).coerceIn(0f, 1f)
+            val x = (baseX + fieldX) * animatedZoom
+            val y = (baseY + fieldY) * animatedZoom
+            // Keep icons fully visible; the field's motion never fades individual
+            // items through neighbouring positions.
+            val edgeFade = 1f
             val depth = ((point.y / (outerRing * 0.8660254f) + 1f) * 0.5f).coerceIn(0f, 1f)
             val scale = (0.94f + depth * 0.08f) * orbitScale
             val elevationAlpha = (0.88f + depth * 0.12f) * edgeFade
