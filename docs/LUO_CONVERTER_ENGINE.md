@@ -48,6 +48,17 @@ Keep PDF operations separate from generic codecs. Distinguish vector-preserving 
 
 Luo Files already contains native image-format conversion, PDF preview/toolbox actions, image-to-PDF, PDF-page raster export, video representative-frame export and ZIP creation/browsing/extraction. This is the verified starting set only to the extent existing tests and CI cover it; this document does not expand supported formats by inference.
 
+
+## Reliability hardening added in this milestone
+
+- Video representative-frame extraction is advertised only for JPG output. Other requested targets receive an explicit unsupported reason rather than silently producing a differently named format.
+- Android 8.1+ uses the scaled frame decoder with a 1920-pixel edge and 3,686,400-pixel ceiling. Android 8.0 uses the unscaled decoder only when source metadata fits those same limits; otherwise extraction is rejected before frame allocation.
+- Conversion batches isolate per-file failures, preserve completed outputs, propagate cancellation, and show a small number of actionable failure details instead of aborting the whole selection on the first malformed item.
+- Image, PDF, and video outputs are reopened and checked against their expected container signature before they are counted as successful. Failed signature checks remove the staged output.
+- PDF page export rolls back all pages produced for the current PDF if a later page fails or cancellation occurs. Earlier completed files in the batch remain intact.
+
+These are implementation safeguards, not a claim that every input codec or provider has been validated. Device/provider integration coverage remains necessary for SAF edge cases and real-world media files.
+
 ## Tests
 
 For every route: valid signature; MIME/extension mismatch; malformed/truncated input; zero-byte and oversized input; boundary and max-plus-one dimensions/pages/frames; cancellation during read/transform/write; low-storage/provider failure; destination collision; output signature and independent reopen; metadata/orientation; source unchanged.
