@@ -7,13 +7,25 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.ArrayDeque
 import java.security.MessageDigest
+import java.util.Locale
 
 internal object LuoAgentProjectSync {
     private const val MAX_FILES = 400
     private const val MAX_FILE_BYTES = 1_500_000
     private const val MAX_TOTAL_BYTES = 20_000_000
     private const val MAX_DEPTH = 20
-    private val ignoredDirectories = setOf(".git", "node_modules", ".gradle", ".idea", ".venv", "build", "dist")
+    private val ignoredDirectories = setOf(".git", "node_modules", ".gradle", ".idea", ".venv", "build", "dist", ".ssh", ".aws", ".azure", ".gnupg")
+    private val ignoredExactFiles = setOf(
+        ".env", ".npmrc", ".pypirc", ".netrc", "local.properties",
+        "keystore.properties", "key.properties", "credentials.json",
+        "service-account.json", "secrets.json", "id_rsa", "id_ed25519"
+    )
+    private fun isSensitiveFile(name: String): Boolean {
+        val lower = name.lowercase(Locale.ROOT)
+        return lower in ignoredExactFiles ||
+            lower.startsWith(".env.") ||
+            listOf(".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".mobileprovision", ".gpg", ".asc").any(lower::endsWith)
+    }
 
     private data class FolderNode(val folder: DocumentFile, val prefix: String, val depth: Int)
 
@@ -33,7 +45,7 @@ internal object LuoAgentProjectSync {
                     if (name.isBlank() || name == "." || name == ".." || name.contains("/") || name.contains("\\") || name.contains('\u0000')) {
                         throw IllegalArgumentException("Project contains an unsafe file or folder name.")
                     }
-                    if (name == ".git" || name == ".DS_Store") continue
+                    if (name == ".git" || name == ".DS_Store" || isSensitiveFile(name)) continue
                     val relative = if (node.prefix.isEmpty()) name else node.prefix + "/" + name
                     if (relative.length > 512) throw IllegalArgumentException("Project path is too long: " + relative.take(80))
 
