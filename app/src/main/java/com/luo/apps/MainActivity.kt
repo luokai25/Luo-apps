@@ -291,35 +291,32 @@ private fun LuoHome(
         val orbSize = min(maxOrbSize, latticeSpacing * 0.82f).dp
         val orbitScale = animatedZoom * ambient
 
-        Box(Modifier.size(210.dp).offset(x = (-110).dp, y = (-maxHeight.value * 0.22f).dp).blur(65.dp).background(Color(0x227F838B), CircleShape))
-        Box(Modifier.size(240.dp).offset(x = (maxWidth.value * 0.30f).dp, y = (maxHeight.value * 0.30f).dp).blur(75.dp).background(Color(0x225F6269), CircleShape))
-        Box(
-            Modifier.size((minSide * 0.96f).dp)
-                .graphicsLayer {
-                    scaleX = orbitScale
-                    scaleY = orbitScale
-                    rotationZ = animatedRotation * 0.12f
-                    rotationX = animatedTilt * 0.30f
-                    alpha = 0.30f
-                }
-                .background(
-                    Brush.radialGradient(listOf(Color(0x226F737B), Color(0x08777B83), Color.Transparent)),
-                    CircleShape
-                )
+        val flow = rememberInfiniteTransition(label = "launcherFlow")
+        val flowPhase by flow.animateFloat(
+            initialValue = 0f,
+            targetValue = (Math.PI * 2.0).toFloat(),
+            animationSpec = infiniteRepeatable(tween(18000, easing = androidx.compose.animation.core.LinearEasing), RepeatMode.Restart),
+            label = "launcherFlowPhase"
         )
-
         val rotationRadians = Math.toRadians(animatedRotation.toDouble())
         val rotationCos = cos(rotationRadians).toFloat()
         val rotationSin = sin(rotationRadians).toFloat()
         apps.forEachIndexed { index, app ->
             val point = positions[index]
+            val phase = flowPhase + index * 0.83f
             val rawX = point.x * latticeSpacing
             val rawY = point.y * latticeSpacing
-            val x = (rawX * rotationCos - rawY * rotationSin) * animatedZoom
-            val y = (rawX * rotationSin + rawY * rotationCos) * animatedZoom
+            val baseX = rawX * rotationCos - rawY * rotationSin
+            val baseY = rawX * rotationSin + rawY * rotationCos
+            val sideDrift = kotlin.math.sin(phase) * minSide * 0.105f
+            val verticalDrift = kotlin.math.sin(phase + 1.35f) * minSide * 0.105f
+            val x = (baseX + sideDrift) * animatedZoom
+            val y = (baseY + verticalDrift) * animatedZoom
+            val fadeEdge = kotlin.math.abs(kotlin.math.sin(phase + 1.35f))
+            val edgeFade = (1f - ((fadeEdge - 0.78f) / 0.22f).coerceIn(0f, 1f)).coerceIn(0f, 1f)
             val depth = ((point.y / (outerRing * 0.8660254f) + 1f) * 0.5f).coerceIn(0f, 1f)
             val scale = (0.94f + depth * 0.08f) * orbitScale
-            val elevationAlpha = 0.88f + depth * 0.12f
+            val elevationAlpha = (0.88f + depth * 0.12f) * edgeFade
 
             AppOrb(
                 app = app,
