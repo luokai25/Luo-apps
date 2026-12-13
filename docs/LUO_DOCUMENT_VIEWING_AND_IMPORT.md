@@ -13,7 +13,7 @@ PDF and Word documents should open inside Luo Apps without requiring an external
 
 ## Shared document experience
 
-Create one internal document viewer surface, reusable from Luo Files and Luo Notes.
+The PDF page-rendering engine is shared by Luo Files and Luo Notes. A unified viewer surface remains a separate follow-up; current screens retain their own controls and lifecycle handling.
 
 ### PDF
 - Open from a Files row, Notes import action, Android document picker, or an in-app share/open action.
@@ -32,7 +32,7 @@ Create one internal document viewer surface, reusable from Luo Files and Luo Not
 
 ### Luo Notes integration
 - Notes home now has an `Open document` action for PDF and DOCX. PDF opens in an internal page preview; DOCX opens in a read-only text preview.
-- PDF opens in the shared internal viewer. DOCX opens in the shared internal viewer.
+- PDF pages are rendered by the shared internal PDF page engine. DOCX opens in a read-only text preview; full Word layout rendering is not implemented yet.
 - `Import as note` creates a new note with the original filename as its title and extracted text as its body. This is an explicit user action; the source document is not modified.
 - Keep the original document URI and content unchanged.
 - Show a clear distinction between read-only document view and editable note content.
