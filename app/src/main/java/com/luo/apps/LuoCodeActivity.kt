@@ -461,7 +461,7 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
     if (runDialog) AlertDialog(
         onDismissRequest = { runDialog = false },
         title = { Text("Run JavaScript?") },
-        text = { Text("The restricted JavaScript runtime will not expose Java or Android APIs, file access or network access. It runs inside the app process, not a separate operating-system sandbox.") },
+        text = { Text("The restricted JavaScript runtime hides Java and Android APIs, file access and network access, and stops scripts which exceed its instruction budget. It shares the app process and cannot enforce a hard memory quota. Run only code you trust.") },
         confirmButton = {
             TextButton(onClick = {
                 runDialog = false
