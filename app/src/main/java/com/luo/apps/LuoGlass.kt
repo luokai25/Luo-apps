@@ -44,32 +44,53 @@ private val LuoSilver = Color(0xFFE7E9ED)
 @Composable
 fun LuoGlassBackdrop(content: @Composable BoxScope.() -> Unit) {
     val motion = rememberInfiniteTransition(label = "luoLiquidMotion")
-    val drift by motion.animateFloat(-1f, 1f, infiniteRepeatable(tween(12_000), RepeatMode.Reverse), label = "liquidDrift")
-    val swell by motion.animateFloat(0.92f, 1.08f, infiniteRepeatable(tween(8_000), RepeatMode.Reverse), label = "liquidSwell")
-    Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF17191D), LuoObsidian, Color(0xFF0B0C0F), LuoObsidian)))) {
-        Box(
-            Modifier.align(Alignment.TopStart).offset(x = (-105).dp, y = (-95).dp).size(310.dp)
-                .graphicsLayer { translationX = drift * 24f; scaleX = swell; scaleY = swell }
-                .blur(78.dp).background(Brush.radialGradient(listOf(Color(0x557E838D), Color(0x22777D87), Color.Transparent)), CircleShape)
-        )
-        Box(
-            Modifier.align(Alignment.BottomEnd).offset(x = 115.dp, y = 105.dp).size(360.dp)
-                .graphicsLayer { translationX = drift * -30f; translationY = drift * 18f; scaleX = 1.1f - (swell - 1f); scaleY = swell }
-                .blur(92.dp).background(Brush.radialGradient(listOf(Color(0x55777D87), Color(0x227D828C), Color.Transparent)), CircleShape)
-        )
-        Box(
-            Modifier.align(Alignment.CenterEnd).offset(x = 145.dp, y = (-15).dp).size(220.dp)
-                .graphicsLayer { translationY = drift * 34f; scaleX = swell; scaleY = 0.92f + (swell - 0.92f) * 0.7f }
-                .blur(72.dp).background(Brush.radialGradient(listOf(Color(0x334F535B), Color.Transparent)), CircleShape)
-        )
-        // Slow, reflective liquid-chrome ribbons: the signature motion language of Luo Apps.
-        LuoLiquidRibbons(drift = drift)
-        // A faint moving specular wash gives the black surface depth without costly real-time blur.
-        Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0x12FFFFFF), Color.Transparent, Color(0x08000000), Color(0x0DFFFFFF)))))
+    val drift by motion.animateFloat(-1f, 1f, infiniteRepeatable(tween(14_000), RepeatMode.Reverse), label = "liquidDrift")
+    Box(Modifier.fillMaxSize().background(Color(0xFF08090C))) {
+        // The space beyond both liquid borders is intentionally deeper black.
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val shift = drift * w * 0.035f
+            val upperWave = Path().apply {
+                moveTo(0f, h * 0.30f)
+                cubicTo(w * 0.19f + shift, h * 0.19f, w * 0.34f - shift, h * 0.49f, w * 0.57f + shift, h * 0.37f)
+                cubicTo(w * 0.78f + shift, h * 0.25f, w * 0.86f - shift, h * 0.24f, w, h * 0.28f)
+                lineTo(w, 0f)
+                lineTo(0f, 0f)
+                close()
+            }
+            val lowerWave = Path().apply {
+                moveTo(0f, h * 0.70f)
+                cubicTo(w * 0.18f - shift, h * 0.61f, w * 0.39f + shift, h * 0.83f, w * 0.61f - shift, h * 0.74f)
+                cubicTo(w * 0.82f - shift, h * 0.64f, w * 0.91f + shift, h * 0.61f, w, h * 0.66f)
+                lineTo(w, h)
+                lineTo(0f, h)
+                close()
+            }
+            drawPath(upperWave, Color(0xFF020305))
+            drawPath(lowerWave, Color(0xFF020305))
+
+            val chrome = Brush.linearGradient(
+                listOf(Color.Transparent, Color(0x337E838D), Color(0x77FFFFFF), Color(0x337F858F), Color.Transparent),
+                start = androidx.compose.ui.geometry.Offset(0f, h * 0.18f),
+                end = androidx.compose.ui.geometry.Offset(w, h * 0.82f)
+            )
+            val upperLine = Path().apply {
+                moveTo(0f, h * 0.30f)
+                cubicTo(w * 0.19f + shift, h * 0.19f, w * 0.34f - shift, h * 0.49f, w * 0.57f + shift, h * 0.37f)
+                cubicTo(w * 0.78f + shift, h * 0.25f, w * 0.86f - shift, h * 0.24f, w, h * 0.28f)
+            }
+            val lowerLine = Path().apply {
+                moveTo(0f, h * 0.70f)
+                cubicTo(w * 0.18f - shift, h * 0.61f, w * 0.39f + shift, h * 0.83f, w * 0.61f - shift, h * 0.74f)
+                cubicTo(w * 0.82f - shift, h * 0.64f, w * 0.91f + shift, h * 0.61f, w, h * 0.66f)
+            }
+            drawPath(upperLine, chrome, style = Stroke(width = 1.2.dp.toPx()))
+            drawPath(lowerLine, chrome, style = Stroke(width = 1.2.dp.toPx()))
+        }
         content()
     }
 }
-
 
 /** Lightweight flowing chrome highlights, drawn once over the shared backdrop. */
 @Composable
