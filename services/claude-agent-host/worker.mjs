@@ -121,7 +121,7 @@ async function run(prompt, mode) {
   publish("turn_started", { turn, mode });
   const env = {
     PATH: process.env.PATH || "/usr/local/bin:/usr/bin:/bin",
-    HOME: "/home/luo-agent", LANG: "C.UTF-8", TMPDIR: "/tmp",
+    HOME: "/home/luo-agent", LANG: "C.UTF-8", TMPDIR: "/tmp", NO_PROXY: "localhost,127.0.0.1,luo-agent-host",
     ANTHROPIC_API_KEY: INTERNAL_TOKEN,
     ANTHROPIC_BASE_URL: "http://luo-agent-host:8789/_anthropic/" + process.env.LUO_SESSION_ID,
     CLAUDE_CONFIG_DIR: CONFIG_DIR,
