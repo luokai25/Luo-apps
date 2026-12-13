@@ -20,7 +20,9 @@ internal fun buildLuoConversionPlan(fileNames: List<String>, targetFormat: Strin
     val itemPlans = fileNames.map { LuoConversionCapabilityRegistry.plan(it, targetFormat) }
     val images = itemPlans.count { it.sourceExtension in setOf("jpg", "jpeg", "png", "webp", "bmp") }
     val pdfs = itemPlans.count { it.sourceExtension == "pdf" }
-    val videos = itemPlans.count { it.route?.operation == LuoConversionOperation.VIDEO_FRAME_TO_JPG }
+    // Count selected video inputs independently from route availability so the UI
+    // never makes an unsupported video disappear from the selection summary.
+    val videos = itemPlans.count { LuoConversionCapabilityRegistry.isVideoInput(it.sourceExtension) }
     val imagesToPdf = itemPlans.any { it.route?.operation == LuoConversionOperation.IMAGES_TO_PDF }
     val convertImages = itemPlans.any { it.route?.operation == LuoConversionOperation.IMAGE_TO_IMAGE }
     val rasterizePdfs = itemPlans.any { it.route?.operation == LuoConversionOperation.PDF_TO_IMAGES }
