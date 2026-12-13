@@ -34,6 +34,9 @@ internal fun extractLuoOfficeXmlText(xml: String, extension: String): String {
         override fun startElement(uri: String?, localName: String?, qName: String?, attributes: org.xml.sax.Attributes?) {
             val tag = localName?.takeIf { it.isNotBlank() } ?: qName.orEmpty().substringAfter(':')
             if (tag == "t" || tag == "v") captureDepth++
+            // Preserve structural separators that are otherwise lost by plain text extraction.
+            if (format == "docx" && tag == "tab") output.append('\t')
+            if ((format == "docx" || format == "pptx") && (tag == "br" || tag == "cr")) output.append('\n')
         }
 
         override fun characters(ch: CharArray, start: Int, length: Int) {
