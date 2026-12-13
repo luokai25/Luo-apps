@@ -216,11 +216,15 @@ private fun LuoTheme(content: @Composable () -> Unit) {
  * Wave-bounded, continuously scrolling 4×3 launcher.
  * One vertical cell is exactly one row of four apps.
  */
-private class WaveBandShape(private val phase: Float) : androidx.compose.ui.graphics.Shape {
+private class WaveBandShape(
+    private val phase: Float,
+    private val bandTop: Float,
+    private val bandBottom: Float
+) : androidx.compose.ui.graphics.Shape {
     private fun upper(x: Float, width: Float): Float =
-        15f + kotlin.math.sin((x / width).toDouble() * (Math.PI * 4.0) + phase.toDouble()).toFloat() * 7f
-    private fun lower(x: Float, width: Float, height: Float): Float =
-        height - 15f + kotlin.math.sin((x / width).toDouble() * (Math.PI * 4.0) + phase.toDouble() + Math.PI).toFloat() * 7f
+        bandTop + 15f + kotlin.math.sin((x / width).toDouble() * (Math.PI * 4.0) + phase.toDouble()).toFloat() * 7f
+    private fun lower(x: Float, width: Float): Float =
+        bandBottom - 15f + kotlin.math.sin((x / width).toDouble() * (Math.PI * 4.0) + phase.toDouble() + Math.PI).toFloat() * 7f
 
     override fun createOutline(
         size: androidx.compose.ui.geometry.Size,
@@ -236,7 +240,7 @@ private class WaveBandShape(private val phase: Float) : androidx.compose.ui.grap
         }
         for (step in 96 downTo 0) {
             val x = width * step / 96f
-            path.lineTo(x, lower(x, width, size.height))
+            path.lineTo(x, lower(x, width))
         }
         path.close()
         return androidx.compose.ui.graphics.Outline.Generic(path)
@@ -339,7 +343,7 @@ private fun LuoHome(
         )
 
         // Overscan rows and columns flow behind the wave mask; the steady viewport is 4×3.
-        Box(Modifier.fillMaxSize().clip(WaveBandShape(wavePhase)), contentAlignment = Alignment.TopStart) {
+        Box(Modifier.fillMaxSize().clip(WaveBandShape(wavePhase, bandTopPx, bandTopPx + bandHeightPx)), contentAlignment = Alignment.TopStart) {
             if (apps.isNotEmpty()) {
                 for (row in -1..3) {
                     for (column in -1..4) {
@@ -387,14 +391,12 @@ private fun LuoHome(
             }
             val upperPath = wavePath(bandTop + 15f, wavePhase.toDouble())
             val lowerPath = wavePath(bandBottom - 15f, wavePhase.toDouble() + Math.PI)
-            drawPath(upperPath, Color(0x4455C8FF),
-                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 13f))
-            drawPath(lowerPath, Color(0x4455C8FF),
-                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 13f))
-            drawPath(upperPath, Color(0xFF69D2FF),
-                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.2f))
-            drawPath(lowerPath, Color(0xFF69D2FF),
-                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.2f))
+            // These two restrained silver contours are the actual viewport boundaries.
+            // No separate cyan rails or decorative waves are layered over the launcher.
+            drawPath(upperPath, Color(0x667D8794),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.35f))
+            drawPath(lowerPath, Color(0x667D8794),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.35f))
         }
 
         selectedModule?.let { module ->
