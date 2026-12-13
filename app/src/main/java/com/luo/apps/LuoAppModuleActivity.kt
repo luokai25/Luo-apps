@@ -3,7 +3,6 @@ package com.luo.apps
 import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Bundle
-import android.webkit.SafeBrowsingResponse
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -37,7 +36,7 @@ class LuoAppModuleActivity : ComponentActivity() {
             return
         }
         val assetLoader = WebViewAssetLoader.Builder()
-            .setDomain("appassets.androidplatform.net")
+            .setDomain("$moduleId.appassets.androidplatform.net")
             .addPathHandler("/modules/", WebViewAssetLoader.InternalStoragePathHandler(this, LuoAppModuleStore.moduleDirectory(this)))
             .build()
         setContent {
@@ -82,7 +81,7 @@ class LuoAppModuleActivity : ComponentActivity() {
                                 webViewClient = object : WebViewClient() {
                                     private fun isModuleUrl(uri: Uri): Boolean =
                                         uri.scheme == "https" &&
-                                            uri.host == "appassets.androidplatform.net" &&
+                                            uri.host == "$moduleId.appassets.androidplatform.net" &&
                                             uri.path.orEmpty().startsWith("/modules/$moduleId/")
 
                                     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
@@ -93,7 +92,7 @@ class LuoAppModuleActivity : ComponentActivity() {
                                         val response = assetLoader.shouldInterceptRequest(uri) ?: return WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
                                         if (response.mimeType == "text/html") {
                                             val headers = (response.responseHeaders ?: emptyMap()).toMutableMap()
-                                            headers["Content-Security-Policy"] = "default-src 'self' data:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"
+                                            headers["Content-Security-Policy"] = "default-src 'self' data:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'none'; worker-src 'none'; manifest-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"
                                             headers["X-Content-Type-Options"] = "nosniff"
                                             return WebResourceResponse(response.mimeType, response.encoding, response.statusCode, response.reasonPhrase, headers, response.data)
                                         }
@@ -104,7 +103,7 @@ class LuoAppModuleActivity : ComponentActivity() {
                                         !isModuleUrl(request.url)
                                 }
                                 webView = this
-                                loadUrl("https://appassets.androidplatform.net/modules/$moduleId/${module.entry}")
+                                loadUrl("https://$moduleId.appassets.androidplatform.net/modules/$moduleId/${module.entry}")
                             }
                         },
                         update = { canGoBack = it.canGoBack() }
