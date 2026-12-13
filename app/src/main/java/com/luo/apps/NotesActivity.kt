@@ -920,15 +920,12 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
                                 modifier = Modifier.fillMaxWidth().heightIn(max = 430.dp),
                                 contentScale = ContentScale.Fit
                             )
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(enabled = documentPdfPage!!.pageIndex > 0 && !documentPageLoading, onClick = {
-                                    loadDocumentPdfPage(documentPdfPage!!.pageIndex - 1)
-                                }) { Text("Previous") }
-                                Text("${documentPdfPage!!.pageIndex + 1} / ${documentPdfPage!!.pageCount}", color = NotesMuted)
-                                TextButton(enabled = documentPdfPage!!.pageIndex + 1 < documentPdfPage!!.pageCount && !documentPageLoading, onClick = {
-                                    loadDocumentPdfPage(documentPdfPage!!.pageIndex + 1)
-                                }) { Text("Next") }
-                            }
+                            LuoPdfPageControls(
+                                pageIndex = documentPdfPage!!.pageIndex,
+                                pageCount = documentPdfPage!!.pageCount,
+                                loading = documentPageLoading,
+                                onPageChange = { nextPage -> loadDocumentPdfPage(nextPage) }
+                            )
                         }
                         documentKind == "DOCX" -> Text(documentText.ifBlank { "No readable text was found in this Word document." }, color = NotesText, modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()))
                     }
