@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, symlink, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { safeRelativePath, safePrompt, safeProjectFiles, resolveInside, tokenMatches } from "../policy.mjs";
+import { safeRelativePath, safePrompt, safeProjectFiles, resolveInside, tokenMatches, isSensitiveProjectPath } from "../policy.mjs";
 
 test("blocks traversal, absolute paths, backslashes and .git", () => {
   for (const value of ["/etc/passwd", "../secret", "src/../../x", "C:/Windows", "src\\main.kt", ".git/config", ""]) {
@@ -11,6 +11,14 @@ test("blocks traversal, absolute paths, backslashes and .git", () => {
   }
   assert.equal(safeRelativePath("src/Main.kt"), "src/Main.kt");
   assert.equal(safeRelativePath(".github/workflows/ci.yml"), ".github/workflows/ci.yml");
+});
+
+test("excludes secrets and generated dependency folders", () => {
+  for (const value of [".env", ".env.production", "secrets.json", "local.properties", "app/release.jks", ".ssh/id_ed25519", "node_modules/pkg/index.js"]) {
+    assert.equal(isSensitiveProjectPath(value), true, value);
+    assert.equal(safeProjectFiles([{ path: value, contentBase64: "aGVsbG8=" }]), false, value);
+  }
+  assert.equal(isSensitiveProjectPath("src/Main.kt"), false);
 });
 
 test("bounds prompts and project uploads", () => {
