@@ -88,12 +88,39 @@ internal object LuoAgentProjectSync {
         }
     internal data class ApplySummary(val applied: List<String>, val conflicts: List<String>)
 
+    private fun writeBytes(context: Context, target: DocumentFile, bytes: ByteArray) {
+        context.contentResolver.openOutputStream(target.uri, "wt")?.use { stream ->
+            stream.write(bytes)
+            stream.flush()
+        } ?: throw IllegalStateException("Storage provider refused the file write.")
+    }
+
+    private fun replaceWithRollback(context: Context, target: DocumentFile, original: ByteArray, replacement: ByteArray) {
+        try {
+            writeBytes(context, target, replacement)
+        } catch (writeError: Exception) {
+            try {
+                writeBytes(context, target, original)
+            } catch (rollbackError: Exception) {
+                throw IllegalStateException(
+                    "The update and automatic rollback both failed. Check this file before using it again.",
+                    rollbackError
+                )
+            }
+            throw IllegalStateException("The update failed; the original file was restored.", writeError)
+        }
+    }
+
     suspend fun applyChanges(
         context: Context,
         root: DocumentFile,
         changes: List<LuoAgentChange>,
         readRemote: suspend (String) -> ByteArray
     ): ApplySummary = withContext(Dispatchers.IO) {
+        require(changes.size <= MAX_FILES) { "The change set exceeds the safe limit of $MAX_FILES files. Refresh the review and split the changes." }
+        require(changes.map { it.path }.distinct().size == changes.size) {
+            "The change set contains duplicate paths. Refresh the review before applying."
+        }
         val applied = ArrayList<String>()
         val conflicts = ArrayList<String>()
         var totalWritten = 0L
@@ -176,8 +203,7 @@ internal object LuoAgentProjectSync {
                             conflicts.add(change.path + " — output exceeds the safe download limit")
                             continue
                         }
-                        context.contentResolver.openOutputStream(existing.uri, "wt")?.use { it.write(bytes) }
-                            ?: throw IllegalStateException("Could not update local file")
+                        replaceWithRollback(context, existing, original, bytes)
                         totalWritten += bytes.size
                         applied.add(change.path)
                     }
@@ -194,7 +220,7 @@ internal object LuoAgentProjectSync {
                             conflicts.add(change.path + " — local file exceeds the safe comparison limit")
                             continue
                         }
-                        val original = context.contentResolver.openInputStream(existing.uri)?.use { it.readBytes() }
+                        val original = context.contentResolver.openInputStream(existing.uri)?.use { readBounded(it, 5_000_000) }
                             ?: throw IllegalStateException("Could not read local file")
                         if (digest(original) != change.baseHash) {
                             conflicts.add(change.path + " — local file changed after sync")
