@@ -336,7 +336,7 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                 val config = withContext(Dispatchers.IO) { LuoAgentSecrets.load(context) }
                     ?: throw IllegalStateException("Agent Host settings unavailable.")
                 val parts = change.path.split("/")
-                require(parts.isNotEmpty() && parts.none { it.isBlank() || it == "." || it == ".." || it.contains("\\\\") }) {
+                require(parts.isNotEmpty() && parts.none { it.isBlank() || it == "." || it == ".." || it.contains("\\") }) {
                     "Unsafe project path."
                 }
                 var localFile: DocumentFile? = folder
