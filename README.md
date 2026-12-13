@@ -2,7 +2,7 @@
 
 **Luo Apps by Luo's Creations** is a collection of native Android experiences inside one app, with Luo Mail now entering its first implementation milestone. The launcher opens directly to an icon-only app field; each icon opens its own full-screen experience.
 
-## The sixteen apps
+## The seventeen apps
 
 1. **Luo Gallery** — device photo and video library with albums, timeline, search, favourites, full-screen viewing, in-app video playback and an integrated Photo Studio. Editing includes looks, exposure, contrast, saturation, rotation, crop framing, undo/redo and export. There is no separate Editor app.
 2. **Luo Camera** — native CameraX photo and video capture, front/rear lens switching, tap-to-focus, pinch zoom, exposure compensation, flash/torch, timer, composition grid and captured-photo review with sharing. Its integrated Document Scan workflow captures/imports pages, detects and manually adjusts corners, applies scan filters, organizes multi-page scans and exports PDFs.
@@ -19,6 +19,8 @@
 13. **Luo Mail** — private Luo-to-Luo messaging in development. Encrypted local drafts and device identity foundations exist; cross-user sending is not enabled.
 14. **Luo Paint** — an early digital drawing studio with touch/stylus drawing, editable brush size and opacity, full hue/saturation/value color selection, shade variations, multiple layers, undo/redo, eraser and PNG export. Advanced brush engines and professional art tools remain in development.
 15. **Luo Share** — a standalone universal file-transfer app with multi-file selection, a bounded-memory streaming core and SHA-256 integrity foundation. QR/LAN, Bluetooth and worldwide internet transports are being implemented in stages; they are not yet advertised as operational.
+16. **Luo Calculator** — a decimal-safe standard calculator with operator precedence, parentheses, percentages and calculation history. Scientific functions and graphing remain future extensions.
+17. **Luo Code** — mobile source-code workspace with SAF project-folder access, file/folder management, tabs, syntax highlighting for common languages, search, undo/redo, autosave and a restricted JavaScript runner. Compiler/runtime support for other languages is not yet included.
 
 ## Shared capabilities
 
