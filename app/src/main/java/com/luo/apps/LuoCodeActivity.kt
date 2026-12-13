@@ -460,7 +460,10 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                 if (tab == null || tab.name.substringAfterLast('.', "").lowercase(Locale.ROOT) != "js") {
                     consoleOutput = "Open a .js file first. Other languages can be edited and saved."
                 } else {
-                    consoleOutput = "JavaScript runtime is not installed in this build yet."
+                    consoleOutput = "Running…"
+                    scope.launch {
+                        consoleOutput = withContext(Dispatchers.Default) { LuoCodeRuntime.runJavaScript(tab.text) }
+                    }
                 }
                 consoleVisible = true
             }) { Text("Run") }
