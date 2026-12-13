@@ -79,6 +79,7 @@
         <activity android:name=".GalleryPhotoEditorActivity" android:exported="false" />
         <activity android:name=".NotesActivity" android:exported="false" />
         <activity android:name=".LuoCalculatorActivity" android:exported="false" />
+        <activity android:name=".LuoCodeActivity" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
