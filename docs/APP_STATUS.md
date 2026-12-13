@@ -1,5 +1,9 @@
 # Luo Apps — Application Status
 
+## Approved expansion — not yet implemented
+
+The user approved six new standalone apps: Luo Home, Luo 3D, Luo Code, Luo Academy, Luo Maps and Luo Calculator. Luo Video Editing is approved only as an integrated capability inside Luo Gallery, with no separate launcher icon. The scope, product contracts, safety boundaries and delivery order are documented in `APP_EXPANSION_BATCH_01.md`. These items are planned, not implemented or device-verified; the current launcher remains at fifteen apps.
+
 All development work stays on the `main` branch. Luo Apps currently contains fifteen native Android app experiences inside one icon-only launcher.
 
 ## Luo Motion Launcher
