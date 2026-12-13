@@ -18,7 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -223,14 +223,16 @@ private fun LuoHome(
     val context = LocalContext.current
     var selectedModule by remember { mutableStateOf<LuoAppModuleManifest?>(null) }
     var confirmUninstall by remember { mutableStateOf<LuoAppModuleManifest?>(null) }
-    var zoom by remember { mutableFloatStateOf(1f) }
-    val animatedZoom by animateFloatAsState(zoom, tween(180), label = "gridZoom")
-    val pulse = rememberInfiniteTransition(label = "launcherPulse")
-    val ambient by pulse.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.04f,
-        animationSpec = infiniteRepeatable(tween(2600), RepeatMode.Reverse),
-        label = "ambientPulse"
+
+    // The viewport pans through a stable 2D app field. No pinch/zoom gesture is installed.
+    var panOffset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var touchPoint by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
+    var dragDirection by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var waveActive by remember { mutableStateOf(false) }
+    val waveFade by animateFloatAsState(
+        targetValue = if (waveActive) 1f else 0f,
+        animationSpec = tween(if (waveActive) 90 else 420, easing = FastOutSlowInEasing),
+        label = "launcherTouchWave"
     )
 
     BoxWithConstraints(
@@ -238,16 +240,32 @@ private fun LuoHome(
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .background(Color.Transparent)
             .pointerInput(Unit) {
-                detectTransformGestures { _, pan, zoomChange, _ ->
-                    // Keep rows horizontal and side columns vertical.
-                    zoom = (zoom * zoomChange).coerceIn(0.78f, 1f)
-                }
+                detectDragGestures(
+                    onDragStart = {
+                        touchPoint = it
+                        waveActive = true
+                    },
+                    onDragEnd = {
+                        waveActive = false
+                        touchPoint = null
+                    },
+                    onDragCancel = {
+                        waveActive = false
+                        touchPoint = null
+                    },
+                    onDrag = { change, amount ->
+                        change.consume()
+                        panOffset += amount
+                        touchPoint = change.position
+                        val length = amount.getDistance()
+                        if (length > 0.5f) dragDirection = amount / length
+                    }
+                )
             },
         contentAlignment = Alignment.Center
     ) {
         val density = LocalDensity.current
         val haptics = LocalHapticFeedback.current
-        val minSide = min(maxWidth.value, maxHeight.value)
         val apps = remember(modules, context) {
             LuoApp.entries.map { LuoLauncherItem(it.title, it.icon, builtIn = it) } +
                 modules.map {
@@ -255,37 +273,47 @@ private fun LuoHome(
                 }
         }
         val positions = remember(apps.size) { luoLauncherPositions(apps.size) }
-        val maxAbsX = positions.maxOfOrNull { kotlin.math.abs(it.x) } ?: 1f
-        val maxAbsY = positions.maxOfOrNull { kotlin.math.abs(it.y) } ?: 1f
-        val horizontalSpacing = maxWidth.value / (2f * maxAbsX + 1.35f)
-        val verticalSpacing = maxHeight.value / (2f * maxAbsY + 1.35f)
-        val latticeSpacing = min(horizontalSpacing, verticalSpacing).coerceAtLeast(1f)
-        val orbSize = (latticeSpacing * 0.74f).coerceAtMost(68f).dp
-        val orbitScale = animatedZoom
 
-        val flow = rememberInfiniteTransition(label = "launcherFlow")
-        val flowPhase by flow.animateFloat(
-            initialValue = 0f,
-            targetValue = (Math.PI * 2.0).toFloat(),
-            animationSpec = infiniteRepeatable(tween(18000, easing = androidx.compose.animation.core.LinearEasing), RepeatMode.Restart),
-            label = "launcherFlowPhase"
-        )
-        val fieldX = kotlin.math.sin(flowPhase) * minSide * 0.012f
-        val fieldY = kotlin.math.sin(flowPhase + 1.35f) * minSide * 0.008f
+        // Keep the 4×3 core grid at a constant cell size. Extra columns live outside
+        // the initial viewport and become reachable through horizontal/vertical panning.
+        val horizontalSpacing = maxWidth.value / 4.8f
+        val verticalSpacing = maxHeight.value / 4.2f
+        val latticeSpacing = min(horizontalSpacing, verticalSpacing).coerceAtLeast(1f)
+        val spacingPx = with(density) { latticeSpacing.dp.toPx() }
+        val orbSize = (latticeSpacing * 0.68f).coerceAtMost(68f).dp
+        val centerX = constraints.maxWidth * 0.5f
+        val centerY = constraints.maxHeight * 0.5f
+        val activeTouch = touchPoint
+
         apps.forEachIndexed { index, app ->
             val point = positions[index]
-            val x = (point.x * latticeSpacing + fieldX) * animatedZoom
-            val y = (point.y * latticeSpacing + fieldY) * animatedZoom
-            val edgeFade = 1f
-            val depth = ((point.y / maxAbsY.coerceAtLeast(1f) + 1f) * 0.5f).coerceIn(0f, 1f)
-            val scale = (0.94f + depth * 0.08f) * orbitScale
-            val elevationAlpha = (0.88f + depth * 0.12f) * edgeFade
+            val baseX = point.x * spacingPx + panOffset.x
+            val baseY = point.y * spacingPx + panOffset.y
+
+            // A localized touch field creates a soft, sequential-looking ripple:
+            // the closest orb responds most, neighbours respond less, and the
+            // maximum differential displacement stays below the collision margin.
+            val distance = if (activeTouch != null) {
+                kotlin.math.hypot(centerX + baseX - activeTouch.x, centerY + baseY - activeTouch.y)
+            } else Float.POSITIVE_INFINITY
+            val influence = if (distance.isFinite()) {
+                kotlin.math.exp(-distance / (spacingPx * 0.82f))
+            } else 0f
+            val rippleDistance = spacingPx * 0.13f * influence * waveFade
+            val rippleX = dragDirection.x * rippleDistance
+            val rippleY = dragDirection.y * rippleDistance
+
+            val depth = ((point.y / 2f + 1f) * 0.5f).coerceIn(0f, 1f)
+            val scale = 0.96f + depth * 0.04f
+            val elevationAlpha = 0.94f + depth * 0.06f
 
             AppOrb(
                 app = app,
                 size = orbSize,
                 modifier = Modifier
-                    .offset { IntOffset((x * density.density).roundToInt(), (y * density.density).roundToInt()) }
+                    .offset {
+                        IntOffset((baseX + rippleX).roundToInt(), (baseY + rippleY).roundToInt())
+                    }
                     .graphicsLayer {
                         scaleX = scale
                         scaleY = scale
@@ -337,7 +365,7 @@ private fun LuoHome(
             )
         }
     }
-}
+
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
