@@ -117,6 +117,10 @@ internal object LuoAgentProjectSync {
                             continue
                         }
                         val bytes = readRemote(change.path)
+                        if (change.currentHash.isNullOrBlank() || digest(bytes) != change.currentHash) {
+                            conflicts.add(change.path + " — remote output changed after review")
+                            continue
+                        }
                         if (bytes.size > 5_000_000 || totalWritten + bytes.size > MAX_TOTAL_BYTES) {
                             conflicts.add(change.path + " — output exceeds the safe download limit")
                             continue
