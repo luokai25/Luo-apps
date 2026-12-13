@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 
 /**
  * Shared compact PDF navigation. Scrubbing only renders after the finger is released,
@@ -58,7 +59,7 @@ internal fun LuoPdfPageControls(
                 value = seekPage.coerceIn(1f, pageCount.toFloat()),
                 onValueChange = { seekPage = it },
                 onValueChangeFinished = {
-                    val requested = seekPage.toInt().coerceIn(1, pageCount) - 1
+                    val requested = seekPage.roundToInt().coerceIn(1, pageCount) - 1
                     if (requested != pageIndex && !loading) onPageChange(requested)
                 },
                 valueRange = 1f..pageCount.toFloat(),
