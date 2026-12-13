@@ -912,9 +912,11 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                 } else if (target.name?.substringAfterLast('.', "")?.equals("pdf", true) == true && pdfPreview != null) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         androidx.compose.foundation.Image(bitmap = pdfPreview!!.bitmap.asImageBitmap(), contentDescription = "PDF page " + (pdfPreview!!.page + 1), modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp), contentScale = ContentScale.Fit)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(enabled = pdfPreview!!.page > 0, onClick = {
-                                val nextPage = pdfPreview!!.page - 1
+                        LuoPdfPageControls(
+                            pageIndex = pdfPreview!!.page,
+                            pageCount = pdfPreview!!.pageCount,
+                            loading = previewLoading,
+                            onPageChange = { nextPage ->
                                 previewJob?.cancel()
                                 previewLoading = true
                                 previewJob = scope.launch {
@@ -922,19 +924,8 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                                     if (next != null) replacePdfPreview(next) else previewText = "Couldn't render this PDF page."
                                     previewLoading = false
                                 }
-                            }) { Text("Previous") }
-                            Text("Page ${pdfPreview!!.page + 1} / ${pdfPreview!!.pageCount}", color = FilesMuted, fontSize = 11.sp)
-                            TextButton(enabled = pdfPreview!!.page + 1 < pdfPreview!!.pageCount, onClick = {
-                                val nextPage = pdfPreview!!.page + 1
-                                previewJob?.cancel()
-                                previewLoading = true
-                                previewJob = scope.launch {
-                                    val next = withContext(Dispatchers.IO) { renderPdfPage(context, target, nextPage) }
-                                    if (next != null) replacePdfPreview(next) else previewText = "Couldn't render this PDF page."
-                                    previewLoading = false
-                                }
-                            }) { Text("Next") }
-                        }
+                            }
+                        )
                     }
                 } else if (previewLoading) {
                     Column { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Loading preview…", color = FilesMuted, modifier = Modifier.padding(top = 10.dp)) }
