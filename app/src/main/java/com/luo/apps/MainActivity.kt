@@ -333,40 +333,45 @@ private fun LuoHome(
             val baseX = point.x * spacingPx + panOffset.x
             val baseY = point.y * spacingPx + panOffset.y
 
-            // A localized touch field creates a soft, sequential-looking ripple:
-            // the closest orb responds most, neighbours respond less, and the
-            // maximum differential displacement stays below the collision margin.
-            val distance = if (activeTouch != null) {
-                kotlin.math.hypot(centerX + baseX - activeTouch.x, centerY + baseY - activeTouch.y)
-            } else Float.POSITIVE_INFINITY
-            val influence = if (distance.isFinite()) {
-                kotlin.math.exp(-distance / (spacingPx * 0.82f))
-            } else 0f
-            val rippleDistance = spacingPx * 0.13f * influence * waveFade
-            val rippleX = dragDirection.x * rippleDistance
-            val rippleY = dragDirection.y * rippleDistance
+            // Virtualize the infinite app field: compose only icons inside the
+            // viewport plus a generous overscan band. Their stable grid indices
+            // never change, so off-screen apps reappear at their original positions.
+            val overscanX = centerX + spacingPx
+            val overscanY = centerY + spacingPx
+            if (kotlin.math.abs(baseX) <= overscanX && kotlin.math.abs(baseY) <= overscanY) {
+                // A localized touch field creates a soft, sequential-looking ripple.
+                val distance = if (activeTouch != null) {
+                    kotlin.math.hypot(centerX + baseX - activeTouch.x, centerY + baseY - activeTouch.y)
+                } else Float.POSITIVE_INFINITY
+                val influence = if (distance.isFinite()) {
+                    kotlin.math.exp(-distance / (spacingPx * 0.82f))
+                } else 0f
+                val rippleDistance = spacingPx * 0.13f * influence * waveFade
+                val rippleX = dragDirection.x * rippleDistance
+                val rippleY = dragDirection.y * rippleDistance
 
-            val depth = ((point.y / 2f + 1f) * 0.5f).coerceIn(0f, 1f)
-            val scale = 0.96f + depth * 0.04f
-            val elevationAlpha = 0.94f + depth * 0.06f
+                val depth = ((point.y / 2f + 1f) * 0.5f).coerceIn(0f, 1f)
+                val scale = 0.96f + depth * 0.04f
+                val elevationAlpha = 0.94f + depth * 0.06f
 
-            KineticAppOrb(
-                app = app,
-                size = orbSize,
-                baseX = baseX,
-                baseY = baseY,
-                rippleX = rippleX,
-                rippleY = rippleY,
-                scale = scale,
-                alpha = elevationAlpha,
-                cameraDistance = 28f * density.density,
-                motionStiffness = 160f + 560f * influence,
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    app.builtIn?.let(onOpen) ?: app.moduleId?.let(onOpenModule)
-                },
-                onLongClick = { selectedModule = modules.firstOrNull { it.id == app.moduleId } }
-            )
+                KineticAppOrb(
+                    app = app,
+                    size = orbSize,
+                    baseX = baseX,
+                    baseY = baseY,
+                    rippleX = rippleX,
+                    rippleY = rippleY,
+                    scale = scale,
+                    alpha = elevationAlpha,
+                    cameraDistance = 28f * density.density,
+                    motionStiffness = 160f + 560f * influence,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        app.builtIn?.let(onOpen) ?: app.moduleId?.let(onOpenModule)
+                    },
+                    onLongClick = { selectedModule = modules.firstOrNull { it.id == app.moduleId } }
+                )
+            }
         }
 
         selectedModule?.let { module ->
