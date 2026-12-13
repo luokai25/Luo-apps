@@ -119,4 +119,60 @@ class LuoAppModuleManifestInstrumentedTest {
         }
     }
 
+
+    @Test
+    fun listPromotesStrandedRollbackToPreviousVersion() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val id = "rollback-recovery"
+        val root = File(context.filesDir, "luo_modules")
+        val active = File(root, id)
+        val previous = File(root, ".$id.previous")
+        val rollback = File(root, ".$id.rollback")
+        val failed = File(root, ".$id.failed")
+        listOf(active, previous, rollback, failed).forEach { it.deleteRecursively() }
+        try {
+            assertTrue(active.mkdirs())
+            assertTrue(rollback.mkdirs())
+            File(active, "luo.app.json").writeText(
+                """{"id":"rollback-recovery","name":"Rollback Recovery","version":"2.0.0","entry":"index.html","permissions":[]}"""
+            )
+            File(rollback, "luo.app.json").writeText(
+                """{"id":"rollback-recovery","name":"Rollback Recovery","version":"1.0.0","entry":"index.html","permissions":[]}"""
+            )
+
+            val installed = LuoAppModuleStore.list(context).firstOrNull { it.id == id }
+            assertEquals("2.0.0", installed?.version)
+            assertTrue(LuoAppModuleStore.hasRollback(context, id))
+            assertEquals("1.0.0", LuoAppModuleStore.get(context, id)?.let { File(previous, "luo.app.json").readText().let(LuoAppModuleStore::parseManifest).version })
+            assertTrue(!rollback.exists())
+        } finally {
+            listOf(active, previous, rollback, failed).forEach { it.deleteRecursively() }
+        }
+    }
+
+    @Test
+    fun listRestoresFailedPackageWhenActiveDirectoryIsMissing() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val id = "failed-recovery"
+        val root = File(context.filesDir, "luo_modules")
+        val active = File(root, id)
+        val previous = File(root, ".$id.previous")
+        val rollback = File(root, ".$id.rollback")
+        val failed = File(root, ".$id.failed")
+        listOf(active, previous, rollback, failed).forEach { it.deleteRecursively() }
+        try {
+            assertTrue(failed.mkdirs())
+            File(failed, "luo.app.json").writeText(
+                """{"id":"failed-recovery","name":"Failed Recovery","version":"1.2.3","entry":"index.html","permissions":[]}"""
+            )
+
+            val installed = LuoAppModuleStore.list(context).firstOrNull { it.id == id }
+            assertEquals("1.2.3", installed?.version)
+            assertTrue(active.isDirectory)
+            assertTrue(!failed.exists())
+        } finally {
+            listOf(active, previous, rollback, failed).forEach { it.deleteRecursively() }
+        }
+    }
+
 }
