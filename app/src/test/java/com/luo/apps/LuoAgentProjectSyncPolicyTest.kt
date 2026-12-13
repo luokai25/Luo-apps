@@ -35,4 +35,14 @@ class LuoAgentProjectSyncPolicyTest {
             validateAgentChangeBatch(changes)
         }
     }
+    @Test
+    fun acceptsOnlyTheReviewedRemoteContentHash() {
+        val bytes = "reviewed output".toByteArray()
+        val expected = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        org.junit.Assert.assertTrue(matchesAgentReviewedHash(bytes, expected))
+        org.junit.Assert.assertFalse(matchesAgentReviewedHash("changed output".toByteArray(), expected))
+        org.junit.Assert.assertFalse(matchesAgentReviewedHash(bytes, null))
+    }
+
 }
