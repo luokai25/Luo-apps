@@ -38,7 +38,8 @@ internal object LuoAppModuleStore {
         require(name.isNotBlank() && name.length <= 40 && name.none { it.isISOControl() }) { "Module name must be 1–40 printable characters." }
         require(Regex("^\\d+\\.\\d+\\.\\d+(?:[-+][A-Za-z0-9.-]+)?$").matches(version)) { "Module version must use semantic versioning." }
         require(entry == "index.html") { "The entry file must be index.html." }
-        val permissions = json.optJSONArray("permissions") ?: JSONArray()
+        val permissions = if (json.has("permissions")) json.optJSONArray("permissions")
+            ?: throw IllegalArgumentException("Module permissions must be an array.") else JSONArray()
         require(permissions.length() == 0) { "This first module runtime is offline-only and does not grant device permissions." }
         return LuoAppModuleManifest(id, name, version, entry, description)
     }
@@ -135,7 +136,7 @@ internal object LuoAppModuleStore {
 
     private fun injectPolicy(html: String): String {
         require(html.length <= MAX_FILE_BYTES) { "index.html is too large." }
-        val csp = """<meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">"""
+        val csp = """<meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'none'; worker-src 'none'; manifest-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">"""
         val head = Regex("(?i)<head[^>]*>").find(html)
         return if (head != null) html.replaceRange(head.range, head.value + csp) else csp + html
     }
