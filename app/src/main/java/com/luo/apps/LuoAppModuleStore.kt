@@ -6,7 +6,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
-import java.security.MessageDigest
 import java.util.Locale
 
 internal data class LuoAppModuleManifest(
@@ -77,7 +76,7 @@ internal object LuoAppModuleStore {
         var count = 0
         var total = 0L
         var hasEntry = false
-        try {
+        return try {
             fun copyFolder(folder: DocumentFile, parent: File, relativePrefix: String) {
                 for (child in folder.listFiles()) {
                     val name = child.name ?: throw IllegalArgumentException("A module file has no name.")
@@ -137,8 +136,7 @@ internal object LuoAppModuleStore {
     private fun injectPolicy(html: String): String {
         require(html.length <= MAX_FILE_BYTES) { "index.html is too large." }
         val csp = """<meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">"""
-        return if (Regex("(?i)<head[^>]*>").containsMatchIn(html)) {
-            Regex("(?i)<head[^>]*>").replaceFirst(html) { it.value + csp }
-        } else csp + html
+        val head = Regex("(?i)<head[^>]*>").find(html)
+        return if (head != null) html.replaceRange(head.range, head.value + csp) else csp + html
     }
 }
