@@ -128,8 +128,6 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
             rootFolder = DocumentFile.fromTreeUri(context, uri)
             currentFolder = rootFolder
             prefs.edit().putString("project_tree_uri", uri.toString()).apply()
-            tabs = emptyList()
-            activeUri = null
         }
     }
 
@@ -172,12 +170,13 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
         }
     }
 
-    LaunchedEffect(active?.uri, active?.text, active?.dirty) {
-        val tab = active ?: return@LaunchedEffect
-        if (!tab.dirty) return@LaunchedEffect
+    LaunchedEffect(tabs.map { Triple(it.uri, it.text, it.dirty) }) {
+        val pending = tabs.filter { it.dirty }
+        if (pending.isEmpty()) return@LaunchedEffect
         delay(1300)
-        if (save(tab)) tabs = tabs.map { if (it.uri == tab.uri) it.copy(dirty = false) else it }
-        else notice = "Auto-save failed. Your edits remain open."
+        val savedUris = pending.filter { save(it) }.map { it.uri }.toSet()
+        tabs = tabs.map { if (it.uri in savedUris) it.copy(dirty = false) else it }
+        if (savedUris.size != pending.size) notice = "Auto-save failed for one or more files. Unsaved tabs remain open."
     }
 
     fun openCodeFile(entry: CodeEntry) {
@@ -196,9 +195,13 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                 }
             }
             loaded.onSuccess {
-                val tab = CodeTab(entry.file.uri, entry.name, it)
-                tabs = (tabs + tab).takeLast(8)
-                activeUri = tab.uri
+                if (tabs.size >= 12) {
+                    notice = "Close a tab before opening another. Luo Code keeps up to 12 tabs to protect memory."
+                } else {
+                    val tab = CodeTab(entry.file.uri, entry.name, it)
+                    tabs = tabs + tab
+                    activeUri = tab.uri
+                }
             }.onFailure { notice = it.message ?: "Could not open file." }
             busy = false
         }
@@ -291,14 +294,14 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                     val matches = findCodeMatches(editorValue.text, searchText)
                     if (matches.isNotEmpty()) {
                         searchCursor = (searchCursor - 1).mod(matches.size)
-                        editorValue = editorValue.copy(selection = androidx.compose.ui.text.TextRange(matches[searchCursor]))
+                        editorValue = editorValue.copy(selection = androidx.compose.ui.text.TextRange(matches[searchCursor], matches[searchCursor] + searchText.length))
                     }
                 }) { Text("Prev") }
                 TextButton(onClick = {
                     val matches = findCodeMatches(editorValue.text, searchText)
                     if (matches.isNotEmpty()) {
                         searchCursor = (searchCursor + 1).mod(matches.size)
-                        editorValue = editorValue.copy(selection = androidx.compose.ui.text.TextRange(matches[searchCursor]))
+                        editorValue = editorValue.copy(selection = androidx.compose.ui.text.TextRange(matches[searchCursor], matches[searchCursor] + searchText.length))
                     }
                 }) { Text("Next") }
             }
@@ -318,8 +321,14 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                             Text(tab.name + if (tab.dirty) " •" else "", color = CodeText, fontSize = 11.sp)
                             Spacer(Modifier.width(6.dp))
                             Icon(Icons.Rounded.Close, "Close tab", tint = CodeMuted, modifier = Modifier.size(14.dp).clickable {
-                                tabs = tabs.filterNot { it.uri == tab.uri }
-                                if (activeUri == tab.uri) activeUri = tabs.lastOrNull()?.uri
+                                scope.launch {
+                                    val latest = tabs.firstOrNull { it.uri == tab.uri }
+                                    val canClose = latest == null || !latest.dirty || save(latest)
+                                    if (canClose) {
+                                        tabs = tabs.filterNot { it.uri == tab.uri }
+                                        if (activeUri == tab.uri) activeUri = tabs.lastOrNull()?.uri
+                                    } else notice = "Could not save " + tab.name + ". The tab was kept open."
+                                }
                             })
                         }
                     }
