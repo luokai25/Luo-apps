@@ -3,7 +3,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { mkdir, writeFile, readFile, readdir, lstat } from "node:fs/promises";
 import { query } from "@anthropic-ai/claude-agent-sdk";
-import { safePrompt, safeRelativePath, safeProjectFiles, resolveInside, tokenMatches, MAX_BODY_BYTES, MAX_FILE_BYTES } from "./policy.mjs";
+import { safePrompt, safeRelativePath, safeProjectFiles, isSensitiveProjectPath, resolveInside, tokenMatches, MAX_BODY_BYTES, MAX_FILE_BYTES } from "./policy.mjs";
 
 const PORT = Number(process.env.PORT || 8787);
 const ROOT = path.resolve(process.env.LUO_WORKSPACE || "/workspace");
@@ -68,7 +68,7 @@ async function manifest() {
   const found = new Map();
   async function walk(dir, rel = "") {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
-      if (entry.name === ".git" || entry.name === "node_modules") continue;
+      if (isSensitiveProjectPath(rel ? rel + "/" + entry.name : entry.name)) continue;
       const name = rel ? rel + "/" + entry.name : entry.name;
       const full = path.join(dir, entry.name), info = await lstat(full);
       if (info.isSymbolicLink()) continue;
