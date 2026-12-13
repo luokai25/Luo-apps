@@ -1,0 +1,144 @@
+package com.luo.apps
+
+import android.content.Context
+import androidx.documentfile.provider.DocumentFile
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.security.MessageDigest
+import java.util.Locale
+
+internal data class LuoAppModuleManifest(
+    val id: String,
+    val name: String,
+    val version: String,
+    val entry: String,
+    val description: String
+)
+
+internal object LuoAppModuleStore {
+    private const val MANIFEST_FILE = "luo.app.json"
+    private const val MAX_FILES = 300
+    private const val MAX_FILE_BYTES = 3_000_000L
+    private const val MAX_TOTAL_BYTES = 15_000_000L
+    private val allowedExtensions = setOf("html", "htm", "css", "js", "json", "svg", "png", "jpg", "jpeg", "webp", "woff2", "txt")
+    private val ignoredNames = setOf(".git", "node_modules", ".gradle", ".idea", ".venv", "build", "dist", ".env", ".ssh", ".aws")
+
+    private fun moduleRoot(context: Context) = File(context.filesDir, "luo_modules")
+
+    fun parseManifest(text: String): LuoAppModuleManifest {
+        require(text.toByteArray(Charsets.UTF_8).size <= 32_768) { "luo.app.json is too large." }
+        val json = JSONObject(text)
+        val id = json.optString("id")
+        val name = json.optString("name")
+        val version = json.optString("version")
+        val entry = json.optString("entry", "index.html")
+        val description = json.optString("description").take(240)
+        require(Regex("^[a-z0-9][a-z0-9-]{1,39}$").matches(id)) { "Module id must use 2–40 lowercase letters, numbers or hyphens." }
+        require(name.isNotBlank() && name.length <= 40 && name.none { it.isISOControl() }) { "Module name must be 1–40 printable characters." }
+        require(Regex("^\\d+\\.\\d+\\.\\d+(?:[-+][A-Za-z0-9.-]+)?$").matches(version)) { "Module version must use semantic versioning." }
+        require(entry == "index.html") { "The entry file must be index.html." }
+        val permissions = json.optJSONArray("permissions") ?: JSONArray()
+        require(permissions.length() == 0) { "This first module runtime is offline-only and does not grant device permissions." }
+        return LuoAppModuleManifest(id, name, version, entry, description)
+    }
+
+    fun list(context: Context): List<LuoAppModuleManifest> {
+        val root = moduleRoot(context)
+        if (!root.isDirectory) return emptyList()
+        return root.listFiles().orEmpty().filter { it.isDirectory }.mapNotNull { dir ->
+            runCatching { parseManifest(File(dir, MANIFEST_FILE).readText(Charsets.UTF_8)) }.getOrNull()
+        }.sortedBy { it.name.lowercase(Locale.ROOT) }
+    }
+
+    fun get(context: Context, id: String): LuoAppModuleManifest? {
+        if (!Regex("^[a-z0-9][a-z0-9-]{1,39}$").matches(id)) return null
+        val file = File(File(moduleRoot(context), id), MANIFEST_FILE)
+        return runCatching { if (file.isFile) parseManifest(file.readText(Charsets.UTF_8)) else null }.getOrNull()
+    }
+
+    fun install(context: Context, sourceRoot: DocumentFile): LuoAppModuleManifest {
+        require(sourceRoot.exists() && sourceRoot.isDirectory) { "Choose the generated app project folder." }
+        val manifestFile = sourceRoot.findFile(MANIFEST_FILE)
+            ?: throw IllegalArgumentException("Missing luo.app.json. Ask Claude to create a Luo App Module manifest first.")
+        val manifestBytes = context.contentResolver.openInputStream(manifestFile.uri)?.use { it.readBytes() }
+            ?: throw IllegalStateException("Could not read luo.app.json.")
+        val manifest = parseManifest(manifestBytes.toString(Charsets.UTF_8))
+        val root = moduleRoot(context).canonicalFile
+        if (!root.exists() && !root.mkdirs()) throw IllegalStateException("Could not create the Luo modules folder.")
+        val staging = File(root, ".${manifest.id}.installing")
+        val destination = File(root, manifest.id)
+        val backup = File(root, ".${manifest.id}.previous")
+        staging.deleteRecursively()
+        backup.deleteRecursively()
+        if (!staging.mkdirs()) throw IllegalStateException("Could not prepare module installation.")
+
+        var count = 0
+        var total = 0L
+        var hasEntry = false
+        try {
+            fun copyFolder(folder: DocumentFile, parent: File, relativePrefix: String) {
+                for (child in folder.listFiles()) {
+                    val name = child.name ?: throw IllegalArgumentException("A module file has no name.")
+                    require(name.isNotBlank() && name != "." && name != ".." && !name.startsWith(".") && !name.contains("/") && !name.contains("\\\\") && name.none { it.isISOControl() }) {
+                        "Unsafe module path: $name"
+                    }
+                    require(name.lowercase(Locale.ROOT) !in ignoredNames) { "Generated or secret folders cannot be published: $name" }
+                    val relative = if (relativePrefix.isEmpty()) name else "$relativePrefix/$name"
+                    require(relative.length <= 240 && relative.split("/").none { it == "." || it == ".." }) { "Module path is too long or unsafe." }
+                    if (child.isDirectory) {
+                        val target = File(parent, name)
+                        if (!target.mkdirs()) throw IllegalStateException("Could not create module folder: $relative")
+                        copyFolder(child, target, relative)
+                    } else if (child.isFile) {
+                        val extension = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                        require(relative == MANIFEST_FILE || extension in allowedExtensions) { "Unsupported module file type: $relative" }
+                        count++
+                        require(count <= MAX_FILES) { "A module can contain at most 300 files." }
+                        val bytes = context.contentResolver.openInputStream(child.uri)?.use { it.readBytes() }
+                            ?: throw IllegalStateException("Could not read module file: $relative")
+                        require(bytes.size <= MAX_FILE_BYTES) { "Module file exceeds 3 MB: $relative" }
+                        total += bytes.size
+                        require(total <= MAX_TOTAL_BYTES) { "Module exceeds the 15 MB installed size limit." }
+                        val target = File(parent, name).canonicalFile
+                        require(target.path.startsWith(staging.canonicalPath + File.separator)) { "Module path escaped its installation folder." }
+                        val output = if (relative == manifest.entry) {
+                            hasEntry = true
+                            injectPolicy(bytes.toString(Charsets.UTF_8)).toByteArray(Charsets.UTF_8)
+                        } else bytes
+                        FileOutputStream(target).use { it.write(output) }
+                    }
+                }
+            }
+            copyFolder(sourceRoot, staging, "")
+            require(hasEntry && File(staging, manifest.entry).isFile) { "Missing index.html entry point." }
+            if (destination.exists() && !destination.renameTo(backup)) throw IllegalStateException("Could not preserve the previous module version.")
+            if (!staging.renameTo(destination)) {
+                if (backup.exists()) backup.renameTo(destination)
+                throw IllegalStateException("Could not activate the new module version.")
+            }
+            backup.deleteRecursively()
+            manifest
+        } catch (error: Exception) {
+            staging.deleteRecursively()
+            if (backup.exists() && !destination.exists()) backup.renameTo(destination)
+            throw error
+        }
+    }
+
+    fun delete(context: Context, id: String): Boolean {
+        if (!Regex("^[a-z0-9][a-z0-9-]{1,39}$").matches(id)) return false
+        return File(moduleRoot(context), id).deleteRecursively()
+    }
+
+    fun moduleDirectory(context: Context): File = moduleRoot(context)
+
+    private fun injectPolicy(html: String): String {
+        require(html.length <= MAX_FILE_BYTES) { "index.html is too large." }
+        val csp = """<meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">"""
+        return if (Regex("(?i)<head[^>]*>").containsMatchIn(html)) {
+            Regex("(?i)<head[^>]*>").replaceFirst(html) { it.value + csp }
+        } else csp + html
+    }
+}
