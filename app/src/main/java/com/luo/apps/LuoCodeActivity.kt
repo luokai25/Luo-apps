@@ -151,6 +151,7 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
     var modulePublishing by remember { mutableStateOf(false) }
     var modulePublishStatus by remember { mutableStateOf("") }
     val agentChanges = remember { mutableStateListOf<LuoAgentChange>() }
+    val agentReviewedPaths = remember { mutableStateListOf<String>() }
     val agentSessionMessages = remember { mutableStateListOf<String>() }
     var agentStreamJob by remember { mutableStateOf<Job?>(null) }
 
@@ -315,6 +316,7 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
             if (loaded != null) {
                 agentChanges.clear()
                 agentChanges.addAll(loaded)
+                agentReviewedPaths.clear()
                 agentDiffDialog = false
                 agentDiffPreview = ""
                 agentChangesSummary = if (loaded.isEmpty()) "No project changes yet." else "${loaded.size} file change(s) ready for review."
@@ -377,6 +379,7 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                 agentDiffPreview = (if (!localMatchesBase) {
                     "⚠ Local file changed since Claude received the project. Applying this change will be skipped as a conflict.\\n\\n"
                 } else "") + LuoCodeDiff.preview(oldText, newText)
+                if (change.path !in agentReviewedPaths) agentReviewedPaths.add(change.path)
             } catch (error: Exception) {
                 agentDiffPreview = "Preview unavailable: " + (error.message ?: "unknown error")
             } finally {
@@ -937,11 +940,18 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                         }
                     }
                     if (agentChanges.size > 100) Text("Showing the first 100 of ${agentChanges.size} changed files.", color = CodeMuted, fontSize = 10.sp)
+                    val reviewedCount = agentReviewedPaths.distinct().size.coerceAtMost(agentChanges.size)
+                    val allReviewed = agentChanges.isNotEmpty() && agentChanges.all { it.path in agentReviewedPaths }
+                    Text(
+                        "Reviewed $reviewedCount of ${agentChanges.size} changed files.",
+                        color = if (allReviewed) CodeGreen else CodeOrange,
+                        fontSize = 10.sp
+                    )
                     Button(
-                        enabled = !agentTesting && !agentSessionBusy && tabs.isEmpty(),
+                        enabled = !agentTesting && !agentSessionBusy && tabs.isEmpty() && allReviewed,
                         onClick = { agentApplyConfirm = true },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Apply safe changes to project") }
+                    ) { Text(if (allReviewed) "Apply reviewed changes" else "Review every file before applying") }
                     if (tabs.isNotEmpty()) Text("Close all editor tabs before applying.", color = CodeOrange, fontSize = 11.sp)
                 }
                 if (rootFolder != null) {
