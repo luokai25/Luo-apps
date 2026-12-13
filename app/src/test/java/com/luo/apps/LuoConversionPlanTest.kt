@@ -82,10 +82,36 @@ class LuoConversionPlanTest {
         )
 
         assertEquals(LuoConversionOperation.IMAGE_TO_IMAGE, plan.itemPlans[0].route?.operation)
-        assertEquals(LuoConversionOperation.VIDEO_FRAME_TO_JPG, plan.itemPlans[1].route?.operation)
+        assertFalse(plan.itemPlans[1].supported) // Video route only produces JPG, not PNG.
+        assertTrue(plan.itemPlans[1].unsupportedReason!!.contains("JPG only"))
         assertFalse(plan.itemPlans[2].supported)
         assertFalse(plan.itemPlans[3].supported)
-        assertEquals(2, plan.unsupportedCount)
+        assertEquals(3, plan.unsupportedCount)
+    }
+
+
+    @Test
+    fun videoFrameExtractionIsAdvertisedOnlyForJpgOutput() {
+        val jpg = LuoConversionCapabilityRegistry.plan("clip.mp4", "jpg")
+        val png = LuoConversionCapabilityRegistry.plan("clip.mp4", "png")
+        val pdf = LuoConversionCapabilityRegistry.plan("clip.mp4", "pdf")
+
+        assertEquals(LuoConversionOperation.VIDEO_FRAME_TO_JPG, jpg.route?.operation)
+        assertFalse(png.supported)
+        assertFalse(pdf.supported)
+        assertTrue(png.unsupportedReason!!.contains("JPG only"))
+        assertTrue(pdf.unsupportedReason!!.contains("JPG only"))
+    }
+
+    @Test
+    fun videoCountIncludesOnlyActuallySupportedFrameRoutes() {
+        val jpgPlan = buildLuoConversionPlan(listOf("clip.mp4"), "jpg")
+        val pngPlan = buildLuoConversionPlan(listOf("clip.mp4"), "png")
+
+        assertEquals(1, jpgPlan.videoCount)
+        assertEquals(0, pngPlan.videoCount)
+        assertEquals(1, pngPlan.unsupportedCount)
+        assertFalse(pngPlan.extractVideoFrames)
     }
 
     @Test
