@@ -216,6 +216,37 @@ private fun LuoTheme(content: @Composable () -> Unit) {
  * pinch gestures zoom the complete layout. Hexagonal rings preserve even spacing as
  * the app count grows, including evenly distributed partial outer rings.
  */
+/**
+ * Wave-bounded, continuously scrolling 4×3 launcher.
+ * One vertical cell is exactly one row of four apps.
+ */
+private class WaveBandShape : androidx.compose.ui.graphics.Shape {
+    private fun upper(x: Float, width: Float): Float =
+        15f + kotlin.math.sin((x / width) * (Math.PI * 4.0)).toFloat() * 7f
+    private fun lower(x: Float, width: Float, height: Float): Float =
+        height - 15f + kotlin.math.sin((x / width) * (Math.PI * 4.0) + Math.PI).toFloat() * 7f
+
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        density: androidx.compose.ui.unit.Density
+    ): androidx.compose.ui.graphics.Outline {
+        val path = androidx.compose.ui.graphics.Path()
+        val width = size.width.coerceAtLeast(1f)
+        path.moveTo(0f, upper(0f, width))
+        for (step in 1..96) {
+            val x = width * step / 96f
+            path.lineTo(x, upper(x, width))
+        }
+        for (step in 96 downTo 0) {
+            val x = width * step / 96f
+            path.lineTo(x, lower(x, width, size.height))
+        }
+        path.close()
+        return androidx.compose.ui.graphics.Outline.Generic(path)
+    }
+}
+
 @Composable
 private fun LuoHome(
     modules: List<LuoAppModuleManifest>,
@@ -224,65 +255,54 @@ private fun LuoHome(
     onDeleteModule: (String) -> Unit
 ) {
     val context = LocalContext.current
-    val launcherScope = rememberCoroutineScope()
-    var flingJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
     var selectedModule by remember { mutableStateOf<LuoAppModuleManifest?>(null) }
     var confirmUninstall by remember { mutableStateOf<LuoAppModuleManifest?>(null) }
+    var pan by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var flingJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
-    // The viewport pans through a stable 2D app field. No pinch/zoom gesture is installed.
-    var panOffset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-    var touchPoint by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
-    var dragDirection by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-    var waveActive by remember { mutableStateOf(false) }
-    val waveFade by animateFloatAsState(
-        targetValue = if (waveActive) 1f else 0f,
-        animationSpec = tween(if (waveActive) 90 else 420, easing = FastOutSlowInEasing),
-        label = "launcherTouchWave"
-    )
+    val apps = remember(modules, context) {
+        LuoApp.entries.map { LuoLauncherItem(it.title, it.icon, builtIn = it) } +
+            modules.map {
+                LuoLauncherItem(it.name, Icons.Rounded.Apps, moduleId = it.id,
+                    moduleIconFile = LuoAppModuleStore.iconFile(context, it))
+            }
+    }
 
     BoxWithConstraints(
         Modifier.fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .background(Color.Transparent)
-            .pointerInput(Unit) {
-                val velocityTracker = VelocityTracker()
+            .pointerInput(apps.size) {
+                val tracker = VelocityTracker()
                 detectDragGestures(
                     onDragStart = {
                         flingJob?.cancel()
-                        flingJob = null
-                        velocityTracker.resetTracking()
-                        velocityTracker.addPosition(
-                            android.os.SystemClock.uptimeMillis(),
-                            it
-                        )
-                        touchPoint = it
-                        waveActive = true
+                        tracker.resetTracking()
+                        tracker.addPosition(android.os.SystemClock.uptimeMillis(), it)
+                    },
+                    onDrag = { change, delta ->
+                        change.consume()
+                        tracker.addPosition(change.uptimeMillis, change.position)
+                        pan += delta
                     },
                     onDragEnd = {
-                        waveActive = false
-                        touchPoint = null
-                        val velocity = velocityTracker.calculateVelocity()
-                        val velocityX = velocity.x.coerceIn(-5200f, 5200f)
-                        val velocityY = velocity.y.coerceIn(-5200f, 5200f)
-                        if (kotlin.math.abs(velocityX) > 90f || kotlin.math.abs(velocityY) > 90f) {
-                            flingJob = launcherScope.launch {
+                        val velocity = tracker.calculateVelocity()
+                        val vx = velocity.x.coerceIn(-4200f, 4200f)
+                        val vy = velocity.y.coerceIn(-4200f, 4200f)
+                        if (kotlin.math.abs(vx) > 100f || kotlin.math.abs(vy) > 100f) {
+                            flingJob = scope.launch {
                                 kotlinx.coroutines.coroutineScope {
                                     launch {
-                                        val fling = Animatable(0f)
-                                        var previous = 0f
-                                        fling.animateDecay(velocityX, exponentialDecay()) {
-                                            val delta = value - previous
-                                            previous = value
-                                            panOffset += androidx.compose.ui.geometry.Offset(delta, 0f)
+                                        val decay = Animatable(pan.x)
+                                        decay.animateDecay(vx, exponentialDecay()) {
+                                            pan = pan.copy(x = value)
                                         }
                                     }
                                     launch {
-                                        val fling = Animatable(0f)
-                                        var previous = 0f
-                                        fling.animateDecay(velocityY, exponentialDecay()) {
-                                            val delta = value - previous
-                                            previous = value
-                                            panOffset += androidx.compose.ui.geometry.Offset(0f, delta)
+                                        val decay = Animatable(pan.y)
+                                        decay.animateDecay(vy, exponentialDecay()) {
+                                            pan = pan.copy(y = value)
                                         }
                                     }
                                 }
@@ -292,86 +312,84 @@ private fun LuoHome(
                     onDragCancel = {
                         flingJob?.cancel()
                         flingJob = null
-                        waveActive = false
-                        touchPoint = null
-                    },
-                    onDrag = { change, amount ->
-                        change.consume()
-                        velocityTracker.addPosition(change.uptimeMillis, change.position)
-                        panOffset += amount
-                        touchPoint = change.position
-                        val length = amount.getDistance()
-                        if (length > 0.5f) dragDirection = amount / length
                     }
                 )
             },
         contentAlignment = Alignment.Center
     ) {
         val density = LocalDensity.current
-        val haptics = LocalHapticFeedback.current
-        val apps = remember(modules, context) {
-            LuoApp.entries.map { LuoLauncherItem(it.title, it.icon, builtIn = it) } +
-                modules.map {
-                    LuoLauncherItem(it.name, Icons.Rounded.Apps, moduleId = it.id, moduleIconFile = LuoAppModuleStore.iconFile(context, it))
+        val viewportWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val viewportHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val cellWidthPx = viewportWidthPx / 4f
+        val bandHeightPx = viewportHeightPx * 0.70f
+        val cellHeightPx = bandHeightPx / 3f
+        val bandTopPx = (viewportHeightPx - bandHeightPx) / 2f
+        val baseColumn = kotlin.math.floor(-pan.x / cellWidthPx).toInt()
+        val baseRow = kotlin.math.floor(-pan.y / cellHeightPx).toInt()
+        val residualX = pan.x + baseColumn * cellWidthPx
+        val residualY = pan.y + baseRow * cellHeightPx
+        val orbSize = with(density) {
+            (min(cellWidthPx, cellHeightPx) * 0.56f).toDp()
+        }.coerceAtMost(70.dp)
+        val orbPx = with(density) { orbSize.toPx() }
+
+        // Overscan rows and columns flow behind the wave mask; the steady viewport is 4×3.
+        Box(Modifier.fillMaxSize().clip(WaveBandShape()), contentAlignment = Alignment.TopStart) {
+            if (apps.isNotEmpty()) {
+                for (row in -1..3) {
+                    for (column in -1..4) {
+                        val globalRow = baseRow + row
+                        val globalColumn = baseColumn + column
+                        val appIndex = Math.floorMod(globalRow * 4 + globalColumn, apps.size)
+                        val app = apps[appIndex]
+                        val centerX = (column + 0.5f) * cellWidthPx + residualX
+                        val centerY = bandTopPx + (row + 0.5f) * cellHeightPx + residualY
+                        key("$globalRow:$globalColumn") {
+                            AppOrb(
+                                app = app,
+                                size = orbSize,
+                                modifier = Modifier.offset {
+                                    IntOffset((centerX - orbPx / 2f).roundToInt(),
+                                        (centerY - orbPx / 2f).roundToInt())
+                                },
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    app.builtIn?.let(onOpen) ?: app.moduleId?.let(onOpenModule)
+                                },
+                                onLongClick = {
+                                    selectedModule = modules.firstOrNull { it.id == app.moduleId }
+                                }
+                            )
+                        }
+                    }
                 }
-        }
-        val positions = remember(apps.size) { luoLauncherPositions(apps.size) }
-
-        // Keep the 4×3 core grid at a constant cell size. Extra columns live outside
-        // the initial viewport and become reachable through horizontal/vertical panning.
-        val horizontalSpacing = maxWidth.value / 4.8f
-        val verticalSpacing = maxHeight.value / 4.2f
-        val latticeSpacing = min(horizontalSpacing, verticalSpacing).coerceAtLeast(1f)
-        val spacingPx = with(density) { latticeSpacing.dp.toPx() }
-        val orbSize = (latticeSpacing * 0.68f).coerceAtMost(68f).dp
-        val centerX = constraints.maxWidth * 0.5f
-        val centerY = constraints.maxHeight * 0.5f
-        val activeTouch = touchPoint
-
-        apps.forEachIndexed { index, app ->
-            val point = positions[index]
-            val baseX = point.x * spacingPx + panOffset.x
-            val baseY = point.y * spacingPx + panOffset.y
-
-            // Virtualize the infinite app field: compose only icons inside the
-            // viewport plus a generous overscan band. Their stable grid indices
-            // never change, so off-screen apps reappear at their original positions.
-            val overscanX = centerX + spacingPx
-            val overscanY = centerY + spacingPx
-            if (kotlin.math.abs(baseX) <= overscanX && kotlin.math.abs(baseY) <= overscanY) {
-                // A localized touch field creates a soft, sequential-looking ripple.
-                val distance = if (activeTouch != null) {
-                    kotlin.math.hypot(centerX + baseX - activeTouch.x, centerY + baseY - activeTouch.y)
-                } else Float.POSITIVE_INFINITY
-                val influence = if (distance.isFinite()) {
-                    kotlin.math.exp(-distance / (spacingPx * 0.82f))
-                } else 0f
-                val rippleDistance = spacingPx * 0.13f * influence * waveFade
-                val rippleX = dragDirection.x * rippleDistance
-                val rippleY = dragDirection.y * rippleDistance
-
-                val depth = ((point.y / 2f + 1f) * 0.5f).coerceIn(0f, 1f)
-                val scale = 0.96f + depth * 0.04f
-                val elevationAlpha = 0.94f + depth * 0.06f
-
-                KineticAppOrb(
-                    app = app,
-                    size = orbSize,
-                    baseX = baseX,
-                    baseY = baseY,
-                    rippleX = rippleX,
-                    rippleY = rippleY,
-                    scale = scale,
-                    alpha = elevationAlpha,
-                    cameraDistance = 28f * density.density,
-                    motionStiffness = 160f + 560f * influence,
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        app.builtIn?.let(onOpen) ?: app.moduleId?.let(onOpenModule)
-                    },
-                    onLongClick = { selectedModule = modules.firstOrNull { it.id == app.moduleId } }
-                )
             }
+        }
+
+        // Wave rails are drawn over the clipping edge, giving rows a liquid pass-under transition.
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            val width = size.width.coerceAtLeast(1f)
+            val bandTop = (size.height - bandHeightPx) / 2f
+            val bandBottom = bandTop + bandHeightPx
+            fun wavePath(yBase: Float, phase: Double): androidx.compose.ui.graphics.Path {
+                val path = androidx.compose.ui.graphics.Path()
+                for (step in 0..96) {
+                    val x = width * step / 96f
+                    val y = yBase + kotlin.math.sin((x / width) * (Math.PI * 4.0) + phase).toFloat() * 7f
+                    if (step == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                return path
+            }
+            val upperPath = wavePath(bandTop + 15f, 0.0)
+            val lowerPath = wavePath(bandBottom - 15f, Math.PI)
+            drawPath(upperPath, Color(0x4455C8FF),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 13f))
+            drawPath(lowerPath, Color(0x4455C8FF),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 13f))
+            drawPath(upperPath, Color(0xFF69D2FF),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.2f))
+            drawPath(lowerPath, Color(0xFF69D2FF),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.2f))
         }
 
         selectedModule?.let { module ->
@@ -380,9 +398,11 @@ private fun LuoHome(
                 title = { Text(module.name) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Version ${module.version}", color = MaterialTheme.colorScheme.primary)
+                        Text("Version \${module.version}", color = MaterialTheme.colorScheme.primary)
                         if (module.description.isNotBlank()) Text(module.description)
-                        Text("Installed inside Luo Apps. Long-press an app icon to manage it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Installed inside Luo Apps. Long-press an app icon to manage it.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
                 confirmButton = {
@@ -398,7 +418,7 @@ private fun LuoHome(
         confirmUninstall?.let { module ->
             AlertDialog(
                 onDismissRequest = { confirmUninstall = null },
-                title = { Text("Uninstall ${module.name}?") },
+                title = { Text("Uninstall \${module.name}?") },
                 text = { Text("This removes the installed copy from Luo Apps. Your original project files in Luo Code will not be deleted.") },
                 confirmButton = {
                     TextButton(onClick = {
@@ -411,66 +431,6 @@ private fun LuoHome(
             )
         }
     }
-}
-
-@Composable
-private fun KineticAppOrb(
-    app: LuoLauncherItem,
-    size: androidx.compose.ui.unit.Dp,
-    baseX: Float,
-    baseY: Float,
-    rippleX: Float,
-    rippleY: Float,
-    scale: Float,
-    alpha: Float,
-    cameraDistance: Float,
-    motionStiffness: Float,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit
-) {
-    // The virtual grid position follows the viewport directly. Only the
-    // small touch ripple is spring-animated, so spring lag cannot compress
-    // neighbouring cells or create collisions during a fast fling.
-    val x = remember(app.title) { Animatable(0f) }
-    val y = remember(app.title) { Animatable(0f) }
-    LaunchedEffect(rippleX, rippleY) {
-        kotlinx.coroutines.coroutineScope {
-            launch {
-                x.animateTo(
-                    rippleX,
-                    spring(dampingRatio = 0.86f, stiffness = motionStiffness)
-                )
-            }
-            launch {
-                y.animateTo(
-                    rippleY,
-                    spring(
-                        dampingRatio = 0.84f,
-                        stiffness = motionStiffness * 0.82f
-                    )
-                )
-            }
-        }
-    }
-    AppOrb(
-        app = app,
-        size = size,
-        modifier = Modifier
-            .offset {
-                IntOffset(
-                    (baseX + x.value).roundToInt(),
-                    (baseY + y.value).roundToInt()
-                )
-            }
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                this.alpha = alpha
-                this.cameraDistance = cameraDistance
-            },
-        onClick = onClick,
-        onLongClick = onLongClick
-    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
