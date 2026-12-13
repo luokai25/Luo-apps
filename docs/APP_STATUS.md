@@ -2,9 +2,9 @@
 
 ## Approved expansion — active implementation
 
-The user approved Luo Home, Luo 3D, Luo Code, Luo Academy and Luo Maps as standalone apps, plus Luo Calculator (now integrated) and Luo Video Editing only as a feature inside Luo Gallery. The scope, product contracts, safety boundaries and delivery order are documented in `APP_EXPANSION_BATCH_01.md`. Luo Home, Luo 3D, Luo Code, Luo Academy, Luo Maps and Gallery video editing remain planned, not implemented or device-verified.
+The user approved Luo Home, Luo 3D, Luo Code, Luo Academy and Luo Maps as standalone apps, plus Luo Calculator and Luo Code (now integrated) and Luo Video Editing only as a feature inside Luo Gallery. The scope, product contracts, safety boundaries and delivery order are documented in `APP_EXPANSION_BATCH_01.md`. Luo Home, Luo 3D, Luo Academy, Luo Maps and Gallery video editing remain planned, not implemented or device-verified.
 
-All development work stays on the `main` branch. Luo Apps currently contains sixteen native Android app experiences inside one icon-only launcher.
+All development work stays on the `main` branch. Luo Apps currently contains seventeen native Android app experiences inside one icon-only launcher.
 
 ## Luo Motion Launcher
 
@@ -14,7 +14,18 @@ All development work stays on the `main` branch. Luo Apps currently contains six
 - Pinch to zoom the app field.
 - Icons respond with depth, scale, ambient motion, spring feedback and haptics.
 - Safe drawing insets keep the field clear of system bars and display cutouts.
-- Sixteen app icons: Gallery, Camera, Music, Notes, Files, Planner, Settings, Recorder, Network, AI, Vault, Browser, Mail, Paint, Share and Calculator.
+- Seventeen app icons: Gallery, Camera, Music, Notes, Files, Planner, Settings, Recorder, Network, AI, Vault, Browser, Mail, Paint, Share, Calculator and Code.
+
+## Luo Code
+
+- Added as the seventeenth launcher app, registered as a non-exported activity and included in AppLock target routing.
+- Uses Android's Storage Access Framework: the user explicitly chooses a project folder and Luo Code persists only that folder permission.
+- Project explorer supports directory navigation, create file/folder, open, rename and delete through the selected storage provider.
+- Multi-tab source editor with lexical syntax coloring for common languages, line-number gutter, in-file search, undo/redo and debounced auto-save.
+- Text files are bounded to 1.5 MB per editor buffer and the project list is bounded to 1,200 entries to protect low-memory phones.
+- Restricted JavaScript execution uses Rhino with Java interop denied, safe standard objects, a source-size limit, bounded console output and an instruction budget to stop runaway loops. It runs in-process and is not an OS-level sandbox.
+- Other languages currently have editing/highlighting only; compilers, language servers, debugger, terminal, Git integration, build tools and full project templates are not yet implemented.
+- Unit tests cover search, highlighting, JavaScript output, Java class-access denial, runaway-loop stopping and source-size rejection. CI and physical-device validation are pending.
 
 ## Luo Calculator
 
