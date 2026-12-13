@@ -26,9 +26,9 @@ class LuoLauncherPositionsTest {
         val positions = luoLauncherPositions(23)
 
         assertEquals(23, positions.size)
-        assertEquals(-2.5f, positions[12].x)
-        assertEquals(2.5f, positions[17].x)
-        assertEquals(-3.5f, positions[22].x)
+        assertEquals(-2.5f, positions[12].x, 0.001f)
+        assertEquals(2.5f, positions[17].x, 0.001f)
+        assertEquals(-3.5f, positions[22].x, 0.001f)
     }
 
     @Test fun generatedPositionsNeverOverlapAcrossLargeAppCounts() {
