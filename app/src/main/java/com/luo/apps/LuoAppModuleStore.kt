@@ -57,11 +57,15 @@ internal object LuoAppModuleStore {
     fun parseManifest(text: String): LuoAppModuleManifest {
         require(text.toByteArray(Charsets.UTF_8).size <= 32_768) { "luo.app.json is too large." }
         val json = JSONObject(text)
-        val id = json.optString("id")
-        val name = json.optString("name")
-        val version = json.optString("version")
+        require(json.opt("id") is String && json.opt("name") is String && json.opt("version") is String) {
+            "Module id, name and version must be JSON strings."
+        }
+        require(!json.has("entry") || json.opt("entry") is String) { "Module entry must be a string." }
+        val id = json.getString("id")
+        val name = json.getString("name")
+        val version = json.getString("version")
         val entry = json.optString("entry", "index.html")
-        val description = json.optString("description").take(240)
+        val description = if (json.has("description")) json.optString("description").take(240) else ""
         val icon = json.optString("icon").takeIf { it.isNotBlank() }
         if (icon != null) require(
             icon.length <= 160 && !icon.startsWith("/") && !icon.contains("\\") &&
@@ -81,7 +85,14 @@ internal object LuoAppModuleStore {
     fun list(context: Context): List<LuoAppModuleManifest> {
         val root = moduleRoot(context)
         if (!root.isDirectory) return emptyList()
-        return root.listFiles().orEmpty().filter { it.isDirectory }.mapNotNull { dir ->
+        root.listFiles().orEmpty().filter { it.isDirectory && it.name.endsWith(".previous") }.forEach { backup ->
+            val id = backup.name.removePrefix(".").removeSuffix(".previous")
+            val destination = File(root, id)
+            if (!destination.exists() && Regex("^[a-z0-9][a-z0-9-]{1,39}$").matches(id)) backup.renameTo(destination)
+            else backup.deleteRecursively()
+        }
+        root.listFiles().orEmpty().filter { it.isDirectory && it.name.endsWith(".installing") }.forEach { it.deleteRecursively() }
+        return root.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }.mapNotNull { dir ->
             runCatching { parseManifest(File(dir, MANIFEST_FILE).readText(Charsets.UTF_8)) }.getOrNull()
         }.sortedBy { it.name.lowercase(Locale.ROOT) }
     }
