@@ -6,7 +6,6 @@ import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import java.io.File
-import kotlin.math.sqrt
 
 /**
  * Shared, memory-bounded PDF page renderer for Luo Files and Luo Notes.
@@ -36,13 +35,9 @@ internal fun renderLuoPdfPage(context: Context, uri: Uri, requestedPage: Int): L
             renderer.openPage(pageIndex).use { page ->
                 require(page.width > 0 && page.height > 0) { "This PDF page has invalid dimensions." }
 
-                // Cap both the longest edge and total pixels to avoid oversized bitmap allocations.
-                val longestEdge = maxOf(page.width, page.height).toFloat()
-                val sourcePixels = page.width.toDouble() * page.height.toDouble()
-                val pixelBudgetScale = sqrt(MAX_PIXELS.toDouble() / sourcePixels).toFloat()
-                val scale = minOf(MAX_SCALE, MAX_EDGE / longestEdge, pixelBudgetScale)
-                val width = (page.width * scale).toInt().coerceAtLeast(1)
-                val height = (page.height * scale).toInt().coerceAtLeast(1)
+                val size = calculateLuoPdfBitmapSize(page.width, page.height)
+                val width = size.width
+                val height = size.height
                 val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                 try {
                     bitmap.eraseColor(android.graphics.Color.WHITE)
@@ -56,7 +51,3 @@ internal fun renderLuoPdfPage(context: Context, uri: Uri, requestedPage: Int): L
         }
     }
 }
-
-private const val MAX_EDGE = 1800f
-private const val MAX_PIXELS = 3_000_000.0
-private const val MAX_SCALE = 1.5f
