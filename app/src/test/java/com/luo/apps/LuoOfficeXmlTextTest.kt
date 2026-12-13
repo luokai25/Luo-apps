@@ -18,7 +18,7 @@ class LuoOfficeXmlTextTest {
     @Test
     fun preservesWordTabsAndExplicitLineBreaks() {
         val xml = """<w:document xmlns:w="urn:w"><w:body><w:p><w:r><w:t>First</w:t><w:tab/><w:t>Second</w:t><w:br/><w:t>Third</w:t></w:r></w:p></w:body></w:document>"""
-        assertEquals("First\\tSecond\\nThird\\n", extractLuoOfficeXmlText(xml, "docx"))
+        assertEquals("First\tSecond\nThird", extractLuoOfficeXmlText(xml, "docx"))
     }
 
     @Test
