@@ -11,6 +11,7 @@ Claude Code can create an installable mini-app inside the Luo Apps launcher by p
   "version": "1.0.0",
   "entry": "index.html",
   "description": "A calm focus timer",
+  "icon": "icon.png",
   "permissions": []
 }
 ```
@@ -20,6 +21,7 @@ Claude Code can create an installable mini-app inside the Luo Apps launcher by p
 - `version`: semantic version.
 - `entry`: must be `index.html`.
 - `description`: optional, up to 240 characters.
+- `icon`: optional local PNG, JPG or WebP path; displayed as the module launcher icon.
 - `permissions`: must be an empty array in v1.
 
 ## Runtime contract
@@ -29,7 +31,8 @@ Claude Code can create an installable mini-app inside the Luo Apps launcher by p
 - Maximum 300 files, 3 MB per file and 15 MB total installed content.
 - No remote CDNs, external scripts, network APIs, service workers, iframes, native bridges or Android permissions.
 - WebView JavaScript is enabled for the app itself, but file/content access is disabled. Only the module's appassets origin is served. External requests and navigation are blocked.
-- A restrictive Content Security Policy is injected into the entry HTML and applied to HTML responses.
+- Every module gets a distinct appassets origin, separating its cookies and DOM storage from other modules.
+- A restrictive Content Security Policy is injected into the entry HTML and applied to HTML responses; workers and service workers are blocked.
 - Modules run in a dedicated WebView activity with no JavaScript interface. This is an offline web runtime, not a native Android app runtime and not a security boundary equivalent to a separate OS process.
 
 ## Publish flow
