@@ -503,6 +503,11 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
     var documentPdfPage by remember { mutableStateOf<NotesPdfPage?>(null) }
     var documentPageLoading by remember { mutableStateOf(false) }
     var documentError by remember { mutableStateOf<String?>(null) }
+    DisposableEffect(Unit) {
+        onDispose {
+            documentPdfPage?.bitmap?.let { if (!it.isRecycled) it.recycle() }
+        }
+    }
     var noteRevisions by remember { mutableStateOf<List<NoteRevision>>(emptyList()) }
     var showCreateMenu by remember { mutableStateOf(false) }
     val lifecycleOwner = context as? ComponentActivity
