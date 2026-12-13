@@ -64,11 +64,11 @@ function docker(args, timeout = 30_000) {
   });
 }
 async function callWorker(session, route, options = {}) {
-  const timeout = options.timeoutMs === undefined ? 30000 : options.timeoutMs;
+  const { timeoutMs = 30000, ...fetchOptions } = options;
   const response = await fetch(session.url + route, {
-    ...options,
-    headers: { authorization: "Bearer " + session.internalToken, ...(options.headers || {}) },
-    ...(options.signal ? {} : { signal: timeout > 0 ? AbortSignal.timeout(timeout) : undefined })
+    ...fetchOptions,
+    headers: { authorization: "Bearer " + session.internalToken, ...(fetchOptions.headers || {}) },
+    ...(fetchOptions.signal ? {} : { signal: timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined })
   });
   return response;
 }
