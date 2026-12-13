@@ -20,7 +20,7 @@
 14. **Luo Paint** — an early digital drawing studio with touch/stylus drawing, editable brush size and opacity, full hue/saturation/value color selection, shade variations, multiple layers, undo/redo, eraser and PNG export. Advanced brush engines and professional art tools remain in development.
 15. **Luo Share** — a standalone universal file-transfer app with multi-file selection, a bounded-memory streaming core and SHA-256 integrity foundation. QR/LAN, Bluetooth and worldwide internet transports are being implemented in stages; they are not yet advertised as operational.
 16. **Luo Calculator** — a decimal-safe standard calculator with operator precedence, parentheses, percentages and calculation history. Scientific functions and graphing remain future extensions.
-17. **Luo Code** — mobile source-code workspace with SAF project-folder access, file/folder management, tabs, syntax highlighting for common languages, search, undo/redo, autosave and a restricted JavaScript runner. Compiler/runtime support for other languages is not yet included. Claude Code slash-command integration is being designed in `docs/LUO_CODE_AGENTS.md`; it is not connected yet.
+17. **Luo Code** — mobile source-code workspace with SAF project-folder access, file/folder management, tabs, syntax highlighting, search, undo/redo, autosave and a restricted JavaScript runner. It recognizes /claude and includes encrypted Agent Host setup/health testing; live session sync and execution are still in development.
 
 ## Shared capabilities
 
@@ -86,4 +86,8 @@ Composio uses the user's authorized GitHub connection; repository credentials an
 
 ## Approved expansion — next development batch
 
-The approved scope is recorded in [docs/APP_EXPANSION_BATCH_01.md](docs/APP_EXPANSION_BATCH_01.md). Luo Calculator is now integrated as the sixteenth launcher app with a decimal-safe expression engine and calculation history. Luo Home, Luo 3D, Luo Code, Luo Academy and Luo Maps remain approved but not yet implemented. Luo Video Editing remains approved only as an integrated Gallery feature, not a separate app.
+The approved scope is recorded in [docs/APP_EXPANSION_BATCH_01.md](docs/APP_EXPANSION_BATCH_01.md). Luo Calculator is now integrated as the sixteenth launcher app with a decimal-safe expression engine and calculation history. Luo Code is integrated; Luo Home, Luo 3D, Luo Academy and Luo Maps remain approved but not yet implemented. Luo Video Editing remains approved only as an integrated Gallery feature, not a separate app.
+
+## Luo Code — Claude Code Agent integration
+
+The first Agent Host implementation lives in services/claude-agent-host/README.md. It runs an unmodified Claude Code CLI through the official Agent SDK in per-session Docker workers, with isolated workspaces, bounded resources, a restricted egress proxy, plan-first operation and user-approved tool execution. Android currently stores host credentials using Android Keystore and can test host health; project sync, live agent conversation, and generated Luo App Modules are still in development. Production hosting is gated on Anthropic's applicable commercial terms and requires a dedicated Linux Docker host. Do not commit the .env file or user API keys.
