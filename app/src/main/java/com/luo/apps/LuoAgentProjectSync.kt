@@ -24,7 +24,7 @@ internal object LuoAgentProjectSync {
         val lower = name.lowercase(Locale.ROOT)
         return lower in ignoredExactFiles ||
             lower.startsWith(".env.") ||
-            listOf(".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".mobileprovision", ".gpg", ".asc").any(lower::endsWith)
+            listOf(".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".mobileprovision", ".gpg", ".asc").any { lower.endsWith(it) }
     }
 
     private data class FolderNode(val folder: DocumentFile, val prefix: String, val depth: Int)
@@ -83,12 +83,12 @@ internal object LuoAgentProjectSync {
         var totalWritten = 0L
 
         fun digest(bytes: ByteArray): String =
-            MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+            MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
         for (change in changes.take(MAX_FILES)) {
             try {
                 val parts = change.path.split("/")
-                if (parts.isEmpty() || parts.any { it.isBlank() || it == "." || it == ".." || it == ".git" || it.contains("\\\\") }) {
+                if (change.path.length > 512 || change.path.startsWith("/") || Regex("^[A-Za-z]:").containsMatchIn(change.path) || parts.isEmpty() || parts.any { it.isBlank() || it == "." || it == ".." || it in ignoredDirectories || isSensitiveFile(it) || it.contains("\\") || it.any { ch -> ch.code == 0 } }) {
                     conflicts.add(change.path + " — unsafe path")
                     continue
                 }
@@ -141,6 +141,10 @@ internal object LuoAgentProjectSync {
                             conflicts.add(change.path + " — original file is missing or changed")
                             continue
                         }
+                        if (existing.length() > 5_000_000) {
+                            conflicts.add(change.path + " — local file exceeds the safe comparison limit")
+                            continue
+                        }
                         val original = context.contentResolver.openInputStream(existing.uri)?.use { it.readBytes() }
                             ?: throw IllegalStateException("Could not read local file")
                         if (digest(original) != change.baseHash) {
@@ -164,6 +168,10 @@ internal object LuoAgentProjectSync {
                         }
                         if (!existing.isFile || change.baseHash.isNullOrBlank()) {
                             conflicts.add(change.path + " — cannot safely delete this item")
+                            continue
+                        }
+                        if (existing.length() > 5_000_000) {
+                            conflicts.add(change.path + " — local file exceeds the safe comparison limit")
                             continue
                         }
                         val original = context.contentResolver.openInputStream(existing.uri)?.use { it.readBytes() }
