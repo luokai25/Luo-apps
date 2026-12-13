@@ -17,7 +17,7 @@ class LuoVideoFrameSafetyTest {
 
         assertEquals(1920, plan?.width)
         assertEquals(1080, plan?.height)
-        assertTrue(plan!!.requiresScaledDecode)
+        assertTrue(plan!!.useScaledDecoder)
         assertTrue(plan.outputPixels <= 3_686_400L)
         assertTrue(maxOf(plan.width, plan.height) <= 1920)
     }
@@ -48,7 +48,7 @@ class LuoVideoFrameSafetyTest {
 
         assertEquals(1280, plan.width)
         assertEquals(720, plan.height)
-        assertFalse(plan.requiresScaledDecode)
+        assertFalse(plan.useScaledDecoder)
         assertEquals(plan.sourcePixels, plan.outputPixels)
     }
 
