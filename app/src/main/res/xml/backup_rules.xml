@@ -11,5 +11,7 @@
     <exclude domain="sharedpref" path="luo_browser_library.xml" />
     <!-- Resumable download URLs and metadata are device-local browsing data. -->
     <exclude domain="sharedpref" path="luo_browser_downloads.xml" />
+    <!-- Agent credentials are Keystore-encrypted and intentionally device-local. -->
+    <exclude domain="sharedpref" path="luo_agent_secure_settings.xml" />
     <exclude domain="file" path="downloads/" />
 </full-backup-content>
