@@ -353,8 +353,10 @@ private fun LuoHome(
             KineticAppOrb(
                 app = app,
                 size = orbSize,
-                targetX = baseX + rippleX,
-                targetY = baseY + rippleY,
+                baseX = baseX,
+                baseY = baseY,
+                rippleX = rippleX,
+                rippleY = rippleY,
                 scale = scale,
                 alpha = elevationAlpha,
                 cameraDistance = 28f * density.density,
@@ -410,8 +412,10 @@ private fun LuoHome(
 private fun KineticAppOrb(
     app: LuoLauncherItem,
     size: androidx.compose.ui.unit.Dp,
-    targetX: Float,
-    targetY: Float,
+    baseX: Float,
+    baseY: Float,
+    rippleX: Float,
+    rippleY: Float,
     scale: Float,
     alpha: Float,
     cameraDistance: Float,
@@ -419,21 +423,22 @@ private fun KineticAppOrb(
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
-    // Each icon owns its own spring. The viewport can move immediately while
-    // neighbouring icons catch up with subtly different, independent timing.
-    val x = remember(app.title) { Animatable(targetX) }
-    val y = remember(app.title) { Animatable(targetY) }
-    LaunchedEffect(targetX, targetY) {
+    // The virtual grid position follows the viewport directly. Only the
+    // small touch ripple is spring-animated, so spring lag cannot compress
+    // neighbouring cells or create collisions during a fast fling.
+    val x = remember(app.title) { Animatable(0f) }
+    val y = remember(app.title) { Animatable(0f) }
+    LaunchedEffect(rippleX, rippleY) {
         kotlinx.coroutines.coroutineScope {
             launch {
                 x.animateTo(
-                    targetX,
+                    rippleX,
                     spring(dampingRatio = 0.86f, stiffness = motionStiffness)
                 )
             }
             launch {
                 y.animateTo(
-                    targetY,
+                    rippleY,
                     spring(
                         dampingRatio = 0.84f,
                         stiffness = motionStiffness * 0.82f
@@ -446,7 +451,12 @@ private fun KineticAppOrb(
         app = app,
         size = size,
         modifier = Modifier
-            .offset { IntOffset(x.value.roundToInt(), y.value.roundToInt()) }
+            .offset {
+                IntOffset(
+                    (baseX + x.value).roundToInt(),
+                    (baseY + y.value).roundToInt()
+                )
+            }
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
