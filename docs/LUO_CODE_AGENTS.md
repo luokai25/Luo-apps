@@ -1,72 +1,72 @@
 # Luo Code Agents — Claude Code Integration
 
-## Product intent
+## Product behavior
 
-Luo Code accepts slash commands. The first provider is `/claude`, which starts a Claude Code-powered coding session against the currently selected project. The user can describe a feature in natural language, inspect proposed changes, approve edits, run checks, preview the result, and publish a generated Luo App Module into the Luo Apps launcher.
+Luo Code recognizes /claude and /claude <instruction>. The goal is to let a user build a project with Claude Code, review its changes, and publish the result as a sandboxed Luo App Module that appears as its own icon in the Luo Apps launcher.
 
-This is a planned integration contract. A visible command or setup screen is not proof that a live Claude session is connected.
+A slash-command match is not proof of a live agent session. The Android setup flow currently saves connection settings and tests the host health endpoint; session creation, project sync, live event UI and app-module publishing remain follow-up work.
 
-## Runtime architecture
+## Current architecture
 
-- Android is the client/editor and never embeds the Claude Agent SDK or executes the Claude Code CLI.
-- A separate Linux agent host runs the official TypeScript Agent SDK. The SDK starts a Claude Code CLI subprocess per session; it is a long-lived process with a working directory and local session state, not a stateless HTTP call.
-- The host is authenticated independently from Anthropic. The user's Anthropic API key is supplied to the host through a secret manager/environment configuration. Luo Apps must not collect Claude.ai OAuth tokens, reuse consumer subscription credentials, or proxy Claude.ai login.
-- The Android client connects to the host over HTTPS, authenticates with a revocable Luo agent-host token, and syncs only the project folder the user explicitly selected through Android's Storage Access Framework.
-- Every task gets a unique workspace and Claude config directory. Do not share `cwd`, transcript storage, config directories, project settings or auto-memory between users/sessions.
-- The host must run each agent in a container/sandbox with CPU, memory, disk, wall-clock and network-egress limits. A shared process with a path prefix is not sufficient isolation.
-- Start in plan/read-only mode. File edits and shell/build commands require explicit approval in the Luo Code UI. Never enable `bypassPermissions` for a user session.
-- The agent host must cap turns, request size, project archive size, active sessions, event retention and output size. Persist resumable session transcripts only with explicit retention controls.
-- The app displays tool activity, changed-file summaries, build/test output, token/cost information when provided, and an interrupt/cancel action.
+- Android is the editor/client. It does not embed the Agent SDK, run the Claude CLI, or receive Docker access.
+- The self-hosted Linux control plane creates one worker container and one private Docker network per session.
+- Each worker runs the unmodified Claude Code CLI through the official TypeScript Agent SDK.
+- The worker uses its own temporary 768 MiB workspace, Claude config directory, memory limit, CPU limit and internal token. Session workspaces and transcripts live only for the worker lifetime; host restart removes orphaned labelled workers.
+- Worker egress is only through a Squid proxy on an internal Docker network. The proxy allowlists Anthropic API and selected package/source domains.
+- Project uploads are explicitly selected by the user through Android SAF and bounded to 400 files, 1.5 MiB per file and 20 MiB total. Path traversal, duplicate paths, symlinks and .git are rejected.
+- settingSources=[] and disabled auto-memory prevent project settings and cross-session auto-memory from being loaded. Each session gets a unique Claude config directory.
+- Agent starts in plan/read-only mode. Execute mode uses canUseTool permission callbacks; requests default to deny and expire after two minutes. The user can cancel a running turn.
+- API key and host token are stored encrypted with Android Keystore. V1 sends a user-owned Anthropic API key to the configured host only when creating a session; the current health test sends neither secret.
+- The worker passes only an allowlisted environment to the CLI subprocess, redacts common token patterns in displayed output, and does not log request bodies.
 
 ## Slash command behavior
 
-- `/claude` selects the Claude provider and opens/resumes its session for the active project.
-- `/claude <instruction>` starts a task with the supplied instruction.
-- Unknown commands remain visible as text and do not execute shell commands.
-- The command parser is deterministic and must never interpret arbitrary slash-prefixed text as a system command.
+- /claude opens the Claude Agent setup/session surface for the active project.
+- /claude <instruction> preserves the instruction as the intended first task.
+- Unknown slash commands are rejected and never executed as shell input.
+- V1 uses an Anthropic API key owned by the user. It does not collect or proxy Claude.ai OAuth/subscription credentials.
 
-## Host API contract (version 1 proposal)
+## Agent Host implementation
 
-All routes require `Authorization: Bearer <revocable-host-token>` and HTTPS outside loopback development.
+Source: services/claude-agent-host/.
 
-- `GET /health` — protocol version and readiness only; never return secret or environment values.
-- `POST /v1/sessions` — create an isolated workspace/session from an explicitly selected project archive and initial prompt; return a random session ID.
-- `GET /v1/sessions/{id}/events` — stream progress, assistant text, tool requests, permission requests and final result.
-- `POST /v1/sessions/{id}/messages` — send a follow-up prompt.
-- `POST /v1/sessions/{id}/permissions/{requestId}` — approve or deny one specific tool request.
-- `POST /v1/sessions/{id}/cancel` — interrupt the active agent.
-- `GET /v1/sessions/{id}/changes` — return a bounded manifest and diff summary for user review.
-- `GET /v1/sessions/{id}/export` — download the resulting project archive after approval.
+- host.mjs — per-user bearer authentication, session lifecycle, Docker worker orchestration, HTTPS enforcement in production, SSE proxying and owner checks.
+- worker.mjs — Agent SDK session, plan/execute modes, permission requests, cancellation, events, file manifest and bounded file preview.
+- policy.mjs — upload/path limits and constant-time bearer-token comparison.
+- Dockerfile, host.Dockerfile, proxy/ and docker-compose.yml — worker, control-plane and restricted-egress images.
+- .env.example — configuration template; copy to .env and replace the sample token. Never commit .env.
+- .github/workflows/claude-agent-host.yml — Node policy tests, syntax checks and all three Docker image builds.
 
-The server must reject path traversal, absolute paths, symlinks, duplicate archive entries, oversized archives, decompression bombs and unsupported file types. Session IDs must be unguessable and scoped to the authenticated user. Every route must verify session ownership.
+The host uses the Docker socket and is root-equivalent on its machine. It must run on a dedicated Linux VM, behind TLS/firewall controls, not beside unrelated workloads. It is not a Render free-tier deployment. Sessions are temporary, limited to four active host-wide and two per owner, and expire after four hours. The default SDK budget is $5 estimated per turn; SDK estimates are not a hard Anthropic billing cap.
 
-## Luo App Module packaging
+Pinned integration spike versions: Node 22, Agent SDK 0.3.346 and unmodified Claude Code CLI 2.1.346. Recheck advisories before release.
 
-The first in-launcher target is a sandboxed module, not arbitrary native code loaded into the host app:
+## Anthropic terms and authentication
 
-- Each module has a validated manifest: stable ID, display name, version, icon asset, entry point, minimum Luo Apps runtime version and declared capabilities.
-- Modules appear as independent icons in the Luo launcher and open in a dedicated module host surface.
-- The initial runtime is an isolated web module with strict Content Security Policy, no Android JavaScript bridge, no file/content URI access, no implicit network access, and explicit external-link handling.
-- Native Android APK export is a separate, user-triggered build/sign/install workflow. It must not be confused with an in-app module or silently installed.
-- The user reviews module permissions and generated source before adding it to the launcher. Modules can be disabled, removed and rolled back independently.
+Production host startup is blocked unless LUO_CLAUDE_CODE_COMMERCIAL_TERMS_CONFIRMED=true is set. This flag is only an operational gate; it is not a substitute for obtaining/reviewing any required Anthropic commercial agreement.
 
-## Delivery milestones
-
-1. Stabilize the existing Luo Code editor and make its CI build green.
-2. Add the slash-command parser and `/claude` setup/session UI.
-3. Implement the authenticated HTTPS host client and a versioned protocol.
-4. Build and test the Linux agent host with isolated workspaces, API-key-only Anthropic auth, read-only planning and per-tool approvals.
-5. Add safe project-folder sync, diff review, cancellation and session recovery.
-6. Implement the Luo App Module manifest, validator, isolated runtime, registry and launcher integration.
-7. Add template projects, preview/build pipeline, export and device-level security tests.
-
-## External constraints and references
-
-- The official Claude Agent SDK is Node.js/Linux-host oriented for this architecture and spawns a Claude Code CLI subprocess; it is not an Android/React Native runtime.
-- Anthropic's current product rules require API-key authentication for third-party Agent SDK integrations. A third-party app must not offer Claude.ai login or proxy consumer subscription credentials.
-- Agent SDK hosting guidance recommends isolated per-session workspaces/config directories and describes a baseline of approximately 1 GiB RAM, 5 GiB disk and 1 CPU per agent as a starting point. Actual limits must be measured and enforced.
+V1 supports user-owned Anthropic API keys and direct billing to the key owner. The CLI login command and updates are disabled in this first version. No Claude.ai login token or consumer subscription credential is collected, stored or proxied. The official CLI remains unmodified.
 
 Official references:
 - https://code.claude.com/docs/en/agent-sdk/typescript
 - https://code.claude.com/docs/en/agent-sdk/hosting
 - https://code.claude.com/docs/en/legal-and-compliance
+
+## Luo App Module packaging — next milestone
+
+Generated projects must not be loaded as arbitrary native code into the main Luo Apps process.
+
+- Validate a manifest containing stable ID, display name, version, icon, entry point, minimum runtime version and declared capabilities.
+- Initial modules use an isolated web runtime with strict Content Security Policy, no Android JavaScript bridge, no implicit file access and explicit network permissions.
+- Modules appear as independent launcher icons and can be disabled, removed or rolled back.
+- Native APK export is a separate, user-triggered build/sign/install workflow.
+- User reviews generated source and requested permissions before adding a module.
+
+## Remaining work
+
+1. Finish Android project-folder sync and session creation.
+2. Add streaming agent conversation UI, tool approvals, cancel and session recovery.
+3. Render real file diffs and preview changed project files.
+4. Deploy the control plane on a dedicated Linux host only after commercial/legal review and secret provisioning.
+5. Implement the Luo App Module manifest, validator, isolated runtime and launcher registry.
+6. Add integration, isolation, network-egress, credential-redaction and Android device tests.
