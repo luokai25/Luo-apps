@@ -4,7 +4,7 @@
 
 The user approved six new standalone apps: Luo Home, Luo 3D, Luo Code, Luo Academy, Luo Maps and Luo Calculator. Luo Video Editing is approved only as an integrated capability inside Luo Gallery, with no separate launcher icon. The scope, product contracts, safety boundaries and delivery order are documented in `APP_EXPANSION_BATCH_01.md`. These items are planned, not implemented or device-verified; the current launcher remains at fifteen apps.
 
-All development work stays on the `main` branch. Luo Apps currently contains fifteen native Android app experiences inside one icon-only launcher.
+All development work stays on the `main` branch. Luo Apps currently contains sixteen native Android app experiences inside one icon-only launcher.
 
 ## Luo Motion Launcher
 
@@ -14,9 +14,9 @@ All development work stays on the `main` branch. Luo Apps currently contains fif
 - Pinch to zoom the app field.
 - Icons respond with depth, scale, ambient motion, spring feedback and haptics.
 - Safe drawing insets keep the field clear of system bars and display cutouts.
-- Fifteen app icons: Gallery, Camera, Music, Notes, Files, Planner, Settings, Recorder, Network, AI, Vault, Browser, Mail, Paint and Share.
+- Sixteen app icons: Gallery, Camera, Music, Notes, Files, Planner, Settings, Recorder, Network, AI, Vault, Browser, Mail, Paint, Share and Calculator.
 
-## Luo Gallery + Photo Studio
+## Luo Calculator\n\n- Added as the sixteenth launcher app and registered as a non-exported Android activity.\n- Decimal-safe arithmetic using BigDecimal with bounded precision and deterministic formatting.\n- Recursive-descent expression parser supports operator precedence, parentheses, unary signs and postfix percentages.\n- Standard keypad, backspace, clear, calculation history and history recall.\n- JVM tests cover precedence, parentheses, unary signs, percentages, repeating decimals, division by zero, incomplete expressions and trailing invalid input.\n- CI compilation/test status and physical-device interaction/accessibility validation are pending; scientific functions, constants, unit conversion and graphing are not yet implemented.\n\n## Luo Gallery + Photo Studio
 
 - Reads device photos and videos through MediaStore after permission is granted.
 - All/Photos/Videos/Favourites filters, albums, search, date-grouped timeline and video duration labels.
