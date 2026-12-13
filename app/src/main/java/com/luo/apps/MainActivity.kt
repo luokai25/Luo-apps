@@ -332,9 +332,18 @@ private fun LuoHome(
             (min(cellWidthPx, cellHeightPx) * 0.56f).toDp()
         }.coerceAtMost(70.dp)
         val orbPx = with(density) { orbSize.toPx() }
+        val waveTransition = rememberInfiniteTransition(label = "launcherWaveMotion")
+        val wavePhase by waveTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (Math.PI * 2.0).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(5200, easing = androidx.compose.animation.core.LinearEasing)
+            ),
+            label = "launcherWavePhase"
+        )
 
         // Overscan rows and columns flow behind the wave mask; the steady viewport is 4×3.
-        Box(Modifier.fillMaxSize().clip(WaveBandShape()), contentAlignment = Alignment.TopStart) {
+        Box(Modifier.fillMaxSize().clip(WaveBandShape(wavePhase)), contentAlignment = Alignment.TopStart) {
             if (apps.isNotEmpty()) {
                 for (row in -1..3) {
                     for (column in -1..4) {
@@ -380,8 +389,8 @@ private fun LuoHome(
                 }
                 return path
             }
-            val upperPath = wavePath(bandTop + 15f, 0.0)
-            val lowerPath = wavePath(bandBottom - 15f, Math.PI)
+            val upperPath = wavePath(bandTop + 15f, wavePhase.toDouble())
+            val lowerPath = wavePath(bandBottom - 15f, wavePhase.toDouble() + Math.PI)
             drawPath(upperPath, Color(0x4455C8FF),
                 style = androidx.compose.ui.graphics.drawscope.Stroke(width = 13f))
             drawPath(lowerPath, Color(0x4455C8FF),
