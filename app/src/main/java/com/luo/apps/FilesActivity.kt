@@ -911,7 +911,12 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                     }
                 } else if (target.name?.substringAfterLast('.', "")?.equals("pdf", true) == true && pdfPreview != null) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        androidx.compose.foundation.Image(bitmap = pdfPreview!!.bitmap.asImageBitmap(), contentDescription = "PDF page " + (pdfPreview!!.page + 1), modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp), contentScale = ContentScale.Fit)
+                        LuoPdfPageImage(
+                            bitmap = pdfPreview!!.bitmap,
+                            pageKey = pdfPreview!!.page,
+                            contentDescription = "PDF page ${pdfPreview!!.page + 1}",
+                            maxHeight = 460.dp
+                        )
                         LuoPdfPageControls(
                             pageIndex = pdfPreview!!.page,
                             pageCount = pdfPreview!!.pageCount,
