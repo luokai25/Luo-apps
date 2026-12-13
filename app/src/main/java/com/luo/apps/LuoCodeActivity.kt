@@ -349,16 +349,16 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                 val localBytes = if (change.status == "added") null else {
                     val file = localFile?.takeIf { it.isFile }
                         ?: throw IllegalStateException("The original local file is missing.")
-                    require(file.length() in 0L..262144L) { "Local file is larger than the 256 KB preview limit." }
+                    require(file.length() in 0L..5_000_000L) { "Local file exceeds the 5 MB safe review limit." }
                     context.contentResolver.openInputStream(file.uri)?.use { input ->
                         val output = ByteArrayOutputStream()
-                        val buffer = ByteArray(4096)
+                        val buffer = ByteArray(8192)
                         var total = 0
                         while (true) {
                             val count = input.read(buffer)
                             if (count < 0) break
                             total += count
-                            require(total <= 262144) { "Local file exceeded the 256 KB preview limit." }
+                            require(total <= 5_000_000) { "Local file exceeds the 5 MB safe review limit." }
                             output.write(buffer, 0, count)
                         }
                         output.toByteArray()
@@ -366,7 +366,7 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                 }
                 val remoteBytes = if (change.status == "deleted") null
                     else LuoAgentClient.readFile(config, id, change.path).getOrThrow().also {
-                        require(it.size <= 262144) { "Claude's output is larger than the 256 KB preview limit." }
+                        require(it.size <= 5_000_000) { "Claude's output exceeds the 5 MB safe review limit." }
                         require(matchesAgentReviewedHash(it, change.currentHash)) {
                             "Claude's output changed after the file list was refreshed. Refresh the file list before reviewing."
                         }
@@ -375,12 +375,19 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                     else matchesAgentReviewedHash(localBytes, change.baseHash)
                 val oldText = localBytes?.let { String(it, StandardCharsets.UTF_8) }
                 val newText = remoteBytes?.let { String(it, StandardCharsets.UTF_8) }
-                require(oldText?.contains('\u0000') != true && newText?.contains('\u0000') != true) {
-                    "This looks like a binary file. Text diff preview is not available."
-                }
-                agentDiffPreview = (if (!localMatchesBase) {
+                val isBinary = localBytes?.contains(0) == true || remoteBytes?.contains(0) == true
+                val localSize = localBytes?.size ?: 0
+                val remoteSize = remoteBytes?.size ?: 0
+                val staleWarning = if (!localMatchesBase) {
                     "⚠ Local file changed since Claude received the project. Applying this change will be skipped as a conflict.\\n\\n"
-                } else "") + LuoCodeDiff.preview(oldText, newText)
+                } else ""
+                agentDiffPreview = staleWarning + if (isBinary || localSize > 262144 || remoteSize > 262144) {
+                    "Content diff is unavailable for this binary or large file.\\n" +
+                        "Status: ${change.status}\\nLocal size: $localSize bytes\\nClaude size: $remoteSize bytes\\n" +
+                        "The remote content hash was verified against the reviewed file list."
+                } else {
+                    LuoCodeDiff.preview(oldText, newText)
+                }
                 if (change.path !in agentReviewedPaths) agentReviewedPaths.add(change.path)
             } catch (error: Exception) {
                 agentDiffPreview = "Preview unavailable: " + (error.message ?: "unknown error")
