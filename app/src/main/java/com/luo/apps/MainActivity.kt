@@ -201,6 +201,7 @@ private fun LuoHome(
 ) {
     val context = LocalContext.current
     var selectedModule by remember { mutableStateOf<LuoAppModuleManifest?>(null) }
+    var confirmUninstall by remember { mutableStateOf<LuoAppModuleManifest?>(null) }
     var rotation by remember { mutableFloatStateOf(-90f) }
     var tilt by remember { mutableFloatStateOf(0f) }
     var zoom by remember { mutableFloatStateOf(1f) }
@@ -315,12 +316,27 @@ private fun LuoHome(
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        val id = module.id
                         selectedModule = null
-                        onDeleteModule(id)
+                        confirmUninstall = module
                     }) { Text("Uninstall", color = MaterialTheme.colorScheme.error) }
                 },
                 dismissButton = { TextButton(onClick = { selectedModule = null }) { Text("Close") } }
+            )
+        }
+
+        confirmUninstall?.let { module ->
+            AlertDialog(
+                onDismissRequest = { confirmUninstall = null },
+                title = { Text("Uninstall ${module.name}?") },
+                text = { Text("This removes the installed copy from Luo Apps. Your original project files in Luo Code will not be deleted.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val id = module.id
+                        confirmUninstall = null
+                        onDeleteModule(id)
+                    }) { Text("Uninstall", color = MaterialTheme.colorScheme.error) }
+                },
+                dismissButton = { TextButton(onClick = { confirmUninstall = null }) { Text("Keep app") } }
             )
         }
     }
