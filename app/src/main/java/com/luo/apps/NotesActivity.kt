@@ -914,11 +914,11 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
                         documentPageLoading -> LinearProgressIndicator(Modifier.fillMaxWidth())
                         documentError != null -> Text(documentError.orEmpty(), color = NotesMuted)
                         documentKind == "PDF" && documentPdfPage != null -> {
-                            androidx.compose.foundation.Image(
-                                bitmap = documentPdfPage!!.bitmap.asImageBitmap(),
+                            LuoPdfPageImage(
+                                bitmap = documentPdfPage!!.bitmap,
+                                pageKey = documentPdfPage!!.pageIndex,
                                 contentDescription = "PDF page ${documentPdfPage!!.pageIndex + 1}",
-                                modifier = Modifier.fillMaxWidth().heightIn(max = 430.dp),
-                                contentScale = ContentScale.Fit
+                                maxHeight = 430.dp
                             )
                             LuoPdfPageControls(
                                 pageIndex = documentPdfPage!!.pageIndex,
