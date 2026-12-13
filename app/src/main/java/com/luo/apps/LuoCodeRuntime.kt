@@ -30,7 +30,7 @@ internal object LuoCodeRuntime {
                     optimizationLevel = -1
                     languageVersion = Context.VERSION_ES6
                     instructionObserverThreshold = 1_000
-                    classShutter = ClassShutter { false }
+                    setClassShutter(ClassShutter { false })
                 }
             }
 
