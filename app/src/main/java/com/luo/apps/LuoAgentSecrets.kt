@@ -12,12 +12,6 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 
-internal data class LuoAgentConfig(
-    val baseUrl: String,
-    val hostToken: String,
-    val apiKey: String
-)
-
 internal object LuoAgentSecrets {
     private const val PREFS = "luo_agent_secure_settings"
     private const val PAYLOAD = "encrypted_config_v1"
