@@ -13,7 +13,8 @@ internal data class LuoAppModuleManifest(
     val name: String,
     val version: String,
     val entry: String,
-    val description: String
+    val description: String,
+    val icon: String?
 )
 
 internal object LuoAppModuleStore {
@@ -34,6 +35,12 @@ internal object LuoAppModuleStore {
         val version = json.optString("version")
         val entry = json.optString("entry", "index.html")
         val description = json.optString("description").take(240)
+        val icon = json.optString("icon").takeIf { it.isNotBlank() }
+        if (icon != null) require(
+            icon.length <= 160 && !icon.startsWith("/") && !icon.contains("\\") &&
+                icon.split("/").all { it.isNotBlank() && it != "." && it != ".." && !it.startsWith(".") } &&
+                icon.substringAfterLast('.', "").lowercase(Locale.ROOT) in setOf("png", "jpg", "jpeg", "webp")
+        ) { "Module icon must be a local PNG, JPG or WebP image path." }
         require(Regex("^[a-z0-9][a-z0-9-]{1,39}$").matches(id)) { "Module id must use 2–40 lowercase letters, numbers or hyphens." }
         require(name.isNotBlank() && name.length <= 40 && name.none { it.isISOControl() }) { "Module name must be 1–40 printable characters." }
         require(Regex("^\\d+\\.\\d+\\.\\d+(?:[-+][A-Za-z0-9.-]+)?$").matches(version)) { "Module version must use semantic versioning." }
@@ -41,7 +48,7 @@ internal object LuoAppModuleStore {
         val permissions = if (json.has("permissions")) json.optJSONArray("permissions")
             ?: throw IllegalArgumentException("Module permissions must be an array.") else JSONArray()
         require(permissions.length() == 0) { "This first module runtime is offline-only and does not grant device permissions." }
-        return LuoAppModuleManifest(id, name, version, entry, description)
+        return LuoAppModuleManifest(id, name, version, entry, description, icon)
     }
 
     fun list(context: Context): List<LuoAppModuleManifest> {
@@ -113,6 +120,7 @@ internal object LuoAppModuleStore {
             }
             copyFolder(sourceRoot, staging, "")
             require(hasEntry && File(staging, manifest.entry).isFile) { "Missing index.html entry point." }
+            if (manifest.icon != null) require(File(staging, manifest.icon).isFile) { "The manifest icon file was not found." }
             if (destination.exists() && !destination.renameTo(backup)) throw IllegalStateException("Could not preserve the previous module version.")
             if (!staging.renameTo(destination)) {
                 if (backup.exists()) backup.renameTo(destination)
@@ -133,6 +141,13 @@ internal object LuoAppModuleStore {
     }
 
     fun moduleDirectory(context: Context): File = moduleRoot(context)
+
+    fun iconFile(context: Context, manifest: LuoAppModuleManifest): File? {
+        val relative = manifest.icon ?: return null
+        val moduleDir = File(moduleRoot(context), manifest.id).canonicalFile
+        val icon = File(moduleDir, relative).canonicalFile
+        return icon.takeIf { it.path.startsWith(moduleDir.path + File.separator) && it.isFile }
+    }
 
     private fun injectPolicy(html: String): String {
         require(html.length <= MAX_FILE_BYTES) { "index.html is too large." }
