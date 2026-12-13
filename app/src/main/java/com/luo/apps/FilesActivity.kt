@@ -1126,7 +1126,10 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                     Text("Converted copies are saved beside the originals. Processing stays on this device.", color = FilesMuted, fontSize = 11.sp)
                 }
             },
-            confirmButton = { TextButton(onClick = {
+            confirmButton = {
+                val candidateRows = visible.filter { it.file.uri.toString() in selected && !it.folder }
+                val candidatePlan = buildLuoConversionPlan(candidateRows.map { it.name }, convertFormat)
+                TextButton(enabled = candidatePlan.itemPlans.any { it.supported }, onClick = {
                 convertDialog = false
                 val chosen = visible.filter { it.file.uri.toString() in selected && !it.folder }
                 val folder = currentFolder
@@ -1189,7 +1192,8 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                         Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                     }
                 }
-            }) { Text("Convert") } },
+            }) { Text("Convert") }
+            },
             dismissButton = { TextButton(onClick = { convertDialog = false }) { Text("Cancel") } }
         )
     }
