@@ -71,7 +71,7 @@ internal object LuoAppModuleStore {
         val icon = json.optString("icon").takeIf { it.isNotBlank() }
         if (icon != null) require(
             icon.length <= 160 && !icon.startsWith("/") && !icon.contains("\\") &&
-                icon.split("/").all { it.isNotBlank() && it != "." && it != ".." && !it.startsWith(".") } &&
+                icon.split("/").all { Regex("^[A-Za-z0-9_-][A-Za-z0-9_.-]*$").matches(it) && it != "." && it != ".." } &&
                 icon.substringAfterLast('.', "").lowercase(Locale.ROOT) in setOf("png", "jpg", "jpeg", "webp")
         ) { "Module icon must be a local PNG, JPG or WebP image path." }
         require(Regex("^[a-z0-9][a-z0-9-]{1,39}$").matches(id)) { "Module id must use 2–40 lowercase letters, numbers or hyphens." }
