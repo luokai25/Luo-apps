@@ -6,8 +6,8 @@ PDF and Word documents should open inside Luo Apps without requiring an external
 
 ## Current baseline (verified on feat/luo-platform-engineering-foundation)
 
-- Luo Files already renders PDF pages internally with Android `PdfRenderer` and page navigation.
-- Luo Files routes `.docx`, `.pptx`, and `.xlsx` to a bounded Office text-preview path. OOXML text extraction now uses a namespace-aware SAX parser with DTD and external-entity processing disabled, rather than regex over raw XML. This remains a text preview, not a faithful page-layout renderer.
+- Luo Files and Luo Notes now share one internal PDF page-rendering engine backed by Android `PdfRenderer`. It renders one page at a time and caps the longest edge at 1,800 px and the bitmap at 3 million pixels; each screen retains its own navigation and lifecycle handling.
+- Luo Files routes `.docx`, `.pptx`, and `.xlsx` to a bounded Office text-preview path. OOXML text extraction uses a namespace-aware SAX parser with DTD and external-entity processing disabled, rather than regex over raw XML. DOCX extraction preserves paragraph, explicit line-break, tab, and table-cell/row boundaries. This remains a text preview, not a faithful page-layout renderer.
 - Luo Notes can export notes to PDF and DOCX. It now has an in-app document picker for PDF and DOCX: PDF pages render internally one at a time, and DOCX text is extracted with bounded ZIP reads plus the hardened XML parser. DOCX text can be explicitly imported as a new note; the original document remains unchanged.
 - The existing generic preview has an explicit external-app action. It must remain opt-in and must not be the default for supported formats.
 
@@ -46,7 +46,7 @@ Create one internal document viewer surface, reusable from Luo Files and Luo Not
 ## Delivery gates
 
 1. Hardened OOXML XML text extraction with unit tests for DOCX paragraphs, PPTX text, XLSX values, Arabic text, malformed XML, DTD/external-entity rejection, and the 2 MB XML-part cap. Luo Notes now has an in-app PDF/DOCX picker and preview; ZIP-level unit tests, missing-part handling, and lifecycle instrumentation remain follow-up gates.
-2. Shared PDF/DOCX viewer and lifecycle/resource tests.
+2. Shared memory-bounded PDF page renderer is implemented; a unified viewer surface, pinch zoom, search, and dedicated lifecycle/resource tests remain future work.
 3. Luo Files entry point and explicit external-open fallback.
 4. Luo Notes document picker, internal viewer entry point, and confirmed import-to-new-note flow.
 5. Android instrumentation on API 26 and API 35; manual device verification on a low-memory Android phone.
@@ -55,6 +55,6 @@ Create one internal document viewer surface, reusable from Luo Files and Luo Not
 ## Honest capability labels
 
 - PDF: internal page rendering.
-- DOCX: internal read-only rendering, with fidelity limitations documented.
+- DOCX: internal read-only text preview with structural separators; not a faithful page-layout renderer.
 - DOC: unsupported until a dedicated parser is added.
 - XLSX/PPTX: do not claim full rendering until their individual viewers pass the same gates.
