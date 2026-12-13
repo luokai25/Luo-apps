@@ -93,12 +93,28 @@ internal object LuoAppModuleStore {
     fun list(context: Context): List<LuoAppModuleManifest> {
         val root = moduleRoot(context)
         if (!root.isDirectory) return emptyList()
-        root.listFiles().orEmpty().filter { it.isDirectory && it.name.endsWith(".previous") }.forEach { backup ->
-            val id = backup.name.removePrefix(".").removeSuffix(".previous")
+        val recoveryDirs = root.listFiles().orEmpty()
+            .filter { it.isDirectory && listOf(".previous", ".rollback", ".failed").any(it.name::endsWith) }
+            .sortedBy { dir ->
+                when {
+                    dir.name.endsWith(".previous") -> 0
+                    dir.name.endsWith(".rollback") -> 1
+                    else -> 2
+                }
+            }
+        recoveryDirs.forEach { recovery ->
+            val suffix = listOf(".previous", ".rollback", ".failed").firstOrNull(recovery.name::endsWith) ?: return@forEach
+            val id = recovery.name.removePrefix(".").removeSuffix(suffix)
+            if (!Regex("^[a-z0-9][a-z0-9-]{1,39}$").matches(id)) return@forEach
             val destination = File(root, id)
-            if (!destination.exists() && Regex("^[a-z0-9][a-z0-9-]{1,39}$").matches(id)) {
-                backup.renameTo(destination)
-            } // Keep the last known-good version while an active module exists.
+            val previous = File(root, ".$id.previous")
+            if (!destination.exists()) {
+                // Restore the best available package when an operation died mid-rename.
+                recovery.renameTo(destination)
+            } else if (suffix != ".previous" && !previous.exists()) {
+                // Preserve a stranded rollback/failed package as the next rollback point.
+                recovery.renameTo(previous)
+            }
         }
         root.listFiles().orEmpty().filter { it.isDirectory && it.name.endsWith(".installing") }.forEach { it.deleteRecursively() }
         return root.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }.mapNotNull { dir ->
