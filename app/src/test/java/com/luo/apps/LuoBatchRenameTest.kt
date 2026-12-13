@@ -46,6 +46,16 @@ class LuoBatchRenameTest {
         assertEquals("Two selected files would receive the same name.", duplicate[1].error)
     }
 
+    @Test fun doesNotRenameIntoAnotherSelectedFilesOriginalName() {
+        val result = LuoBatchRename.preview(
+            selectedNames = listOf("1.jpg", "2.jpg"),
+            allExistingNames = listOf("1.jpg", "2.jpg"),
+            pattern = "{n}",
+            startNumber = 2
+        )
+        assertEquals("Another file already uses this name.", result[0].error)
+    }
+
     @Test fun rejectsUnsupportedPlaceholdersAndUnsafeNames() {
         assertThrows(IllegalArgumentException::class.java) {
             LuoBatchRename.preview(listOf("a.txt"), listOf("a.txt"), "{name}-{date}")
