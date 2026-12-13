@@ -10,6 +10,8 @@
         <exclude domain="sharedpref" path="luo_app_lock.xml" />
         <!-- Browser history and bookmarks are local browsing data, not backup content. -->
         <exclude domain="sharedpref" path="luo_browser_library.xml" />
+        <!-- Agent credentials are Keystore-encrypted and intentionally device-local. -->
+        <exclude domain="sharedpref" path="luo_agent_secure_settings.xml" />
     <!-- Resumable download URLs and metadata are device-local browsing data. -->
     <exclude domain="sharedpref" path="luo_browser_downloads.xml" />
     <exclude domain="file" path="downloads/" />
@@ -26,6 +28,8 @@
         <exclude domain="sharedpref" path="luo_browser_library.xml" />
         <!-- Resumable download URLs and metadata are device-local browsing data. -->
         <exclude domain="sharedpref" path="luo_browser_downloads.xml" />
+        <!-- Agent credentials are Keystore-encrypted and intentionally device-local. -->
+        <exclude domain="sharedpref" path="luo_agent_secure_settings.xml" />
         <!-- Downloaded files may contain private content and remain on this device. -->
         <exclude domain="file" path="downloads/" />
     </device-transfer>
