@@ -235,7 +235,7 @@ internal object LuoAgentProjectSync {
                         }
                         val original = context.contentResolver.openInputStream(existing.uri)?.use { readBounded(it, 5_000_000) }
                             ?: throw IllegalStateException("Could not read local file")
-                        if (digest(original) != change.baseHash) {
+                        if (!matchesAgentReviewedHash(original, change.baseHash)) {
                             conflicts.add(change.path + " — local file changed after sync")
                             continue
                         }
