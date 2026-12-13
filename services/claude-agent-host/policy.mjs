@@ -7,6 +7,18 @@ export const MAX_BODY_BYTES = 30_000_000;
 export const MAX_FILE_BYTES = 1_500_000;
 export const MAX_PROJECT_BYTES = 20_000_000;
 export const MAX_PROJECT_FILES = 400;
+const IGNORED_DIRECTORIES = new Set([".git", "node_modules", ".gradle", ".idea", ".venv", "build", "dist", ".ssh", ".aws", ".azure", ".gnupg"]);
+const IGNORED_EXACT_FILES = new Set([".env", ".npmrc", ".pypirc", ".netrc", "local.properties", "keystore.properties", "key.properties", "credentials.json", "service-account.json", "secrets.json", "id_rsa", "id_ed25519"]);
+export function isSensitiveProjectPath(value) {
+  const clean = safeRelativePath(value);
+  if (!clean) return true;
+  return clean.split("/").some((part) => {
+    const lower = part.toLowerCase();
+    return IGNORED_DIRECTORIES.has(lower) || IGNORED_EXACT_FILES.has(lower) ||
+      lower.startsWith(".env.") ||
+      [".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".mobileprovision", ".gpg", ".asc"].some((suffix) => lower.endsWith(suffix));
+  });
+}
 
 export function safeRelativePath(value) {
   if (typeof value !== "string" || !value || value.length > 512) return null;
@@ -26,7 +38,7 @@ export function safeProjectFiles(files) {
   const seen = new Set();
   for (const file of files) {
     const relative = safeRelativePath(file?.path);
-    if (!relative || seen.has(relative) || typeof file.contentBase64 !== "string") return false;
+    if (!relative || isSensitiveProjectPath(relative) || seen.has(relative) || typeof file.contentBase64 !== "string") return false;
     seen.add(relative);
     if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(file.contentBase64)) return false;
     const bytes = Buffer.from(file.contentBase64, "base64");
