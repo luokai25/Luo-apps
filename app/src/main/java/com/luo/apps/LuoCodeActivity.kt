@@ -206,7 +206,7 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
             "tool_started" -> addAgentMessage("Tool: " + data.optString("name"))
             "permission_request" -> {
                 agentPermissionId = data.optString("requestId").takeIf { it.isNotBlank() }
-                agentPermissionSummary = data.optString("toolName") + "\\n" + (data.optJSONObject("input")?.toString(2) ?: "{}")
+                agentPermissionSummary = data.optString("toolName") + "\n" + (data.optJSONObject("input")?.toString(2) ?: "{}")
             }
             "turn_result" -> {
                 val cost = data.optDouble("totalCostUsd", Double.NaN)
@@ -379,11 +379,11 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                 val localSize = localBytes?.size ?: 0
                 val remoteSize = remoteBytes?.size ?: 0
                 val staleWarning = if (!localMatchesBase) {
-                    "⚠ Local file changed since Claude received the project. Applying this change will be skipped as a conflict.\\n\\n"
+                    "⚠ Local file changed since Claude received the project. Applying this change will be skipped as a conflict.\n\n"
                 } else ""
                 agentDiffPreview = staleWarning + if (isBinary || localSize > 262144 || remoteSize > 262144) {
-                    "Content diff is unavailable for this binary or large file.\\n" +
-                        "Status: ${change.status}\\nLocal size: $localSize bytes\\nClaude size: $remoteSize bytes\\n" +
+                    "Content diff is unavailable for this binary or large file.\n" +
+                        "Status: ${change.status}\nLocal size: $localSize bytes\nClaude size: $remoteSize bytes\n" +
                         "The remote content hash was verified against the reviewed file list."
                 } else {
                     LuoCodeDiff.preview(oldText, newText)
@@ -416,8 +416,8 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                 agentChangesSummary = buildString {
                     append("Applied ").append(summary.applied.size).append(" change(s).")
                     if (summary.conflicts.isNotEmpty()) {
-                        append("\\nSkipped/conflicted files:\\n")
-                        append(summary.conflicts.joinToString("\\n"))
+                        append("\nSkipped/conflicted files:\n")
+                        append(summary.conflicts.joinToString("\n"))
                     }
                 }
                 agentChanges.clear()
