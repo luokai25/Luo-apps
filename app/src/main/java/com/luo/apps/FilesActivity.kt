@@ -1106,27 +1106,58 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                 if (folder != null && chosen.isNotEmpty()) work {
                     var created = 0
                     var failed = 0
-                    val selectedImages = chosen.filter { it.name.substringAfterLast('.', "").lowercase() in convertibleImageExtensions }
+                    val failureReasons = mutableListOf<String>()
+
+                    suspend fun recordConversion(label: String, operation: suspend () -> Int) {
+                        currentCoroutineContext().ensureActive()
+                        try {
+                            val outputs = operation()
+                            if (outputs > 0) created += outputs else {
+                                failed++
+                                if (failureReasons.size < 2) failureReasons += "$label: no output was produced"
+                            }
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            failed++
+                            if (failureReasons.size < 2) {
+                                failureReasons += "$label: ${error.localizedMessage ?: "conversion failed"}"
+                            }
+                        }
+                    }
+
+                    val selectedImages = chosen.filter {
+                        it.name.substringAfterLast('.', "").lowercase() in convertibleImageExtensions
+                    }
                     if (plan.imagesToPdf) {
-                        if (convertLuoImagesToPdf(context, selectedImages.map { it.file }, folder)) created++ else failed++
+                        recordConversion("Images to PDF") {
+                            if (convertLuoImagesToPdf(context, selectedImages.map { it.file }, folder)) 1 else 0
+                        }
                     } else if (plan.convertImages) {
                         selectedImages.forEach { row ->
-                            if (convertLuoImage(context, row.file, folder, convertFormat, convertQuality.toInt())) created++ else failed++
+                            recordConversion(row.name) {
+                                if (convertLuoImage(context, row.file, folder, convertFormat, convertQuality.toInt())) 1 else 0
+                            }
                         }
                     }
                     if (plan.rasterizePdfs) {
                         chosen.filter { it.name.substringAfterLast('.', "").equals("pdf", true) }.forEach { row ->
-                            val pages = convertLuoPdfToImages(context, row.file, folder, convertFormat, convertQuality.toInt())
-                            if (pages > 0) created += pages else failed++
+                            recordConversion(row.name) {
+                                convertLuoPdfToImages(context, row.file, folder, convertFormat, convertQuality.toInt())
+                            }
                         }
                     }
                     if (plan.extractVideoFrames) {
                         chosen.filter { it.name.substringAfterLast('.', "").lowercase() in videoExtensions }.forEach { row ->
-                            if (convertLuoVideoFrame(context, row.file, folder)) created++ else failed++
+                            recordConversion(row.name) {
+                                if (convertLuoVideoFrame(context, row.file, folder)) 1 else 0
+                            }
                         }
                     }
                     withContext(Dispatchers.Main) {
-                        val message = "Created $created output(s) · $failed failed · ${plan.unsupportedCount} skipped"
+                        val summary = "Created $created output(s) · $failed failed · ${plan.unsupportedCount} skipped"
+                        val details = failureReasons.joinToString(" | ")
+                        val message = if (details.isBlank()) summary else "$summary. $details"
                         Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                     }
                 }
