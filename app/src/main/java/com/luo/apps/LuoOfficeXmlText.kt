@@ -50,7 +50,10 @@ internal fun extractLuoOfficeXmlText(xml: String, extension: String): String {
             val tag = localName?.takeIf { it.isNotBlank() } ?: qName.orEmpty().substringAfter(':')
             if ((tag == "t" || tag == "v") && captureDepth > 0) captureDepth--
             if (format == "xlsx" && tag == "c") output.append(" | ")
-            if ((format == "docx" && tag == "p") || (format == "pptx" && tag == "p") || (format == "xlsx" && tag == "row")) {
+            if (format == "docx" && tag == "tc") output.append(" | ")
+            if ((format == "docx" && (tag == "tr" || tag == "p")) ||
+                (format == "pptx" && tag == "p") ||
+                (format == "xlsx" && tag == "row")) {
                 output.append('\n')
             }
         }
