@@ -435,18 +435,8 @@ private fun notesDocumentName(context: Context, uri: Uri): String =
     }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Document"
 
 private fun renderNotesPdfPage(context: Context, uri: Uri, pageIndex: Int): NotesPdfPage {
-    val descriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: error("Luo Notes couldn't open this PDF.")
-    descriptor.use { pfd -> PdfRenderer(pfd).use { renderer ->
-        require(renderer.pageCount > 0) { "This PDF has no readable pages." }
-        val index = pageIndex.coerceIn(0, renderer.pageCount - 1)
-        renderer.openPage(index).use { page ->
-            val scale = minOf(1.5f, 1400f / maxOf(page.width, page.height).toFloat())
-            val bitmap = Bitmap.createBitmap((page.width * scale).toInt().coerceAtLeast(1), (page.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-            bitmap.eraseColor(android.graphics.Color.WHITE)
-            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            return NotesPdfPage(bitmap, index, renderer.pageCount)
-        }
-    } }
+    val page = renderLuoPdfPage(context, uri, pageIndex)
+    return NotesPdfPage(page.bitmap, page.pageIndex, page.pageCount)
 }
 
 private fun readNotesDocxText(context: Context, uri: Uri): String {
