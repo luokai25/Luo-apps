@@ -2,7 +2,7 @@
 
 **Luo Apps by Luo's Creations** is a collection of native Android experiences inside one app, with Luo Mail now entering its first implementation milestone. The launcher opens directly to an icon-only app field; each icon opens its own full-screen experience.
 
-## The fifteen apps
+## The sixteen apps
 
 1. **Luo Gallery** — device photo and video library with albums, timeline, search, favourites, full-screen viewing, in-app video playback and an integrated Photo Studio. Editing includes looks, exposure, contrast, saturation, rotation, crop framing, undo/redo and export. There is no separate Editor app.
 2. **Luo Camera** — native CameraX photo and video capture, front/rear lens switching, tap-to-focus, pinch zoom, exposure compensation, flash/torch, timer, composition grid and captured-photo review with sharing. Its integrated Document Scan workflow captures/imports pages, detects and manually adjusts corners, applies scan filters, organizes multi-page scans and exports PDFs.
@@ -84,4 +84,4 @@ Composio uses the user's authorized GitHub connection; repository credentials an
 
 ## Approved expansion — next development batch
 
-The next approved scope is recorded in [docs/APP_EXPANSION_BATCH_01.md](docs/APP_EXPANSION_BATCH_01.md): Luo Home, Luo 3D, Luo Code, Luo Academy, Luo Maps and Luo Calculator as standalone apps, plus Luo Video Editing as a feature inside Luo Gallery. These are approved for development but are **not yet implemented**; the current app count remains fifteen until each app is integrated and verified.
+The approved scope is recorded in [docs/APP_EXPANSION_BATCH_01.md](docs/APP_EXPANSION_BATCH_01.md). Luo Calculator is now integrated as the sixteenth launcher app with a decimal-safe expression engine and calculation history. Luo Home, Luo 3D, Luo Code, Luo Academy and Luo Maps remain approved but not yet implemented. Luo Video Editing remains approved only as an integrated Gallery feature, not a separate app.
