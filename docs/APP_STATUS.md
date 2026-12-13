@@ -2,7 +2,7 @@
 
 ## Approved expansion — active implementation
 
-The user approved Luo Home, Luo 3D, Luo Code, Luo Academy and Luo Maps as standalone apps, plus Luo Calculator and Luo Code (now integrated) and Luo Video Editing only as a feature inside Luo Gallery. The scope, product contracts, safety boundaries and delivery order are documented in `APP_EXPANSION_BATCH_01.md`. Luo Home, Luo 3D, Luo Academy, Luo Maps and Gallery video editing remain planned, not implemented or device-verified.
+The user approved Luo Home, Luo 3D, Luo Code, Luo Academy and Luo Maps as standalone apps, plus Luo Calculator as a standalone app and Luo Video Editing only as a feature inside Luo Gallery. Luo Calculator and Luo Code are now integrated; the remaining approved items are planned. The scope, product contracts, safety boundaries and delivery order are documented in `APP_EXPANSION_BATCH_01.md`. Luo Home, Luo 3D, Luo Academy, Luo Maps and Gallery video editing remain planned, not implemented or device-verified.
 
 All development work stays on the `main` branch. Luo Apps currently contains seventeen native Android app experiences inside one icon-only launcher.
 
