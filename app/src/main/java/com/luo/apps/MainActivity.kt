@@ -45,6 +45,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
@@ -52,10 +53,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.layout.ContentScale
+import io.coil.compose.AsyncImage
+import java.io.File
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -72,7 +77,8 @@ private data class LuoLauncherItem(
     val title: String,
     val icon: ImageVector,
     val builtIn: LuoApp? = null,
-    val moduleId: String? = null
+    val moduleId: String? = null,
+    val moduleIconFile: File? = null
 )
 
 private enum class LuoApp(val title: String, val icon: ImageVector) {
@@ -183,6 +189,7 @@ private fun LuoHome(
     onOpen: (LuoApp) -> Unit,
     onOpenModule: (String) -> Unit
 ) {
+    val context = LocalContext.current
     var rotation by remember { mutableFloatStateOf(-90f) }
     var tilt by remember { mutableFloatStateOf(0f) }
     var zoom by remember { mutableFloatStateOf(1f) }
@@ -213,9 +220,11 @@ private fun LuoHome(
         val density = LocalDensity.current
         val haptics = LocalHapticFeedback.current
         val minSide = min(maxWidth.value, maxHeight.value)
-        val apps = remember(modules) {
+        val apps = remember(modules, context) {
             LuoApp.entries.map { LuoLauncherItem(it.title, it.icon, builtIn = it) } +
-                modules.map { LuoLauncherItem(it.name, Icons.Rounded.Apps, moduleId = it.id) }
+                modules.map {
+                    LuoLauncherItem(it.name, Icons.Rounded.Apps, moduleId = it.id, moduleIconFile = LuoAppModuleStore.iconFile(context, it))
+                }
         }
         val appsPerRing = 8
         val ringCount = ((apps.size + appsPerRing - 1) / appsPerRing).coerceAtLeast(1)
@@ -324,8 +333,16 @@ private fun AppOrb(
         ) {
             Box(Modifier.matchParentSize().padding(2.dp).border(1.dp, Brush.verticalGradient(listOf(Color(0x66FFFFFF), Color(0x08FFFFFF), Color(0x447E838B))), CircleShape))
             Box(Modifier.align(Alignment.TopCenter).fillMaxWidth(0.62f).height(1.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, Color(0xAAFFFFFF), Color.Transparent))))
-            if (app.builtIn == LuoApp.Ai) LuoAiAvatar(Modifier.size(size * 0.52f))
-            else Icon(app.icon, contentDescription = app.title, tint = Silver, modifier = Modifier.size(size * 0.40f))
+            when {
+                app.moduleIconFile != null -> AsyncImage(
+                    model = app.moduleIconFile,
+                    contentDescription = app.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(size * 0.56f).clip(CircleShape)
+                )
+                app.builtIn == LuoApp.Ai -> LuoAiAvatar(Modifier.size(size * 0.52f))
+                else -> Icon(app.icon, contentDescription = app.title, tint = Silver, modifier = Modifier.size(size * 0.40f))
+            }
         }
     }
 }
