@@ -112,6 +112,34 @@ internal object LuoAppModuleStore {
         return runCatching { if (file.isFile) parseManifest(file.readText(Charsets.UTF_8)) else null }.getOrNull()
     }
 
+    /** Repairs interrupted install/rollback renames before applying version policy. */
+    private fun recoverBeforeInstall(root: File, id: String): LuoAppModuleManifest? {
+        require(Regex("^[a-z0-9][a-z0-9-]{1,39}$").matches(id)) { "Invalid module ID." }
+        if (!root.exists() && !root.mkdirs()) throw IllegalStateException("Could not create the Luo modules folder.")
+        val destination = File(root, id)
+        val backup = File(root, ".$id.previous")
+        val rollback = File(root, ".$id.rollback")
+        val failed = File(root, ".$id.failed")
+        if (!destination.exists()) {
+            val recovery = listOf(backup, rollback, failed).firstOrNull { it.isDirectory }
+            if (recovery != null && !recovery.renameTo(destination)) {
+                throw IllegalStateException("Could not restore the interrupted module operation from " + recovery.name + ".")
+            }
+        } else {
+            val activeManifest = File(destination, MANIFEST_FILE)
+            val parsed = runCatching { parseManifest(activeManifest.readText(Charsets.UTF_8)) }
+                .getOrElse { throw IllegalStateException("An installed app folder exists but its manifest is invalid. Remove or recover it before installing another version.", it) }
+            require(parsed.id == id) { "Installed module folder does not match its manifest ID." }
+            if (!backup.exists() && rollback.isDirectory && rollback.renameTo(backup)) Unit
+            if (!backup.exists() && failed.isDirectory && failed.renameTo(backup)) Unit
+        }
+        return if (destination.exists()) {
+            val manifestFile = File(destination, MANIFEST_FILE)
+            runCatching { parseManifest(manifestFile.readText(Charsets.UTF_8)) }
+                .getOrElse { throw IllegalStateException("Could not validate the recovered module package.", it) }
+        } else null
+    }
+
     fun preview(context: Context, sourceRoot: DocumentFile): LuoAppModuleInstallPreview {
         require(sourceRoot.exists() && sourceRoot.isDirectory) { "Choose the generated app project folder." }
         val manifestFile = sourceRoot.findFile(MANIFEST_FILE)
@@ -119,7 +147,7 @@ internal object LuoAppModuleStore {
         val bytes = context.contentResolver.openInputStream(manifestFile.uri)?.use { readBounded(it, 32_768) }
             ?: throw IllegalStateException("Could not read luo.app.json.")
         val candidate = parseManifest(bytes.toString(Charsets.UTF_8))
-        val installed = get(context, candidate.id)
+        val installed = recoverBeforeInstall(moduleRoot(context).canonicalFile, candidate.id)
         val allowed = installed == null || LuoAppModuleVersion.isUpgrade(installed.version, candidate.version)
         return LuoAppModuleInstallPreview(candidate, installed, allowed)
     }
@@ -131,13 +159,13 @@ internal object LuoAppModuleStore {
         val manifestBytes = context.contentResolver.openInputStream(manifestFile.uri)?.use { readBounded(it, 32_768) }
             ?: throw IllegalStateException("Could not read luo.app.json.")
         val manifest = parseManifest(manifestBytes.toString(Charsets.UTF_8))
-        val installed = get(context, manifest.id)
+        val root = moduleRoot(context).canonicalFile
+        val installed = recoverBeforeInstall(root, manifest.id)
         if (installed != null) {
             require(LuoAppModuleVersion.isUpgrade(installed.version, manifest.version)) {
                 "An app with this ID is already installed at v${installed.version}. Only a higher version can replace it with v${manifest.version}."
             }
         }
-        val root = moduleRoot(context).canonicalFile
         if (!root.exists() && !root.mkdirs()) throw IllegalStateException("Could not create the Luo modules folder.")
         val staging = File(root, ".${manifest.id}.installing")
         val destination = File(root, manifest.id)
