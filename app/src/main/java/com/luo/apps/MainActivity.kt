@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material3.*
@@ -59,9 +60,20 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val Ink = Color(0xFF08090C)
 private val Silver = Color(0xFFE8EDF5)
+
+private data class LuoLauncherItem(
+    val title: String,
+    val icon: ImageVector,
+    val builtIn: LuoApp? = null,
+    val moduleId: String? = null
+)
 
 private enum class LuoApp(val title: String, val icon: ImageVector) {
     Gallery("Luo Gallery", Icons.Rounded.PhotoLibrary),
@@ -84,15 +96,34 @@ private enum class LuoApp(val title: String, val icon: ImageVector) {
 }
 
 class MainActivity : ComponentActivity() {
+    private var installedModules by mutableStateOf(emptyList<LuoAppModuleManifest>())
+
+    override fun onResume() {
+        super.onResume()
+        lifecycleScope.launch {
+            installedModules = withContext(Dispatchers.IO) { LuoAppModuleStore.list(this@MainActivity) }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             LuoTheme {
                 LuoGlassBackdrop {
-                    LuoHome(onOpen = ::openApp)
+                    LuoHome(modules = installedModules, onOpen = ::openApp, onOpenModule = ::openModule)
                 }
             }
         }
+    }
+
+    private fun openModule(moduleId: String) {
+        val target = LuoAppModuleActivity::class.java
+        val intent = Intent(this, target).putExtra(LuoAppModuleActivity.EXTRA_MODULE_ID, moduleId)
+        if (AppLockPrefs.isEnabled(this)) {
+            startActivity(Intent(this, AppLockActivity::class.java)
+                .putExtra(AppLockActivity.EXTRA_TARGET, target.simpleName)
+                .putExtra(LuoAppModuleActivity.EXTRA_MODULE_ID, moduleId))
+        } else startActivity(intent)
     }
 
     private fun openApp(app: LuoApp) {
@@ -147,7 +178,11 @@ private fun LuoTheme(content: @Composable () -> Unit) {
  * so adding apps does not require hand-positioning another row of buttons.
  */
 @Composable
-private fun LuoHome(onOpen: (LuoApp) -> Unit) {
+private fun LuoHome(
+    modules: List<LuoAppModuleManifest>,
+    onOpen: (LuoApp) -> Unit,
+    onOpenModule: (String) -> Unit
+) {
     var rotation by remember { mutableFloatStateOf(-90f) }
     var tilt by remember { mutableFloatStateOf(0f) }
     var zoom by remember { mutableFloatStateOf(1f) }
@@ -178,7 +213,10 @@ private fun LuoHome(onOpen: (LuoApp) -> Unit) {
         val density = LocalDensity.current
         val haptics = LocalHapticFeedback.current
         val minSide = min(maxWidth.value, maxHeight.value)
-        val apps = LuoApp.entries
+        val apps = remember(modules) {
+            LuoApp.entries.map { LuoLauncherItem(it.title, it.icon, builtIn = it) } +
+                modules.map { LuoLauncherItem(it.name, Icons.Rounded.Apps, moduleId = it.id) }
+        }
         val appsPerRing = 8
         val ringCount = ((apps.size + appsPerRing - 1) / appsPerRing).coerceAtLeast(1)
         val radiusX = with(density) { (minSide * 0.34f).dp.toPx() }
@@ -238,7 +276,7 @@ private fun LuoHome(onOpen: (LuoApp) -> Unit) {
                     },
                 onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onOpen(app)
+                    app.builtIn?.let(onOpen) ?: app.moduleId?.let(onOpenModule)
                 }
             )
         }
@@ -247,7 +285,7 @@ private fun LuoHome(onOpen: (LuoApp) -> Unit) {
 
 @Composable
 private fun AppOrb(
-    app: LuoApp,
+    app: LuoLauncherItem,
     size: androidx.compose.ui.unit.Dp,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
@@ -286,7 +324,7 @@ private fun AppOrb(
         ) {
             Box(Modifier.matchParentSize().padding(2.dp).border(1.dp, Brush.verticalGradient(listOf(Color(0x66FFFFFF), Color(0x08FFFFFF), Color(0x447E838B))), CircleShape))
             Box(Modifier.align(Alignment.TopCenter).fillMaxWidth(0.62f).height(1.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, Color(0xAAFFFFFF), Color.Transparent))))
-            if (app == LuoApp.Ai) LuoAiAvatar(Modifier.size(size * 0.52f))
+            if (app.builtIn == LuoApp.Ai) LuoAiAvatar(Modifier.size(size * 0.52f))
             else Icon(app.icon, contentDescription = app.title, tint = Silver, modifier = Modifier.size(size * 0.40f))
         }
     }
