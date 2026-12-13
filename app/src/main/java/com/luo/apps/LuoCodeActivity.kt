@@ -375,7 +375,7 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                     else matchesAgentReviewedHash(localBytes, change.baseHash)
                 val oldText = localBytes?.let { String(it, StandardCharsets.UTF_8) }
                 val newText = remoteBytes?.let { String(it, StandardCharsets.UTF_8) }
-                val isBinary = localBytes?.contains(0) == true || remoteBytes?.contains(0) == true
+                val isBinary = localBytes?.contains(0.toByte()) == true || remoteBytes?.contains(0.toByte()) == true
                 val localSize = localBytes?.size ?: 0
                 val remoteSize = remoteBytes?.size ?: 0
                 val staleWarning = if (!localMatchesBase) {
