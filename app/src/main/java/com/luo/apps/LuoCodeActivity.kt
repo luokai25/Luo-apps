@@ -136,6 +136,9 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
     var agentPermissionSummary by remember { mutableStateOf("") }
     var agentChangesSummary by remember { mutableStateOf("") }
     var agentApplyConfirm by remember { mutableStateOf(false) }
+    var modulePublishConfirm by remember { mutableStateOf(false) }
+    var modulePublishing by remember { mutableStateOf(false) }
+    var modulePublishStatus by remember { mutableStateOf("") }
     val agentChanges = remember { mutableStateListOf<LuoAgentChange>() }
     val agentSessionMessages = remember { mutableStateListOf<String>() }
     var agentStreamJob by remember { mutableStateOf<Job?>(null) }
@@ -338,6 +341,26 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                 agentChangesSummary = "Could not apply changes: " + (error.message ?: "unknown error")
             } finally {
                 agentTesting = false
+            }
+        }
+    }
+
+    fun publishLuoModule() {
+        val folder = rootFolder ?: return
+        if (agentChanges.isNotEmpty()) {
+            modulePublishStatus = "Apply all reviewed Claude changes to the project folder before publishing."
+            return
+        }
+        if (modulePublishing) return
+        modulePublishing = true
+        scope.launch {
+            try {
+                val manifest = withContext(Dispatchers.IO) { LuoAppModuleStore.install(context, folder) }
+                modulePublishStatus = "Published ${manifest.name} v${manifest.version}. It will appear in the Luo Apps launcher."
+            } catch (error: Exception) {
+                modulePublishStatus = "Publish failed: " + (error.message ?: "unknown error")
+            } finally {
+                modulePublishing = false
             }
         }
     }
@@ -826,6 +849,15 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                     ) { Text("Apply safe changes to project") }
                     if (tabs.isNotEmpty()) Text("Close all editor tabs before applying.", color = CodeOrange, fontSize = 11.sp)
                 }
+                if (rootFolder != null) {
+                    OutlinedButton(
+                        enabled = !modulePublishing && !agentSessionBusy && agentChanges.isEmpty(),
+                        onClick = { modulePublishConfirm = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (modulePublishing) "Publishing…" else "Publish project as Luo App") }
+                    if (agentChanges.isNotEmpty()) Text("Apply the reviewed Claude files before publishing.", color = CodeOrange, fontSize = 11.sp)
+                    if (modulePublishStatus.isNotBlank()) Text(modulePublishStatus, color = CodeGreen, fontSize = 11.sp)
+                }
                 OutlinedTextField(
                     value = agentSessionInput,
                     onValueChange = { agentSessionInput = it.take(20000) },
@@ -849,6 +881,24 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                 TextButton(onClick = { closeAgentSession() }) { Text("Close") }
             }
         }
+    )
+
+    if (modulePublishConfirm) AlertDialog(
+        onDismissRequest = { modulePublishConfirm = false },
+        title = { Text("Publish as a Luo App?") },
+        text = {
+            Text(
+                "Luo Apps will validate luo.app.json, copy the approved project into private app storage, and add its icon to the launcher. This first runtime supports offline HTML, CSS and JavaScript modules only. It grants no Android permissions and blocks network requests, external navigation and native bridges.",
+                color = CodeMuted
+            )
+        },
+        confirmButton = {
+            Button(onClick = {
+                modulePublishConfirm = false
+                publishLuoModule()
+            }) { Text("Publish module") }
+        },
+        dismissButton = { TextButton(onClick = { modulePublishConfirm = false }) { Text("Cancel") } }
     )
 
     if (agentApplyConfirm) AlertDialog(
