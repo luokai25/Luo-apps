@@ -63,6 +63,12 @@ private val CodeGreen = Color(0xFF9ED7B0)
 private val CodePurple = Color(0xFFC6A7FF)
 private val CodeOrange = Color(0xFFFFC58A)
 private const val CODE_MAX_FILE_BYTES = 1_500_000L
+private const val LUO_MODULE_BUILD_GUIDANCE = """
+You are Claude Code working inside Luo Code in Luo Apps. When the user's task is to create a standalone app intended to appear inside the Luo Apps launcher, build a Luo App Module in this selected project folder.
+A valid module must contain a root file named luo.app.json with JSON fields: id (2–40 lowercase letters/numbers/hyphens, starts with a letter or number), name (1–40 printable characters), version (semantic version such as 1.0.0), entry (exactly index.html), description (optional), and permissions (an empty array).
+Create a polished responsive offline-first web app using index.html, styles.css, app.js and local assets only. Do not use remote CDNs, external scripts, external fonts, network APIs, iframes, service workers, eval, or native Android bridges. The runtime blocks network access and grants no device permissions. Keep the app self-contained, accessible, touch-friendly and optimized for phone screens. Never add secrets, signing keys, .env files, or credentials.
+Do not create luo.app.json for ordinary code-editing tasks unless the user explicitly asks to create a launcher app. After implementation, explain that the user must review and apply the changed files, then use "Publish project as Luo App" to install it.
+"""
 
 private data class CodeTab(
     val uri: Uri,
@@ -222,9 +228,10 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                 val config = withContext(Dispatchers.IO) { LuoAgentSecrets.load(context) }
                     ?: throw IllegalStateException("Save the Agent Host settings first.")
                 val files = LuoAgentProjectSync.collect(context, folder)
-                val prompt = pendingClaudePrompt.ifBlank {
+                val userTask = pendingClaudePrompt.ifBlank {
                     "Inspect this project and propose a clear implementation plan. Do not make edits until I approve execution."
                 }
+                val prompt = LUO_MODULE_BUILD_GUIDANCE + "\\n\\nUSER TASK:\\n" + userTask
                 val session = LuoAgentClient.createSession(config, files, prompt).getOrThrow()
                 agentSessionId = session.id
                 agentSessionMessages.clear()
