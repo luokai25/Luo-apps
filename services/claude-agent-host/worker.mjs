@@ -132,7 +132,7 @@ async function run(prompt, mode) {
       prompt,
       options: {
         cwd: ROOT, env, pathToClaudeCodeExecutable: "/usr/local/bin/claude",
-        abortController, settingSources: [], permissionMode: mode,
+        abortController, settingSources: [], permissionMode: mode === "plan" ? "plan" : "default",
         maxTurns: 20, maxBudgetUsd: Number(process.env.LUO_MAX_TURN_BUDGET_USD || 5),
         continue: turn > 1, enableFileCheckpointing: true,
         includePartialMessages: true, canUseTool: askTool
