@@ -6,6 +6,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LuoCodeEditorTest {
+    @Test fun boundsUndoHistoryBySnapshotSize() {
+        val history = (1..50).map { "x".repeat(1024) + it }
+        assertEquals(40, boundedCodeHistory(history, "small").size)
+        assertTrue(boundedCodeHistory(history, "x".repeat(600 * 1024)).isEmpty())
+        assertEquals(2, boundedCodeHistory(history, "x".repeat(200 * 1024)).size)
+    }
+
     @Test fun findsAllNonOverlappingMatches() {
         assertEquals(listOf(0, 9), findCodeMatches("Luo code Luo code", "Luo"))
     }
