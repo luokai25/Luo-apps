@@ -13,6 +13,14 @@ class LuoCodeEditorTest {
         assertEquals(2, boundedCodeHistory(history, "x".repeat(200 * 1024)).size)
     }
 
+    @Test fun recognizesClaudeSlashCommandAndOptionalPrompt() {
+        assertEquals("", parseClaudeCommand(" /claude "))
+        assertEquals("build a notes app", parseClaudeCommand("/claude build a notes app"))
+        assertEquals(null, parseClaudeCommand("/claudex"))
+        assertEquals(null, parseClaudeCommand("/unknown"))
+        assertEquals(null, parseClaudeCommand("just text"))
+    }
+
     @Test fun findsAllNonOverlappingMatches() {
         assertEquals(listOf(0, 9), findCodeMatches("Luo code Luo code", "Luo"))
     }
