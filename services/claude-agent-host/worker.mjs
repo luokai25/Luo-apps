@@ -85,10 +85,10 @@ async function changes() {
   const current = await manifest(), out = [];
   for (const [name, item] of current) {
     const old = baseline.get(name);
-    if (!old) out.push({ path: name, status: "added", size: item.size, modifiedAt: item.modifiedAt });
-    else if (old.hash !== item.hash) out.push({ path: name, status: "modified", size: item.size, modifiedAt: item.modifiedAt });
+    if (!old) out.push({ path: name, status: "added", size: item.size, modifiedAt: item.modifiedAt, currentHash: item.hash });
+    else if (old.hash !== item.hash) out.push({ path: name, status: "modified", size: item.size, modifiedAt: item.modifiedAt, baseHash: old.hash, currentHash: item.hash });
   }
-  for (const name of baseline.keys()) if (!current.has(name)) out.push({ path: name, status: "deleted", size: 0 });
+  for (const [name, old] of baseline) if (!current.has(name)) out.push({ path: name, status: "deleted", size: 0, baseHash: old.hash });
   return out.slice(0, 2000);
 }
 async function askTool(toolName, input, options) {
@@ -213,8 +213,9 @@ const server = http.createServer(async (req, res) => {
       const relative = url.searchParams.get("path");
       const target = await resolveInside(ROOT, relative);
       const info = await lstat(target);
-      if (!info.isFile() || info.size > MAX_FILE_BYTES) return send(res, 413, { error: "file_too_large_or_unavailable" });
-      return send(res, 200, { path: relative, content: await readFile(target, "utf8") });
+      if (!info.isFile() || info.size > MAX_OUTPUT_FILE_BYTES) return send(res, 413, { error: "file_too_large_or_unavailable" });
+      const bytes = await readFile(target);
+      return send(res, 200, { path: relative, contentBase64: bytes.toString("base64"), size: bytes.length });
     }
     return send(res, 404, { error: "not_found" });
   } catch (error) {
