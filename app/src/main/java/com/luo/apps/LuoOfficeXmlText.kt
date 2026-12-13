@@ -30,9 +30,17 @@ internal fun extractLuoOfficeXmlText(xml: String, extension: String): String {
     }
     val output = StringBuilder()
     var captureDepth = 0
+    var tableCellDepth = 0
+    var tableCellCount = 0
     val handler = object : DefaultHandler() {
         override fun startElement(uri: String?, localName: String?, qName: String?, attributes: org.xml.sax.Attributes?) {
             val tag = localName?.takeIf { it.isNotBlank() } ?: qName.orEmpty().substringAfter(':')
+            if (format == "docx" && tag == "tr") tableCellCount = 0
+            if (format == "docx" && tag == "tc") {
+                if (tableCellCount > 0) output.append(" | ")
+                tableCellCount++
+                tableCellDepth++
+            }
             if (tag == "t" || tag == "v") captureDepth++
             // Preserve structural separators that are otherwise lost by plain text extraction.
             if (format == "docx" && tag == "tab") output.append('\t')
@@ -50,8 +58,8 @@ internal fun extractLuoOfficeXmlText(xml: String, extension: String): String {
             val tag = localName?.takeIf { it.isNotBlank() } ?: qName.orEmpty().substringAfter(':')
             if ((tag == "t" || tag == "v") && captureDepth > 0) captureDepth--
             if (format == "xlsx" && tag == "c") output.append(" | ")
-            if (format == "docx" && tag == "tc") output.append(" | ")
-            if ((format == "docx" && (tag == "tr" || tag == "p")) ||
+            if (format == "docx" && tag == "tc" && tableCellDepth > 0) tableCellDepth--
+            if ((format == "docx" && (tag == "tr" || (tag == "p" && tableCellDepth == 0))) ||
                 (format == "pptx" && tag == "p") ||
                 (format == "xlsx" && tag == "row")) {
                 output.append('\n')
