@@ -1,0 +1,42 @@
+name: Claude Agent Host CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "services/claude-agent-host/**"
+      - ".github/workflows/claude-agent-host.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "services/claude-agent-host/**"
+      - ".github/workflows/claude-agent-host.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: claude-agent-host
+  cancel-in-progress: true
+
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test path and upload policy
+        working-directory: services/claude-agent-host
+        run: npm test
+      - name: Check JavaScript syntax
+        working-directory: services/claude-agent-host
+        run: node --check host.mjs && node --check worker.mjs && node --check policy.mjs
+      - name: Build Claude Code worker
+        run: docker build -f services/claude-agent-host/Dockerfile -t luo-agent-worker:ci services/claude-agent-host
+      - name: Build host control plane
+        run: docker build -f services/claude-agent-host/host.Dockerfile -t luo-agent-host:ci services/claude-agent-host
+      - name: Build egress proxy
+        run: docker build -f services/claude-agent-host/proxy/Dockerfile -t luo-agent-proxy:ci services/claude-agent-host/proxy
