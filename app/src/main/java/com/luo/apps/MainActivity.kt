@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -78,7 +79,8 @@ private enum class LuoApp(val title: String, val icon: ImageVector) {
     Mail("Luo Mail", Icons.Rounded.Email),
     Paint("Luo Paint", Icons.Rounded.Brush),
     Share("Luo Share", Icons.Rounded.Share),
-    Calculator("Luo Calculator", Icons.Rounded.Calculate)
+    Calculator("Luo Calculator", Icons.Rounded.Calculate),
+    Code("Luo Code", Icons.Rounded.Code)
 }
 
 class MainActivity : ComponentActivity() {
@@ -111,6 +113,7 @@ class MainActivity : ComponentActivity() {
             LuoApp.Paint -> LuoPaintStudioActivity::class.java
             LuoApp.Share -> LuoShareActivity::class.java
             LuoApp.Calculator -> LuoCalculatorActivity::class.java
+            LuoApp.Code -> LuoCodeActivity::class.java
         }
         val requiresVaultLock = app == LuoApp.Vault && AppLockPrefs.hasPin(this)
         if (app != LuoApp.Settings && (AppLockPrefs.isEnabled(this) || requiresVaultLock)) {
