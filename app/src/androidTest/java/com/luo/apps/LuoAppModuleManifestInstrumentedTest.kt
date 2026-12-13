@@ -74,10 +74,10 @@ class LuoAppModuleManifestInstrumentedTest {
         try {
             assertTrue(backup.mkdirs())
             File(backup, "luo.app.json").writeText(
-                """ + '"""' + """{"id":"recovery-check","name":"Recovery Check","version":"1.0.0","entry":"index.html","permissions":[]}""" + '"""' + """)
+                """{"id":"recovery-check","name":"Recovery Check","version":"1.0.0","entry":"index.html","permissions":[]}""")
             assertTrue(source.mkdirs())
             File(source, "luo.app.json").writeText(
-                """ + '"""' + """{"id":"recovery-check","name":"Recovery Check","version":"1.0.1","entry":"index.html","permissions":[]}""" + '"""' + """)
+                """{"id":"recovery-check","name":"Recovery Check","version":"1.0.1","entry":"index.html","permissions":[]}""")
             File(source, "index.html").writeText("<html><head></head><body>ok</body></html>")
 
             val preview = LuoAppModuleStore.preview(context, androidx.documentfile.provider.DocumentFile.fromFile(source))
@@ -106,7 +106,7 @@ class LuoAppModuleManifestInstrumentedTest {
             File(active, "luo.app.json").writeText("{not valid json")
             assertTrue(source.mkdirs())
             File(source, "luo.app.json").writeText(
-                """ + '"""' + """{"id":"corrupt-check","name":"Corrupt Check","version":"1.0.1","entry":"index.html","permissions":[]}""" + '"""' + """)
+                """{"id":"corrupt-check","name":"Corrupt Check","version":"1.0.1","entry":"index.html","permissions":[]}""")
             File(source, "index.html").writeText("<html><head></head><body>ok</body></html>")
 
             assertThrows(IllegalStateException::class.java) {
