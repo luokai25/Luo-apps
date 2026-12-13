@@ -424,7 +424,6 @@ class NotesActivity : ComponentActivity() {
     }
 }
 
-@Composable
 private data class NotesPdfPage(val bitmap: Bitmap, val pageIndex: Int, val pageCount: Int)
 
 private fun notesDocumentName(context: Context, uri: Uri): String =
@@ -478,12 +477,11 @@ private fun readNotesDocxText(context: Context, uri: Uri): String {
             entry = zip.nextEntry
         }
         val xml = documentXml ?: error("This DOCX file has no main document content.")
-        return extractLuoOfficeXmlText(xml.toString(Charsets.UTF_8), "docx").ifBlank {
-            "No readable text was found in this Word document."
-        }
+        return extractLuoOfficeXmlText(xml.toString(Charsets.UTF_8), "docx")
     } }
 }
 
+@Composable
 private fun LuoNotesScreen(onClose: () -> Unit) {
     val context = LocalContext.current
     val store = remember { NotesStore(context.applicationContext) }
@@ -1240,7 +1238,7 @@ private fun NoteEditor(
                                 }) { Text("Next") }
                             }
                         }
-                        documentKind == "DOCX" -> Text(documentText, color = NotesText, modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()))
+                        documentKind == "DOCX" -> Text(documentText.ifBlank { "No readable text was found in this Word document." }, color = NotesText, modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()))
                     }
                 }
             },
