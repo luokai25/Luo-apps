@@ -213,22 +213,14 @@ private fun LuoTheme(content: @Composable () -> Unit) {
 }
 
 /**
- * Kinetic, watch-inspired app field using a centered hexagonal packing layout.
- *
- * The launcher deliberately contains no labels, title, page indicators or controls.
- * Drag rotates the whole constellation, vertical drag changes its viewing tilt, and
- * pinch gestures zoom the complete layout. Hexagonal rings preserve even spacing as
- * the app count grows, including evenly distributed partial outer rings.
- */
-/**
  * Wave-bounded, continuously scrolling 4×3 launcher.
  * One vertical cell is exactly one row of four apps.
  */
-private class WaveBandShape : androidx.compose.ui.graphics.Shape {
+private class WaveBandShape(private val phase: Float) : androidx.compose.ui.graphics.Shape {
     private fun upper(x: Float, width: Float): Float =
-        15f + kotlin.math.sin((x / width).toDouble() * (Math.PI * 4.0)).toFloat() * 7f
+        15f + kotlin.math.sin((x / width).toDouble() * (Math.PI * 4.0) + phase.toDouble()).toFloat() * 7f
     private fun lower(x: Float, width: Float, height: Float): Float =
-        height - 15f + kotlin.math.sin((x / width) * (Math.PI * 4.0) + Math.PI).toFloat() * 7f
+        height - 15f + kotlin.math.sin((x / width).toDouble() * (Math.PI * 4.0) + phase.toDouble() + Math.PI).toFloat() * 7f
 
     override fun createOutline(
         size: androidx.compose.ui.geometry.Size,
