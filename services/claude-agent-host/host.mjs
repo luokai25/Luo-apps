@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { safeProjectFiles, safePrompt, tokenMatches, MAX_PROJECT_BYTES } from "./policy.mjs";
 
 const PORT = Number(process.env.PORT || 8788);
+const RELAY_PORT = Number(process.env.LUO_ANTHROPIC_RELAY_PORT || 8789);
 const WORKER_IMAGE = process.env.LUO_AGENT_WORKER_IMAGE || "luo-agent-worker:0.1.0";
 const PROXY_CONTAINER = process.env.LUO_AGENT_EGRESS_PROXY_CONTAINER || "luo-agent-egress-proxy";
 const HOST_CONTAINER = process.env.LUO_AGENT_HOST_CONTAINER_NAME || process.env.HOSTNAME || "";
@@ -89,6 +90,7 @@ async function cleanup(session) {
   await docker(["network", "disconnect", PROXY_CONTAINER, session.network]).catch(() => {});
   await docker(["network", "disconnect", HOST_CONTAINER, session.network]).catch(() => {});
   await docker(["network", "rm", session.network]).catch(() => {});
+  session.apiKey = "";
   sessions.delete(session.id);
 }
 async function createSession(owner, body) {
@@ -103,11 +105,11 @@ async function createSession(owner, body) {
   const container = "luo-agent-worker-" + suffix;
   const alias = "agent-" + suffix;
   const internalToken = randomBytes(32).toString("base64url");
-  const session = { id, owner, network, container, internalToken, url: "http://" + alias + ":8787", createdAt: Date.now() };
+  const session = { id, owner, network, container, internalToken, apiKey: body.apiKey, url: "http://" + alias + ":8787", createdAt: Date.now() };
   try {
     await docker(["network", "create", "--internal", "--label", "com.luo.agent.managed=true", network]);
     await docker(["network", "connect", "--alias", "egress-proxy", network, PROXY_CONTAINER]);
-    await docker(["network", "connect", network, HOST_CONTAINER]);
+    await docker(["network", "connect", "--alias", "luo-agent-host", network, HOST_CONTAINER]);
     await docker([
       "run", "-d", "--name", container, "--label", "com.luo.agent.managed=true",
       "--network", network, "--network-alias", alias,
@@ -118,6 +120,7 @@ async function createSession(owner, body) {
       "--tmpfs", "/tmp:rw,noexec,nosuid,size=512m,uid=10001,gid=10001",
       "--tmpfs", "/home/luo-agent:rw,noexec,nosuid,size=32m,uid=10001,gid=10001",
       "--env", "LUO_INTERNAL_TOKEN=" + internalToken,
+      "--env", "LUO_SESSION_ID=" + id,
       "--env", "LUO_WORKSPACE=/workspace",
       "--env", "CLAUDE_CONFIG_DIR=/tmp/claude-config",
       "--env", "HTTPS_PROXY=" + PROXY_URL,
@@ -134,7 +137,7 @@ async function createSession(owner, body) {
     if (!ready) throw new Error("Agent worker startup timed out.");
     const configured = await callWorker(session, "/internal/config", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ apiKey: body.apiKey, files: body.files || [] })
+      body: JSON.stringify({ files: body.files || [] })
     });
     if (!configured.ok) throw new Error("Worker rejected session configuration.");
     sessions.set(id, session);
@@ -166,6 +169,66 @@ async function proxy(req, res, session, route, method = req.method) {
 }
 
 await cleanupOrphans();
+
+async function readBuffer(req, limit = 25_000_000) {
+  let size = 0; const chunks = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit) throw Object.assign(new Error("Anthropic request too large"), { status: 413 });
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+const relayServer = http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, "http://relay.local");
+    const match = url.pathname.match(/^\/_anthropic\/([A-Za-z0-9_-]+)(\/v1\/(?:messages(?:\/count_tokens)?|models))$/);
+    if (!match || !["POST", "GET"].includes(req.method)) return send(res, 404, { error: "not_found" });
+    const session = sessions.get(match[1]);
+    if (!session || !session.apiKey) return send(res, 404, { error: "session_not_found" });
+    const supplied = req.headers["x-api-key"] || (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+    if (!tokenMatches(supplied, session.internalToken)) return send(res, 401, { error: "unauthorized" });
+
+    const body = req.method === "POST" ? await readBuffer(req) : undefined;
+    const headers = new Headers({
+      "x-api-key": session.apiKey,
+      "anthropic-version": String(req.headers["anthropic-version"] || "2023-06-01"),
+      "accept": String(req.headers.accept || "*/*")
+    });
+    for (const name of ["anthropic-beta", "content-type", "user-agent"]) {
+      if (req.headers[name]) headers.set(name, String(req.headers[name]));
+    }
+    const controller = new AbortController();
+    res.on("close", () => controller.abort());
+    const upstream = await fetch("https://api.anthropic.com" + match[2] + url.search, {
+      method: req.method,
+      headers,
+      body,
+      redirect: "error",
+      signal: controller.signal
+    });
+    const forwarded = {};
+    for (const name of [
+      "content-type", "request-id", "retry-after", "anthropic-organization-id",
+      "anthropic-ratelimit-requests-limit", "anthropic-ratelimit-requests-remaining",
+      "anthropic-ratelimit-requests-reset", "anthropic-ratelimit-tokens-limit",
+      "anthropic-ratelimit-tokens-remaining", "anthropic-ratelimit-tokens-reset"
+    ]) {
+      const value = upstream.headers.get(name);
+      if (value) forwarded[name] = value;
+    }
+    forwarded["cache-control"] = "no-store";
+    forwarded["x-content-type-options"] = "nosniff";
+    res.writeHead(upstream.status, forwarded);
+    if (!upstream.body) return res.end();
+    for await (const chunk of upstream.body) res.write(chunk);
+    res.end();
+  } catch (error) {
+    if (!res.destroyed) send(res, error.status || 502, { error: error.status ? error.message : "anthropic_relay_failed" });
+  }
+});
+
 const server = http.createServer(async (req, res) => {
   if (req.url === "/health" && req.method === "GET") return send(res, 200, { ok: true, protocol: "luo-agent-host/1" });
   if (process.env.NODE_ENV === "production" && req.headers["x-forwarded-proto"] !== "https") return send(res, 426, { error: "https_required" });
@@ -201,12 +264,14 @@ const server = http.createServer(async (req, res) => {
   }
 });
 server.listen(PORT, "0.0.0.0", () => console.log("Luo Agent Host ready on port " + PORT));
+relayServer.listen(RELAY_PORT, "0.0.0.0", () => console.log("Private Anthropic relay ready on port " + RELAY_PORT));
 const expiry = setInterval(() => {
   for (const session of sessions.values()) if (Date.now() - session.createdAt > TTL) void cleanup(session);
 }, 60_000);
 async function shutdown() {
   clearInterval(expiry);
   server.close();
+  relayServer.close();
   await Promise.all([...sessions.values()].map(cleanup));
   process.exit(0);
 }
