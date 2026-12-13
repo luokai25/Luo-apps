@@ -924,7 +924,7 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                         modifier = Modifier.fillMaxWidth().heightIn(max = 150.dp),
                         verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        items(agentChanges.take(100), key = { it.path }) { change ->
+                        items(agentChanges, key = { it.path }) { change ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -941,7 +941,6 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                             }
                         }
                     }
-                    if (agentChanges.size > 100) Text("Showing the first 100 of ${agentChanges.size} changed files.", color = CodeMuted, fontSize = 10.sp)
                     val reviewedCount = agentReviewedPaths.distinct().size.coerceAtMost(agentChanges.size)
                     val allReviewed = agentChanges.isNotEmpty() && agentChanges.all { it.path in agentReviewedPaths }
                     Text(
