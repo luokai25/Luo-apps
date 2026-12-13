@@ -288,7 +288,7 @@ private fun LuoHome(
         val maxOrbSize = (minSide * 0.19f).coerceIn(48f, 72f)
         val availableRadius = (minSide * 0.48f - maxOrbSize * 0.5f).coerceAtLeast(1f)
         val latticeSpacing = availableRadius / outerRing
-        val orbSize = min(maxOrbSize, (latticeSpacing * 0.82f).coerceAtLeast(38f)).dp
+        val orbSize = min(maxOrbSize, latticeSpacing * 0.82f).dp
         val orbitScale = animatedZoom * ambient
 
         Box(Modifier.size(210.dp).offset(x = (-110).dp, y = (-maxHeight.value * 0.22f).dp).blur(65.dp).background(Color(0x227F838B), CircleShape))
