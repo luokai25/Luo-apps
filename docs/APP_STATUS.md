@@ -27,6 +27,16 @@ All development work stays on the `main` branch. Luo Apps currently contains sev
 - Other languages currently have editing/highlighting only; compilers, language servers, debugger, terminal, Git integration, build tools and full project templates are not yet implemented.
 - Unit tests cover search, highlighting, JavaScript output, Java class-access denial, runaway-loop stopping and source-size rejection. CI and physical-device validation are pending.
 
+
+## Luo Code Agents — architecture defined
+
+- Recorded the `/claude` command contract and the future Claude Code Agent SDK integration in `docs/LUO_CODE_AGENTS.md`.
+- Chosen architecture: Android remains a client; the official Agent SDK runs on a separate Linux host because it launches a Claude Code CLI subprocess.
+- Planned safeguards: explicit project-folder sync, per-session isolated workspaces/config, container resource and network limits, read-only planning first, and user approval for edits and commands.
+- Anthropic authentication must use a user-owned API key on the agent host. Luo Apps will not collect or proxy Claude.ai OAuth/subscription credentials.
+- Generated apps begin as validated, isolated Luo App Modules. Arbitrary native code will not be loaded into the main app process.
+- This is architecture/documentation only: no live Claude host, `/claude` command UI, project sync or app-module runtime is connected yet.
+
 ## Luo Calculator
 
 - Added as the sixteenth launcher app and registered as a non-exported Android activity.
