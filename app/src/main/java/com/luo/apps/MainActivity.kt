@@ -90,14 +90,14 @@ internal fun luoLauncherPositions(count: Int): List<LuoLauncherPosition> {
     if (count <= 0) return emptyList()
     val result = mutableListOf(LuoLauncherPosition(0f, 0f, 0))
     val directions = arrayOf(
-        1 to 0, 0 to 1, -1 to 1,
-        -1 to 0, 0 to -1, 1 to -1
+        0 to 1, 1 to 0, 1 to -1,
+        0 to -1, -1 to 0, -1 to 1
     )
     var ring = 1
     while (result.size < count) {
         val coordinates = ArrayList<Pair<Int, Int>>(ring * 6)
         var q = -ring
-        var r = ring
+        var r = 0
         for ((dq, dr) in directions) {
             repeat(ring) {
                 coordinates += q to r
