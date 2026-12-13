@@ -13,7 +13,7 @@ import java.net.URLEncoder
 internal data class LuoAgentConfig(val baseUrl: String, val hostToken: String, val apiKey: String)
 internal data class LuoAgentProjectFile(val path: String, val contentBase64: String)
 internal data class LuoAgentSession(val id: String)
-internal data class LuoAgentChange(val path: String, val status: String, val size: Long)
+internal data class LuoAgentChange(val path: String, val status: String, val size: Long, val baseHash: String?, val currentHash: String?)
 
 internal object LuoAgentClient {
     private fun connection(config: LuoAgentConfig, path: String, method: String, streaming: Boolean = false): HttpURLConnection {
@@ -139,7 +139,9 @@ internal object LuoAgentClient {
                             LuoAgentChange(
                                 path = item.optString("path"),
                                 status = item.optString("status"),
-                                size = item.optLong("size")
+                                size = item.optLong("size"),
+                                baseHash = item.optString("baseHash").takeIf { it.isNotBlank() },
+                                currentHash = item.optString("currentHash").takeIf { it.isNotBlank() }
                             )
                         )
                     }
@@ -147,12 +149,13 @@ internal object LuoAgentClient {
             }
         }
 
-    suspend fun readFile(config: LuoAgentConfig, sessionId: String, path: String): Result<String> =
+    suspend fun readFile(config: LuoAgentConfig, sessionId: String, path: String): Result<ByteArray> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val encoded = URLEncoder.encode(path, Charsets.UTF_8.name())
-                requestJson(config, "/v1/sessions/" + sessionId + "/file?path=" + encoded, "GET")
-                    .getString("content")
+                val base64 = requestJson(config, "/v1/sessions/" + sessionId + "/file?path=" + encoded, "GET")
+                    .getString("contentBase64")
+                android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
             }
         }
 
