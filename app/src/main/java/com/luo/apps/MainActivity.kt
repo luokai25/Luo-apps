@@ -260,7 +260,7 @@ private fun LuoHome(
         val horizontalSpacing = maxWidth.value / (2f * maxAbsX + 1.35f)
         val verticalSpacing = maxHeight.value / (2f * maxAbsY + 1.35f)
         val latticeSpacing = min(horizontalSpacing, verticalSpacing).coerceAtLeast(1f)
-        val orbSize = (latticeSpacing * 0.74f).coerceIn(36f, 68f).dp
+        val orbSize = (latticeSpacing * 0.74f).coerceAtMost(68f).dp
         val orbitScale = animatedZoom
 
         val flow = rememberInfiniteTransition(label = "launcherFlow")
