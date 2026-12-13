@@ -10,6 +10,7 @@ const ROOT = path.resolve(process.env.LUO_WORKSPACE || "/workspace");
 const TOKEN = process.env.LUO_INTERNAL_TOKEN || "";
 const CONFIG_DIR = "/tmp/claude-config";
 const PROXY = process.env.HTTPS_PROXY || "";
+const MAX_OUTPUT_FILE_BYTES = 5_000_000;
 if (TOKEN.length < 32) throw new Error("LUO_INTERNAL_TOKEN must be at least 32 characters");
 await mkdir(ROOT, { recursive: true });
 await mkdir(CONFIG_DIR, { recursive: true });
