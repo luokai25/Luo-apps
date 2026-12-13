@@ -10,6 +10,7 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -56,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -222,6 +224,8 @@ private fun LuoHome(
     onDeleteModule: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val launcherScope = rememberCoroutineScope()
+    var flingJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var selectedModule by remember { mutableStateOf<LuoAppModuleManifest?>(null) }
     var confirmUninstall by remember { mutableStateOf<LuoAppModuleManifest?>(null) }
 
@@ -241,21 +245,59 @@ private fun LuoHome(
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .background(Color.Transparent)
             .pointerInput(Unit) {
+                val velocityTracker = VelocityTracker()
                 detectDragGestures(
                     onDragStart = {
+                        flingJob?.cancel()
+                        flingJob = null
+                        velocityTracker.resetTracking()
+                        velocityTracker.addPosition(
+                            System.nanoTime() / 1_000_000L,
+                            it
+                        )
                         touchPoint = it
                         waveActive = true
                     },
                     onDragEnd = {
                         waveActive = false
                         touchPoint = null
+                        val velocity = velocityTracker.calculateVelocity()
+                        val velocityX = velocity.x.coerceIn(-5200f, 5200f)
+                        val velocityY = velocity.y.coerceIn(-5200f, 5200f)
+                        if (kotlin.math.abs(velocityX) > 90f || kotlin.math.abs(velocityY) > 90f) {
+                            flingJob = launcherScope.launch {
+                                kotlinx.coroutines.coroutineScope {
+                                    launch {
+                                        val fling = Animatable(0f)
+                                        var previous = 0f
+                                        fling.animateDecay(velocityX, exponentialDecay()) {
+                                            val delta = value - previous
+                                            previous = value
+                                            panOffset += androidx.compose.ui.geometry.Offset(delta, 0f)
+                                        }
+                                    }
+                                    launch {
+                                        val fling = Animatable(0f)
+                                        var previous = 0f
+                                        fling.animateDecay(velocityY, exponentialDecay()) {
+                                            val delta = value - previous
+                                            previous = value
+                                            panOffset += androidx.compose.ui.geometry.Offset(0f, delta)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     },
                     onDragCancel = {
+                        flingJob?.cancel()
+                        flingJob = null
                         waveActive = false
                         touchPoint = null
                     },
                     onDrag = { change, amount ->
                         change.consume()
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
                         panOffset += amount
                         touchPoint = change.position
                         val length = amount.getDistance()
