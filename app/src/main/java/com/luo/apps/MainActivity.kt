@@ -392,7 +392,10 @@ private fun KineticAppOrb(
             launch {
                 y.animateTo(
                     targetY,
-                    spring(dampingRatio = 0.84f, stiffness = 420f)
+                    spring(
+                        dampingRatio = 0.84f,
+                        stiffness = motionStiffness * 0.82f
+                    )
                 )
             }
         }
