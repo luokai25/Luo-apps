@@ -411,7 +411,7 @@ private fun LuoHome(
                 title = { Text(module.name) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Version \${module.version}", color = MaterialTheme.colorScheme.primary)
+                        Text("Version ${module.version}", color = MaterialTheme.colorScheme.primary)
                         if (module.description.isNotBlank()) Text(module.description)
                         Text("Installed inside Luo Apps. Long-press an app icon to manage it.",
                             style = MaterialTheme.typography.bodySmall,
@@ -431,7 +431,7 @@ private fun LuoHome(
         confirmUninstall?.let { module ->
             AlertDialog(
                 onDismissRequest = { confirmUninstall = null },
-                title = { Text("Uninstall \${module.name}?") },
+                title = { Text("Uninstall ${module.name}?") },
                 text = { Text("This removes the installed copy from Luo Apps. Your original project files in Luo Code will not be deleted.") },
                 confirmButton = {
                     TextButton(onClick = {
