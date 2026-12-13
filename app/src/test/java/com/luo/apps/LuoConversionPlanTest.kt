@@ -30,7 +30,7 @@ class LuoConversionPlanTest {
             "webp"
         )
 
-        assertEquals(1, plan.unsupportedCount)
+        assertEquals(2, plan.unsupportedCount) // Unsupported video target + unsupported archive.
         assertTrue(plan.convertImages)
         assertTrue(plan.rasterizePdfs)
         assertFalse(plan.extractVideoFrames) // WEBP is not a supported video output.
