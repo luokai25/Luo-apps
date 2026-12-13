@@ -69,6 +69,8 @@ internal object LuoConversionCapabilityRegistry {
         return LuoConversionItemPlan(sourceName, extension, route, reason)
     }
 
+    fun isVideoInput(extension: String): Boolean = extension.lowercase() in videoInputs
+
     fun supportedImageOutputs(): Set<String> = imageOutputs
 }
 
