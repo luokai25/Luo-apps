@@ -6,6 +6,9 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.content.Intent
 import android.graphics.Paint
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
+import android.provider.OpenableColumns
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.os.Bundle
@@ -32,6 +35,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -52,6 +57,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipInputStream
 
 private val NotesBg = Color(0xFF090B10)
 private val NotesText = Color(0xFFE9EDF4)
@@ -418,6 +425,65 @@ class NotesActivity : ComponentActivity() {
 }
 
 @Composable
+private data class NotesPdfPage(val bitmap: Bitmap, val pageIndex: Int, val pageCount: Int)
+
+private fun notesDocumentName(context: Context, uri: Uri): String =
+    runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Document"
+
+private fun renderNotesPdfPage(context: Context, uri: Uri, pageIndex: Int): NotesPdfPage {
+    val descriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: error("Luo Notes couldn't open this PDF.")
+    descriptor.use { pfd -> PdfRenderer(pfd).use { renderer ->
+        require(renderer.pageCount > 0) { "This PDF has no readable pages." }
+        val index = pageIndex.coerceIn(0, renderer.pageCount - 1)
+        renderer.openPage(index).use { page ->
+            val scale = minOf(1.5f, 1400f / maxOf(page.width, page.height).toFloat())
+            val bitmap = Bitmap.createBitmap((page.width * scale).toInt().coerceAtLeast(1), (page.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(android.graphics.Color.WHITE)
+            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            return NotesPdfPage(bitmap, index, renderer.pageCount)
+        }
+    } }
+}
+
+private fun readNotesDocxText(context: Context, uri: Uri): String {
+    val input = context.contentResolver.openInputStream(uri) ?: error("Unable to read this Word document.")
+    input.use { source -> ZipInputStream(source).use { zip ->
+        var totalExpanded = 0
+        var entries = 0
+        var documentXml: ByteArray? = null
+        var entry = zip.nextEntry
+        while (entry != null) {
+            entries++
+            require(entries <= 200) { "This Word document contains too many package entries." }
+            val bytes = ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            var entryBytes = 0
+            while (true) {
+                val count = zip.read(buffer)
+                if (count < 0) break
+                if (count == 0) continue
+                entryBytes += count
+                totalExpanded += count
+                require(entryBytes <= 2 * 1024 * 1024 && totalExpanded <= 8 * 1024 * 1024) {
+                    "Word document exceeds Luo Notes' safe preview limits."
+                }
+                if (entry.name == "word/document.xml") bytes.write(buffer, 0, count)
+            }
+            if (entry.name == "word/document.xml") documentXml = bytes.toByteArray()
+            zip.closeEntry()
+            entry = zip.nextEntry
+        }
+        val xml = documentXml ?: error("This DOCX file has no main document content.")
+        return extractLuoOfficeXmlText(xml.toString(Charsets.UTF_8), "docx").ifBlank {
+            "No readable text was found in this Word document."
+        }
+    } }
+}
+
 private fun LuoNotesScreen(onClose: () -> Unit) {
     val context = LocalContext.current
     val store = remember { NotesStore(context.applicationContext) }
@@ -430,10 +496,45 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
     var draft by remember { mutableStateOf<LuoNote?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
     var pendingExportNote by remember { mutableStateOf<LuoNote?>(null) }
+    var documentUri by remember { mutableStateOf<Uri?>(null) }
+    var documentName by remember { mutableStateOf("") }
+    var documentKind by remember { mutableStateOf("") }
+    var documentText by remember { mutableStateOf("") }
+    var documentPdfPage by remember { mutableStateOf<NotesPdfPage?>(null) }
+    var documentPageLoading by remember { mutableStateOf(false) }
+    var documentError by remember { mutableStateOf<String?>(null) }
     var noteRevisions by remember { mutableStateOf<List<NoteRevision>>(emptyList()) }
     var showCreateMenu by remember { mutableStateOf(false) }
     val lifecycleOwner = context as? ComponentActivity
     val latestDraft by rememberUpdatedState(draft)
+
+    val documentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            documentUri = uri
+            documentName = notesDocumentName(context, uri)
+            documentError = null
+            documentText = ""
+            documentPdfPage?.bitmap?.let { if (!it.isRecycled) it.recycle() }
+            documentPdfPage = null
+            val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
+            val extension = documentName.substringAfterLast('.', "").lowercase()
+            documentKind = if (mime == "application/pdf" || extension == "pdf") "PDF"
+                else if (mime.contains("wordprocessingml") || extension == "docx") "DOCX" else "UNSUPPORTED"
+            scope.launch {
+                documentPageLoading = true
+                try {
+                    when (documentKind) {
+                        "PDF" -> documentPdfPage = withContext(Dispatchers.IO) { renderNotesPdfPage(context, uri, 0) }
+                        "DOCX" -> documentText = withContext(Dispatchers.IO) { readNotesDocxText(context, uri) }
+                        else -> documentError = "Luo Notes currently opens PDF and DOCX documents internally."
+                    }
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (error: Exception) { documentError = error.localizedMessage ?: "This document couldn't be opened." }
+                finally { documentPageLoading = false }
+            }
+        }
+    }
 
     val pdfExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         val noteToExport = pendingExportNote
@@ -557,6 +658,9 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
                     Column(Modifier.weight(1f).padding(start = 13.dp)) {
                         Text("LUO NOTES", color = NotesText, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.5.sp)
                         Text("A home for every thought", color = NotesMuted, fontSize = 11.sp)
+                    }
+                    IconButton(onClick = { documentPicker.launch(arrayOf("application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")) }) {
+                        Icon(Icons.Rounded.FolderOpen, "Open PDF or Word document", tint = NotesText)
                     }
                     Box {
                         IconButton(onClick = { showCreateMenu = true }) {
@@ -1086,6 +1190,72 @@ private fun NoteEditor(
             }
         }
     }
+    if (documentUri != null) {
+        AlertDialog(
+            onDismissRequest = {
+                documentPdfPage?.bitmap?.let { if (!it.isRecycled) it.recycle() }
+                documentPdfPage = null; documentUri = null; documentText = ""; documentError = null
+            },
+            title = { Text(documentName, maxLines = 1) },
+            text = {
+                Column(Modifier.fillMaxWidth()) {
+                    when {
+                        documentPageLoading -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                        documentError != null -> Text(documentError.orEmpty(), color = NotesMuted)
+                        documentKind == "PDF" && documentPdfPage != null -> {
+                            androidx.compose.foundation.Image(
+                                bitmap = documentPdfPage!!.bitmap.asImageBitmap(),
+                                contentDescription = "PDF page ${documentPdfPage!!.pageIndex + 1}",
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 430.dp),
+                                contentScale = ContentScale.Fit
+                            )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(enabled = documentPdfPage!!.pageIndex > 0 && !documentPageLoading, onClick = {
+                                    val uri = documentUri ?: return@TextButton
+                                    scope.launch {
+                                        documentPageLoading = true
+                                        try {
+                                            val page = withContext(Dispatchers.IO) { renderNotesPdfPage(context, uri, documentPdfPage!!.pageIndex - 1) }
+                                            documentPdfPage?.bitmap?.let { if (!it.isRecycled) it.recycle() }; documentPdfPage = page
+                                        } catch (error: Exception) { documentError = error.localizedMessage ?: "Unable to render this page." }
+                                        finally { documentPageLoading = false }
+                                    }
+                                }) { Text("Previous") }
+                                Text("${documentPdfPage!!.pageIndex + 1} / ${documentPdfPage!!.pageCount}", color = NotesMuted)
+                                TextButton(enabled = documentPdfPage!!.pageIndex + 1 < documentPdfPage!!.pageCount && !documentPageLoading, onClick = {
+                                    val uri = documentUri ?: return@TextButton
+                                    scope.launch {
+                                        documentPageLoading = true
+                                        try {
+                                            val page = withContext(Dispatchers.IO) { renderNotesPdfPage(context, uri, documentPdfPage!!.pageIndex + 1) }
+                                            documentPdfPage?.bitmap?.let { if (!it.isRecycled) it.recycle() }; documentPdfPage = page
+                                        } catch (error: Exception) { documentError = error.localizedMessage ?: "Unable to render this page." }
+                                        finally { documentPageLoading = false }
+                                    }
+                                }) { Text("Next") }
+                            }
+                        }
+                        documentKind == "DOCX" -> Text(documentText, color = NotesText, modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()))
+                    }
+                }
+            },
+            confirmButton = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (documentKind == "DOCX" && documentText.isNotBlank() && documentError == null) {
+                        TextButton(onClick = {
+                            createNote("NOTE", documentName.substringBeforeLast('.').ifBlank { "Imported document" }, documentText, "imported")
+                            documentUri = null; documentText = ""
+                        }) { Text("Import as note") }
+                    }
+                    TextButton(onClick = {
+                        documentPdfPage?.bitmap?.let { if (!it.isRecycled) it.recycle() }
+                        documentPdfPage = null; documentUri = null; documentText = ""; documentError = null
+                    }) { Text("Close") }
+                }
+            }
+        )
+    }
+
     if (historyOpen) {
         AlertDialog(
             onDismissRequest = { historyOpen = false },
