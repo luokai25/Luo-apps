@@ -1,0 +1,60 @@
+# Luo Document Viewing and Import
+
+## Product goal
+
+PDF and Word documents should open inside Luo Apps without requiring an external viewer. Luo Files is the system-level file browser and document entry point; Luo Notes is the reading, annotation, and content-capture workspace.
+
+## Current baseline (verified on feat/luo-platform-engineering-foundation)
+
+- Luo Files already renders PDF pages internally with Android `PdfRenderer` and page navigation.
+- Luo Files routes `.docx`, `.pptx`, and `.xlsx` to an Office preview path. This must be verified and hardened format-by-format before advertising full Office support.
+- Luo Notes can export notes to PDF and DOCX, but does not currently expose an in-app document import/open flow.
+- The existing generic preview has an explicit external-app action. It must remain opt-in and must not be the default for supported formats.
+
+## Shared document experience
+
+Create one internal document viewer surface, reusable from Luo Files and Luo Notes.
+
+### PDF
+- Open from a Files row, Notes import action, Android document picker, or an in-app share/open action.
+- Render one page at a time with bounded bitmap dimensions; never decode all pages into memory.
+- Previous/next page, page count, fit-to-width, pinch zoom, and quick page navigation.
+- Searchable text when extraction is reliable; scanned pages remain viewable and can be handed to Luo PDF OCR when available.
+- Handle encrypted, malformed, zero-page, and provider read failures with actionable in-app messages.
+- Release PdfRenderer, descriptors, and bitmaps on page changes and lifecycle disposal.
+
+### Word
+- Initial supported format: DOCX (OOXML). Legacy binary DOC is a separate future capability and must not be presented as supported.
+- Internal read-only document layout first, preserving paragraph order, headings, basic emphasis, lists, tables, hyperlinks as safe text, and right-to-left / mixed Arabic-English direction where possible.
+- Never load DOCX through a remote office conversion service or a general-purpose WebView.
+- Treat DOCX as an untrusted ZIP container: cap archive entries and expanded bytes, read only approved OOXML parts, reject path traversal, ignore external relationships, disable DTD/entities, and fail closed on encrypted or malformed packages.
+- Import-to-Notes is a separate explicit action that creates a new note from extracted text. It must not silently replace an existing note or mutate the source document.
+
+### Luo Notes integration
+- Add an `Open document` / `Import document` action from the Notes home and editor.
+- PDF opens in the shared internal viewer. DOCX opens in the shared internal viewer.
+- `Import text into note` creates a new note with the original filename as its title and extracted text as its body; user confirms before creation.
+- Keep the original document URI and content unchanged.
+- Show a clear distinction between read-only document view and editable note content.
+
+### File handling and privacy
+- Use Storage Access Framework URIs and the minimum URI grants needed; do not add broad storage permissions for document viewing.
+- Persist URI permission only when the user explicitly imports or saves a document reference for later.
+- No automatic external-app handoff. The existing “Open with another app” remains a deliberate secondary action.
+- No silent cloud upload, telemetry of document contents, or background indexing without consent.
+
+## Delivery gates
+
+1. Shared format detection and bounded DOCX text extraction with unit tests (including zip-bomb, missing-part, malformed XML, external-relationship, and Arabic text cases).
+2. Shared PDF/DOCX viewer and lifecycle/resource tests.
+3. Luo Files entry point and explicit external-open fallback.
+4. Luo Notes document picker, internal viewer entry point, and confirmed import-to-new-note flow.
+5. Android instrumentation on API 26 and API 35; manual device verification on a low-memory Android phone.
+6. Verify third-party dependency licenses before adding any rendering library. Prefer Android platform PDF rendering and a small, audited OOXML reader over a large embedded office suite for the first release.
+
+## Honest capability labels
+
+- PDF: internal page rendering.
+- DOCX: internal read-only rendering, with fidelity limitations documented.
+- DOC: unsupported until a dedicated parser is added.
+- XLSX/PPTX: do not claim full rendering until their individual viewers pass the same gates.
