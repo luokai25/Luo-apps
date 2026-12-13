@@ -244,7 +244,7 @@ private fun convertLuoVideoFrame(context: android.content.Context, source: Docum
         )
 
         val timeUs = chooseLuoVideoFrameTimeUs(durationMs)
-        fun frameAt(time: Long): Bitmap? = if (decodePlan.requiresScaledDecode) {
+        fun frameAt(time: Long): Bitmap? = if (decodePlan.useScaledDecoder) {
             // API 27+ decodes directly to the bounded output size; never fall back to a full-size frame.
             retriever.getScaledFrameAtTime(
                 time,
