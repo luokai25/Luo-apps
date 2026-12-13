@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
@@ -117,7 +118,13 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
     var runDialog by remember { mutableStateOf(false) }
     var commandDialog by remember { mutableStateOf(false) }
     var commandInput by remember { mutableStateOf("/claude") }
-    var agentInfoDialog by remember { mutableStateOf(false) }
+    var agentSetupDialog by remember { mutableStateOf(false) }
+    var agentHostUrl by remember { mutableStateOf("") }
+    var agentHostToken by remember { mutableStateOf("") }
+    var agentApiKey by remember { mutableStateOf("") }
+    var agentTesting by remember { mutableStateOf(false) }
+    var agentStatus by remember { mutableStateOf("No Agent Host configured.") }
+    var pendingClaudePrompt by remember { mutableStateOf("") }
 
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -481,22 +488,100 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
             TextButton(onClick = {
                 val prompt = parseClaudeCommand(commandInput)
                 commandDialog = false
-                if (prompt != null) agentInfoDialog = true
-                else notice = "Unknown command. /claude is the first supported agent command."
-            }) { Text("Run command") }
+                if (prompt != null) {
+                    pendingClaudePrompt = prompt
+                    LuoAgentSecrets.load(context)?.let {
+                        agentHostUrl = it.baseUrl
+                        agentHostToken = it.hostToken
+                        agentApiKey = it.apiKey
+                    }
+                    agentSetupDialog = true
+                } else notice = "Unknown command. /claude is the first supported agent command."
+            }) { Text("Continue") }
         },
         dismissButton = { TextButton(onClick = { commandDialog = false }) { Text("Cancel") } }
     )
-    if (agentInfoDialog) AlertDialog(
-        onDismissRequest = { agentInfoDialog = false },
-        title = { Text("Claude Code Agent") },
+    if (agentSetupDialog) AlertDialog(
+        onDismissRequest = { if (!agentTesting) agentSetupDialog = false },
+        title = { Text("Connect Claude Code") },
         text = {
-            Text(
-                "The /claude command is recognized. Its secure Linux agent host is not connected yet, so no Claude session has started. The next step is to connect an isolated host using your own Anthropic API key. Luo Apps will not ask for or handle Claude.ai login tokens.",
-                color = CodeMuted
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text("Connect Luo Code to your dedicated Linux Agent Host.", color = CodeMuted, fontSize = 12.sp)
+                OutlinedTextField(
+                    value = agentHostUrl,
+                    onValueChange = { agentHostUrl = it.take(300) },
+                    label = { Text("Agent Host HTTPS URL") },
+                    placeholder = { Text("https://agent.example.com") },
+                    singleLine = true,
+                    colors = codeColors()
+                )
+                OutlinedTextField(
+                    value = agentHostToken,
+                    onValueChange = { agentHostToken = it.take(512) },
+                    label = { Text("Luo Agent Host token") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    colors = codeColors()
+                )
+                OutlinedTextField(
+                    value = agentApiKey,
+                    onValueChange = { agentApiKey = it.take(512) },
+                    label = { Text("Your Anthropic API key") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    colors = codeColors()
+                )
+                if (pendingClaudePrompt.isNotBlank()) {
+                    Text("First task: " + pendingClaudePrompt.take(180), color = CodeBlue, fontSize = 12.sp)
+                }
+                Text("Credentials are encrypted with Android Keystore. The connection test sends no API key.", color = CodeMuted, fontSize = 11.sp)
+                Text(agentStatus, color = if (agentStatus.startsWith("Host reachable")) CodeGreen else CodeMuted, fontSize = 11.sp)
+            }
         },
-        confirmButton = { TextButton(onClick = { agentInfoDialog = false }) { Text("OK") } }
+        confirmButton = {
+            Button(
+                enabled = !agentTesting,
+                onClick = {
+                    agentTesting = true
+                    agentStatus = "Saving credentials and testing the host…"
+                    scope.launch {
+                        val saved = withContext(Dispatchers.IO) {
+                            LuoAgentSecrets.save(context, agentHostUrl, agentHostToken, agentApiKey)
+                        }
+                        if (!saved) {
+                            agentTesting = false
+                            agentStatus = "Could not save credentials. Check the HTTPS URL, host token and API key."
+                            return@launch
+                        }
+                        val config = withContext(Dispatchers.IO) { LuoAgentSecrets.load(context) }
+                        val result = config?.let { LuoAgentClient.testConnection(it) }
+                        agentTesting = false
+                        agentStatus = if (result?.isSuccess == true) {
+                            "Host reachable. Live session and project sync are the next integration step."
+                        } else {
+                            "Connection failed: " + (result?.exceptionOrNull()?.message ?: "Could not load saved settings.")
+                        }
+                    }
+                }
+            ) { Text(if (agentTesting) "Testing…" else "Save & Test") }
+        },
+        dismissButton = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(
+                    enabled = !agentTesting,
+                    onClick = {
+                        scope.launch {
+                            withContext(Dispatchers.IO) { LuoAgentSecrets.clear(context) }
+                            agentHostUrl = ""
+                            agentHostToken = ""
+                            agentApiKey = ""
+                            agentStatus = "Saved credentials cleared."
+                        }
+                    }
+                ) { Text("Clear") }
+                TextButton(enabled = !agentTesting, onClick = { agentSetupDialog = false }) { Text("Close") }
+            }
+        }
     )
 
     if (runDialog) AlertDialog(
