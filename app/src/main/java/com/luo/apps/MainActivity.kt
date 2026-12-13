@@ -365,7 +365,7 @@ private fun LuoHome(
             )
         }
     }
-
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
