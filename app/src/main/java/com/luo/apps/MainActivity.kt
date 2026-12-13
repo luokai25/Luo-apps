@@ -316,6 +316,7 @@ private fun LuoHome(
                 scale = scale,
                 alpha = elevationAlpha,
                 cameraDistance = 28f * density.density,
+                motionStiffness = 160f + 560f * influence,
                 onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     app.builtIn?.let(onOpen) ?: app.moduleId?.let(onOpenModule)
@@ -372,6 +373,7 @@ private fun KineticAppOrb(
     scale: Float,
     alpha: Float,
     cameraDistance: Float,
+    motionStiffness: Float,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -384,7 +386,7 @@ private fun KineticAppOrb(
             launch {
                 x.animateTo(
                     targetX,
-                    spring(dampingRatio = 0.84f, stiffness = 420f)
+                    spring(dampingRatio = 0.86f, stiffness = motionStiffness)
                 )
             }
             launch {
