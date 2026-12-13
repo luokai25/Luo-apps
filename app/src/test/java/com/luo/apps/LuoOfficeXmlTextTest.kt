@@ -28,6 +28,12 @@ class LuoOfficeXmlTextTest {
     }
 
     @Test
+    fun preservesMultipleParagraphsInsideOneTableCell() {
+        val xml = """<w:document xmlns:w="urn:w"><w:body><w:tbl><w:tr><w:tc><w:p><w:r><w:t>First</w:t></w:r></w:p><w:p><w:r><w:t>Second</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Value</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>"""
+        assertEquals("First\nSecond | Value", extractLuoOfficeXmlText(xml, "docx"))
+    }
+
+    @Test
     fun extractsPresentationText() {
         val xml = """<p:sld xmlns:p="urn:p" xmlns:a="urn:a"><a:p><a:r><a:t>Slide title</a:t></a:r></a:p></p:sld>"""
         assertEquals("Slide title", extractLuoOfficeXmlText(xml, "pptx"))
