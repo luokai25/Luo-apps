@@ -8,7 +8,7 @@ PDF and Word documents should open inside Luo Apps without requiring an external
 
 - Luo Files already renders PDF pages internally with Android `PdfRenderer` and page navigation.
 - Luo Files routes `.docx`, `.pptx`, and `.xlsx` to a bounded Office text-preview path. OOXML text extraction now uses a namespace-aware SAX parser with DTD and external-entity processing disabled, rather than regex over raw XML. This remains a text preview, not a faithful page-layout renderer.
-- Luo Notes can export notes to PDF and DOCX, but does not currently expose an in-app document import/open flow.
+- Luo Notes can export notes to PDF and DOCX. It now has an in-app document picker for PDF and DOCX: PDF pages render internally one at a time, and DOCX text is extracted with bounded ZIP reads plus the hardened XML parser. DOCX text can be explicitly imported as a new note; the original document remains unchanged.
 - The existing generic preview has an explicit external-app action. It must remain opt-in and must not be the default for supported formats.
 
 ## Shared document experience
@@ -31,9 +31,9 @@ Create one internal document viewer surface, reusable from Luo Files and Luo Not
 - Import-to-Notes is a separate explicit action that creates a new note from extracted text. It must not silently replace an existing note or mutate the source document.
 
 ### Luo Notes integration
-- Add an `Open document` / `Import document` action from the Notes home and editor.
+- Notes home now has an `Open document` action for PDF and DOCX. PDF opens in an internal page preview; DOCX opens in a read-only text preview.
 - PDF opens in the shared internal viewer. DOCX opens in the shared internal viewer.
-- `Import text into note` creates a new note with the original filename as its title and extracted text as its body; user confirms before creation.
+- `Import as note` creates a new note with the original filename as its title and extracted text as its body. This is an explicit user action; the source document is not modified.
 - Keep the original document URI and content unchanged.
 - Show a clear distinction between read-only document view and editable note content.
 
@@ -45,7 +45,7 @@ Create one internal document viewer surface, reusable from Luo Files and Luo Not
 
 ## Delivery gates
 
-1. Hardened OOXML XML text extraction with unit tests for DOCX paragraphs, PPTX text, XLSX values, Arabic text, malformed XML, DTD/external-entity rejection, and the 2 MB XML-part cap. ZIP-level limits and missing-part handling remain separate follow-up test gates.
+1. Hardened OOXML XML text extraction with unit tests for DOCX paragraphs, PPTX text, XLSX values, Arabic text, malformed XML, DTD/external-entity rejection, and the 2 MB XML-part cap. Luo Notes now has an in-app PDF/DOCX picker and preview; ZIP-level unit tests, missing-part handling, and lifecycle instrumentation remain follow-up gates.
 2. Shared PDF/DOCX viewer and lifecycle/resource tests.
 3. Luo Files entry point and explicit external-open fallback.
 4. Luo Notes document picker, internal viewer entry point, and confirmed import-to-new-note flow.
