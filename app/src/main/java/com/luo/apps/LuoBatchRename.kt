@@ -43,10 +43,7 @@ internal object LuoBatchRename {
         val selectedKeys = selectedNames.map { it.lowercase() }.toSet()
         require(selectedKeys.size == selectedNames.size) { "The selection contains duplicate filenames." }
 
-        val reserved = allExistingNames.asSequence()
-            .filter { it.lowercase() !in selectedKeys }
-            .map { it.lowercase() }
-            .toMutableSet()
+        val existingKeys = allExistingNames.map { it.lowercase() }.toSet()
         val generated = HashSet<String>()
         return selectedNames.mapIndexed { index, original ->
             val dot = original.lastIndexOf('.')
@@ -66,11 +63,10 @@ internal object LuoBatchRename {
                 candidate.length > 240 -> "The generated name is too long."
                 invalidNameChars.containsMatchIn(candidate) -> "The generated name contains unsupported characters."
                 candidate.endsWith('.') || candidate.endsWith(' ') -> "The generated name cannot end with a dot or space."
-                candidate.lowercase() in reserved -> "Another file already uses this name."
+                candidate.lowercase() in existingKeys && candidate.lowercase() != original.lowercase() -> "Another file already uses this name."
                 !generated.add(candidate.lowercase()) -> "Two selected files would receive the same name."
                 else -> null
             }
-            if (reason == null) reserved += candidate.lowercase()
             LuoBatchRenameItem(original, candidate.takeIf { reason == null }, reason)
         }
     }
