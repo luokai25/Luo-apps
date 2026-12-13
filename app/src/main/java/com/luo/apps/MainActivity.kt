@@ -222,7 +222,7 @@ private fun LuoTheme(content: @Composable () -> Unit) {
  */
 private class WaveBandShape : androidx.compose.ui.graphics.Shape {
     private fun upper(x: Float, width: Float): Float =
-        15f + kotlin.math.sin((x / width) * (Math.PI * 4.0)).toFloat() * 7f
+        15f + kotlin.math.sin((x / width).toDouble() * (Math.PI * 4.0)).toFloat() * 7f
     private fun lower(x: Float, width: Float, height: Float): Float =
         height - 15f + kotlin.math.sin((x / width) * (Math.PI * 4.0) + Math.PI).toFloat() * 7f
 
@@ -324,10 +324,10 @@ private fun LuoHome(
         val bandHeightPx = viewportHeightPx * 0.70f
         val cellHeightPx = bandHeightPx / 3f
         val bandTopPx = (viewportHeightPx - bandHeightPx) / 2f
-        val baseColumn = kotlin.math.floor(-pan.x / cellWidthPx).toInt()
-        val baseRow = kotlin.math.floor(-pan.y / cellHeightPx).toInt()
-        val residualX = pan.x + baseColumn * cellWidthPx
-        val residualY = pan.y + baseRow * cellHeightPx
+        val baseColumn = kotlin.math.floor(pan.x / cellWidthPx).toInt()
+        val baseRow = kotlin.math.floor(pan.y / cellHeightPx).toInt()
+        val residualX = pan.x - baseColumn * cellWidthPx
+        val residualY = pan.y - baseRow * cellHeightPx
         val orbSize = with(density) {
             (min(cellWidthPx, cellHeightPx) * 0.56f).toDp()
         }.coerceAtMost(70.dp)
@@ -338,8 +338,8 @@ private fun LuoHome(
             if (apps.isNotEmpty()) {
                 for (row in -1..3) {
                     for (column in -1..4) {
-                        val globalRow = baseRow + row
-                        val globalColumn = baseColumn + column
+                        val globalRow = row - baseRow
+                        val globalColumn = column - baseColumn
                         val appIndex = Math.floorMod(globalRow * 4 + globalColumn, apps.size)
                         val app = apps[appIndex]
                         val centerX = (column + 0.5f) * cellWidthPx + residualX
@@ -375,7 +375,7 @@ private fun LuoHome(
                 val path = androidx.compose.ui.graphics.Path()
                 for (step in 0..96) {
                     val x = width * step / 96f
-                    val y = yBase + kotlin.math.sin((x / width) * (Math.PI * 4.0) + phase).toFloat() * 7f
+                    val y = yBase + kotlin.math.sin((x / width).toDouble() * (Math.PI * 4.0) + phase).toFloat() * 7f
                     if (step == 0) path.moveTo(x, y) else path.lineTo(x, y)
                 }
                 return path
