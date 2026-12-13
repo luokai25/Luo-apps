@@ -222,9 +222,51 @@ private fun convertLuoVideoFrame(context: android.content.Context, source: Docum
     val retriever = MediaMetadataRetriever()
     try {
         retriever.setDataSource(context, source.uri)
-        val bitmap = retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-            ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return false
+
+        val sourceWidth = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+            ?.toIntOrNull() ?: error("Video dimensions are unavailable; this file cannot be safely decoded.")
+        val sourceHeight = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+            ?.toIntOrNull() ?: error("Video dimensions are unavailable; this file cannot be safely decoded.")
+        val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+            ?.toLongOrNull()
+
+        val supportsScaledDecode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1
+        val decodePlan = calculateLuoVideoFrameDecodePlan(
+            sourceWidth = sourceWidth,
+            sourceHeight = sourceHeight,
+            supportsScaledDecode = supportsScaledDecode
+        ) ?: error(
+            if (!supportsScaledDecode) {
+                "This video is too large to safely extract on Android 8.0. Use a smaller video or a newer Android version."
+            } else {
+                "This video's dimensions exceed Luo Converter's safe frame budget."
+            }
+        )
+
+        val timeUs = chooseLuoVideoFrameTimeUs(durationMs)
+        fun frameAt(time: Long): Bitmap? = if (decodePlan.requiresScaledDecode) {
+            // API 27+ decodes directly to the bounded output size; never fall back to a full-size frame.
+            retriever.getScaledFrameAtTime(
+                time,
+                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                decodePlan.width,
+                decodePlan.height
+            )
+        } else {
+            retriever.getFrameAtTime(time, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+        }
+
+        val bitmap = frameAt(timeUs) ?: frameAt(0L) ?: return false
         try {
+            val actualPixels = bitmap.width.toLong() * bitmap.height.toLong()
+            require(
+                bitmap.width > 0 && bitmap.height > 0 &&
+                    maxOf(bitmap.width, bitmap.height) <= 1920 &&
+                    actualPixels <= 3_686_400L
+            ) {
+                "The video decoder returned a frame larger than Luo Converter's safe output limit."
+            }
+
             val stem = (source.name ?: "Video").substringBeforeLast('.', "Video").ifBlank { "Video" }
             val output = destination.createFile("image/jpeg", uniqueConvertedName(destination, "$stem-frame", "jpg")) ?: return false
             try {
