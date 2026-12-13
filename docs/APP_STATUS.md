@@ -40,7 +40,9 @@ All development work stays on the `main` branch. Luo Apps currently contains sev
 - Production startup is gated on reviewing and satisfying Anthropic's applicable commercial terms. The environment flag is not itself legal approval.
 - Agent Host CI passed Node policy tests, syntax checks and builds for the worker, control-plane and egress-proxy Docker images.
 - Android connection UI changes are in Android CI. No live Claude session has been started, no host is deployed, and no APK release containing this work has been published.
-- Next: verify the end-to-end relay and Android session flow against a deployed host, add richer side-by-side diffs/conflict resolution, then implement the isolated Luo App Module runtime and launcher registry.
+- Luo App Module v1 now has a strict manifest, bounded installer, staged replacement, launcher registration, app-lock routing and an offline WebView runtime. Publish is available from the Claude session after all reviewed changes are applied.
+- Module limits: 300 files, 3 MB per file, 15 MB total; HTML/CSS/JS and local assets only; no Android permissions, native bridge, remote navigation or network requests.
+- Next: complete Android CI/device validation, test against a deployed Agent Host using a user-owned Anthropic API key, add richer diff/conflict resolution and module management/update/removal UI.
 
 ## Luo Calculator
 
