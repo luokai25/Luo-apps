@@ -24,7 +24,7 @@ class LuoOfficeXmlTextTest {
     @Test
     fun preservesWordTableCellAndRowBoundaries() {
         val xml = """<w:document xmlns:w="urn:w"><w:body><w:tbl><w:tr><w:tc><w:p><w:r><w:t>Name</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Value</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>Item</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>42</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>"""
-        assertEquals("Name\\n | Value\\n\\nItem\\n | 42", extractLuoOfficeXmlText(xml, "docx"))
+        assertEquals("Name | Value\nItem | 42", extractLuoOfficeXmlText(xml, "docx"))
     }
 
     @Test
