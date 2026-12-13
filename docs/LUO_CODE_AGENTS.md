@@ -16,7 +16,8 @@ A slash-command match is not proof of a live agent session. The Android setup fl
 - Project uploads are explicitly selected by the user through Android SAF and bounded to 400 files, 1.5 MiB per file and 20 MiB total. Path traversal, duplicate paths, symlinks and .git are rejected.
 - settingSources=[] and disabled auto-memory prevent project settings and cross-session auto-memory from being loaded. Each session gets a unique Claude config directory.
 - Agent starts in plan/read-only mode. Execute mode uses canUseTool permission callbacks; requests default to deny and expire after two minutes. The user can cancel a running turn.
-- API key and host token are stored encrypted with Android Keystore. V1 sends a user-owned Anthropic API key to the configured host only when creating a session; the current health test sends neither secret.
+- API key and host token are stored encrypted with Android Keystore. V1 sends a user-owned Anthropic API key to the configured host only when creating a session; the health test sends neither secret.
+- The real API key stays in host control-plane memory. A private relay on Docker-only port 8789 injects it into Anthropic API requests. The worker/CLI receives only a random per-session relay token; shell tools do not receive the real key. Direct worker egress to Anthropic domains is blocked.
 - The worker passes only an allowlisted environment to the CLI subprocess, redacts common token patterns in displayed output, and does not log request bodies.
 
 ## Slash command behavior
@@ -64,9 +65,8 @@ Generated projects must not be loaded as arbitrary native code into the main Luo
 
 ## Remaining work
 
-1. Finish Android project-folder sync and session creation.
-2. Add streaming agent conversation UI, tool approvals, cancel and session recovery.
-3. Render real file diffs and preview changed project files.
-4. Deploy the control plane on a dedicated Linux host only after commercial/legal review and secret provisioning.
-5. Implement the Luo App Module manifest, validator, isolated runtime and launcher registry.
-6. Add integration, isolation, network-egress, credential-redaction and Android device tests.
+1. Finish end-to-end Android host/session validation and test the private credential relay with a user-owned API key.
+2. Add richer side-by-side diffs and conflict-resolution UI for file changes.
+3. Deploy the control plane on a dedicated Linux host only after commercial/legal review and secret provisioning.
+4. Implement the Luo App Module manifest, validator, isolated runtime and launcher registry.
+5. Add end-to-end integration, isolation, network-egress, credential-redaction and Android device tests.
