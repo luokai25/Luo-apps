@@ -39,9 +39,9 @@ class LuoBatchRenameTest {
         assertEquals("Luo-2.jpg", existing[1].newName)
 
         val duplicate = LuoBatchRename.preview(
-            listOf("same.jpg", "same.png"),
-            listOf("same.jpg", "same.png"),
-            "fixed"
+            listOf("same.jpg", "other.jpg"),
+            listOf("same.jpg", "other.jpg"),
+            "{ext}"
         )
         assertEquals("Two selected files would receive the same name.", duplicate[1].error)
     }
