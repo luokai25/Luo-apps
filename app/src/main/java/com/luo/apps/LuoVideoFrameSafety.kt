@@ -15,7 +15,7 @@ internal data class LuoVideoFrameDecodePlan(
     val height: Int,
     val sourcePixels: Long,
     val outputPixels: Long,
-    val requiresScaledDecode: Boolean
+    val useScaledDecoder: Boolean
 )
 
 internal fun calculateLuoVideoFrameDecodePlan(
@@ -32,13 +32,15 @@ internal fun calculateLuoVideoFrameDecodePlan(
     if (!supportsScaledDecode) {
         if (!sourceFits) return null
         return LuoVideoFrameDecodePlan(
-            sourceWidth, sourceHeight, sourcePixels, sourcePixels, requiresScaledDecode = false
+            sourceWidth, sourceHeight, sourcePixels, sourcePixels, useScaledDecoder = false
         )
     }
 
     if (sourceFits) {
+        // Use the bounded API even when no downscaling is needed. Metadata can be
+        // incorrect, and an unbounded getFrameAtTime call would trust it too much.
         return LuoVideoFrameDecodePlan(
-            sourceWidth, sourceHeight, sourcePixels, sourcePixels, requiresScaledDecode = false
+            sourceWidth, sourceHeight, sourcePixels, sourcePixels, useScaledDecoder = true
         )
     }
 
@@ -51,7 +53,7 @@ internal fun calculateLuoVideoFrameDecodePlan(
 
     if (maxOf(width, height) > maxEdge || outputPixels > maxPixels) return null
     return LuoVideoFrameDecodePlan(
-        width, height, sourcePixels, outputPixels, requiresScaledDecode = true
+        width, height, sourcePixels, outputPixels, useScaledDecoder = true
     )
 }
 
