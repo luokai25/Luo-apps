@@ -61,6 +61,8 @@ internal object LuoAppModuleStore {
             "Module id, name and version must be JSON strings."
         }
         require(!json.has("entry") || json.opt("entry") is String) { "Module entry must be a string." }
+        require(!json.has("description") || json.opt("description") is String) { "Module description must be a string." }
+        require(!json.has("icon") || json.opt("icon") is String) { "Module icon must be a string." }
         val id = json.getString("id")
         val name = json.getString("name")
         val version = json.getString("version")
@@ -126,10 +128,10 @@ internal object LuoAppModuleStore {
             fun copyFolder(folder: DocumentFile, parent: File, relativePrefix: String) {
                 for (child in folder.listFiles()) {
                     val name = child.name ?: throw IllegalArgumentException("A module file has no name.")
-                    require(name.isNotBlank() && name != "." && name != ".." && !name.startsWith(".") && !name.contains("/") && !name.contains("\\") && name.none { it.isISOControl() }) {
+                    if (name.startsWith(".") || isSensitiveName(name)) continue
+                    require(name.isNotBlank() && name != "." && name != ".." && !name.contains("/") && !name.contains("\\") && name.none { it.isISOControl() }) {
                         "Unsafe module path: $name"
                     }
-                    require(!isSensitiveName(name)) { "Generated or secret files cannot be published: $name" }
                     val relative = if (relativePrefix.isEmpty()) name else "$relativePrefix/$name"
                     require(relative.length <= 240 && relative.split("/").none { it == "." || it == ".." }) { "Module path is too long or unsafe." }
                     if (child.isDirectory) {
