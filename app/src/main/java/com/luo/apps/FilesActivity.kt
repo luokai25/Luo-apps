@@ -1153,7 +1153,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                         Text(planResult.exceptionOrNull()?.localizedMessage ?: "Invalid rename pattern.", color = Color(0xFFFF9D91), fontSize = 12.sp)
                     }
                     if (plan?.any { it.error != null } == true) {
-                        Text("Fix all name conflicts before applying. Originals will be restored if a provider rejects part of the batch.", color = Color(0xFFFFB6A8), fontSize = 11.sp)
+                        Text("Fix all name conflicts before applying. Luo Files will attempt to restore earlier names if a provider rejects part of the batch.", color = Color(0xFFFFB6A8), fontSize = 11.sp)
                     }
                 }
             },
