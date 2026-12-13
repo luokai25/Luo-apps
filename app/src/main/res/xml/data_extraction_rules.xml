@@ -30,6 +30,8 @@
         <exclude domain="sharedpref" path="luo_browser_downloads.xml" />
         <!-- Agent credentials are Keystore-encrypted and intentionally device-local. -->
         <exclude domain="sharedpref" path="luo_agent_secure_settings.xml" />
+        <!-- Agent credentials are Keystore-encrypted and intentionally device-local. -->
+        <exclude domain="sharedpref" path="luo_agent_secure_settings.xml" />
         <!-- Downloaded files may contain private content and remain on this device. -->
         <exclude domain="file" path="downloads/" />
     </device-transfer>
