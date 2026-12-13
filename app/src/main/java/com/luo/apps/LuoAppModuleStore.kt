@@ -19,6 +19,12 @@ internal data class LuoAppModuleManifest(
     val icon: String?
 )
 
+internal data class LuoAppModuleInstallPreview(
+    val candidate: LuoAppModuleManifest,
+    val installed: LuoAppModuleManifest?,
+    val allowed: Boolean
+)
+
 internal object LuoAppModuleStore {
     private const val MANIFEST_FILE = "luo.app.json"
     private const val MAX_FILES = 300
@@ -104,6 +110,18 @@ internal object LuoAppModuleStore {
         if (!Regex("^[a-z0-9][a-z0-9-]{1,39}$").matches(id)) return null
         val file = File(File(moduleRoot(context), id), MANIFEST_FILE)
         return runCatching { if (file.isFile) parseManifest(file.readText(Charsets.UTF_8)) else null }.getOrNull()
+    }
+
+    fun preview(context: Context, sourceRoot: DocumentFile): LuoAppModuleInstallPreview {
+        require(sourceRoot.exists() && sourceRoot.isDirectory) { "Choose the generated app project folder." }
+        val manifestFile = sourceRoot.findFile(MANIFEST_FILE)
+            ?: throw IllegalArgumentException("Missing luo.app.json. Ask Claude to create a Luo App Module manifest first.")
+        val bytes = context.contentResolver.openInputStream(manifestFile.uri)?.use { readBounded(it, 32_768) }
+            ?: throw IllegalStateException("Could not read luo.app.json.")
+        val candidate = parseManifest(bytes.toString(Charsets.UTF_8))
+        val installed = get(context, candidate.id)
+        val allowed = installed == null || LuoAppModuleVersion.isUpgrade(installed.version, candidate.version)
+        return LuoAppModuleInstallPreview(candidate, installed, allowed)
     }
 
     fun install(context: Context, sourceRoot: DocumentFile): LuoAppModuleManifest {
