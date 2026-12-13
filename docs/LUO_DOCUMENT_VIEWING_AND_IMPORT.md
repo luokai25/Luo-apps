@@ -13,7 +13,7 @@ PDF and Word documents should open inside Luo Apps without requiring an external
 
 ## Shared document experience
 
-The PDF page-rendering engine is shared by Luo Files and Luo Notes. A unified viewer surface remains a separate follow-up; current screens retain their own controls and lifecycle handling.
+The PDF page-rendering engine and compact page controls are shared by Luo Files and Luo Notes. Both support Previous/Next and a page scrubber that renders only after the user releases the slider, avoiding repeated bitmap allocations while dragging. A unified viewer surface remains a separate follow-up; current screens retain their own dialog and lifecycle handling.
 
 ### PDF
 - Open from a Files row, Notes import action, Android document picker, or an in-app share/open action.
