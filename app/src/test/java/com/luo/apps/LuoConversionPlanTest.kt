@@ -15,8 +15,8 @@ class LuoConversionPlanTest {
 
         assertEquals(1, plan.imageCount)
         assertEquals(1, plan.pdfCount)
-        assertEquals(1, plan.videoCount)
-        assertEquals(2, plan.unsupportedCount) // Existing PDF + unsupported DOCX
+        assertEquals(0, plan.videoCount) // Video frame export is JPG-only.
+        assertEquals(3, plan.unsupportedCount) // Existing PDF + video target mismatch + unsupported DOCX
         assertTrue(plan.imagesToPdf)
         assertFalse(plan.convertImages)
         assertFalse(plan.rasterizePdfs)
@@ -33,7 +33,7 @@ class LuoConversionPlanTest {
         assertEquals(1, plan.unsupportedCount)
         assertTrue(plan.convertImages)
         assertTrue(plan.rasterizePdfs)
-        assertTrue(plan.extractVideoFrames)
+        assertFalse(plan.extractVideoFrames) // WEBP is not a supported video output.
         assertFalse(plan.imagesToPdf)
     }
 
@@ -65,10 +65,11 @@ class LuoConversionPlanTest {
         )
 
         assertEquals(1, plan.pdfCount)
-        assertEquals(1, plan.videoCount)
-        assertEquals(2, plan.unsupportedCount)
+        assertEquals(0, plan.videoCount) // The requested WEBP output is not supported for video.
+        assertEquals(3, plan.unsupportedCount)
         assertEquals(LuoConversionOperation.PDF_TO_IMAGES, plan.itemPlans[1].route?.operation)
-        assertEquals(LuoConversionOperation.VIDEO_FRAME_TO_JPG, plan.itemPlans[2].route?.operation)
+        assertFalse(plan.itemPlans[2].supported)
+        assertTrue(plan.itemPlans[2].unsupportedReason!!.contains("JPG only"))
         assertFalse(plan.itemPlans[0].supported)
         assertFalse(plan.itemPlans[3].supported)
         assertTrue(plan.itemPlans[0].unsupportedReason!!.contains("No verified conversion engine"))
