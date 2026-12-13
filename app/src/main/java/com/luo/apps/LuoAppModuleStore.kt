@@ -76,7 +76,7 @@ internal object LuoAppModuleStore {
         ) { "Module icon must be a local PNG, JPG or WebP image path." }
         require(Regex("^[a-z0-9][a-z0-9-]{1,39}$").matches(id)) { "Module id must use 2–40 lowercase letters, numbers or hyphens." }
         require(name.isNotBlank() && name.length <= 40 && name.none { it.isISOControl() }) { "Module name must be 1–40 printable characters." }
-        require(Regex("^\\d+\\.\\d+\\.\\d+(?:[-+][A-Za-z0-9.-]+)?$").matches(version)) { "Module version must use semantic versioning." }
+        LuoAppModuleVersion.compare(version, version) // Strict SemVer 2.0 validation.
         require(entry == "index.html") { "The entry file must be index.html." }
         val permissions = if (json.has("permissions")) json.optJSONArray("permissions")
             ?: throw IllegalArgumentException("Module permissions must be an array.") else JSONArray()
@@ -90,8 +90,9 @@ internal object LuoAppModuleStore {
         root.listFiles().orEmpty().filter { it.isDirectory && it.name.endsWith(".previous") }.forEach { backup ->
             val id = backup.name.removePrefix(".").removeSuffix(".previous")
             val destination = File(root, id)
-            if (!destination.exists() && Regex("^[a-z0-9][a-z0-9-]{1,39}$").matches(id)) backup.renameTo(destination)
-            else backup.deleteRecursively()
+            if (!destination.exists() && Regex("^[a-z0-9][a-z0-9-]{1,39}$").matches(id)) {
+                backup.renameTo(destination)
+            } // Keep the last known-good version while an active module exists.
         }
         root.listFiles().orEmpty().filter { it.isDirectory && it.name.endsWith(".installing") }.forEach { it.deleteRecursively() }
         return root.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }.mapNotNull { dir ->
@@ -112,13 +113,18 @@ internal object LuoAppModuleStore {
         val manifestBytes = context.contentResolver.openInputStream(manifestFile.uri)?.use { readBounded(it, 32_768) }
             ?: throw IllegalStateException("Could not read luo.app.json.")
         val manifest = parseManifest(manifestBytes.toString(Charsets.UTF_8))
+        val installed = get(context, manifest.id)
+        if (installed != null) {
+            require(LuoAppModuleVersion.isUpgrade(installed.version, manifest.version)) {
+                "An app with this ID is already installed at v${installed.version}. Only a higher version can replace it with v${manifest.version}."
+            }
+        }
         val root = moduleRoot(context).canonicalFile
         if (!root.exists() && !root.mkdirs()) throw IllegalStateException("Could not create the Luo modules folder.")
         val staging = File(root, ".${manifest.id}.installing")
         val destination = File(root, manifest.id)
         val backup = File(root, ".${manifest.id}.previous")
         staging.deleteRecursively()
-        backup.deleteRecursively()
         if (!staging.mkdirs()) throw IllegalStateException("Could not prepare module installation.")
 
         var count = 0
@@ -160,12 +166,20 @@ internal object LuoAppModuleStore {
             copyFolder(sourceRoot, staging, "")
             require(hasEntry && File(staging, manifest.entry).isFile) { "Missing index.html entry point." }
             if (manifest.icon != null) require(File(staging, manifest.icon).isFile) { "The manifest icon file was not found." }
-            if (destination.exists() && !destination.renameTo(backup)) throw IllegalStateException("Could not preserve the previous module version.")
+            // Replace the previous rollback point only after the candidate package is fully validated.
+            if (backup.exists() && !backup.deleteRecursively()) {
+                throw IllegalStateException("Could not clear the older rollback version.")
+            }
+            if (destination.exists() && !destination.renameTo(backup)) {
+                throw IllegalStateException("Could not preserve the currently installed module version.")
+            }
             if (!staging.renameTo(destination)) {
-                if (backup.exists()) backup.renameTo(destination)
+                if (backup.exists() && !backup.renameTo(destination)) {
+                    throw IllegalStateException("Activation failed and automatic restore failed. Previous package is preserved in the recovery folder.")
+                }
                 throw IllegalStateException("Could not activate the new module version.")
             }
-            backup.deleteRecursively()
+            // Keep .previous as the last known-good package until a later successful update or explicit rollback.
             manifest
         } catch (error: Exception) {
             staging.deleteRecursively()
@@ -174,9 +188,47 @@ internal object LuoAppModuleStore {
         }
     }
 
+    /**
+     * Restores the last known-good package. The current package is retained until
+     * the backup has been moved into place, so a failed rename can be recovered.
+     */
+    fun rollback(context: Context, id: String): LuoAppModuleManifest {
+        require(Regex("^[a-z0-9][a-z0-9-]{1,39}$").matches(id)) { "Invalid module ID." }
+        val root = moduleRoot(context).canonicalFile
+        val destination = File(root, id)
+        val backup = File(root, ".$id.previous")
+        require(destination.isDirectory && backup.isDirectory) { "No previous version is available to restore." }
+        val failed = File(root, ".$id.rollback")
+        failed.deleteRecursively()
+        if (!destination.renameTo(failed)) throw IllegalStateException("Could not stage the current version for rollback.")
+        if (!backup.renameTo(destination)) {
+            failed.renameTo(destination)
+            throw IllegalStateException("Could not activate the previous version.")
+        }
+        val restored = runCatching {
+            parseManifest(File(destination, MANIFEST_FILE).readText(Charsets.UTF_8))
+        }.getOrElse { error ->
+            destination.renameTo(backup)
+            failed.renameTo(destination)
+            throw IllegalStateException("The saved previous version is invalid.", error)
+        }
+        if (!failed.renameTo(backup)) failed.renameTo(File(root, ".$id.failed"))
+        return restored
+    }
+
+    fun hasRollback(context: Context, id: String): Boolean {
+        if (!Regex("^[a-z0-9][a-z0-9-]{1,39}$").matches(id)) return false
+        val root = moduleRoot(context)
+        return File(root, id).isDirectory && File(root, ".$id.previous").isDirectory
+    }
+
     fun delete(context: Context, id: String): Boolean {
         if (!Regex("^[a-z0-9][a-z0-9-]{1,39}$").matches(id)) return false
-        return File(moduleRoot(context), id).deleteRecursively()
+        val root = moduleRoot(context)
+        val active = File(root, id).deleteRecursively()
+        val backup = File(root, ".$id.previous")
+        backup.deleteRecursively()
+        return active || !backup.exists()
     }
 
     fun moduleDirectory(context: Context): File = moduleRoot(context)
