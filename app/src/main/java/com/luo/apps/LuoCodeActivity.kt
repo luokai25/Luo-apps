@@ -142,6 +142,10 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
     var agentPermissionId by remember { mutableStateOf<String?>(null) }
     var agentPermissionSummary by remember { mutableStateOf("") }
     var agentChangesSummary by remember { mutableStateOf("") }
+    var agentDiffDialog by remember { mutableStateOf(false) }
+    var agentDiffPath by remember { mutableStateOf("") }
+    var agentDiffPreview by remember { mutableStateOf("") }
+    var agentDiffLoading by remember { mutableStateOf(false) }
     var agentApplyConfirm by remember { mutableStateOf(false) }
     var modulePublishConfirm by remember { mutableStateOf(false) }
     var modulePublishing by remember { mutableStateOf(false) }
@@ -311,11 +315,64 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
             if (loaded != null) {
                 agentChanges.clear()
                 agentChanges.addAll(loaded)
-                agentChangesSummary = if (loaded.isEmpty()) "No project changes yet." else loaded.joinToString("\\n") {
-                    it.status.uppercase(Locale.ROOT) + "  " + it.path
-                }
+                agentDiffDialog = false
+                agentDiffPreview = ""
+                agentChangesSummary = if (loaded.isEmpty()) "No project changes yet." else "${loaded.size} file change(s) ready for review."
             } else {
                 agentChangesSummary = "Could not load changes: " + (result?.exceptionOrNull()?.message ?: "settings unavailable")
+            }
+        }
+    }
+
+    fun previewAgentChange(change: LuoAgentChange) {
+        val id = agentSessionId ?: return
+        val folder = rootFolder ?: return
+        agentDiffPath = change.path
+        agentDiffPreview = ""
+        agentDiffDialog = true
+        agentDiffLoading = true
+        scope.launch {
+            try {
+                val config = withContext(Dispatchers.IO) { LuoAgentSecrets.load(context) }
+                    ?: throw IllegalStateException("Agent Host settings unavailable.")
+                val parts = change.path.split("/")
+                require(parts.isNotEmpty() && parts.none { it.isBlank() || it == "." || it == ".." || it.contains("\\\\") }) {
+                    "Unsafe project path."
+                }
+                var localFile: DocumentFile? = folder
+                for (part in parts) localFile = localFile?.findFile(part)
+                val localBytes = if (change.status == "added") null else {
+                    val file = localFile?.takeIf { it.isFile }
+                        ?: throw IllegalStateException("The original local file is missing.")
+                    require(file.length() in 0..262144) { "Local file is larger than the 256 KB preview limit." }
+                    context.contentResolver.openInputStream(file.uri)?.use { input ->
+                        val output = ByteArrayOutputStream()
+                        val buffer = ByteArray(4096)
+                        var total = 0
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            require(total <= 262144) { "Local file exceeded the 256 KB preview limit." }
+                            output.write(buffer, 0, count)
+                        }
+                        output.toByteArray()
+                    } ?: throw IllegalStateException("Could not read the local file.")
+                }
+                val remoteBytes = if (change.status == "deleted") null
+                    else LuoAgentClient.readFile(config, id, change.path).getOrThrow().also {
+                        require(it.size <= 262144) { "Claude's output is larger than the 256 KB preview limit." }
+                    }
+                val oldText = localBytes?.let { String(it, StandardCharsets.UTF_8) }
+                val newText = remoteBytes?.let { String(it, StandardCharsets.UTF_8) }
+                require(oldText?.contains('\u0000') != true && newText?.contains('\u0000') != true) {
+                    "This looks like a binary file. Text diff preview is not available."
+                }
+                agentDiffPreview = LuoCodeDiff.preview(oldText, newText)
+            } catch (error: Exception) {
+                agentDiffPreview = "Preview unavailable: " + (error.message ?: "unknown error")
+            } finally {
+                agentDiffLoading = false
             }
         }
     }
@@ -850,6 +907,28 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                     Text(agentChangesSummary.take(2500), color = CodeGreen, fontSize = 11.sp)
                 }
                 if (agentChanges.isNotEmpty()) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 150.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        items(agentChanges.take(100), key = { it.path }) { change ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(change.path, color = CodeText, fontSize = 10.sp, maxLines = 2)
+                                    Text(change.status.uppercase(Locale.ROOT), color = CodeMuted, fontSize = 9.sp)
+                                }
+                                TextButton(
+                                    enabled = !agentDiffLoading,
+                                    onClick = { previewAgentChange(change) }
+                                ) { Text("Review") }
+                            }
+                        }
+                    }
+                    if (agentChanges.size > 100) Text("Showing the first 100 of ${agentChanges.size} changed files.", color = CodeMuted, fontSize = 10.sp)
                     Button(
                         enabled = !agentTesting && !agentSessionBusy && tabs.isEmpty(),
                         onClick = { agentApplyConfirm = true },
@@ -888,6 +967,35 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                 TextButton(onClick = { refreshAgentChanges() }) { Text("Files") }
                 TextButton(onClick = { closeAgentSession() }) { Text("Close") }
             }
+        }
+    )
+
+    if (agentDiffDialog) AlertDialog(
+        onDismissRequest = { if (!agentDiffLoading) agentDiffDialog = false },
+        title = { Text("Review changes · " + agentDiffPath.substringAfterLast('/')) },
+        text = {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(agentDiffPath, color = CodeMuted, fontSize = 10.sp)
+                if (agentDiffLoading) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Text("Loading local and Claude versions…", color = CodeMuted, fontSize = 12.sp)
+                    }
+                } else {
+                    Text(
+                        agentDiffPreview,
+                        color = CodeText,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !agentDiffLoading, onClick = { agentDiffDialog = false }) { Text("Done") }
         }
     )
 
