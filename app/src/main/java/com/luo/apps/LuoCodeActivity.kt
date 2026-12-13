@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -44,6 +45,8 @@ import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import org.json.JSONObject
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -125,6 +128,15 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
     var agentTesting by remember { mutableStateOf(false) }
     var agentStatus by remember { mutableStateOf("No Agent Host configured.") }
     var pendingClaudePrompt by remember { mutableStateOf("") }
+    var agentSessionId by remember { mutableStateOf<String?>(null) }
+    var agentSessionDialog by remember { mutableStateOf(false) }
+    var agentSessionInput by remember { mutableStateOf("") }
+    var agentSessionBusy by remember { mutableStateOf(false) }
+    var agentPermissionId by remember { mutableStateOf<String?>(null) }
+    var agentPermissionSummary by remember { mutableStateOf("") }
+    var agentChangesSummary by remember { mutableStateOf("") }
+    val agentSessionMessages = remember { mutableStateListOf<String>() }
+    var agentStreamJob by remember { mutableStateOf<Job?>(null) }
 
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -159,6 +171,150 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
         }
         result.onSuccess { entries = it }.onFailure { notice = it.message ?: "Could not read this folder." }
         busy = false
+    }
+
+    fun addAgentMessage(message: String) {
+        if (agentSessionMessages.size >= 60) agentSessionMessages.removeAt(0)
+        agentSessionMessages.add(message)
+    }
+
+    fun handleAgentEvent(type: String, data: JSONObject) {
+        when (type) {
+            "session_ready" -> addAgentMessage("Connected to Claude Code " + data.optString("claudeCodeVersion"))
+            "turn_started" -> {
+                agentSessionBusy = true
+                addAgentMessage("Claude started a " + data.optString("mode", "plan") + " turn.")
+            }
+            "assistant_text" -> data.optString("text").takeIf { it.isNotBlank() }?.let(::addAgentMessage)
+            "tool_started" -> addAgentMessage("Tool: " + data.optString("name"))
+            "permission_request" -> {
+                agentPermissionId = data.optString("requestId").takeIf { it.isNotBlank() }
+                agentPermissionSummary = data.optString("toolName") + "\\n" + (data.optJSONObject("input")?.toString(2) ?: "{}")
+            }
+            "turn_result" -> {
+                val cost = data.optDouble("totalCostUsd", Double.NaN)
+                addAgentMessage(if (cost.isNaN()) "Claude finished this turn." else "Turn finished. Estimated cost: $" + String.format(Locale.US, "%.4f", cost))
+            }
+            "turn_finished" -> agentSessionBusy = false
+            "turn_error" -> {
+                agentSessionBusy = false
+                addAgentMessage("Agent error: " + data.optString("message"))
+            }
+        }
+    }
+
+    fun startAgentSession() {
+        val folder = rootFolder
+        if (folder == null) {
+            agentStatus = "Choose a project folder in Luo Code before starting a session."
+            return
+        }
+        if (agentTesting) return
+        agentTesting = true
+        agentStatus = "Syncing project files and starting an isolated Claude worker…"
+        scope.launch {
+            try {
+                val config = withContext(Dispatchers.IO) { LuoAgentSecrets.load(context) }
+                    ?: throw IllegalStateException("Save the Agent Host settings first.")
+                val files = LuoAgentProjectSync.collect(context, folder)
+                val prompt = pendingClaudePrompt.ifBlank {
+                    "Inspect this project and propose a clear implementation plan. Do not make edits until I approve execution."
+                }
+                val session = LuoAgentClient.createSession(config, files, prompt).getOrThrow()
+                agentSessionId = session.id
+                agentSessionMessages.clear()
+                agentPermissionId = null
+                agentChangesSummary = ""
+                addAgentMessage("Synced " + files.size + " project files. Claude is preparing the plan.")
+                agentSessionDialog = true
+                agentSetupDialog = false
+                agentSessionBusy = true
+                agentStreamJob?.cancel()
+                agentStreamJob = scope.launch {
+                    runCatching {
+                        LuoAgentClient.streamEvents(config, session.id, 0) { type, data ->
+                            scope.launch { handleAgentEvent(type, data) }
+                        }
+                    }.onFailure { error ->
+                        scope.launch {
+                            agentSessionBusy = false
+                            addAgentMessage("Event stream disconnected: " + (error.message ?: "network error"))
+                        }
+                    }
+                }
+                agentStatus = "Claude session started."
+            } catch (error: Exception) {
+                agentStatus = "Could not start Claude: " + (error.message ?: "unknown error")
+            } finally {
+                agentTesting = false
+            }
+        }
+    }
+
+    fun sendAgentPrompt(mode: String) {
+        val id = agentSessionId ?: return
+        val prompt = agentSessionInput.trim()
+        if (prompt.isEmpty() || agentSessionBusy) return
+        agentSessionInput = ""
+        addAgentMessage("You: " + prompt)
+        agentSessionBusy = true
+        scope.launch {
+            val config = withContext(Dispatchers.IO) { LuoAgentSecrets.load(context) }
+            val result = config?.let { LuoAgentClient.sendMessage(it, id, prompt, mode) }
+            if (result?.isFailure != false) {
+                agentSessionBusy = false
+                addAgentMessage("Could not send message: " + (result?.exceptionOrNull()?.message ?: "Agent settings unavailable"))
+            }
+        }
+    }
+
+    fun resolveAgentPermission(allow: Boolean) {
+        val id = agentSessionId ?: return
+        val requestId = agentPermissionId ?: return
+        agentPermissionId = null
+        scope.launch {
+            val config = withContext(Dispatchers.IO) { LuoAgentSecrets.load(context) }
+            val result = config?.let { LuoAgentClient.resolvePermission(it, id, requestId, allow) }
+            if (result?.isFailure != false) addAgentMessage("Permission decision failed: " + (result?.exceptionOrNull()?.message ?: "settings unavailable"))
+            else addAgentMessage(if (allow) "Approved this tool request once." else "Denied this tool request.")
+        }
+    }
+
+    fun cancelAgentTurn() {
+        val id = agentSessionId ?: return
+        scope.launch {
+            val config = withContext(Dispatchers.IO) { LuoAgentSecrets.load(context) }
+            config?.let { LuoAgentClient.cancel(it, id) }
+            agentSessionBusy = false
+        }
+    }
+
+    fun refreshAgentChanges() {
+        val id = agentSessionId ?: return
+        scope.launch {
+            val config = withContext(Dispatchers.IO) { LuoAgentSecrets.load(context) }
+            val result = config?.let { LuoAgentClient.getChanges(it, id) }
+            agentChangesSummary = result?.getOrNull()?.joinToString("\\n") {
+                it.status.uppercase(Locale.ROOT) + "  " + it.path
+            } ?: ("Could not load changes: " + (result?.exceptionOrNull()?.message ?: "settings unavailable"))
+        }
+    }
+
+    fun closeAgentSession() {
+        val id = agentSessionId
+        agentStreamJob?.cancel()
+        agentStreamJob = null
+        agentSessionDialog = false
+        agentSessionBusy = false
+        agentPermissionId = null
+        agentSessionId = null
+        if (id != null) scope.launch {
+            val config = withContext(Dispatchers.IO) { LuoAgentSecrets.load(context) }
+            if (config != null) {
+                LuoAgentClient.cancel(config, id)
+                LuoAgentClient.closeSession(config, id)
+            }
+        }
     }
 
     LaunchedEffect(rootUri, currentFolder?.uri) { reload(currentFolder) }
@@ -536,6 +692,13 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                 }
                 Text("Credentials are encrypted with Android Keystore. The connection test sends no API key.", color = CodeMuted, fontSize = 11.sp)
                 Text(agentStatus, color = if (agentStatus.startsWith("Host reachable")) CodeGreen else CodeMuted, fontSize = 11.sp)
+                if (agentStatus.startsWith("Host reachable")) {
+                    Button(
+                        enabled = !agentTesting && rootFolder != null,
+                        onClick = { startAgentSession() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (rootFolder == null) "Choose project folder first" else "Start Claude session") }
+                }
             }
         },
         confirmButton = {
@@ -557,7 +720,7 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                         val result = config?.let { LuoAgentClient.testConnection(it) }
                         agentTesting = false
                         agentStatus = if (result?.isSuccess == true) {
-                            "Host reachable. Live session and project sync are the next integration step."
+                            "Host reachable. Select a project folder, then start a Claude session."
                         } else {
                             "Connection failed: " + (result?.exceptionOrNull()?.message ?: "Could not load saved settings.")
                         }
@@ -580,6 +743,60 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                     }
                 ) { Text("Clear") }
                 TextButton(enabled = !agentTesting, onClick = { agentSetupDialog = false }) { Text("Close") }
+            }
+        }
+    )
+
+    if (agentSessionDialog) AlertDialog(
+        onDismissRequest = { closeAgentSession() },
+        title = { Text("Claude Code session") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Session " + (agentSessionId?.take(8) ?: ""), color = CodeMuted, fontSize = 11.sp)
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 230.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(agentSessionMessages) { message ->
+                        Text(message, color = CodeText, fontSize = 12.sp)
+                    }
+                }
+                if (agentPermissionId != null) {
+                    Surface(color = CodePanel2, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, CodeBlue.copy(alpha = 0.35f))) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Claude requests approval", color = CodeOrange, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            Text(agentPermissionSummary.take(1800), color = CodeMuted, fontSize = 11.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = { resolveAgentPermission(true) }) { Text("Allow once") }
+                                TextButton(onClick = { resolveAgentPermission(false) }) { Text("Deny") }
+                            }
+                        }
+                    }
+                }
+                if (agentChangesSummary.isNotBlank()) {
+                    Text(agentChangesSummary.take(2500), color = CodeGreen, fontSize = 11.sp)
+                }
+                OutlinedTextField(
+                    value = agentSessionInput,
+                    onValueChange = { agentSessionInput = it.take(20000) },
+                    placeholder = { Text("Ask Claude to continue…") },
+                    minLines = 2,
+                    maxLines = 4,
+                    colors = codeColors()
+                )
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton(enabled = !agentSessionBusy, onClick = { sendAgentPrompt("plan") }) { Text("Plan") }
+                Button(enabled = !agentSessionBusy, onClick = { sendAgentPrompt("execute") }) { Text("Run with edits") }
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { cancelAgentTurn() }) { Text("Stop") }
+                TextButton(onClick = { refreshAgentChanges() }) { Text("Files") }
+                TextButton(onClick = { closeAgentSession() }) { Text("Close") }
             }
         }
     )
