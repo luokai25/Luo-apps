@@ -9,9 +9,6 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import kotlin.coroutines.Continuation
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 
 internal data class LuoAgentConfig(val baseUrl: String, val hostToken: String, val apiKey: String)
 internal data class LuoAgentProjectFile(val path: String, val contentBase64: String)
@@ -185,7 +182,7 @@ internal object LuoAgentClient {
                         line.isEmpty() -> {
                             if (data.isNotEmpty()) {
                                 runCatching { onEvent(eventName, JSONObject(data.toString())) }
-                                data.clear()
+                                data.setLength(0)
                             }
                             eventName = "message"
                         }
