@@ -482,7 +482,6 @@ private fun readNotesDocxText(context: Context, uri: Uri): String {
 }
 
 @Composable
-@Composable
 private fun LuoNotesScreen(onClose: () -> Unit) {
     val context = LocalContext.current
     val store = remember { NotesStore(context.applicationContext) }
