@@ -11,6 +11,14 @@ import java.util.Locale
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 
+internal fun validateAgentChangeBatch(changes: List<LuoAgentChange>) {
+    require(changes.size <= 400) { "The change set exceeds the safe limit of 400 files. Refresh the review and split the changes." }
+    val paths = HashSet<String>()
+    require(changes.all { paths.add(it.path) }) {
+        "The change set contains duplicate paths. Refresh the review before applying."
+    }
+}
+
 internal object LuoAgentProjectSync {
     private const val MAX_FILES = 400
     private const val MAX_FILE_BYTES = 1_500_000
@@ -117,10 +125,7 @@ internal object LuoAgentProjectSync {
         changes: List<LuoAgentChange>,
         readRemote: suspend (String) -> ByteArray
     ): ApplySummary = withContext(Dispatchers.IO) {
-        require(changes.size <= MAX_FILES) { "The change set exceeds the safe limit of $MAX_FILES files. Refresh the review and split the changes." }
-        require(changes.map { it.path }.distinct().size == changes.size) {
-            "The change set contains duplicate paths. Refresh the review before applying."
-        }
+        validateAgentChangeBatch(changes)
         val applied = ArrayList<String>()
         val conflicts = ArrayList<String>()
         var totalWritten = 0L
