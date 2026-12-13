@@ -233,6 +233,10 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     var folderName by remember { mutableStateOf("") }
     var renameTarget by remember { mutableStateOf<DocumentFile?>(null) }
     var renameValue by remember { mutableStateOf("") }
+    var batchRenameDialog by remember { mutableStateOf(false) }
+    var batchRenamePattern by remember { mutableStateOf("Luo-{n}-{name}") }
+    var batchRenameStart by remember { mutableStateOf("1") }
+    var batchRenameWidth by remember { mutableStateOf("2") }
     var previewTarget by remember { mutableStateOf<DocumentFile?>(null) }
     var previewText by remember { mutableStateOf<String?>(null) }
     var previewLoading by remember { mutableStateOf(false) }
@@ -437,6 +441,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     val visible = rows.filter { it.name.contains(query, true) }.filter { row -> when (viewFilter) { "FAVORITES" -> row.file.uri.toString() in favorites; "RECENT" -> row.file.uri.toString() in recentFiles; else -> true } }.let { list ->
         when (sort) { "SIZE" -> list.sortedByDescending { it.size }; "RECENT" -> list.sortedByDescending { it.file.lastModified() }; else -> list }
     }
+    val selectedRows = visible.filter { it.file.uri.toString() in selected }
     val currentFolder = remember(rootUri, currentUri) { resolveCurrentFolder(context, rootUri, currentUri) }
 
     fun preview(row: LuoFileRow) {
@@ -602,7 +607,13 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                                 pdfToolsDialog = true
                             }) { Icon(Icons.Rounded.PictureAsPdf, "PDF Toolbox", tint = FilesSilver) }
                         }
-                        IconButton(onClick = { visible.firstOrNull { it.file.uri.toString() in selected }?.let { renameTarget = it.file; renameValue = it.name } }) { Icon(Icons.Rounded.Edit, "Rename", tint = FilesSilver) }
+                        IconButton(onClick = {
+                            if (selectedRows.size > 1) {
+                                batchRenameDialog = true
+                            } else {
+                                selectedRows.firstOrNull()?.let { renameTarget = it.file; renameValue = it.name }
+                            }
+                        }) { Icon(Icons.Rounded.Edit, if (selectedRows.size > 1) "Batch rename" else "Rename", tint = FilesSilver) }
                         IconButton(onClick = {
                             val chosen = visible.filter { it.file.uri.toString() in selected }
                             if (!LuoShare.shareUris(context, chosen.map { it.file.uri }, "*/*", "Share files")) {
@@ -1087,6 +1098,111 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                 }) { Text("Delete", color = Color(0xFFFF8D8D)) }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+        )
+    }
+    if (batchRenameDialog) {
+        val planResult = runCatching {
+            LuoBatchRename.preview(
+                selectedNames = selectedRows.map { it.name },
+                allExistingNames = rows.map { it.name },
+                pattern = batchRenamePattern,
+                startNumber = batchRenameStart.toIntOrNull() ?: -1,
+                numberWidth = batchRenameWidth.toIntOrNull() ?: 0
+            )
+        }
+        val plan = planResult.getOrNull()
+        val valid = plan != null && plan.all { it.newName != null }
+        AlertDialog(
+            onDismissRequest = { if (!busy) batchRenameDialog = false },
+            title = { Text("Batch rename") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = batchRenamePattern,
+                        onValueChange = { batchRenamePattern = it.take(120) },
+                        singleLine = true,
+                        label = { Text("Name pattern") },
+                        supportingText = { Text("Use {name}, {n}, and {ext}. The original extension is kept if {ext} is omitted.") }
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = batchRenameStart,
+                            onValueChange = { batchRenameStart = it.filter(Char::isDigit).take(7) },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            label = { Text("Start number") }
+                        )
+                        OutlinedTextField(
+                            value = batchRenameWidth,
+                            onValueChange = { batchRenameWidth = it.filter(Char::isDigit).take(1) },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            label = { Text("Number width") }
+                        )
+                    }
+                    Text("Preview · ${selectedRows.size} items", color = FilesMuted, fontSize = 12.sp)
+                    if (plan != null) {
+                        plan.take(8).forEach { item ->
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(item.originalName, color = FilesMuted, fontSize = 11.sp, maxLines = 1)
+                                Text(item.newName ?: (item.error ?: "Invalid name"), color = if (item.error == null) FilesSilver else Color(0xFFFF9D91), fontSize = 12.sp, maxLines = 2)
+                            }
+                        }
+                        if (plan.size > 8) Text("And ${plan.size - 8} more…", color = FilesMuted, fontSize = 11.sp)
+                    } else {
+                        Text(planResult.exceptionOrNull()?.localizedMessage ?: "Invalid rename pattern.", color = Color(0xFFFF9D91), fontSize = 12.sp)
+                    }
+                    if (plan?.any { it.error != null } == true) {
+                        Text("Fix all name conflicts before applying. Originals will be restored if a provider rejects part of the batch.", color = Color(0xFFFFB6A8), fontSize = 11.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = valid && !busy, onClick = {
+                    val items = plan ?: return@TextButton
+                    val parent = currentFolder
+                    batchRenameDialog = false
+                    scope.launch {
+                        busy = true
+                        try {
+                            val renamedCount = withContext(Dispatchers.IO) {
+                                val folder = parent ?: error("The current folder is no longer available.")
+                                val completed = mutableListOf<Pair<String, String>>()
+                                try {
+                                    selectedRows.zip(items).forEach { (row, item) ->
+                                        val oldName = row.name
+                                        val newName = item.newName ?: error("Invalid rename plan.")
+                                        if (oldName == newName) return@forEach
+                                        if (folder.findFile(newName) != null) error("A file named '$newName' already exists.")
+                                        if (!row.file.renameTo(newName)) error("Storage provider couldn't rename '$oldName'.")
+                                        completed += oldName to newName
+                                    }
+                                    completed.size
+                                } catch (failure: Exception) {
+                                    val rollbackFailures = completed.asReversed().filter { (oldName, newName) ->
+                                        val renamedFile = folder.findFile(newName)
+                                        renamedFile == null || !renamedFile.renameTo(oldName)
+                                    }
+                                    if (rollbackFailures.isNotEmpty()) {
+                                        error("Batch rename stopped. Manual recovery may be needed for: " + rollbackFailures.joinToString { it.second })
+                                    }
+                                    throw failure
+                                }
+                            }
+                            selected = emptySet()
+                            refresh++
+                            Toast.makeText(context, "Renamed $renamedCount item(s)", Toast.LENGTH_LONG).show()
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            Toast.makeText(context, error.localizedMessage ?: "Batch rename failed", Toast.LENGTH_LONG).show()
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }) { Text("Apply ${plan?.count { it.newName != null } ?: 0}") }
+            },
+            dismissButton = { TextButton(enabled = !busy, onClick = { batchRenameDialog = false }) { Text("Cancel") } }
         )
     }
     renameTarget?.let { target -> AlertDialog(onDismissRequest = { renameTarget = null }, title = { Text("Rename item") }, text = { OutlinedTextField(renameValue, { renameValue = it }, singleLine = true) }, confirmButton = {
