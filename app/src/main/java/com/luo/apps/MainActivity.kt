@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -307,19 +308,14 @@ private fun LuoHome(
             val scale = 0.96f + depth * 0.04f
             val elevationAlpha = 0.94f + depth * 0.06f
 
-            AppOrb(
+            KineticAppOrb(
                 app = app,
                 size = orbSize,
-                modifier = Modifier
-                    .offset {
-                        IntOffset((baseX + rippleX).roundToInt(), (baseY + rippleY).roundToInt())
-                    }
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        alpha = elevationAlpha
-                        cameraDistance = 28f * density.density
-                    },
+                targetX = baseX + rippleX,
+                targetY = baseY + rippleY,
+                scale = scale,
+                alpha = elevationAlpha,
+                cameraDistance = 28f * density.density,
                 onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     app.builtIn?.let(onOpen) ?: app.moduleId?.let(onOpenModule)
@@ -365,6 +361,54 @@ private fun LuoHome(
             )
         }
     }
+}
+
+@Composable
+private fun KineticAppOrb(
+    app: LuoLauncherItem,
+    size: androidx.compose.ui.unit.Dp,
+    targetX: Float,
+    targetY: Float,
+    scale: Float,
+    alpha: Float,
+    cameraDistance: Float,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    // Each icon owns its own spring. The viewport can move immediately while
+    // neighbouring icons catch up with subtly different, independent timing.
+    val x = remember(app.title) { Animatable(targetX) }
+    val y = remember(app.title) { Animatable(targetY) }
+    LaunchedEffect(targetX, targetY) {
+        kotlinx.coroutines.coroutineScope {
+            launch {
+                x.animateTo(
+                    targetX,
+                    spring(dampingRatio = 0.84f, stiffness = 420f)
+                )
+            }
+            launch {
+                y.animateTo(
+                    targetY,
+                    spring(dampingRatio = 0.84f, stiffness = 420f)
+                )
+            }
+        }
+    }
+    AppOrb(
+        app = app,
+        size = size,
+        modifier = Modifier
+            .offset { IntOffset(x.value.roundToInt(), y.value.roundToInt()) }
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                this.alpha = alpha
+                this.cameraDistance = cameraDistance
+            },
+        onClick = onClick,
+        onLongClick = onLongClick
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
