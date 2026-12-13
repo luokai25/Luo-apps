@@ -7,7 +7,7 @@ import org.junit.Test
 
 class LuoCodeEditorTest {
     @Test fun findsAllNonOverlappingMatches() {
-        assertEquals(listOf(0, 4, 8), findCodeMatches("Luo code Luo code", "Luo"))
+        assertEquals(listOf(0, 9), findCodeMatches("Luo code Luo code", "Luo"))
     }
 
     @Test fun emptySearchHasNoMatches() {
