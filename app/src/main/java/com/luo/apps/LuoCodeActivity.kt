@@ -243,6 +243,8 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                 agentSessionMessages.clear()
                 agentPermissionId = null
                 agentChangesSummary = ""
+                agentChanges.clear()
+                agentReviewedPaths.clear()
                 addAgentMessage("Synced " + files.size + " project files. Claude is preparing the plan.")
                 agentSessionDialog = true
                 agentSetupDialog = false
