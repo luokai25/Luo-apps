@@ -11,6 +11,13 @@ import java.util.Locale
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 
+internal fun matchesAgentReviewedHash(bytes: ByteArray, expectedHash: String?): Boolean {
+    if (expectedHash.isNullOrBlank()) return false
+    val actual = MessageDigest.getInstance("SHA-256").digest(bytes)
+        .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    return actual.equals(expectedHash, ignoreCase = true)
+}
+
 internal fun validateAgentChangeBatch(changes: List<LuoAgentChange>) {
     require(changes.size <= 400) { "The change set exceeds the safe limit of 400 files. Refresh the review and split the changes." }
     val paths = HashSet<String>()
@@ -130,9 +137,6 @@ internal object LuoAgentProjectSync {
         val conflicts = ArrayList<String>()
         var totalWritten = 0L
 
-        fun digest(bytes: ByteArray): String =
-            MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
-
         for (change in changes.take(MAX_FILES)) {
             try {
                 val parts = change.path.split("/")
@@ -165,7 +169,7 @@ internal object LuoAgentProjectSync {
                             continue
                         }
                         val bytes = readRemote(change.path)
-                        if (change.currentHash.isNullOrBlank() || digest(bytes) != change.currentHash) {
+                        if (!matchesAgentReviewedHash(bytes, change.currentHash)) {
                             conflicts.add(change.path + " — remote output changed after review")
                             continue
                         }
@@ -204,6 +208,10 @@ internal object LuoAgentProjectSync {
                             continue
                         }
                         val bytes = readRemote(change.path)
+                        if (!matchesAgentReviewedHash(bytes, change.currentHash)) {
+                            conflicts.add(change.path + " — remote output changed after review")
+                            continue
+                        }
                         if (bytes.size > 5_000_000 || totalWritten + bytes.size > MAX_TOTAL_BYTES) {
                             conflicts.add(change.path + " — output exceeds the safe download limit")
                             continue
