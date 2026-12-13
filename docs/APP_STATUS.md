@@ -35,7 +35,10 @@ All development work stays on the `main` branch. Luo Apps currently contains sev
 - Planned safeguards: explicit project-folder sync, per-session isolated workspaces/config, container resource and network limits, read-only planning first, and user approval for edits and commands.
 - Anthropic authentication must use a user-owned API key on the agent host. Luo Apps will not collect or proxy Claude.ai OAuth/subscription credentials.
 - Generated apps begin as validated, isolated Luo App Modules. Arbitrary native code will not be loaded into the main app process.
-- This is architecture/documentation only: no live Claude host, `/claude` command UI, project sync or app-module runtime is connected yet.
+- Added a `/claude` command entry point to the Luo Code toolbar and a deterministic parser that recognizes only the supported command; unknown slash commands are rejected rather than executed.
+- Added unit coverage for exact `/claude` recognition and optional prompts. The command currently opens an honest not-connected state; no live Claude session is started.
+- Stabilized editor memory by limiting open tabs to eight and bounding per-tab undo/redo history to roughly 512 KiB of snapshots.
+- This is still an integration scaffold: no live Claude host, project sync or app-module runtime is connected yet.
 
 ## Luo Calculator
 
