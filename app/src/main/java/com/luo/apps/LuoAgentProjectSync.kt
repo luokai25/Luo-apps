@@ -8,6 +8,8 @@ import kotlinx.coroutines.withContext
 import java.util.ArrayDeque
 import java.security.MessageDigest
 import java.util.Locale
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 
 internal object LuoAgentProjectSync {
     private const val MAX_FILES = 400
@@ -25,6 +27,20 @@ internal object LuoAgentProjectSync {
         return lower in ignoredExactFiles ||
             lower.startsWith(".env.") ||
             listOf(".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".mobileprovision", ".gpg", ".asc").any { lower.endsWith(it) }
+    }
+
+    private fun readBounded(input: InputStream, maxBytes: Int): ByteArray {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            require(total <= maxBytes) { "File exceeds the safe read limit." }
+            output.write(buffer, 0, count)
+        }
+        return output.toByteArray()
     }
 
     private data class FolderNode(val folder: DocumentFile, val prefix: String, val depth: Int)
@@ -55,7 +71,7 @@ internal object LuoAgentProjectSync {
                         queue.add(FolderNode(child, relative, node.depth + 1))
                     } else if (child.isFile) {
                         if (result.size >= MAX_FILES) throw IllegalArgumentException("Project has more than 400 files. Exclude generated folders and retry.")
-                        val bytes = context.contentResolver.openInputStream(child.uri)?.use { it.readBytes() }
+                        val bytes = context.contentResolver.openInputStream(child.uri)?.use { readBounded(it, MAX_FILE_BYTES) }
                             ?: throw IllegalStateException("Could not read project file: " + relative)
                         if (bytes.size > MAX_FILE_BYTES) {
                             throw IllegalArgumentException("File exceeds 1.5 MB and cannot be synced: " + relative)
@@ -149,7 +165,7 @@ internal object LuoAgentProjectSync {
                             conflicts.add(change.path + " — local file exceeds the safe comparison limit")
                             continue
                         }
-                        val original = context.contentResolver.openInputStream(existing.uri)?.use { it.readBytes() }
+                        val original = context.contentResolver.openInputStream(existing.uri)?.use { readBounded(it, 5_000_000) }
                             ?: throw IllegalStateException("Could not read local file")
                         if (digest(original) != change.baseHash) {
                             conflicts.add(change.path + " — local file changed after sync")
