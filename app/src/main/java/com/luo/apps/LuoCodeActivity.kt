@@ -335,6 +335,7 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
             try {
                 val config = withContext(Dispatchers.IO) { LuoAgentSecrets.load(context) }
                     ?: throw IllegalStateException("Agent Host settings unavailable.")
+                require(change.status in setOf("added", "modified", "deleted")) { "Unknown change type." }
                 val parts = change.path.split("/")
                 require(parts.isNotEmpty() && parts.none { it.isBlank() || it == "." || it == ".." || it.contains("\\") }) {
                     "Unsafe project path."
@@ -362,13 +363,20 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                 val remoteBytes = if (change.status == "deleted") null
                     else LuoAgentClient.readFile(config, id, change.path).getOrThrow().also {
                         require(it.size <= 262144) { "Claude's output is larger than the 256 KB preview limit." }
+                        require(matchesAgentReviewedHash(it, change.currentHash)) {
+                            "Claude's output changed after the file list was refreshed. Refresh the file list before reviewing."
+                        }
                     }
+                val localMatchesBase = if (localBytes == null) true
+                    else matchesAgentReviewedHash(localBytes, change.baseHash)
                 val oldText = localBytes?.let { String(it, StandardCharsets.UTF_8) }
                 val newText = remoteBytes?.let { String(it, StandardCharsets.UTF_8) }
                 require(oldText?.contains('\u0000') != true && newText?.contains('\u0000') != true) {
                     "This looks like a binary file. Text diff preview is not available."
                 }
-                agentDiffPreview = LuoCodeDiff.preview(oldText, newText)
+                agentDiffPreview = (if (!localMatchesBase) {
+                    "⚠ Local file changed since Claude received the project. Applying this change will be skipped as a conflict.\\n\\n"
+                } else "") + LuoCodeDiff.preview(oldText, newText)
             } catch (error: Exception) {
                 agentDiffPreview = "Preview unavailable: " + (error.message ?: "unknown error")
             } finally {
