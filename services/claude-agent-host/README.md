@@ -9,7 +9,8 @@ A self-hosted Linux/Docker service that runs one unmodified Claude Code CLI proc
 - 2 GiB RAM, 1 CPU, 256 process limit, non-root UID, read-only container root, dropped Linux capabilities, no-new-privileges, and bounded tmpfs workspace.
 - Worker network is internal. Squid is its only outbound route and applies a domain allowlist.
 - Project upload is limited to 400 files, 1.5 MiB per file and 20 MiB total. Absolute paths, traversal, duplicate paths, and \`.git\` are rejected.
-- API key remains in worker process memory and is passed to the Claude subprocess through an allowlisted environment. It is not written to host storage or logged by Luo code.
+- The real API key remains only in the host control-plane process memory. A private, unexposed relay on port 8789 injects it into requests to api.anthropic.com. The worker receives only a random per-session relay token; the CLI and shell tools never receive the real key.
+- Worker networks cannot connect directly to Anthropic: the egress proxy allowlist deliberately excludes Anthropic domains. The worker reaches the private relay through a Docker-only network alias; port 8789 is not published to the host or internet.
 - Plan mode is the default. Execute mode uses tool permission callbacks; approvals expire after two minutes and default to deny.
 - SSE event stream, cancellation, status, changed-file manifest, bounded file preview, four-hour expiry and orphan-container cleanup.
 - SDK and CLI versions are pinned to Agent SDK 0.3.346 and Claude Code CLI 2.1.346.
