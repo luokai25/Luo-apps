@@ -28,7 +28,7 @@ internal fun renderLuoPdfPage(context: Context, uri: Uri, requestedPage: Int): L
             ?: error("Unable to open this PDF.")
     }
 
-    descriptor.use { pfd ->
+    return descriptor.use { pfd ->
         PdfRenderer(pfd).use { renderer ->
             require(renderer.pageCount > 0) { "This PDF has no readable pages." }
             val pageIndex = requestedPage.coerceIn(0, renderer.pageCount - 1)
