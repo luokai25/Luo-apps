@@ -1,0 +1,42 @@
+services:
+  egress-proxy:
+    build:
+      context: ./proxy
+    image: luo-agent-egress-proxy:0.1.0
+    container_name: luo-agent-egress-proxy
+    restart: unless-stopped
+    networks:
+      - default
+
+  worker-image:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: luo-agent-worker:0.1.0
+    profiles: ["build"]
+
+  host:
+    build:
+      context: .
+      dockerfile: host.Dockerfile
+    image: luo-agent-host:0.1.0
+    container_name: luo-agent-host
+    restart: unless-stopped
+    depends_on:
+      - egress-proxy
+    env_file: .env
+    environment:
+      PORT: "8788"
+      LUO_AGENT_WORKER_IMAGE: luo-agent-worker:0.1.0
+      LUO_AGENT_EGRESS_PROXY_CONTAINER: luo-agent-egress-proxy
+      LUO_AGENT_HOST_CONTAINER_NAME: luo-agent-host
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    ports:
+      - "127.0.0.1:8788:8788"
+    networks:
+      - default
+
+networks:
+  default:
+    name: luo-agent-control
