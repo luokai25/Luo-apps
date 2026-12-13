@@ -6,6 +6,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.util.Locale
 
 internal data class LuoAppModuleManifest(
@@ -23,7 +25,32 @@ internal object LuoAppModuleStore {
     private const val MAX_FILE_BYTES = 3_000_000L
     private const val MAX_TOTAL_BYTES = 15_000_000L
     private val allowedExtensions = setOf("html", "htm", "css", "js", "json", "svg", "png", "jpg", "jpeg", "webp", "woff2", "txt")
-    private val ignoredNames = setOf(".git", "node_modules", ".gradle", ".idea", ".venv", "build", "dist", ".env", ".ssh", ".aws")
+    private val ignoredNames = setOf(
+        ".git", "node_modules", ".gradle", ".idea", ".venv", "build", "dist",
+        ".env", ".ssh", ".aws", "secrets", "credentials", "local.properties",
+        "keystore.properties", "key.properties", "credentials.json",
+        "service-account.json", "secrets.json", "id_rsa", "id_ed25519"
+    )
+    private val secretSuffixes = listOf(".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".mobileprovision", ".gpg", ".asc")
+
+    private fun isSensitiveName(name: String): Boolean {
+        val lower = name.lowercase(Locale.ROOT)
+        return lower in ignoredNames || lower.startsWith(".env.") || secretSuffixes.any { lower.endsWith(it) }
+    }
+
+    private fun readBounded(input: InputStream, maxBytes: Long): ByteArray {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0L
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            require(total <= maxBytes) { "File exceeds the safe read limit." }
+            output.write(buffer, 0, count)
+        }
+        return output.toByteArray()
+    }
 
     private fun moduleRoot(context: Context) = File(context.filesDir, "luo_modules")
 
