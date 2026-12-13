@@ -90,4 +90,4 @@ Implement in reviewable milestones, not empty launcher shells:
 6. Luo Maps (provider, attribution, map display, search and routing).
 7. Luo Video Editing inside Gallery (timeline model, preview and safe export).
 
-The user approved all seven scope items above. Do not ask for approval again for these items. After this batch is implemented and verified, propose the next ten new-app ideas and wait for approval before implementing them.
+The user approved all seven scope items above. The user explicitly selected Luo Code as the next active implementation priority and approved up to approximately 40 MB of additional app size for meaningful functionality; do not add dependencies merely to consume this allowance. The first Luo Code milestone is integrated, with CI and device verification pending. Do not ask for approval again for these items. After this batch is implemented and verified, propose the next ten new-app ideas and wait for approval before implementing them.
