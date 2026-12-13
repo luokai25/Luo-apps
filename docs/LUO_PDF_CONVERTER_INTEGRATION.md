@@ -78,7 +78,7 @@ Required integration controls:
 4. Use Storage Access Framework document/tree URIs and persisted URI grants. Do not request `MANAGE_EXTERNAL_STORAGE` for ordinary conversion.
 5. Keep working files in app-private staging. Publish only completed outputs; clean up failed/cancelled partial outputs. Preserve originals unless the user explicitly chooses a reversible trash action.
 6. Enforce limits for input size, page count, image dimensions/pixel count, archive entry count, expanded bytes, nesting depth, and conversion duration. Defend against ZIP bombs, path traversal, duplicate names, malformed documents, and decompression exhaustion.
-11. For the native PDF toolbox, check that each staged input contains a `%PDF-` header within the first 1,024 bytes before invoking PDF parsers, and validate generated PDF output before publishing it. This rejects obvious renamed non-PDF inputs and invalid staged output; it is a signature gate, not a replacement for parser validation.
+6a. For the native PDF toolbox, check that each staged input contains a `%PDF-` header within the first 1,024 bytes before invoking PDF parsers, and validate generated PDF output before publishing it. This rejects obvious renamed non-PDF inputs and invalid staged output; it is a signature gate, not a replacement for parser validation.
 7. Run CPU/file work off the UI thread, report progress, support cancellation, and handle low-memory devices gracefully.
 8. Keep camera permission restricted to the exact local app origin and only grant the requested camera resource after Android permission is granted.
 9. Inventory all third-party libraries, licenses, notices, and bundled assets before import. Keep their provenance separate from original Luo code.
