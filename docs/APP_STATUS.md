@@ -32,14 +32,15 @@ All development work stays on the `main` branch. Luo Apps currently contains sev
 
 - /claude and /claude <instruction> are recognized by the Luo Code command parser. Unknown commands are rejected, not executed.
 - Android now has an Agent setup dialog for HTTPS host URL, per-user host token and user-owned Anthropic API key. Credentials are encrypted using Android Keystore-backed AES-GCM. The health test sends no API key.
-- The Android app currently tests host reachability only. It does not yet sync SAF project files, create an agent session, stream messages, display approvals or publish generated modules.
+- Android now collects a bounded SAF project snapshot, excluding common secrets, signing keys, VCS and generated folders; creates a Claude session; streams events; displays tool-approval requests; supports plan/execute follow-ups, cancellation and change-list refresh.
+- Reviewed changes can be applied back to the selected folder only after explicit confirmation. The apply path checks the uploaded baseline hashes and skips locally modified files; users must close editor tabs first to prevent stale-buffer overwrites. Binary files are transferred as base64 with output size limits.
 - Added services/claude-agent-host/: per-user authenticated control plane, one Docker worker and internal network per session, unmodified Claude Code CLI through the Agent SDK, SSE events, plan/execute modes, tool approvals, cancellation, project file validation and temporary workspaces.
 - Worker isolation: non-root user, read-only root filesystem, dropped capabilities, no-new-privileges, 2 GiB memory, 1 CPU, 256 PID cap, bounded tmpfs workspace and allowlisted egress proxy. Docker socket control plane must run on a dedicated Linux VM.
-- API key is passed only to the session worker in memory and through an allowlisted CLI environment; it is not persisted by the host. V1 uses a user-owned Anthropic API key, not Claude.ai subscription/OAuth credentials.
+- The real API key is held only in host control-plane memory and injected by a private Docker-only Anthropic relay. Worker/CLI receives a random per-session relay token, never the real key. Direct worker egress to Anthropic domains is blocked. V1 uses a user-owned Anthropic API key, not Claude.ai subscription/OAuth credentials.
 - Production startup is gated on reviewing and satisfying Anthropic's applicable commercial terms. The environment flag is not itself legal approval.
 - Agent Host CI passed Node policy tests, syntax checks and builds for the worker, control-plane and egress-proxy Docker images.
 - Android connection UI changes are in Android CI. No live Claude session has been started, no host is deployed, and no APK release containing this work has been published.
-- Next: Android SAF project sync, agent conversation/SSE UI, explicit tool approval surfaces, diff review, and then the isolated Luo App Module runtime/launcher registry.
+- Next: verify the end-to-end relay and Android session flow against a deployed host, add richer side-by-side diffs/conflict resolution, then implement the isolated Luo App Module runtime and launcher registry.
 
 ## Luo Calculator
 
