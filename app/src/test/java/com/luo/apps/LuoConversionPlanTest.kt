@@ -15,7 +15,7 @@ class LuoConversionPlanTest {
 
         assertEquals(1, plan.imageCount)
         assertEquals(1, plan.pdfCount)
-        assertEquals(0, plan.videoCount) // Video frame export is JPG-only.
+        assertEquals(1, plan.videoCount) // Count selected input even when its target is unsupported.
         assertEquals(3, plan.unsupportedCount) // Existing PDF + video target mismatch + unsupported DOCX
         assertTrue(plan.imagesToPdf)
         assertFalse(plan.convertImages)
@@ -65,7 +65,7 @@ class LuoConversionPlanTest {
         )
 
         assertEquals(1, plan.pdfCount)
-        assertEquals(0, plan.videoCount) // The requested WEBP output is not supported for video.
+        assertEquals(1, plan.videoCount) // Count selected video input even when WEBP is unsupported.
         assertEquals(3, plan.unsupportedCount)
         assertEquals(LuoConversionOperation.PDF_TO_IMAGES, plan.itemPlans[1].route?.operation)
         assertFalse(plan.itemPlans[2].supported)
@@ -110,7 +110,7 @@ class LuoConversionPlanTest {
         val pngPlan = buildLuoConversionPlan(listOf("clip.mp4"), "png")
 
         assertEquals(1, jpgPlan.videoCount)
-        assertEquals(0, pngPlan.videoCount)
+        assertEquals(1, pngPlan.videoCount) // Keep the unsupported source visible in the selection summary.
         assertEquals(1, pngPlan.unsupportedCount)
         assertFalse(pngPlan.extractVideoFrames)
     }
