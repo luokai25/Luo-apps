@@ -3,6 +3,7 @@ package com.luo.apps
 import java.math.BigDecimal
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LuoCalculatorMathTest {
@@ -11,7 +12,7 @@ class LuoCalculatorMathTest {
     }
 
     @Test fun evaluatesParenthesesAndUnarySigns() {
-        assertEquals(BigDecimal("-10"), LuoCalculatorMath.evaluate("-(2+3)*2").stripTrailingZeros())
+        assertTrue(LuoCalculatorMath.evaluate("-(2+3)*2").compareTo(BigDecimal("-10")) == 0)
     }
 
     @Test fun evaluatesPostfixPercent() {
