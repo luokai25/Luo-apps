@@ -277,7 +277,7 @@ private fun LuoHome(
             val x = (point.x * latticeSpacing + fieldX) * animatedZoom
             val y = (point.y * latticeSpacing + fieldY) * animatedZoom
             val edgeFade = 1f
-            val depth = ((point.y / (outerRing * 0.8660254f) + 1f) * 0.5f).coerceIn(0f, 1f)
+            val depth = ((point.y / maxAbsY.coerceAtLeast(1f) + 1f) * 0.5f).coerceIn(0f, 1f)
             val scale = (0.94f + depth * 0.08f) * orbitScale
             val elevationAlpha = (0.88f + depth * 0.12f) * edgeFade
 
