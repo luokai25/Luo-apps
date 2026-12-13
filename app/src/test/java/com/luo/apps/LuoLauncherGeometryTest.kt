@@ -29,6 +29,24 @@ class LuoLauncherGeometryTest {
         }
     }
 
+    @Test fun partialRingsPreserveMinimumSpacingAcrossGrowingAppCounts() {
+        for (count in 1..120) {
+            val positions = luoLauncherPositions(count)
+            assertEquals("Wrong position count for $count apps", count, positions.size)
+            for (i in positions.indices) {
+                for (j in i + 1 until positions.size) {
+                    val dx = positions[i].x - positions[j].x
+                    val dy = positions[i].y - positions[j].y
+                    val distance = sqrt(dx * dx + dy * dy)
+                    assertTrue(
+                        "Count $count: positions $i and $j are too close ($distance)",
+                        distance >= 0.999f
+                    )
+                }
+            }
+        }
+    }
+
     @Test fun handlesEmptySingleAndPartialRings() {
         assertTrue(luoLauncherPositions(0).isEmpty())
         assertEquals(1, luoLauncherPositions(1).size)
