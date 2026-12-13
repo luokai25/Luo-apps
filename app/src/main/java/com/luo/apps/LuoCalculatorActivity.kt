@@ -74,16 +74,20 @@ private fun LuoCalculatorScreen(onClose: () -> Unit) {
     var result by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var showHistory by remember { mutableStateOf(false) }
+    var justEvaluated by remember { mutableStateOf(false) }
     val history = remember { mutableStateListOf<Pair<String, String>>() }
 
     fun append(value: String) {
         error = null
         result = null
+        val startsNewNumber = justEvaluated && (value.firstOrNull()?.isDigit() == true || value == ".")
         expression = when {
+            startsNewNumber -> if (value == ".") "0." else value
             expression == "0" && value !in listOf(".", ")", "%") -> value
             expression == "0" && value == "." -> "0."
             else -> expression + value
         }
+        justEvaluated = false
     }
 
     fun evaluate() {
@@ -97,6 +101,7 @@ private fun LuoCalculatorScreen(onClose: () -> Unit) {
                     if (history.size > 30) history.removeAt(history.lastIndex)
                 }
                 expression = formatted
+                justEvaluated = true
             }
             .onFailure { error = "Check the expression"; result = null }
     }
@@ -144,6 +149,7 @@ private fun LuoCalculatorScreen(onClose: () -> Unit) {
                                 expression = item.second
                                 result = null
                                 error = null
+                                justEvaluated = true
                                 showHistory = false
                             },
                             color = CalcPanel,
@@ -200,7 +206,7 @@ private fun LuoCalculatorScreen(onClose: () -> Unit) {
                         Surface(
                             modifier = Modifier.weight(1f).height(68.dp).clickable {
                                 when (key) {
-                                    "AC" -> { expression = "0"; result = null; error = null }
+                                    "AC" -> { expression = "0"; result = null; error = null; justEvaluated = false }
                                     "=" -> evaluate()
                                     "⌫" -> { expression = if (expression.length <= 1) "0" else expression.dropLast(1); result = null; error = null }
                                     "÷", "×", "−", "+" -> append(key)
@@ -224,6 +230,7 @@ private fun LuoCalculatorScreen(onClose: () -> Unit) {
                         expression = if (expression.length <= 1) "0" else expression.dropLast(1)
                         result = null
                         error = null
+                        justEvaluated = false
                     },
                     shape = CircleShape,
                     color = Color(0xFF252B35)
