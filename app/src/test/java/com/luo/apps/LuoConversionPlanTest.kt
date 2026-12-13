@@ -20,7 +20,7 @@ class LuoConversionPlanTest {
         assertTrue(plan.imagesToPdf)
         assertFalse(plan.convertImages)
         assertFalse(plan.rasterizePdfs)
-        assertTrue(plan.extractVideoFrames)
+        assertFalse(plan.extractVideoFrames) // MP4 frame extraction is not a PDF route.
     }
 
     @Test
