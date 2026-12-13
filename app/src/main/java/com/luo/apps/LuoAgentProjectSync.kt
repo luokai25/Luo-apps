@@ -6,6 +6,7 @@ import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.ArrayDeque
+import java.security.MessageDigest
 
 internal object LuoAgentProjectSync {
     private const val MAX_FILES = 400
@@ -57,4 +58,118 @@ internal object LuoAgentProjectSync {
             }
             result.sortedBy { it.path }
         }
+    internal data class ApplySummary(val applied: List<String>, val conflicts: List<String>)
+
+    suspend fun applyChanges(
+        context: Context,
+        root: DocumentFile,
+        changes: List<LuoAgentChange>,
+        readRemote: suspend (String) -> ByteArray
+    ): ApplySummary = withContext(Dispatchers.IO) {
+        val applied = ArrayList<String>()
+        val conflicts = ArrayList<String>()
+        var totalWritten = 0L
+
+        fun digest(bytes: ByteArray): String =
+            MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+        for (change in changes.take(MAX_FILES)) {
+            try {
+                val parts = change.path.split("/")
+                if (parts.isEmpty() || parts.any { it.isBlank() || it == "." || it == ".." || it == ".git" || it.contains("\\\\") }) {
+                    conflicts.add(change.path + " — unsafe path")
+                    continue
+                }
+                var parent = root
+                var parentFailed = false
+                for (segment in parts.dropLast(1)) {
+                    val found = parent.findFile(segment)
+                    parent = when {
+                        found == null -> parent.createDirectory(segment)
+                            ?: run { parentFailed = true; parent }
+                        found.isDirectory -> found
+                        else -> { parentFailed = true; parent }
+                    }
+                    if (parentFailed) break
+                }
+                if (parentFailed) {
+                    conflicts.add(change.path + " — parent folder is not a directory")
+                    continue
+                }
+                val name = parts.last()
+                val existing = parent.findFile(name)
+                when (change.status) {
+                    "added" -> {
+                        if (existing != null) {
+                            conflicts.add(change.path + " — file already exists locally")
+                            continue
+                        }
+                        val bytes = readRemote(change.path)
+                        if (bytes.size > 5_000_000 || totalWritten + bytes.size > MAX_TOTAL_BYTES) {
+                            conflicts.add(change.path + " — output exceeds the safe download limit")
+                            continue
+                        }
+                        val created = parent.createFile("application/octet-stream", name)
+                        if (created == null) {
+                            conflicts.add(change.path + " — could not create file")
+                            continue
+                        }
+                        try {
+                            context.contentResolver.openOutputStream(created.uri, "wt")?.use { it.write(bytes) }
+                                ?: throw IllegalStateException("Could not write output file")
+                            totalWritten += bytes.size
+                            applied.add(change.path)
+                        } catch (error: Exception) {
+                            created.delete()
+                            throw error
+                        }
+                    }
+                    "modified" -> {
+                        if (existing == null || !existing.isFile || change.baseHash.isNullOrBlank()) {
+                            conflicts.add(change.path + " — original file is missing or changed")
+                            continue
+                        }
+                        val original = context.contentResolver.openInputStream(existing.uri)?.use { it.readBytes() }
+                            ?: throw IllegalStateException("Could not read local file")
+                        if (digest(original) != change.baseHash) {
+                            conflicts.add(change.path + " — local file changed after sync")
+                            continue
+                        }
+                        val bytes = readRemote(change.path)
+                        if (bytes.size > 5_000_000 || totalWritten + bytes.size > MAX_TOTAL_BYTES) {
+                            conflicts.add(change.path + " — output exceeds the safe download limit")
+                            continue
+                        }
+                        context.contentResolver.openOutputStream(existing.uri, "wt")?.use { it.write(bytes) }
+                            ?: throw IllegalStateException("Could not update local file")
+                        totalWritten += bytes.size
+                        applied.add(change.path)
+                    }
+                    "deleted" -> {
+                        if (existing == null) {
+                            applied.add(change.path + " (already absent)")
+                            continue
+                        }
+                        if (!existing.isFile || change.baseHash.isNullOrBlank()) {
+                            conflicts.add(change.path + " — cannot safely delete this item")
+                            continue
+                        }
+                        val original = context.contentResolver.openInputStream(existing.uri)?.use { it.readBytes() }
+                            ?: throw IllegalStateException("Could not read local file")
+                        if (digest(original) != change.baseHash) {
+                            conflicts.add(change.path + " — local file changed after sync")
+                            continue
+                        }
+                        if (existing.delete()) applied.add(change.path)
+                        else conflicts.add(change.path + " — provider refused deletion")
+                    }
+                    else -> conflicts.add(change.path + " — unknown change type")
+                }
+            } catch (error: Exception) {
+                conflicts.add(change.path + " — " + (error.message ?: "apply failed"))
+            }
+        }
+        ApplySummary(applied, conflicts)
+    }
+
 }
