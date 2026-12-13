@@ -231,7 +231,7 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                 val userTask = pendingClaudePrompt.ifBlank {
                     "Inspect this project and propose a clear implementation plan. Do not make edits until I approve execution."
                 }
-                val prompt = LUO_MODULE_BUILD_GUIDANCE + "\\n\\nUSER TASK:\\n" + userTask
+                val prompt = LUO_MODULE_BUILD_GUIDANCE + "\n\nUSER TASK:\n" + userTask
                 val session = LuoAgentClient.createSession(config, files, prompt).getOrThrow()
                 agentSessionId = session.id
                 agentSessionMessages.clear()
