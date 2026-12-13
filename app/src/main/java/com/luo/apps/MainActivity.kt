@@ -86,6 +86,10 @@ private data class LuoLauncherItem(
 
 internal data class LuoLauncherPosition(val x: Float, val y: Float, val ring: Int)
 
+/** Maps each vertical row to exactly four consecutive launcher entries. */
+internal fun luoWaveAppIndex(row: Int, column: Int, appCount: Int): Int? =
+    if (appCount <= 0) null else Math.floorMod(row * 4 + column, appCount)
+
 /** Fixed 4×3 core grid. Further apps fill vertical columns beside it. */
 internal fun luoLauncherPositions(count: Int): List<LuoLauncherPosition> {
     if (count <= 0) return emptyList()
@@ -349,7 +353,7 @@ private fun LuoHome(
                     for (column in -1..4) {
                         val globalRow = row - baseRow
                         val globalColumn = column - baseColumn
-                        val appIndex = Math.floorMod(globalRow * 4 + globalColumn, apps.size)
+                        val appIndex = luoWaveAppIndex(globalRow, globalColumn, apps.size) ?: continue
                         val app = apps[appIndex]
                         val centerX = (column + 0.5f) * cellWidthPx + residualX
                         val centerY = bandTopPx + (row + 0.5f) * cellHeightPx + residualY
