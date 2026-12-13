@@ -288,7 +288,7 @@ private fun LuoHome(
         val maxOrbSize = (minSide * 0.19f).coerceIn(48f, 72f)
         val availableRadius = (minSide * 0.48f - maxOrbSize * 0.5f).coerceAtLeast(1f)
         val latticeSpacing = availableRadius / outerRing
-        val orbSize = min(maxOrbSize, latticeSpacing * 0.68f).dp
+        val orbSize = min(maxOrbSize, latticeSpacing * 0.62f).dp
         val orbitScale = animatedZoom * ambient
 
         val flow = rememberInfiniteTransition(label = "launcherFlow")
@@ -307,7 +307,6 @@ private fun LuoHome(
         val fieldY = kotlin.math.sin(flowPhase + 1.35f) * minSide * 0.025f
         apps.forEachIndexed { index, app ->
             val point = positions[index]
-            val phase = flowPhase + index * 0.83f
             val rawX = point.x * latticeSpacing
             val rawY = point.y * latticeSpacing
             val baseX = rawX * rotationCos - rawY * rotationSin
@@ -325,7 +324,7 @@ private fun LuoHome(
                 app = app,
                 size = orbSize,
                 modifier = Modifier
-                    .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
+                    .offset { IntOffset((x * density.density).roundToInt(), (y * density.density).roundToInt()) }
                     .graphicsLayer {
                         scaleX = scale
                         scaleY = scale
