@@ -81,7 +81,7 @@ internal object LuoAppModuleStore {
             fun copyFolder(folder: DocumentFile, parent: File, relativePrefix: String) {
                 for (child in folder.listFiles()) {
                     val name = child.name ?: throw IllegalArgumentException("A module file has no name.")
-                    require(name.isNotBlank() && name != "." && name != ".." && !name.startsWith(".") && !name.contains("/") && !name.contains("\\\\") && name.none { it.isISOControl() }) {
+                    require(name.isNotBlank() && name != "." && name != ".." && !name.startsWith(".") && !name.contains("/") && !name.contains("\\") && name.none { it.isISOControl() }) {
                         "Unsafe module path: $name"
                     }
                     require(name.lowercase(Locale.ROOT) !in ignoredNames) { "Generated or secret folders cannot be published: $name" }
