@@ -227,8 +227,8 @@ internal object LuoAppModuleStore {
         val root = moduleRoot(context)
         val active = File(root, id).deleteRecursively()
         val backup = File(root, ".$id.previous")
-        backup.deleteRecursively()
-        return active || !backup.exists()
+        val backupDeleted = backup.deleteRecursively()
+        return active || backupDeleted
     }
 
     fun moduleDirectory(context: Context): File = moduleRoot(context)
