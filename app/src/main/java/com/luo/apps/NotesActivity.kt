@@ -501,9 +501,50 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
     var documentPdfPage by remember { mutableStateOf<NotesPdfPage?>(null) }
     var documentPageLoading by remember { mutableStateOf(false) }
     var documentError by remember { mutableStateOf<String?>(null) }
+    var documentLoadJob by remember { mutableStateOf<Job?>(null) }
+    val latestDocumentPdfPage by rememberUpdatedState(documentPdfPage)
+    val latestDocumentLoadJob by rememberUpdatedState(documentLoadJob)
+
+    fun closeDocumentPreview() {
+        documentLoadJob?.cancel()
+        documentLoadJob = null
+        documentPdfPage?.bitmap?.let { if (!it.isRecycled) it.recycle() }
+        documentPdfPage = null
+        documentUri = null
+        documentText = ""
+        documentError = null
+        documentPageLoading = false
+    }
+
+    fun loadDocumentPdfPage(pageIndex: Int) {
+        val uri = documentUri ?: return
+        documentLoadJob?.cancel()
+        documentPageLoading = true
+        documentError = null
+        documentLoadJob = scope.launch {
+            try {
+                val page = withContext(Dispatchers.IO) { renderNotesPdfPage(context, uri, pageIndex) }
+                if (documentUri == uri) {
+                    val previous = documentPdfPage
+                    documentPdfPage = page
+                    previous?.bitmap?.let { if (!it.isRecycled) it.recycle() }
+                } else {
+                    page?.bitmap?.let { if (!it.isRecycled) it.recycle() }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (documentUri == uri) documentError = error.localizedMessage ?: "Unable to render this page."
+            } finally {
+                if (documentUri == uri) documentPageLoading = false
+            }
+        }
+    }
+
     DisposableEffect(Unit) {
         onDispose {
-            documentPdfPage?.bitmap?.let { if (!it.isRecycled) it.recycle() }
+            latestDocumentLoadJob?.cancel()
+            latestDocumentPdfPage?.bitmap?.let { if (!it.isRecycled) it.recycle() }
         }
     }
     var noteRevisions by remember { mutableStateOf<List<NoteRevision>>(emptyList()) }
@@ -514,27 +555,39 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
     val documentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            documentLoadJob?.cancel()
+            documentLoadJob = null
+            documentPdfPage?.bitmap?.let { if (!it.isRecycled) it.recycle() }
+            documentPdfPage = null
             documentUri = uri
             documentName = notesDocumentName(context, uri)
             documentError = null
             documentText = ""
-            documentPdfPage?.bitmap?.let { if (!it.isRecycled) it.recycle() }
-            documentPdfPage = null
             val mime = context.contentResolver.getType(uri).orEmpty().lowercase()
             val extension = documentName.substringAfterLast('.', "").lowercase()
             documentKind = if (mime == "application/pdf" || extension == "pdf") "PDF"
                 else if (mime.contains("wordprocessingml") || extension == "docx") "DOCX" else "UNSUPPORTED"
-            scope.launch {
+            documentLoadJob = scope.launch {
                 documentPageLoading = true
                 try {
                     when (documentKind) {
-                        "PDF" -> documentPdfPage = withContext(Dispatchers.IO) { renderNotesPdfPage(context, uri, 0) }
-                        "DOCX" -> documentText = withContext(Dispatchers.IO) { readNotesDocxText(context, uri) }
+                        "PDF" -> {
+                            val page = withContext(Dispatchers.IO) { renderNotesPdfPage(context, uri, 0) }
+                            if (documentUri == uri) documentPdfPage = page
+                            else page?.bitmap?.let { if (!it.isRecycled) it.recycle() }
+                        }
+                        "DOCX" -> {
+                            val text = withContext(Dispatchers.IO) { readNotesDocxText(context, uri) }
+                            if (documentUri == uri) documentText = text
+                        }
                         else -> documentError = "Luo Notes currently opens PDF and DOCX documents internally."
                     }
                 } catch (cancelled: CancellationException) { throw cancelled }
-                catch (error: Exception) { documentError = error.localizedMessage ?: "This document couldn't be opened." }
-                finally { documentPageLoading = false }
+                catch (error: Exception) {
+                    if (documentUri == uri) documentError = error.localizedMessage ?: "This document couldn't be opened."
+                } finally {
+                    if (documentUri == uri) documentPageLoading = false
+                }
             }
         }
     }
@@ -862,10 +915,7 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
 
     if (documentUri != null) {
         AlertDialog(
-            onDismissRequest = {
-                documentPdfPage?.bitmap?.let { if (!it.isRecycled) it.recycle() }
-                documentPdfPage = null; documentUri = null; documentText = ""; documentError = null
-            },
+            onDismissRequest = { closeDocumentPreview() },
             title = { Text(documentName, maxLines = 1) },
             text = {
                 Column(Modifier.fillMaxWidth()) {
@@ -881,27 +931,11 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
                             )
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 TextButton(enabled = documentPdfPage!!.pageIndex > 0 && !documentPageLoading, onClick = {
-                                    val uri = documentUri ?: return@TextButton
-                                    scope.launch {
-                                        documentPageLoading = true
-                                        try {
-                                            val page = withContext(Dispatchers.IO) { renderNotesPdfPage(context, uri, documentPdfPage!!.pageIndex - 1) }
-                                            documentPdfPage?.bitmap?.let { if (!it.isRecycled) it.recycle() }; documentPdfPage = page
-                                        } catch (error: Exception) { documentError = error.localizedMessage ?: "Unable to render this page." }
-                                        finally { documentPageLoading = false }
-                                    }
+                                    loadDocumentPdfPage(documentPdfPage!!.pageIndex - 1)
                                 }) { Text("Previous") }
                                 Text("${documentPdfPage!!.pageIndex + 1} / ${documentPdfPage!!.pageCount}", color = NotesMuted)
                                 TextButton(enabled = documentPdfPage!!.pageIndex + 1 < documentPdfPage!!.pageCount && !documentPageLoading, onClick = {
-                                    val uri = documentUri ?: return@TextButton
-                                    scope.launch {
-                                        documentPageLoading = true
-                                        try {
-                                            val page = withContext(Dispatchers.IO) { renderNotesPdfPage(context, uri, documentPdfPage!!.pageIndex + 1) }
-                                            documentPdfPage?.bitmap?.let { if (!it.isRecycled) it.recycle() }; documentPdfPage = page
-                                        } catch (error: Exception) { documentError = error.localizedMessage ?: "Unable to render this page." }
-                                        finally { documentPageLoading = false }
-                                    }
+                                    loadDocumentPdfPage(documentPdfPage!!.pageIndex + 1)
                                 }) { Text("Next") }
                             }
                         }
@@ -914,12 +948,11 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
                     if (documentKind == "DOCX" && documentText.isNotBlank() && documentError == null) {
                         TextButton(onClick = {
                             createNote("NOTE", documentName.substringBeforeLast('.').ifBlank { "Imported document" }, documentText, "imported")
-                            documentUri = null; documentText = ""
+                            closeDocumentPreview()
                         }) { Text("Import as note") }
                     }
                     TextButton(onClick = {
-                        documentPdfPage?.bitmap?.let { if (!it.isRecycled) it.recycle() }
-                        documentPdfPage = null; documentUri = null; documentText = ""; documentError = null
+                        closeDocumentPreview()
                     }) { Text("Close") }
                 }
             }
