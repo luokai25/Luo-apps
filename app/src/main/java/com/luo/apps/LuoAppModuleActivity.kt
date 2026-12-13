@@ -78,6 +78,11 @@ class LuoAppModuleActivity : ComponentActivity() {
                                 settings.setSupportMultipleWindows(false)
                                 settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
                                 settings.safeBrowsingEnabled = true
+                                // Module updates reuse the same origin; bypass cached assets so a newly
+                                // installed version cannot accidentally render stale HTML/CSS/JS.
+                                settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
+                                settings.setGeolocationEnabled(false)
+                                settings.mediaPlaybackRequiresUserGesture = true
                                 webViewClient = object : WebViewClient() {
                                     private fun isModuleUrl(uri: Uri): Boolean =
                                         uri.scheme == "https" &&
@@ -90,13 +95,13 @@ class LuoAppModuleActivity : ComponentActivity() {
                                             return WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(ByteArray(0)))
                                         }
                                         val response = assetLoader.shouldInterceptRequest(uri) ?: return WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+                                        val headers = (response.responseHeaders ?: emptyMap()).toMutableMap()
+                                        headers["Cache-Control"] = "no-store, max-age=0"
+                                        headers["X-Content-Type-Options"] = "nosniff"
                                         if (response.mimeType == "text/html") {
-                                            val headers = (response.responseHeaders ?: emptyMap()).toMutableMap()
-                                            headers["Content-Security-Policy"] = "default-src 'self' data:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'none'; worker-src 'none'; manifest-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"
-                                            headers["X-Content-Type-Options"] = "nosniff"
-                                            return WebResourceResponse(response.mimeType, response.encoding, response.statusCode, response.reasonPhrase, headers, response.data)
+                                            headers["Content-Security-Policy"] = "default-src 'self' data:; img-src 'self' data: blob:; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'none'; worker-src 'none'; manifest-src 'none'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'"
                                         }
-                                        return response
+                                        return WebResourceResponse(response.mimeType, response.encoding, response.statusCode, response.reasonPhrase, headers, response.data)
                                     }
 
                                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
