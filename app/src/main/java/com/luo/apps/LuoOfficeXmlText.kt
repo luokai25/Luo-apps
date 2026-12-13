@@ -13,7 +13,7 @@ import org.xml.sax.InputSource
  */
 internal fun extractLuoOfficeXmlText(xml: String, extension: String): String {
     require(xml.length <= 2 * 1024 * 1024) { "Office XML part exceeds the 2 MB safety limit." }
-    val format = extension.lowercase()
+    require(!Regex("<!\\\\s*(DOCTYPE|ENTITY)\\\\b", RegexOption.IGNORE_CASE).containsMatchIn(xml)) { "Office XML declarations are not allowed." }\n    val format = extension.lowercase()
     require(format in setOf("docx", "pptx", "xlsx")) { "Unsupported Office document format." }
 
     val factory = SAXParserFactory.newInstance().apply {
@@ -53,7 +53,7 @@ internal fun extractLuoOfficeXmlText(xml: String, extension: String): String {
             }
         }
     }
-    reader.contentHandler = handler
+    reader.entityResolver = org.xml.sax.EntityResolver { _, _ -> InputSource(StringReader("")) }\n    reader.contentHandler = handler
     reader.parse(InputSource(StringReader(xml)))
     return output.toString().trim()
 }
