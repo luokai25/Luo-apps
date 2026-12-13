@@ -284,6 +284,14 @@ internal object LuoAppModuleStore {
         return File(root, id).isDirectory && File(root, ".$id.previous").isDirectory
     }
 
+    fun previousVersion(context: Context, id: String): LuoAppModuleManifest? {
+        if (!Regex("^[a-z0-9][a-z0-9-]{1,39}$").matches(id)) return null
+        val manifest = File(File(moduleRoot(context), ".$id.previous"), MANIFEST_FILE)
+        return runCatching {
+            if (manifest.isFile) parseManifest(manifest.readText(Charsets.UTF_8)) else null
+        }.getOrNull()
+    }
+
     fun delete(context: Context, id: String): Boolean {
         if (!Regex("^[a-z0-9][a-z0-9-]{1,39}$").matches(id)) return false
         val root = moduleRoot(context)
