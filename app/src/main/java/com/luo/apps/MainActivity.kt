@@ -59,7 +59,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.layout.ContentScale
-import io.coil.compose.AsyncImage
+import coil.compose.AsyncImage
 import java.io.File
 import kotlin.math.cos
 import kotlin.math.min
