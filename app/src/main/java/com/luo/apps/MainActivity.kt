@@ -16,6 +16,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -116,9 +118,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             LuoTheme {
                 LuoGlassBackdrop {
-                    LuoHome(modules = installedModules, onOpen = ::openApp, onOpenModule = ::openModule)
+                    LuoHome(modules = installedModules, onOpen = ::openApp, onOpenModule = ::openModule, onDeleteModule = ::deleteModule)
                 }
             }
+        }
+    }
+
+    private fun deleteModule(moduleId: String) {
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) { LuoAppModuleStore.delete(this@MainActivity, moduleId) }
+            installedModules = withContext(Dispatchers.IO) { LuoAppModuleStore.list(this@MainActivity) }
         }
     }
 
@@ -187,9 +196,11 @@ private fun LuoTheme(content: @Composable () -> Unit) {
 private fun LuoHome(
     modules: List<LuoAppModuleManifest>,
     onOpen: (LuoApp) -> Unit,
-    onOpenModule: (String) -> Unit
+    onOpenModule: (String) -> Unit,
+    onDeleteModule: (String) -> Unit
 ) {
     val context = LocalContext.current
+    var selectedModule by remember { mutableStateOf<LuoAppModuleManifest?>(null) }
     var rotation by remember { mutableFloatStateOf(-90f) }
     var tilt by remember { mutableFloatStateOf(0f) }
     var zoom by remember { mutableFloatStateOf(1f) }
@@ -286,18 +297,43 @@ private fun LuoHome(
                 onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     app.builtIn?.let(onOpen) ?: app.moduleId?.let(onOpenModule)
-                }
+                },
+                onLongClick = { selectedModule = modules.firstOrNull { it.id == app.moduleId } }
+            )
+        }
+
+        selectedModule?.let { module ->
+            AlertDialog(
+                onDismissRequest = { selectedModule = null },
+                title = { Text(module.name) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Version ${module.version}", color = MaterialTheme.colorScheme.primary)
+                        if (module.description.isNotBlank()) Text(module.description)
+                        Text("Installed inside Luo Apps. Long-press an app icon to manage it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val id = module.id
+                        selectedModule = null
+                        onDeleteModule(id)
+                    }) { Text("Uninstall", color = MaterialTheme.colorScheme.error) }
+                },
+                dismissButton = { TextButton(onClick = { selectedModule = null }) { Text("Close") } }
             )
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AppOrb(
     app: LuoLauncherItem,
     size: androidx.compose.ui.unit.Dp,
     modifier: Modifier = Modifier,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: () -> Unit = {}
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -317,10 +353,11 @@ private fun AppOrb(
                 scaleX = pressScale
                 scaleY = pressScale
             }
-            .clickable(
+            .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick
+                onClick = onClick,
+                onLongClick = onLongClick
             ),
         shape = CircleShape,
         color = Color.Transparent,
