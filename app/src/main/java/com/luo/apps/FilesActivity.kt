@@ -441,7 +441,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     val visible = rows.filter { it.name.contains(query, true) }.filter { row -> when (viewFilter) { "FAVORITES" -> row.file.uri.toString() in favorites; "RECENT" -> row.file.uri.toString() in recentFiles; else -> true } }.let { list ->
         when (sort) { "SIZE" -> list.sortedByDescending { it.size }; "RECENT" -> list.sortedByDescending { it.file.lastModified() }; else -> list }
     }
-    val selectedRows = visible.filter { it.file.uri.toString() in selected }
+    val selectedRows = rows.filter { it.file.uri.toString() in selected }
     val currentFolder = remember(rootUri, currentUri) { resolveCurrentFolder(context, rootUri, currentUri) }
 
     fun preview(row: LuoFileRow) {
