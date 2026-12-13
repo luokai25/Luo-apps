@@ -166,7 +166,7 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
         val uri = activeUri ?: return
         tabs = tabs.map { tab ->
             if (tab.uri != uri || tab.text == value) tab
-            else tab.copy(text = value, dirty = true, undo = (tab.undo + tab.text).takeLast(100), redo = emptyList())
+            else tab.copy(text = value, dirty = true, undo = boundedCodeHistory(tab.undo + tab.text, value), redo = emptyList())
         }
     }
 
@@ -195,8 +195,8 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                 }
             }
             loaded.onSuccess {
-                if (tabs.size >= 12) {
-                    notice = "Close a tab before opening another. Luo Code keeps up to 12 tabs to protect memory."
+                if (tabs.size >= 8) {
+                    notice = "Close a tab before opening another. Luo Code keeps up to 8 tabs to protect memory."
                 } else {
                     val tab = CodeTab(entry.file.uri, entry.name, it)
                     tabs = tabs + tab
@@ -344,13 +344,13 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                 TextButton(enabled = active.undo.isNotEmpty(), onClick = {
                     val tab = tabs.firstOrNull { it.uri == activeUri } ?: return@TextButton
                     val previous = tab.undo.last()
-                    tabs = tabs.map { if (it.uri == tab.uri) it.copy(text = previous, dirty = true, undo = it.undo.dropLast(1), redo = it.redo + it.text) else it }
+                    tabs = tabs.map { if (it.uri == tab.uri) it.copy(text = previous, dirty = true, undo = it.undo.dropLast(1), redo = boundedCodeHistory(it.redo + it.text, previous)) else it }
                     editorValue = TextFieldValue(previous)
                 }) { Text("Undo") }
                 TextButton(enabled = active.redo.isNotEmpty(), onClick = {
                     val tab = tabs.firstOrNull { it.uri == activeUri } ?: return@TextButton
                     val next = tab.redo.last()
-                    tabs = tabs.map { if (it.uri == tab.uri) it.copy(text = next, dirty = true, redo = it.redo.dropLast(1), undo = it.undo + it.text) else it }
+                    tabs = tabs.map { if (it.uri == tab.uri) it.copy(text = next, dirty = true, redo = it.redo.dropLast(1), undo = boundedCodeHistory(it.undo + it.text, next)) else it }
                     editorValue = TextFieldValue(next)
                 }) { Text("Redo") }
             }
@@ -510,6 +510,13 @@ private fun codeColors() = OutlinedTextFieldDefaults.colors(
     focusedBorderColor = CodeBlue, unfocusedBorderColor = Color(0x44576880),
     focusedTextColor = CodeText, unfocusedTextColor = CodeText, cursorColor = CodeBlue
 )
+
+internal fun boundedCodeHistory(history: List<String>, currentText: String): List<String> {
+    // Keep undo/redo memory below roughly 512 KiB per open tab.
+    val snapshotBytes = currentText.toByteArray(StandardCharsets.UTF_8).size.coerceAtLeast(1)
+    val limit = (512 * 1024 / snapshotBytes).coerceIn(0, 40)
+    return if (limit == 0) emptyList() else history.takeLast(limit)
+}
 
 private fun validCodeName(name: String): Boolean =
     name.matches(Regex("[A-Za-z0-9._ -]{1,80}")) && name != "." && name != ".."
