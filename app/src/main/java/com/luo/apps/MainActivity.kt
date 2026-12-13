@@ -230,12 +230,12 @@ private fun LuoTheme(content: @Composable () -> Unit) {
 }
 
 /**
- * Kinetic, watch-inspired app field.
+ * Kinetic, watch-inspired app field using a centered hexagonal packing layout.
  *
  * The launcher deliberately contains no labels, title, page indicators or controls.
- * Drag rotates the app constellation, vertical drag changes its viewing tilt, and
- * pinch gestures change the orbit radius. The layout is generated from the app list,
- * so adding apps does not require hand-positioning another row of buttons.
+ * Drag rotates the whole constellation, vertical drag changes its viewing tilt, and
+ * pinch gestures zoom the complete layout. Hexagonal rings preserve even spacing as
+ * the app count grows, including evenly distributed partial outer rings.
  */
 @Composable
 private fun LuoHome(
