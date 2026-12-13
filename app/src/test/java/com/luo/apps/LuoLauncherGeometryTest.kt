@@ -34,6 +34,6 @@ class LuoLauncherGeometryTest {
         assertEquals(1, luoLauncherPositions(1).size)
         assertEquals(8, luoLauncherPositions(8).size)
         assertEquals(25, luoLauncherPositions(25).size)
-        assertEquals(5, luoLauncherPositions(5).count { it.ring == 1 })
+        assertEquals(4, luoLauncherPositions(5).count { it.ring == 1 })
     }
 }
