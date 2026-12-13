@@ -135,6 +135,8 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
     var agentPermissionId by remember { mutableStateOf<String?>(null) }
     var agentPermissionSummary by remember { mutableStateOf("") }
     var agentChangesSummary by remember { mutableStateOf("") }
+    var agentApplyConfirm by remember { mutableStateOf(false) }
+    val agentChanges = remember { mutableStateListOf<LuoAgentChange>() }
     val agentSessionMessages = remember { mutableStateListOf<String>() }
     var agentStreamJob by remember { mutableStateOf<Job?>(null) }
 
@@ -294,9 +296,49 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
         scope.launch {
             val config = withContext(Dispatchers.IO) { LuoAgentSecrets.load(context) }
             val result = config?.let { LuoAgentClient.getChanges(it, id) }
-            agentChangesSummary = result?.getOrNull()?.joinToString("\\n") {
-                it.status.uppercase(Locale.ROOT) + "  " + it.path
-            } ?: ("Could not load changes: " + (result?.exceptionOrNull()?.message ?: "settings unavailable"))
+            val loaded = result?.getOrNull()
+            if (loaded != null) {
+                agentChanges.clear()
+                agentChanges.addAll(loaded)
+                agentChangesSummary = if (loaded.isEmpty()) "No project changes yet." else loaded.joinToString("\\n") {
+                    it.status.uppercase(Locale.ROOT) + "  " + it.path
+                }
+            } else {
+                agentChangesSummary = "Could not load changes: " + (result?.exceptionOrNull()?.message ?: "settings unavailable")
+            }
+        }
+    }
+
+    fun applyAgentChanges() {
+        val id = agentSessionId ?: return
+        val folder = rootFolder ?: return
+        if (tabs.isNotEmpty()) {
+            agentChangesSummary = "Close all editor tabs before applying changes. This prevents stale tabs from overwriting Claude's updates."
+            return
+        }
+        if (agentChanges.isEmpty() || agentTesting) return
+        agentTesting = true
+        scope.launch {
+            try {
+                val config = withContext(Dispatchers.IO) { LuoAgentSecrets.load(context) }
+                    ?: throw IllegalStateException("Agent Host settings unavailable.")
+                val summary = LuoAgentProjectSync.applyChanges(context, folder, agentChanges.toList()) { path ->
+                    LuoAgentClient.readFile(config, id, path).getOrThrow()
+                }
+                agentChangesSummary = buildString {
+                    append("Applied ").append(summary.applied.size).append(" change(s).")
+                    if (summary.conflicts.isNotEmpty()) {
+                        append("\\nSkipped/conflicted files:\\n")
+                        append(summary.conflicts.joinToString("\\n"))
+                    }
+                }
+                agentChanges.clear()
+                reload(currentFolder)
+            } catch (error: Exception) {
+                agentChangesSummary = "Could not apply changes: " + (error.message ?: "unknown error")
+            } finally {
+                agentTesting = false
+            }
         }
     }
 
@@ -776,6 +818,14 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                 if (agentChangesSummary.isNotBlank()) {
                     Text(agentChangesSummary.take(2500), color = CodeGreen, fontSize = 11.sp)
                 }
+                if (agentChanges.isNotEmpty()) {
+                    Button(
+                        enabled = !agentTesting && !agentSessionBusy && tabs.isEmpty(),
+                        onClick = { agentApplyConfirm = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Apply safe changes to project") }
+                    if (tabs.isNotEmpty()) Text("Close all editor tabs before applying.", color = CodeOrange, fontSize = 11.sp)
+                }
                 OutlinedTextField(
                     value = agentSessionInput,
                     onValueChange = { agentSessionInput = it.take(20000) },
@@ -799,6 +849,24 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                 TextButton(onClick = { closeAgentSession() }) { Text("Close") }
             }
         }
+    )
+
+    if (agentApplyConfirm) AlertDialog(
+        onDismissRequest = { agentApplyConfirm = false },
+        title = { Text("Apply Claude changes?") },
+        text = {
+            Text(
+                "Luo Code will apply only files that still match the original project version uploaded to Claude. Files changed locally since sync are skipped as conflicts. This action writes into your selected project folder.",
+                color = CodeMuted
+            )
+        },
+        confirmButton = {
+            Button(onClick = {
+                agentApplyConfirm = false
+                applyAgentChanges()
+            }) { Text("Apply safe changes") }
+        },
+        dismissButton = { TextButton(onClick = { agentApplyConfirm = false }) { Text("Cancel") } }
     )
 
     if (runDialog) AlertDialog(
