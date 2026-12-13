@@ -32,7 +32,7 @@ internal fun LuoPdfPageControls(
     contentColor: Color = Color(0xFFA3ADBA)
 ) {
     if (pageCount <= 0) return
-    var seekPage by remember(pageIndex, pageCount) { mutableStateOf((pageIndex + 1).toFloat()) }
+    var seekPage by remember(pageIndex, pageCount, loading) { mutableStateOf((pageIndex + 1).toFloat()) }
 
     Column(Modifier.fillMaxWidth()) {
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
