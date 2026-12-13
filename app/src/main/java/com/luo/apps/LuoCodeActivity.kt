@@ -115,6 +115,9 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
     var consoleVisible by remember { mutableStateOf(false) }
     var consoleOutput by remember { mutableStateOf("Luo Code console ready.") }
     var runDialog by remember { mutableStateOf(false) }
+    var commandDialog by remember { mutableStateOf(false) }
+    var commandInput by remember { mutableStateOf("/claude") }
+    var agentInfoDialog by remember { mutableStateOf(false) }
 
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -274,6 +277,7 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
             CodeChip("New folder", Icons.Rounded.CreateNewFolder) { folderMode = true; createDialog = true }
             CodeChip("Find", Icons.Rounded.Search) { searchVisible = !searchVisible }
             CodeChip("Console", Icons.Rounded.Terminal) { consoleVisible = !consoleVisible }
+            CodeChip("/claude", Icons.Rounded.AutoAwesome) { commandInput = "/claude"; commandDialog = true }
             CodeChip("Save", Icons.Rounded.Save) {
                 val tab = tabs.firstOrNull { it.uri == activeUri }
                 if (tab == null) notice = "Open a source file first."
@@ -458,6 +462,43 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
         confirmButton = { TextButton(onClick = ::deleteItem) { Text("Delete", color = Color(0xFFFF9292)) } },
         dismissButton = { TextButton(onClick = { deleteEntry = null }) { Text("Cancel") } }
     )
+    if (commandDialog) AlertDialog(
+        onDismissRequest = { commandDialog = false },
+        title = { Text("Luo Code command") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Run a supported slash command for this project.", color = CodeMuted, fontSize = 12.sp)
+                OutlinedTextField(
+                    value = commandInput,
+                    onValueChange = { commandInput = it.take(500) },
+                    singleLine = true,
+                    placeholder = { Text("/claude build a weather app") },
+                    colors = codeColors()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val prompt = parseClaudeCommand(commandInput)
+                commandDialog = false
+                if (prompt != null) agentInfoDialog = true
+                else notice = "Unknown command. /claude is the first supported agent command."
+            }) { Text("Run command") }
+        },
+        dismissButton = { TextButton(onClick = { commandDialog = false }) { Text("Cancel") } }
+    )
+    if (agentInfoDialog) AlertDialog(
+        onDismissRequest = { agentInfoDialog = false },
+        title = { Text("Claude Code Agent") },
+        text = {
+            Text(
+                "The /claude command is recognized. Its secure Linux agent host is not connected yet, so no Claude session has started. The next step is to connect an isolated host using your own Anthropic API key. Luo Apps will not ask for or handle Claude.ai login tokens.",
+                color = CodeMuted
+            )
+        },
+        confirmButton = { TextButton(onClick = { agentInfoDialog = false }) { Text("OK") } }
+    )
+
     if (runDialog) AlertDialog(
         onDismissRequest = { runDialog = false },
         title = { Text("Run JavaScript?") },
