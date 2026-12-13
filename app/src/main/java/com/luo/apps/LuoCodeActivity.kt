@@ -344,7 +344,7 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                 val localBytes = if (change.status == "added") null else {
                     val file = localFile?.takeIf { it.isFile }
                         ?: throw IllegalStateException("The original local file is missing.")
-                    require(file.length() in 0..262144) { "Local file is larger than the 256 KB preview limit." }
+                    require(file.length() in 0L..262144L) { "Local file is larger than the 256 KB preview limit." }
                     context.contentResolver.openInputStream(file.uri)?.use { input ->
                         val output = ByteArrayOutputStream()
                         val buffer = ByteArray(4096)
