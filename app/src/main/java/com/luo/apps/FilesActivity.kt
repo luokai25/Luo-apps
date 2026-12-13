@@ -1173,7 +1173,8 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                                         val oldName = row.name
                                         val newName = item.newName ?: error("Invalid rename plan.")
                                         if (oldName == newName) return@forEach
-                                        if (folder.findFile(newName) != null) error("A file named '$newName' already exists.")
+                                        val existingTarget = folder.findFile(newName)
+                                        if (existingTarget != null && existingTarget.uri != row.file.uri) error("A file named '$newName' already exists.")
                                         if (!row.file.renameTo(newName)) error("Storage provider couldn't rename '$oldName'.")
                                         completed += oldName to newName
                                     }
