@@ -49,7 +49,7 @@ internal object LuoConversionCapabilityRegistry {
                 LuoConversionRoute(extension, "pdf", LuoConversionOperation.IMAGES_TO_PDF, false, "pdf")
             extension == "pdf" && target in imageOutputs ->
                 LuoConversionRoute("pdf", target, LuoConversionOperation.PDF_TO_IMAGES, false, target)
-            extension in videoInputs ->
+            extension in videoInputs && target == "jpg" ->
                 LuoConversionRoute(extension, "jpg", LuoConversionOperation.VIDEO_FRAME_TO_JPG, false, "jpg")
             else -> null
         }
@@ -60,6 +60,8 @@ internal object LuoConversionCapabilityRegistry {
             extension == "pdf" && target == "pdf" -> "The source is already a PDF."
             extension in imageInputs && target !in imageOutputs && target != "pdf" ->
                 "The requested image output format is not supported by this build."
+            extension in videoInputs && target != "jpg" ->
+                "Video frame extraction currently produces JPG only. Choose JPG to convert this video."
             extension !in imageInputs && extension != "pdf" && extension !in videoInputs ->
                 "No verified conversion engine is available for this input format."
             else -> "No verified conversion route is available for this input and output."
