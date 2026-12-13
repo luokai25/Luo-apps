@@ -28,17 +28,18 @@ All development work stays on the `main` branch. Luo Apps currently contains sev
 - Unit tests cover search, highlighting, JavaScript output, Java class-access denial, runaway-loop stopping and source-size rejection. CI and physical-device validation are pending.
 
 
-## Luo Code Agents — architecture defined
+## Luo Code Agents — active implementation
 
-- Recorded the `/claude` command contract and the future Claude Code Agent SDK integration in `docs/LUO_CODE_AGENTS.md`.
-- Chosen architecture: Android remains a client; the official Agent SDK runs on a separate Linux host because it launches a Claude Code CLI subprocess.
-- Planned safeguards: explicit project-folder sync, per-session isolated workspaces/config, container resource and network limits, read-only planning first, and user approval for edits and commands.
-- Anthropic authentication must use a user-owned API key on the agent host. Luo Apps will not collect or proxy Claude.ai OAuth/subscription credentials.
-- Generated apps begin as validated, isolated Luo App Modules. Arbitrary native code will not be loaded into the main app process.
-- Added a `/claude` command entry point to the Luo Code toolbar and a deterministic parser that recognizes only the supported command; unknown slash commands are rejected rather than executed.
-- Added unit coverage for exact `/claude` recognition and optional prompts. The command currently opens an honest not-connected state; no live Claude session is started.
-- Stabilized editor memory by limiting open tabs to eight and bounding per-tab undo/redo history to roughly 512 KiB of snapshots.
-- This is still an integration scaffold: no live Claude host, project sync or app-module runtime is connected yet.
+- /claude and /claude <instruction> are recognized by the Luo Code command parser. Unknown commands are rejected, not executed.
+- Android now has an Agent setup dialog for HTTPS host URL, per-user host token and user-owned Anthropic API key. Credentials are encrypted using Android Keystore-backed AES-GCM. The health test sends no API key.
+- The Android app currently tests host reachability only. It does not yet sync SAF project files, create an agent session, stream messages, display approvals or publish generated modules.
+- Added services/claude-agent-host/: per-user authenticated control plane, one Docker worker and internal network per session, unmodified Claude Code CLI through the Agent SDK, SSE events, plan/execute modes, tool approvals, cancellation, project file validation and temporary workspaces.
+- Worker isolation: non-root user, read-only root filesystem, dropped capabilities, no-new-privileges, 2 GiB memory, 1 CPU, 256 PID cap, bounded tmpfs workspace and allowlisted egress proxy. Docker socket control plane must run on a dedicated Linux VM.
+- API key is passed only to the session worker in memory and through an allowlisted CLI environment; it is not persisted by the host. V1 uses a user-owned Anthropic API key, not Claude.ai subscription/OAuth credentials.
+- Production startup is gated on reviewing and satisfying Anthropic's applicable commercial terms. The environment flag is not itself legal approval.
+- Agent Host CI passed Node policy tests, syntax checks and builds for the worker, control-plane and egress-proxy Docker images.
+- Android connection UI changes are in Android CI. No live Claude session has been started, no host is deployed, and no APK release containing this work has been published.
+- Next: Android SAF project sync, agent conversation/SSE UI, explicit tool approval surfaces, diff review, and then the isolated Luo App Module runtime/launcher registry.
 
 ## Luo Calculator
 
