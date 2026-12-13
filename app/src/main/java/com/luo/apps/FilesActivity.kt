@@ -111,8 +111,11 @@ private fun convertLuoImage(context: android.content.Context, source: DocumentFi
             val saved = context.contentResolver.openOutputStream(output.uri, "w")?.use {
                 bitmap.compress(codec, quality.coerceIn(55, 100), it)
             } ?: false
-            if (!saved) output.delete()
-            return saved
+            if (!saved || !verifyLuoOutputSignature(context, output, suffix)) {
+                output.delete()
+                return false
+            }
+            return true
         } catch (failure: Throwable) {
             runCatching { output.delete() }
             throw failure
@@ -120,6 +123,22 @@ private fun convertLuoImage(context: android.content.Context, source: DocumentFi
     } finally { bitmap.recycle() }
 }
 
+
+private fun verifyLuoOutputSignature(context: android.content.Context, output: DocumentFile, format: String): Boolean {
+    return runCatching {
+        val prefix = ByteArray(12)
+        val count = context.contentResolver.openInputStream(output.uri)?.use { input ->
+            var offset = 0
+            while (offset < prefix.size) {
+                val read = input.read(prefix, offset, prefix.size - offset)
+                if (read <= 0) break
+                offset += read
+            }
+            offset
+        } ?: return false
+        hasLuoExpectedFileSignature(format, prefix.copyOf(count))
+    }.getOrDefault(false)
+}
 
 private fun uniqueConvertedName(destination: DocumentFile, base: String, suffix: String): String {
     var name = "$base.$suffix"; var index = 2
@@ -161,8 +180,11 @@ private suspend fun convertLuoImagesToPdf(context: android.content.Context, imag
                 pdf.writeTo(it)
                 true
             } ?: false
-            if (!saved) output.delete()
-            return saved
+            if (!saved || !verifyLuoOutputSignature(context, output, "pdf")) {
+                output.delete()
+                return false
+            }
+            return true
         } catch (failure: Throwable) {
             runCatching { output.delete() }
             throw failure
@@ -207,6 +229,9 @@ private suspend fun convertLuoPdfToImages(context: android.content.Context, sour
                         bitmap.compress(if (png) Bitmap.CompressFormat.PNG else if (webp) Bitmap.CompressFormat.WEBP else Bitmap.CompressFormat.JPEG, quality.coerceIn(55, 100), it)
                     } ?: false
                     require(saved) { "Couldn't save exported page ${index + 1}." }
+                    require(verifyLuoOutputSignature(context, output, suffix)) {
+                        "Exported page ${index + 1} failed its file-signature check."
+                    }
                     converted++
                 } finally { bitmap.recycle() }
             } finally { page.close() }
@@ -273,8 +298,11 @@ private fun convertLuoVideoFrame(context: android.content.Context, source: Docum
                 val saved = context.contentResolver.openOutputStream(output.uri, "w")?.use {
                     bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it)
                 } ?: false
-                if (!saved) output.delete()
-                return saved
+                if (!saved || !verifyLuoOutputSignature(context, output, "jpg")) {
+                    output.delete()
+                    return false
+                }
+                return true
             } catch (failure: Throwable) {
                 runCatching { output.delete() }
                 throw failure
