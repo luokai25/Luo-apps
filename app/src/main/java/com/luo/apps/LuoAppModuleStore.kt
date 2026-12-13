@@ -96,7 +96,7 @@ internal object LuoAppModuleStore {
         require(sourceRoot.exists() && sourceRoot.isDirectory) { "Choose the generated app project folder." }
         val manifestFile = sourceRoot.findFile(MANIFEST_FILE)
             ?: throw IllegalArgumentException("Missing luo.app.json. Ask Claude to create a Luo App Module manifest first.")
-        val manifestBytes = context.contentResolver.openInputStream(manifestFile.uri)?.use { it.readBytes() }
+        val manifestBytes = context.contentResolver.openInputStream(manifestFile.uri)?.use { readBounded(it, 32_768) }
             ?: throw IllegalStateException("Could not read luo.app.json.")
         val manifest = parseManifest(manifestBytes.toString(Charsets.UTF_8))
         val root = moduleRoot(context).canonicalFile
@@ -118,7 +118,7 @@ internal object LuoAppModuleStore {
                     require(name.isNotBlank() && name != "." && name != ".." && !name.startsWith(".") && !name.contains("/") && !name.contains("\\") && name.none { it.isISOControl() }) {
                         "Unsafe module path: $name"
                     }
-                    require(name.lowercase(Locale.ROOT) !in ignoredNames) { "Generated or secret folders cannot be published: $name" }
+                    require(!isSensitiveName(name)) { "Generated or secret files cannot be published: $name" }
                     val relative = if (relativePrefix.isEmpty()) name else "$relativePrefix/$name"
                     require(relative.length <= 240 && relative.split("/").none { it == "." || it == ".." }) { "Module path is too long or unsafe." }
                     if (child.isDirectory) {
@@ -127,12 +127,11 @@ internal object LuoAppModuleStore {
                         copyFolder(child, target, relative)
                     } else if (child.isFile) {
                         val extension = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
-                        require(relative == MANIFEST_FILE || extension in allowedExtensions) { "Unsupported module file type: $relative" }
+                        if (relative != MANIFEST_FILE && extension !in allowedExtensions) continue
                         count++
                         require(count <= MAX_FILES) { "A module can contain at most 300 files." }
-                        val bytes = context.contentResolver.openInputStream(child.uri)?.use { it.readBytes() }
+                        val bytes = context.contentResolver.openInputStream(child.uri)?.use { readBounded(it, MAX_FILE_BYTES) }
                             ?: throw IllegalStateException("Could not read module file: $relative")
-                        require(bytes.size <= MAX_FILE_BYTES) { "Module file exceeds 3 MB: $relative" }
                         total += bytes.size
                         require(total <= MAX_TOTAL_BYTES) { "Module exceeds the 15 MB installed size limit." }
                         val target = File(parent, name).canonicalFile
