@@ -83,6 +83,51 @@ private data class LuoLauncherItem(
     val moduleIconFile: File? = null
 )
 
+internal data class LuoLauncherPosition(val x: Float, val y: Float, val ring: Int)
+
+/** Centered hexagonal packing with evenly sampled partial outer rings. */
+internal fun luoLauncherPositions(count: Int): List<LuoLauncherPosition> {
+    if (count <= 0) return emptyList()
+    val result = mutableListOf(LuoLauncherPosition(0f, 0f, 0))
+    val directions = arrayOf(
+        1 to 0, 0 to -1, -1 to -1,
+        -1 to 0, 0 to 1, 1 to 1
+    )
+    var ring = 1
+    while (result.size < count) {
+        val coordinates = ArrayList<Pair<Int, Int>>(ring * 6)
+        var q = -ring
+        var r = ring
+        for ((dq, dr) in directions) {
+            repeat(ring) {
+                coordinates += q to r
+                q += dq
+                r += dr
+            }
+        }
+        val remaining = min(coordinates.size, count - result.size)
+        val selected = if (remaining == coordinates.size) {
+            coordinates.indices.toList()
+        } else {
+            (0 until remaining).map { index ->
+                ((index * coordinates.size.toFloat()) / remaining)
+                    .roundToInt()
+                    .coerceIn(0, coordinates.lastIndex)
+            }.distinct()
+        }
+        for (index in selected) {
+            val (axialQ, axialR) = coordinates[index]
+            result += LuoLauncherPosition(
+                x = axialQ + axialR * 0.5f,
+                y = axialR * 0.8660254f,
+                ring = ring
+            )
+        }
+        ring++
+    }
+    return result.take(count)
+}
+
 private enum class LuoApp(val title: String, val icon: ImageVector) {
     Gallery("Luo Gallery", Icons.Rounded.PhotoLibrary),
     Camera("Luo Camera", Icons.Rounded.CameraAlt),
@@ -238,50 +283,43 @@ private fun LuoHome(
                     LuoLauncherItem(it.name, Icons.Rounded.Apps, moduleId = it.id, moduleIconFile = LuoAppModuleStore.iconFile(context, it))
                 }
         }
-        val appsPerRing = 8
-        val ringCount = ((apps.size + appsPerRing - 1) / appsPerRing).coerceAtLeast(1)
-        val radiusX = with(density) { (minSide * 0.34f).dp.toPx() }
-        val radiusY = with(density) { (minSide * 0.28f).dp.toPx() }
-        val orbSize = (minSide * if (apps.size > 8) 0.16f else 0.205f).coerceIn(54f, 88f).dp
+        val positions = remember(apps.size) { luoLauncherPositions(apps.size) }
+        val outerRing = positions.maxOfOrNull { it.ring }?.coerceAtLeast(1) ?: 1
+        val maxOrbSize = (minSide * 0.19f).coerceIn(48f, 72f)
+        val availableRadius = (minSide * 0.48f - maxOrbSize * 0.5f).coerceAtLeast(1f)
+        val latticeSpacing = availableRadius / outerRing
+        val orbSize = min(maxOrbSize, (latticeSpacing * 0.82f).coerceAtLeast(38f)).dp
         val orbitScale = animatedZoom * ambient
 
         Box(Modifier.size(210.dp).offset(x = (-110).dp, y = (-maxHeight.value * 0.22f).dp).blur(65.dp).background(Color(0x227F838B), CircleShape))
         Box(Modifier.size(240.dp).offset(x = (maxWidth.value * 0.30f).dp, y = (maxHeight.value * 0.30f).dp).blur(75.dp).background(Color(0x225F6269), CircleShape))
         Box(
-            Modifier.size((minSide * 0.78f).dp)
+            Modifier.size((minSide * 0.96f).dp)
                 .graphicsLayer {
                     scaleX = orbitScale
                     scaleY = orbitScale
-                    rotationZ = animatedRotation * -0.16f
-                    rotationX = animatedTilt * 0.45f
-                    alpha = 0.34f
+                    rotationZ = animatedRotation * 0.12f
+                    rotationX = animatedTilt * 0.30f
+                    alpha = 0.30f
                 }
                 .background(
                     Brush.radialGradient(listOf(Color(0x226F737B), Color(0x08777B83), Color.Transparent)),
                     CircleShape
                 )
         )
-        Box(
-            Modifier.size((minSide * 0.60f).dp)
-                .graphicsLayer {
-                    rotationZ = animatedRotation * 0.18f
-                    rotationX = animatedTilt
-                    alpha = 0.20f
-                }
-                .background(Color.Transparent, CircleShape)
-        )
 
+        val rotationRadians = Math.toRadians(animatedRotation.toDouble())
+        val rotationCos = cos(rotationRadians).toFloat()
+        val rotationSin = sin(rotationRadians).toFloat()
         apps.forEachIndexed { index, app ->
-            val ringIndex = index / appsPerRing
-            val indexInRing = index % appsPerRing
-            val itemsInRing = min(appsPerRing, apps.size - ringIndex * appsPerRing).coerceAtLeast(1)
-            val ringFraction = (ringIndex + 1f) / ringCount
-            val angle = Math.toRadians((animatedRotation + indexInRing * (360.0 / itemsInRing) + ringIndex * 22.5f))
-            val depth = ((sin(angle).toFloat() + 1f) / 2f)
-            val scale = (0.84f + depth * 0.20f) * orbitScale
-            val x = cos(angle).toFloat() * radiusX * ringFraction * animatedZoom
-            val y = sin(angle).toFloat() * radiusY * ringFraction * animatedZoom
-            val elevationAlpha = 0.78f + depth * 0.22f
+            val point = positions[index]
+            val rawX = point.x * latticeSpacing
+            val rawY = point.y * latticeSpacing
+            val x = (rawX * rotationCos - rawY * rotationSin) * animatedZoom
+            val y = (rawX * rotationSin + rawY * rotationCos) * animatedZoom
+            val depth = ((point.y / (outerRing * 0.8660254f) + 1f) * 0.5f).coerceIn(0f, 1f)
+            val scale = (0.94f + depth * 0.08f) * orbitScale
+            val elevationAlpha = 0.88f + depth * 0.12f
 
             AppOrb(
                 app = app,
@@ -292,7 +330,7 @@ private fun LuoHome(
                         scaleX = scale
                         scaleY = scale
                         alpha = elevationAlpha
-                        rotationX = animatedTilt * -0.35f
+                        rotationX = animatedTilt * -0.22f
                         cameraDistance = 28f * density.density
                     },
                 onClick = {
