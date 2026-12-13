@@ -482,6 +482,7 @@ private fun readNotesDocxText(context: Context, uri: Uri): String {
 }
 
 @Composable
+@Composable
 private fun LuoNotesScreen(onClose: () -> Unit) {
     val context = LocalContext.current
     val store = remember { NotesStore(context.applicationContext) }
@@ -859,6 +860,72 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
             )
         }
     }
+
+    if (documentUri != null) {
+        AlertDialog(
+            onDismissRequest = {
+                documentPdfPage?.bitmap?.let { if (!it.isRecycled) it.recycle() }
+                documentPdfPage = null; documentUri = null; documentText = ""; documentError = null
+            },
+            title = { Text(documentName, maxLines = 1) },
+            text = {
+                Column(Modifier.fillMaxWidth()) {
+                    when {
+                        documentPageLoading -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                        documentError != null -> Text(documentError.orEmpty(), color = NotesMuted)
+                        documentKind == "PDF" && documentPdfPage != null -> {
+                            androidx.compose.foundation.Image(
+                                bitmap = documentPdfPage!!.bitmap.asImageBitmap(),
+                                contentDescription = "PDF page ${documentPdfPage!!.pageIndex + 1}",
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 430.dp),
+                                contentScale = ContentScale.Fit
+                            )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(enabled = documentPdfPage!!.pageIndex > 0 && !documentPageLoading, onClick = {
+                                    val uri = documentUri ?: return@TextButton
+                                    scope.launch {
+                                        documentPageLoading = true
+                                        try {
+                                            val page = withContext(Dispatchers.IO) { renderNotesPdfPage(context, uri, documentPdfPage!!.pageIndex - 1) }
+                                            documentPdfPage?.bitmap?.let { if (!it.isRecycled) it.recycle() }; documentPdfPage = page
+                                        } catch (error: Exception) { documentError = error.localizedMessage ?: "Unable to render this page." }
+                                        finally { documentPageLoading = false }
+                                    }
+                                }) { Text("Previous") }
+                                Text("${documentPdfPage!!.pageIndex + 1} / ${documentPdfPage!!.pageCount}", color = NotesMuted)
+                                TextButton(enabled = documentPdfPage!!.pageIndex + 1 < documentPdfPage!!.pageCount && !documentPageLoading, onClick = {
+                                    val uri = documentUri ?: return@TextButton
+                                    scope.launch {
+                                        documentPageLoading = true
+                                        try {
+                                            val page = withContext(Dispatchers.IO) { renderNotesPdfPage(context, uri, documentPdfPage!!.pageIndex + 1) }
+                                            documentPdfPage?.bitmap?.let { if (!it.isRecycled) it.recycle() }; documentPdfPage = page
+                                        } catch (error: Exception) { documentError = error.localizedMessage ?: "Unable to render this page." }
+                                        finally { documentPageLoading = false }
+                                    }
+                                }) { Text("Next") }
+                            }
+                        }
+                        documentKind == "DOCX" -> Text(documentText.ifBlank { "No readable text was found in this Word document." }, color = NotesText, modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()))
+                    }
+                }
+            },
+            confirmButton = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (documentKind == "DOCX" && documentText.isNotBlank() && documentError == null) {
+                        TextButton(onClick = {
+                            createNote("NOTE", documentName.substringBeforeLast('.').ifBlank { "Imported document" }, documentText, "imported")
+                            documentUri = null; documentText = ""
+                        }) { Text("Import as note") }
+                    }
+                    TextButton(onClick = {
+                        documentPdfPage?.bitmap?.let { if (!it.isRecycled) it.recycle() }
+                        documentPdfPage = null; documentUri = null; documentText = ""; documentError = null
+                    }) { Text("Close") }
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -1193,72 +1260,6 @@ private fun NoteEditor(
             }
         }
     }
-    if (documentUri != null) {
-        AlertDialog(
-            onDismissRequest = {
-                documentPdfPage?.bitmap?.let { if (!it.isRecycled) it.recycle() }
-                documentPdfPage = null; documentUri = null; documentText = ""; documentError = null
-            },
-            title = { Text(documentName, maxLines = 1) },
-            text = {
-                Column(Modifier.fillMaxWidth()) {
-                    when {
-                        documentPageLoading -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                        documentError != null -> Text(documentError.orEmpty(), color = NotesMuted)
-                        documentKind == "PDF" && documentPdfPage != null -> {
-                            androidx.compose.foundation.Image(
-                                bitmap = documentPdfPage!!.bitmap.asImageBitmap(),
-                                contentDescription = "PDF page ${documentPdfPage!!.pageIndex + 1}",
-                                modifier = Modifier.fillMaxWidth().heightIn(max = 430.dp),
-                                contentScale = ContentScale.Fit
-                            )
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(enabled = documentPdfPage!!.pageIndex > 0 && !documentPageLoading, onClick = {
-                                    val uri = documentUri ?: return@TextButton
-                                    scope.launch {
-                                        documentPageLoading = true
-                                        try {
-                                            val page = withContext(Dispatchers.IO) { renderNotesPdfPage(context, uri, documentPdfPage!!.pageIndex - 1) }
-                                            documentPdfPage?.bitmap?.let { if (!it.isRecycled) it.recycle() }; documentPdfPage = page
-                                        } catch (error: Exception) { documentError = error.localizedMessage ?: "Unable to render this page." }
-                                        finally { documentPageLoading = false }
-                                    }
-                                }) { Text("Previous") }
-                                Text("${documentPdfPage!!.pageIndex + 1} / ${documentPdfPage!!.pageCount}", color = NotesMuted)
-                                TextButton(enabled = documentPdfPage!!.pageIndex + 1 < documentPdfPage!!.pageCount && !documentPageLoading, onClick = {
-                                    val uri = documentUri ?: return@TextButton
-                                    scope.launch {
-                                        documentPageLoading = true
-                                        try {
-                                            val page = withContext(Dispatchers.IO) { renderNotesPdfPage(context, uri, documentPdfPage!!.pageIndex + 1) }
-                                            documentPdfPage?.bitmap?.let { if (!it.isRecycled) it.recycle() }; documentPdfPage = page
-                                        } catch (error: Exception) { documentError = error.localizedMessage ?: "Unable to render this page." }
-                                        finally { documentPageLoading = false }
-                                    }
-                                }) { Text("Next") }
-                            }
-                        }
-                        documentKind == "DOCX" -> Text(documentText.ifBlank { "No readable text was found in this Word document." }, color = NotesText, modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()))
-                    }
-                }
-            },
-            confirmButton = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (documentKind == "DOCX" && documentText.isNotBlank() && documentError == null) {
-                        TextButton(onClick = {
-                            createNote("NOTE", documentName.substringBeforeLast('.').ifBlank { "Imported document" }, documentText, "imported")
-                            documentUri = null; documentText = ""
-                        }) { Text("Import as note") }
-                    }
-                    TextButton(onClick = {
-                        documentPdfPage?.bitmap?.let { if (!it.isRecycled) it.recycle() }
-                        documentPdfPage = null; documentUri = null; documentText = ""; documentError = null
-                    }) { Text("Close") }
-                }
-            }
-        )
-    }
-
     if (historyOpen) {
         AlertDialog(
             onDismissRequest = { historyOpen = false },
