@@ -997,7 +997,10 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                             enabled = !modulePublishing && !modulePreviewLoading,
                             onClick = { moduleRollbackConfirm = true },
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Restore previous ${preview.candidate.name} version") }
+                        ) {
+                            val savedVersion = LuoAppModuleStore.previousVersion(context, preview.candidate.id)?.version
+                            Text("Restore ${savedVersion?.let { "v$it" } ?: "previous"} version")
+                        }
                     }
                     if (agentChanges.isNotEmpty()) Text("Apply the reviewed Claude files before publishing.", color = CodeOrange, fontSize = 11.sp)
                     if (modulePublishStatus.isNotBlank()) Text(modulePublishStatus, color = CodeGreen, fontSize = 11.sp)
@@ -1096,8 +1099,14 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
         onDismissRequest = { moduleRollbackConfirm = false },
         title = { Text("Restore previous app version?") },
         text = {
+            val moduleId = modulePreview?.candidate?.id
+            val saved = moduleId?.let { LuoAppModuleStore.previousVersion(context, it) }
             Text(
-                "Luo Apps will switch back to the last preserved package. The currently active package will be retained as the next rollback point.",
+                if (saved != null) {
+                    "Restore ${saved.name} v${saved.version}? The current version will be retained as the next rollback point."
+                } else {
+                    "Luo Apps will switch back to the last preserved package. The currently active package will be retained as the next rollback point."
+                },
                 color = CodeMuted
             )
         },
