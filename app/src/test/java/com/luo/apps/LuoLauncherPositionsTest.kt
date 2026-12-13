@@ -23,12 +23,12 @@ class LuoLauncherPositionsTest {
     }
 
     @Test fun extraAppsExtendOutwardInSideColumns() {
-        val positions = luoLauncherPositions(22)
+        val positions = luoLauncherPositions(23)
 
-        assertEquals(22, positions.size)
+        assertEquals(23, positions.size)
         assertEquals(-2.5f, positions[12].x)
         assertEquals(2.5f, positions[17].x)
-        assertEquals(-3.5f, positions[22 - 1].x)
+        assertEquals(-3.5f, positions[22].x)
     }
 
     @Test fun generatedPositionsNeverOverlapAcrossLargeAppCounts() {
