@@ -148,6 +148,9 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
     var agentDiffLoading by remember { mutableStateOf(false) }
     var agentApplyConfirm by remember { mutableStateOf(false) }
     var modulePublishConfirm by remember { mutableStateOf(false) }
+    var moduleRollbackConfirm by remember { mutableStateOf(false) }
+    var modulePreviewLoading by remember { mutableStateOf(false) }
+    var modulePreview by remember { mutableStateOf<LuoAppModuleInstallPreview?>(null) }
     var modulePublishing by remember { mutableStateOf(false) }
     var modulePublishStatus by remember { mutableStateOf("") }
     val agentChanges = remember { mutableStateListOf<LuoAgentChange>() }
@@ -441,7 +444,8 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
         scope.launch {
             try {
                 val manifest = withContext(Dispatchers.IO) { LuoAppModuleStore.install(context, folder) }
-                modulePublishStatus = "Published ${manifest.name} v${manifest.version}. It will appear in the Luo Apps launcher."
+                modulePublishStatus = "Published ${manifest.name} v${manifest.version}. It will appear in the Luo Apps launcher." +
+                    if (LuoAppModuleStore.hasRollback(context, manifest.id)) " Previous version preserved for rollback." else ""
             } catch (error: Exception) {
                 modulePublishStatus = "Publish failed: " + (error.message ?: "unknown error")
             } finally {
@@ -964,10 +968,37 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                 }
                 if (rootFolder != null) {
                     OutlinedButton(
-                        enabled = !modulePublishing && !agentSessionBusy && agentChanges.isEmpty(),
-                        onClick = { modulePublishConfirm = true },
+                        enabled = !modulePublishing && !modulePreviewLoading && !agentSessionBusy && agentChanges.isEmpty(),
+                        onClick = {
+                            val folder = rootFolder
+                            if (folder != null) scope.launch {
+                                modulePreviewLoading = true
+                                try {
+                                    modulePreview = withContext(Dispatchers.IO) { LuoAppModuleStore.preview(context, folder) }
+                                    modulePublishConfirm = true
+                                } catch (error: Exception) {
+                                    modulePublishStatus = "Cannot prepare app: " + (error.message ?: "unknown error")
+                                } finally {
+                                    modulePreviewLoading = false
+                                }
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text(if (modulePublishing) "Publishing…" else "Publish project as Luo App") }
+                    ) {
+                        Text(when {
+                            modulePublishing -> "Publishing…"
+                            modulePreviewLoading -> "Checking package…"
+                            else -> "Publish project as Luo App"
+                        })
+                    }
+                    val preview = modulePreview
+                    if (preview?.installed != null && LuoAppModuleStore.hasRollback(context, preview.candidate.id)) {
+                        OutlinedButton(
+                            enabled = !modulePublishing && !modulePreviewLoading,
+                            onClick = { moduleRollbackConfirm = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Restore previous ${preview.candidate.name} version") }
+                    }
                     if (agentChanges.isNotEmpty()) Text("Apply the reviewed Claude files before publishing.", color = CodeOrange, fontSize = 11.sp)
                     if (modulePublishStatus.isNotBlank()) Text(modulePublishStatus, color = CodeGreen, fontSize = 11.sp)
                 }
@@ -1027,20 +1058,68 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
 
     if (modulePublishConfirm) AlertDialog(
         onDismissRequest = { modulePublishConfirm = false },
-        title = { Text("Publish as a Luo App?") },
+        title = {
+            Text(if (modulePreview?.installed == null) "Install a new Luo App?" else "Update ${modulePreview?.candidate?.name}?")
+        },
+        text = {
+            val preview = modulePreview
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (preview != null) {
+                    Text("${preview.candidate.name}  •  ${preview.candidate.id}", color = CodeText)
+                    Text(
+                        if (preview.installed == null) "New installation: v${preview.candidate.version}"
+                        else "Installed v${preview.installed.version}  →  New v${preview.candidate.version}",
+                        color = if (preview.allowed) CodeGreen else CodeOrange
+                    )
+                    if (!preview.allowed) {
+                        Text("This version is not newer. Downgrades and same-version replacements are blocked.", color = CodeOrange)
+                    } else if (preview.installed != null) {
+                        Text("The currently installed version will be preserved for rollback after the update.", color = CodeMuted)
+                    }
+                }
+                Text(
+                    "Luo Apps validates luo.app.json and installs into private storage. The first runtime supports offline HTML, CSS and JavaScript only, grants no Android permissions, and blocks network requests, external navigation and native bridges.",
+                    color = CodeMuted
+                )
+            }
+        },
+        confirmButton = {
+            Button(enabled = modulePreview?.allowed == true, onClick = {
+                modulePublishConfirm = false
+                publishLuoModule()
+            }) { Text(if (modulePreview?.installed == null) "Install app" else "Update app") }
+        },
+        dismissButton = { TextButton(onClick = { modulePublishConfirm = false }) { Text("Cancel") } }
+    )
+
+    if (moduleRollbackConfirm) AlertDialog(
+        onDismissRequest = { moduleRollbackConfirm = false },
+        title = { Text("Restore previous app version?") },
         text = {
             Text(
-                "Luo Apps will validate luo.app.json, copy the approved project into private app storage, and add its icon to the launcher. This first runtime supports offline HTML, CSS and JavaScript modules only. It grants no Android permissions and blocks network requests, external navigation and native bridges.",
+                "Luo Apps will switch back to the last preserved package. The currently active package will be retained as the next rollback point.",
                 color = CodeMuted
             )
         },
         confirmButton = {
             Button(onClick = {
-                modulePublishConfirm = false
-                publishLuoModule()
-            }) { Text("Publish module") }
+                moduleRollbackConfirm = false
+                val id = modulePreview?.candidate?.id
+                if (id != null) scope.launch {
+                    modulePublishing = true
+                    try {
+                        val restored = withContext(Dispatchers.IO) { LuoAppModuleStore.rollback(context, id) }
+                        modulePublishStatus = "Restored ${restored.name} v${restored.version}."
+                        modulePreview = null
+                    } catch (error: Exception) {
+                        modulePublishStatus = "Rollback failed: " + (error.message ?: "unknown error")
+                    } finally {
+                        modulePublishing = false
+                    }
+                }
+            }) { Text("Restore version") }
         },
-        dismissButton = { TextButton(onClick = { modulePublishConfirm = false }) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = { moduleRollbackConfirm = false }) { Text("Cancel") } }
     )
 
     if (agentApplyConfirm) AlertDialog(
