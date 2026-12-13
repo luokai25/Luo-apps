@@ -632,8 +632,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                         Text(selected.size.toString() + " selected", color = FilesMuted, modifier = Modifier.padding(end = 8.dp))
                         IconButton(onClick = {
                             val chosen = visible.filter { it.file.uri.toString() in selected && !it.folder }
-                            if (chosen.isEmpty()) Toast.makeText(context, "Select image files to convert.", Toast.LENGTH_SHORT).show()
-                            else if (chosen.any { row -> val ext = row.name.substringAfterLast('.', "").lowercase(); ext !in convertibleImageExtensions && ext != "pdf" && ext !in videoExtensions }) Toast.makeText(context, "Some selected formats do not have a conversion engine yet. Select images, PDFs, or videos.", Toast.LENGTH_LONG).show()
+                            if (chosen.isEmpty()) Toast.makeText(context, "Select files to convert.", Toast.LENGTH_SHORT).show()
                             else convertDialog = true
                         }) { Icon(Icons.Rounded.AutoFixHigh, "Convert selected images", tint = FilesSilver) }
                         if (visible.any { it.file.uri.toString() in selected && !it.folder && it.name.substringAfterLast('.', "").equals("pdf", true) }) {
