@@ -80,3 +80,8 @@ The cryptographic target is a reviewed, crypto-agile hybrid classical/post-quant
 Repository maintenance can be performed through the hosted Composio GitHub integration. Authorize the GitHub toolkit in ChatGPT/Composio, then explicitly select the connected account that owns this repository (`luokai25`) whenever an operation is run. If multiple GitHub accounts are connected, do not rely on the default account: pass the intended account selection for each operation and verify the repository owner/name (`luokai25/Luo-apps`) and target branch (`main`) before making changes.
 
 Composio uses the user's authorized GitHub connection; repository credentials and access tokens must not be committed to this repository, README, source files, or GitHub Actions logs. Revoke or manage the connection from the Composio connected-app settings when access is no longer needed.
+
+
+## Approved expansion — next development batch
+
+The next approved scope is recorded in [docs/APP_EXPANSION_BATCH_01.md](docs/APP_EXPANSION_BATCH_01.md): Luo Home, Luo 3D, Luo Code, Luo Academy, Luo Maps and Luo Calculator as standalone apps, plus Luo Video Editing as a feature inside Luo Gallery. These are approved for development but are **not yet implemented**; the current app count remains fifteen until each app is integrated and verified.
