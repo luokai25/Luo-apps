@@ -20,7 +20,7 @@
 14. **Luo Paint** — an early digital drawing studio with touch/stylus drawing, editable brush size and opacity, full hue/saturation/value color selection, shade variations, multiple layers, undo/redo, eraser and PNG export. Advanced brush engines and professional art tools remain in development.
 15. **Luo Share** — a standalone universal file-transfer app with multi-file selection, a bounded-memory streaming core and SHA-256 integrity foundation. QR/LAN, Bluetooth and worldwide internet transports are being implemented in stages; they are not yet advertised as operational.
 16. **Luo Calculator** — a decimal-safe standard calculator with operator precedence, parentheses, percentages and calculation history. Scientific functions and graphing remain future extensions.
-17. **Luo Code** — mobile source-code workspace with SAF project-folder access, file/folder management, tabs, syntax highlighting for common languages, search, undo/redo, autosave and a restricted JavaScript runner. Compiler/runtime support for other languages is not yet included.
+17. **Luo Code** — mobile source-code workspace with SAF project-folder access, file/folder management, tabs, syntax highlighting for common languages, search, undo/redo, autosave and a restricted JavaScript runner. Compiler/runtime support for other languages is not yet included. Claude Code slash-command integration is being designed in `docs/LUO_CODE_AGENTS.md`; it is not connected yet.
 
 ## Shared capabilities
 
