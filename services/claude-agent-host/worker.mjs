@@ -15,7 +15,7 @@ if (TOKEN.length < 32) throw new Error("LUO_INTERNAL_TOKEN must be at least 32 c
 await mkdir(ROOT, { recursive: true });
 await mkdir(CONFIG_DIR, { recursive: true });
 
-let apiKey = null, running = false, abortController = null, turn = 0, eventId = 1;
+let configured = false, running = false, abortController = null, turn = 0, eventId = 1;
 const events = [], pending = new Map(), clients = new Set();
 let baseline = new Map();
 
@@ -115,14 +115,16 @@ async function askTool(toolName, input, options) {
 }
 async function run(prompt, mode) {
   if (running) throw Object.assign(new Error("Agent is busy"), { status: 409 });
-  if (!apiKey) throw Object.assign(new Error("Session is not configured"), { status: 409 });
+  if (!configured) throw Object.assign(new Error("Session is not configured"), { status: 409 });
   if (!safePrompt(prompt) || !["plan", "execute"].includes(mode)) throw Object.assign(new Error("Invalid prompt or mode"), { status: 400 });
   running = true; turn += 1;
   publish("turn_started", { turn, mode });
   const env = {
     PATH: process.env.PATH || "/usr/local/bin:/usr/bin:/bin",
     HOME: "/home/luo-agent", LANG: "C.UTF-8", TMPDIR: "/tmp",
-    ANTHROPIC_API_KEY: apiKey, CLAUDE_CONFIG_DIR: CONFIG_DIR,
+    ANTHROPIC_API_KEY: INTERNAL_TOKEN,
+    ANTHROPIC_BASE_URL: "http://luo-agent-host:8789/_anthropic/" + process.env.LUO_SESSION_ID,
+    CLAUDE_CONFIG_DIR: CONFIG_DIR,
     CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", DISABLE_UPDATES: "1",
     DISABLE_LOGIN_COMMAND: "1", CLAUDE_AGENT_SDK_CLIENT_APP: "Luo Apps"
   };
@@ -160,21 +162,21 @@ async function run(prompt, mode) {
 }
 
 const server = http.createServer(async (req, res) => {
-  if (req.url === "/health" && req.method === "GET") return send(res, 200, { ok: true, protocol: "luo-agent-worker/1", ready: Boolean(apiKey) });
+  if (req.url === "/health" && req.method === "GET") return send(res, 200, { ok: true, protocol: "luo-agent-worker/1", ready: configured });
   if (!authorized(req)) return send(res, 401, { error: "unauthorized" });
   try {
     const url = new URL(req.url, "http://worker.local");
     if (url.pathname === "/internal/config" && req.method === "POST") {
-      if (apiKey) return send(res, 409, { error: "already_configured" });
+      if (configured) return send(res, 409, { error: "already_configured" });
       const body = await json(req);
-      if (typeof body.apiKey !== "string" || body.apiKey.trim() !== body.apiKey || /\s/.test(body.apiKey) || body.apiKey.length < 16 || body.apiKey.length > 512 || !safeProjectFiles(body.files || [])) return send(res, 400, { error: "invalid_config" });
+      if (!safeProjectFiles(body.files || [])) return send(res, 400, { error: "invalid_config" });
       for (const file of body.files || []) {
         const target = await resolveInside(ROOT, file.path);
         await mkdir(path.dirname(target), { recursive: true });
         await writeFile(target, Buffer.from(file.contentBase64, "base64"), { flag: "wx", mode: 0o644 });
       }
       baseline = await manifest();
-      apiKey = body.apiKey;
+      configured = true;
       return send(res, 200, { configured: true, filesSynced: (body.files || []).length });
     }
     if (url.pathname === "/internal/message" && req.method === "POST") {
