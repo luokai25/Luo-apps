@@ -100,6 +100,7 @@ internal object LuoAgentClient {
                     "POST",
                     JSONObject().put("prompt", prompt).put("mode", mode)
                 )
+                Unit
             }
         }
 
@@ -116,15 +117,16 @@ internal object LuoAgentClient {
                 "POST",
                 JSONObject().put("allow", allow)
             )
+            Unit
         }
     }
 
     suspend fun cancel(config: LuoAgentConfig, sessionId: String): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching { requestJson(config, "/v1/sessions/" + sessionId + "/cancel", "POST", JSONObject()) }
+        runCatching { requestJson(config, "/v1/sessions/" + sessionId + "/cancel", "POST", JSONObject()); Unit }
     }
 
     suspend fun closeSession(config: LuoAgentConfig, sessionId: String): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching { requestJson(config, "/v1/sessions/" + sessionId, "DELETE") }
+        runCatching { requestJson(config, "/v1/sessions/" + sessionId, "DELETE"); Unit }
     }
 
     suspend fun getChanges(config: LuoAgentConfig, sessionId: String): Result<List<LuoAgentChange>> =
