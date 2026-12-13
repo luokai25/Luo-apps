@@ -1559,14 +1559,10 @@ private fun readOfficePreview(context: android.content.Context, file: DocumentFi
                     totalExpandedBytes += entryBytes.size
                     if (wanted) {
                         val xml = entryBytes.toString(Charsets.UTF_8)
-                        val regex = Regex("<(?:w:t|a:t|t|v)(?:\\s[^>]*)?>(.*?)</(?:w:t|a:t|t|v)>", setOf(RegexOption.DOT_MATCHES_ALL))
-                        regex.findAll(xml).forEach { match ->
-                            val value = match.groupValues[1].replace(Regex("<[^>]+>"), "")
-                                .replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
-                                .replace("&quot;", "\\\"").replace("&apos;", "'")
-                            if (value.isNotBlank()) result.append(value).append(if (extension == "xlsx") " | " else "\n")
+                        val extracted = extractLuoOfficeXmlText(xml, extension)
+                        if (extracted.isNotBlank()) {
+                            result.append(extracted).append("\\n")
                         }
-                        result.append("\n")
                         matchedEntries++
                     }
                     zip.closeEntry()
