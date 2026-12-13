@@ -63,10 +63,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
 import java.io.File
-import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.math.sin
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -85,47 +83,25 @@ private data class LuoLauncherItem(
 
 internal data class LuoLauncherPosition(val x: Float, val y: Float, val ring: Int)
 
-/** Centered hexagonal packing with evenly sampled partial outer rings. */
+/** Fixed 4×3 core grid. Further apps fill vertical columns beside it. */
 internal fun luoLauncherPositions(count: Int): List<LuoLauncherPosition> {
     if (count <= 0) return emptyList()
-    val result = mutableListOf(LuoLauncherPosition(0f, 0f, 0))
-    val directions = arrayOf(
-        0 to 1, 1 to 0, 1 to -1,
-        0 to -1, -1 to 0, -1 to 1
-    )
-    var ring = 1
-    while (result.size < count) {
-        val coordinates = ArrayList<Pair<Int, Int>>(ring * 6)
-        var q = -ring
-        var r = 0
-        for ((dq, dr) in directions) {
-            repeat(ring) {
-                coordinates += q to r
-                q += dq
-                r += dr
-            }
-        }
-        val remaining = min(coordinates.size, count - result.size)
-        val selected = if (remaining == coordinates.size) {
-            coordinates.indices.toList()
-        } else {
-            (0 until remaining).map { index ->
-                ((index * coordinates.size.toFloat()) / remaining)
-                    .roundToInt()
-                    .coerceIn(0, coordinates.lastIndex)
-            }.distinct()
-        }
-        for (index in selected) {
-            val (axialQ, axialR) = coordinates[index]
-            result += LuoLauncherPosition(
-                x = axialQ + axialR * 0.5f,
-                y = axialR * 0.8660254f,
-                ring = ring
-            )
-        }
-        ring++
+    val result = mutableListOf<LuoLauncherPosition>()
+    for (row in -1..1) for (column in 0..3) {
+        if (result.size < count) result += LuoLauncherPosition(column - 1.5f, row.toFloat(), 0)
     }
-    return result.take(count)
+    var extraIndex = 0
+    while (result.size < count) {
+        val sideColumn = extraIndex / 5
+        val rowInColumn = extraIndex % 5
+        val side = if (sideColumn % 2 == 0) -1f else 1f
+        val outwardColumn = sideColumn / 2
+        val x = side * (2.5f + outwardColumn)
+        val y = when (rowInColumn) { 0 -> 0f; 1 -> -1f; 2 -> 1f; 3 -> -2f; else -> 2f }
+        result += LuoLauncherPosition(x, y, sideColumn + 1)
+        extraIndex++
+    }
+    return result
 }
 
 private enum class LuoApp(val title: String, val icon: ImageVector) {
@@ -247,12 +223,8 @@ private fun LuoHome(
     val context = LocalContext.current
     var selectedModule by remember { mutableStateOf<LuoAppModuleManifest?>(null) }
     var confirmUninstall by remember { mutableStateOf<LuoAppModuleManifest?>(null) }
-    var rotation by remember { mutableFloatStateOf(-90f) }
-    var tilt by remember { mutableFloatStateOf(0f) }
     var zoom by remember { mutableFloatStateOf(1f) }
-    val animatedRotation by animateFloatAsState(rotation, tween(180, easing = FastOutSlowInEasing), label = "orbitRotation")
-    val animatedTilt by animateFloatAsState(tilt, tween(220), label = "orbitTilt")
-    val animatedZoom by animateFloatAsState(zoom, tween(180), label = "orbitZoom")
+    val animatedZoom by animateFloatAsState(zoom, tween(180), label = "gridZoom")
     val pulse = rememberInfiniteTransition(label = "launcherPulse")
     val ambient by pulse.animateFloat(
         initialValue = 0.94f,
@@ -267,9 +239,8 @@ private fun LuoHome(
             .background(Color.Transparent)
             .pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoomChange, _ ->
-                    rotation = (rotation + pan.x * 0.62f) % 360f
-                    tilt = (tilt + pan.y * 0.075f).coerceIn(-24f, 24f)
-                    zoom = (zoom * zoomChange).coerceIn(0.72f, 1.42f)
+                    // Keep rows horizontal and side columns vertical.
+                    zoom = (zoom * zoomChange).coerceIn(0.78f, 1f)
                 }
             },
         contentAlignment = Alignment.Center
@@ -284,12 +255,13 @@ private fun LuoHome(
                 }
         }
         val positions = remember(apps.size) { luoLauncherPositions(apps.size) }
-        val outerRing = positions.maxOfOrNull { it.ring }?.coerceAtLeast(1) ?: 1
-        val maxOrbSize = (minSide * 0.19f).coerceIn(48f, 72f)
-        val availableRadius = (minSide * 0.48f - maxOrbSize * 0.5f).coerceAtLeast(1f)
-        val latticeSpacing = availableRadius / outerRing
-        val orbSize = min(maxOrbSize, latticeSpacing * 0.62f).dp
-        val orbitScale = animatedZoom * ambient
+        val maxAbsX = positions.maxOfOrNull { kotlin.math.abs(it.x) } ?: 1f
+        val maxAbsY = positions.maxOfOrNull { kotlin.math.abs(it.y) } ?: 1f
+        val horizontalSpacing = maxWidth.value / (2f * maxAbsX + 1.35f)
+        val verticalSpacing = maxHeight.value / (2f * maxAbsY + 1.35f)
+        val latticeSpacing = min(horizontalSpacing, verticalSpacing).coerceAtLeast(1f)
+        val orbSize = (latticeSpacing * 0.74f).coerceIn(36f, 68f).dp
+        val orbitScale = animatedZoom
 
         val flow = rememberInfiniteTransition(label = "launcherFlow")
         val flowPhase by flow.animateFloat(
@@ -298,23 +270,12 @@ private fun LuoHome(
             animationSpec = infiniteRepeatable(tween(18000, easing = androidx.compose.animation.core.LinearEasing), RepeatMode.Restart),
             label = "launcherFlowPhase"
         )
-        val rotationRadians = Math.toRadians(animatedRotation.toDouble())
-        val rotationCos = cos(rotationRadians).toFloat()
-        val rotationSin = sin(rotationRadians).toFloat()
-        // Move the constellation as one rigid field. Per-icon drift changes pairwise
-        // distances and caused neighbouring glass orbs to collide on real screens.
-        val fieldX = kotlin.math.sin(flowPhase) * minSide * 0.035f
-        val fieldY = kotlin.math.sin(flowPhase + 1.35f) * minSide * 0.025f
+        val fieldX = kotlin.math.sin(flowPhase) * minSide * 0.012f
+        val fieldY = kotlin.math.sin(flowPhase + 1.35f) * minSide * 0.008f
         apps.forEachIndexed { index, app ->
             val point = positions[index]
-            val rawX = point.x * latticeSpacing
-            val rawY = point.y * latticeSpacing
-            val baseX = rawX * rotationCos - rawY * rotationSin
-            val baseY = rawX * rotationSin + rawY * rotationCos
-            val x = (baseX + fieldX) * animatedZoom
-            val y = (baseY + fieldY) * animatedZoom
-            // Keep icons fully visible; the field's motion never fades individual
-            // items through neighbouring positions.
+            val x = (point.x * latticeSpacing + fieldX) * animatedZoom
+            val y = (point.y * latticeSpacing + fieldY) * animatedZoom
             val edgeFade = 1f
             val depth = ((point.y / (outerRing * 0.8660254f) + 1f) * 0.5f).coerceIn(0f, 1f)
             val scale = (0.94f + depth * 0.08f) * orbitScale
@@ -329,7 +290,6 @@ private fun LuoHome(
                         scaleX = scale
                         scaleY = scale
                         alpha = elevationAlpha
-                        rotationX = animatedTilt * -0.22f
                         cameraDistance = 28f * density.density
                     },
                 onClick = {
