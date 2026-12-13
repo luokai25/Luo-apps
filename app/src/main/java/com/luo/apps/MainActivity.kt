@@ -252,7 +252,7 @@ private fun LuoHome(
                         flingJob = null
                         velocityTracker.resetTracking()
                         velocityTracker.addPosition(
-                            System.nanoTime() / 1_000_000L,
+                            android.os.SystemClock.uptimeMillis(),
                             it
                         )
                         touchPoint = it
