@@ -356,7 +356,10 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
     }
     DisposableEffect(player, lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) player.pause()
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                player.pause()
+                audioPlayer.pause()
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
@@ -544,6 +547,8 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
 
     fun exportTrim() {
         if (exporting || durationMs <= 0L || trimEndMs <= trimStartMs) return
+        player.pause()
+        audioPlayer.pause()
         if (missingSavedClips.isNotEmpty()) {
             exportMessage = "Relink or remove missing clips before exporting this project."
             return
