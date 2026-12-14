@@ -58,6 +58,7 @@ import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
@@ -121,6 +122,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
     var sortOrder by remember { mutableStateOf("NEWEST") }
     var favoriteUris by remember { mutableStateOf<Set<String>>(emptySet()) }
     var refreshTick by remember { mutableIntStateOf(0) }
+    var slideshowActive by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         favoriteUris = context.getSharedPreferences("luo_gallery", android.content.Context.MODE_PRIVATE)
             .getStringSet("favorites", emptySet()).orEmpty().toSet()
@@ -311,6 +313,17 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
     }
     val timeline = remember(visible, sortOrder) {
         if (sortOrder == "NAME" || sortOrder == "LARGEST" || sortOrder == "SMALLEST") mapOf("All media" to visible) else visible.groupBy { galleryDateLabel(it.date) }
+    }
+    LaunchedEffect(slideshowActive, selected?.uri, visible) {
+        if (!slideshowActive) return@LaunchedEffect
+        val photos = visible.filterNot { it.video }
+        if (photos.isEmpty() || selected?.video == true) {
+            slideshowActive = false
+            return@LaunchedEffect
+        }
+        delay(4_000L)
+        val currentIndex = photos.indexOfFirst { it.uri == selected?.uri }
+        selected = photos[(currentIndex + 1).mod(photos.size)]
     }
     LuoGlassBackdrop {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 18.dp)) {
@@ -652,11 +665,20 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             LaunchedEffect(item.uri) {
                 mediaDetails = withContext(Dispatchers.IO) { readGalleryMediaDetails(context.contentResolver, item) }
             }
-            androidx.compose.ui.window.Dialog(onDismissRequest = { selected = null }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            androidx.compose.ui.window.Dialog(onDismissRequest = { slideshowActive = false; selected = null }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
                 Column(Modifier.fillMaxSize().background(Color(0xF5090B10)).statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { selected = null }) { Icon(Icons.Rounded.ArrowBack, "Back", tint = GallerySilver) }
                         Spacer(Modifier.weight(1f))
+                        if (!item.video) {
+                            IconButton(onClick = { slideshowActive = !slideshowActive }) {
+                                Icon(
+                                    if (slideshowActive) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (slideshowActive) "Pause slideshow" else "Start slideshow",
+                                    tint = if (slideshowActive) Color(0xFF8CCBFF) else GallerySilver
+                                )
+                            }
+                        }
                         IconButton(onClick = { toggleFavorite(item.uri) }) {
                             Icon(
                                 if (item.uri.toString() in favoriteUris) Icons.Rounded.Star else Icons.Rounded.StarBorder,
@@ -677,6 +699,11 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                     }
                                 })
                                 if (!item.video) {
+                                    DropdownMenuItem(
+                                        text = { Text(if (slideshowActive) "Pause slideshow" else "Start slideshow") },
+                                        leadingIcon = { Icon(if (slideshowActive) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null) },
+                                        onClick = { showMediaMenu = false; slideshowActive = !slideshowActive }
+                                    )
                                     DropdownMenuItem(text = { Text("Edit photo") }, leadingIcon = { Icon(Icons.Rounded.AutoFixHigh, null) }, onClick = {
                                         showMediaMenu = false
                                         selected = null
