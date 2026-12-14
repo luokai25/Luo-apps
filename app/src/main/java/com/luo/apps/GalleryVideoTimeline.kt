@@ -149,6 +149,15 @@ internal fun galleryMoveClip(clip: GalleryTimelineClip, newTimelineStartMs: Long
     clip.copy(timelineStartMs = newTimelineStartMs.coerceAtLeast(0L))
 
 
+/** Move an item to another position while preserving the relative order of all other items. */
+internal fun <T> galleryMoveClipInSequence(items: List<T>, fromIndex: Int, toIndex: Int): List<T> {
+    if (fromIndex !in items.indices || toIndex !in items.indices || fromIndex == toIndex) return items
+    return items.toMutableList().also { moved ->
+        val item = moved.removeAt(fromIndex)
+        moved.add(toIndex, item)
+    }
+}
+
 /** Snap a requested timeline position to the nearest anchor within [thresholdMs]. */
 internal fun gallerySnapTimelinePosition(
     requestedMs: Long,
