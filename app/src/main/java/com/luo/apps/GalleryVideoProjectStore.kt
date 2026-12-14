@@ -16,12 +16,23 @@ internal data class GallerySavedClip(
     val endMs: Long
 )
 
+internal data class GallerySavedAudioTrack(
+    val uri: String,
+    val durationMs: Long,
+    val startMs: Long,
+    val endMs: Long,
+    val timelineStartMs: Long = 0L,
+    val volume: Float = 1f,
+    val muted: Boolean = false
+)
+
 internal data class GalleryVideoProjectDraft(
     val sourceUri: String,
     val sourceDurationMs: Long,
     val sourceStartMs: Long,
     val sourceEndMs: Long,
     val clips: List<GallerySavedClip>,
+    val audioTrack: GallerySavedAudioTrack? = null,
     val updatedAtEpochMs: Long = System.currentTimeMillis(),
     val projectId: String = UUID.randomUUID().toString(),
     val projectName: String = "Video project"
@@ -32,7 +43,7 @@ internal object GalleryVideoProjectStore {
     const val MAX_PROJECT_BYTES = 256 * 1024
     const val MAX_PROJECT_NAME_LENGTH = 80
     private const val FORMAT = "LuoGalleryVideoProject"
-    private const val VERSION = 2
+    private const val VERSION = 3
     private const val MAX_CLIPS = 64
     private const val MAX_URI_LENGTH = 4096
 
@@ -57,6 +68,16 @@ internal object GalleryVideoProjectStore {
             .put("sourceEndMs", project.sourceEndMs)
             .put("updatedAtEpochMs", project.updatedAtEpochMs)
             .put("clips", clips)
+            .put("audioTrack", project.audioTrack?.let { audio ->
+                JSONObject()
+                    .put("uri", audio.uri)
+                    .put("durationMs", audio.durationMs)
+                    .put("startMs", audio.startMs)
+                    .put("endMs", audio.endMs)
+                    .put("timelineStartMs", audio.timelineStartMs)
+                    .put("volume", audio.volume.toDouble())
+                    .put("muted", audio.muted)
+            } ?: JSONObject.NULL)
         val bytes = root.toString().toByteArray(Charsets.UTF_8)
         if (bytes.size > MAX_PROJECT_BYTES) throw IOException("Gallery project is too large")
         return bytes
@@ -86,6 +107,19 @@ internal object GalleryVideoProjectStore {
                 sourceStartMs = requiredLong(root, "sourceStartMs"),
                 sourceEndMs = requiredLong(root, "sourceEndMs"),
                 clips = clips,
+                audioTrack = if (version >= 3L) root.optJSONObject("audioTrack")?.let { audio ->
+                    val volume = audio.optDouble("volume", Double.NaN)
+                    if (!volume.isFinite() || volume > Float.MAX_VALUE || volume < -Float.MAX_VALUE) throw IOException("Invalid Gallery audio volume")
+                    GallerySavedAudioTrack(
+                        uri = requiredString(audio, "uri"),
+                        durationMs = requiredLong(audio, "durationMs"),
+                        startMs = requiredLong(audio, "startMs"),
+                        endMs = requiredLong(audio, "endMs"),
+                        timelineStartMs = requiredLong(audio, "timelineStartMs"),
+                        volume = volume.toFloat(),
+                        muted = audio.optBoolean("muted", false)
+                    )
+                } else null,
                 updatedAtEpochMs = requiredLong(root, "updatedAtEpochMs"),
                 projectId = if (version >= 2L) requiredString(root, "projectId") else legacyId,
                 projectName = if (version >= 2L) requiredString(root, "projectName") else "Video project"
@@ -264,6 +298,13 @@ internal object GalleryVideoProjectStore {
             if (clip.uri.isBlank() || clip.uri.length > MAX_URI_LENGTH || clip.durationMs <= 0L ||
                 clip.startMs < 0L || clip.endMs > clip.durationMs || clip.endMs - clip.startMs < 1L) {
                 throw IOException("Invalid Gallery clip range")
+            }
+        }
+        project.audioTrack?.let { audio ->
+            if (audio.uri.isBlank() || audio.uri.length > MAX_URI_LENGTH || audio.durationMs <= 0L ||
+                audio.startMs < 0L || audio.endMs > audio.durationMs || audio.endMs <= audio.startMs ||
+                audio.timelineStartMs < 0L || !audio.volume.isFinite() || audio.volume !in 0f..2f) {
+                throw IOException("Invalid Gallery audio track")
             }
         }
     }
