@@ -229,6 +229,19 @@ class GalleryVideoTimelineTest {
         } catch (_: java.io.IOException) { }
     }
 
+    @Test fun sequenceMoveReordersOnlyTheSelectedItem() {
+        assertEquals(listOf("b", "c", "a", "d"), galleryMoveClipInSequence(listOf("a", "b", "c", "d"), 0, 2))
+        assertEquals(listOf("a", "c", "d", "b"), galleryMoveClipInSequence(listOf("a", "b", "c", "d"), 1, 3))
+    }
+
+    @Test fun sequenceMoveKeepsInputUnchangedAndIgnoresInvalidIndices() {
+        val original = listOf("a", "b", "c")
+        assertEquals(listOf("a", "c", "b"), galleryMoveClipInSequence(original, 1, 2))
+        assertEquals(listOf("a", "b", "c"), original)
+        assertEquals(original, galleryMoveClipInSequence(original, -1, 2))
+        assertEquals(original, galleryMoveClipInSequence(original, 1, 3))
+    }
+
     @Test fun timelineSnapChoosesNearestAnchorOnlyWithinThreshold() {
         assertEquals(1_000L, gallerySnapTimelinePosition(1_090L, listOf(1_000L, 1_250L), 100L))
         assertEquals(1_090L, gallerySnapTimelinePosition(1_090L, listOf(1_000L, 1_250L), 80L))
