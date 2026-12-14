@@ -106,6 +106,17 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
             playWhenReady = false
         }
     }
+
+    LaunchedEffect(player, extraClips) {
+        val playlist = buildList {
+            add(MediaItem.fromUri(source))
+            extraClips.forEach { add(MediaItem.fromUri(it)) }
+        }
+        player.setMediaItems(playlist, true)
+        player.prepare()
+        player.playWhenReady = false
+        player.seekTo(0, trimStartMs)
+    }
     DisposableEffect(player, lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) player.pause()
@@ -119,13 +130,13 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
         }
     }
 
-    LaunchedEffect(player, trimStartMs, trimEndMs) {
+    LaunchedEffect(player, trimStartMs, trimEndMs, extraClips.size) {
         player.pause()
-        player.seekTo(trimStartMs)
+        player.seekTo(0, trimStartMs)
         while (true) {
-            if (player.isPlaying && player.currentPosition >= trimEndMs) {
-                player.pause()
-                player.seekTo(trimStartMs)
+            if (player.isPlaying && player.currentMediaItemIndex == 0 && player.currentPosition >= trimEndMs) {
+                if (extraClips.isNotEmpty()) player.seekTo(1, 0L)
+                else player.seekTo(0, trimStartMs)
             }
             delay(100)
         }
