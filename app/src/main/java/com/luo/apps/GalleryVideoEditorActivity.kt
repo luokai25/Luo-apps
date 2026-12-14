@@ -113,6 +113,8 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
     var extraClips by remember(source) { mutableStateOf<List<Uri>>(emptyList()) }
     var extraClipRanges by remember(source) { mutableStateOf<Map<Uri, Pair<Long, Long>>>(emptyMap()) }
     var extraClipDurations by remember(source) { mutableStateOf<Map<Uri, Long>>(emptyMap()) }
+    var missingSavedClips by remember(source) { mutableStateOf<Map<Uri, GallerySavedClip>>(emptyMap()) }
+    var relinkingClipUri by remember(source) { mutableStateOf<Uri?>(null) }
     var selectedExtraClip by remember(source) { mutableIntStateOf(-1) }
     var trimStartMs by remember(source) { mutableLongStateOf(0L) }
     var trimEndMs by remember(source, durationMs) { mutableLongStateOf(durationMs) }
@@ -130,23 +132,27 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
         if (saved != null && saved.sourceDurationMs == durationMs) {
             trimStartMs = saved.sourceStartMs.coerceIn(0L, (durationMs - 250L).coerceAtLeast(0L))
             trimEndMs = saved.sourceEndMs.coerceIn((trimStartMs + 250L).coerceAtMost(durationMs), durationMs)
+            val missing = linkedMapOf<Uri, GallerySavedClip>()
             val restored = saved.clips.mapNotNull { clip ->
                 val uri = runCatching { Uri.parse(clip.uri) }.getOrNull() ?: return@mapNotNull null
                 val currentDuration = withContext(Dispatchers.IO) { readVideoDurationMs(context, uri) }
-                if (currentDuration > 0L && currentDuration == clip.durationMs) {
-                    Triple(uri, clip.startMs.coerceIn(0L, currentDuration) to clip.endMs.coerceIn(0L, currentDuration), clip.durationMs)
-                } else null
+                val normalized = clip.copy(
+                    startMs = clip.startMs.coerceIn(0L, clip.durationMs),
+                    endMs = clip.endMs.coerceIn(0L, clip.durationMs)
+                )
+                if (currentDuration <= 0L || currentDuration != clip.durationMs) missing[uri] = normalized
+                uri to normalized
             }
             extraClips = restored.map { it.first }
-            extraClipRanges = restored.associate { it.first to it.second }
-            extraClipDurations = restored.associate { it.first to it.third }
-            if (restored.size != saved.clips.size) projectStatus = "Some saved clips are unavailable. Re-select their source files to restore them."
-            else projectStatus = "Project restored"
+            extraClipRanges = restored.associate { it.first to (it.second.startMs to it.second.endMs) }
+            extraClipDurations = restored.associate { it.first to it.second.durationMs }
+            missingSavedClips = missing
+            projectStatus = if (missing.isNotEmpty()) "${missing.size} saved clip(s) need relinking. Their order and trim ranges are preserved." else "Project restored"
         }
         projectRestored = true
     }
 
-    LaunchedEffect(source, projectRestored, trimStartMs, trimEndMs, extraClips, extraClipRanges, extraClipDurations) {
+    LaunchedEffect(source, projectRestored, trimStartMs, trimEndMs, extraClips, extraClipRanges, extraClipDurations, missingSavedClips) {
         if (!projectRestored || durationMs <= 0L) return@LaunchedEffect
         delay(450)
         val saved = withContext(Dispatchers.IO) {
@@ -157,6 +163,7 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
                     sourceStartMs = trimStartMs,
                     sourceEndMs = trimEndMs,
                     clips = extraClips.mapNotNull { uri ->
+                        missingSavedClips[uri]?.let { return@mapNotNull it }
                         val range = extraClipRanges[uri] ?: return@mapNotNull null
                         val clipDuration = extraClipDurations[uri] ?: readVideoDurationMs(context, uri)
                         if (clipDuration <= 0L || range.first < 0L || range.second > clipDuration || range.second <= range.first) null
@@ -179,6 +186,7 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
                 val saved = withContext(Dispatchers.IO) {
                     runCatching {
                         val clips = extraClips.mapNotNull { uri ->
+                            missingSavedClips[uri]?.let { return@mapNotNull it }
                             val range = extraClipRanges[uri] ?: return@mapNotNull null
                             val clipDuration = extraClipDurations[uri] ?: readVideoDurationMs(context, uri)
                             if (clipDuration <= 0L || range.first < 0L || range.second > clipDuration || range.second <= range.first) null
@@ -207,6 +215,9 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
     var pendingLegacyOutput by remember { mutableStateOf<File?>(null) }
     val latestTransformer = rememberUpdatedState(activeTransformer)
     val latestLegacyOutput = rememberUpdatedState(pendingLegacyOutput)
+    val playableExtraClips = remember(extraClips, missingSavedClips) {
+        extraClips.filterNot { it in missingSavedClips }
+    }
 
     val player = remember(source) {
         ExoPlayer.Builder(context).build().apply {
@@ -216,10 +227,10 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
         }
     }
 
-    LaunchedEffect(player, extraClips) {
+    LaunchedEffect(player, playableExtraClips) {
         val playlist = buildList {
             add(MediaItem.fromUri(source))
-            extraClips.forEach { uri -> add(MediaItem.fromUri(uri)) }
+            playableExtraClips.forEach { uri -> add(MediaItem.fromUri(uri)) }
         }
         player.setMediaItems(playlist, true)
         player.prepare()
@@ -239,26 +250,26 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
         }
     }
 
-    LaunchedEffect(player, trimStartMs, trimEndMs, extraClips, extraClipRanges) {
+    LaunchedEffect(player, trimStartMs, trimEndMs, playableExtraClips, extraClipRanges) {
         while (true) {
             if (player.isPlaying) {
                 val index = player.currentMediaItemIndex
                 if (index == 0) {
                     if (player.currentPosition < trimStartMs) player.seekTo(0, trimStartMs)
                     else if (player.currentPosition >= trimEndMs) {
-                        if (extraClips.isNotEmpty()) {
-                            val nextUri = extraClips.first()
+                        if (playableExtraClips.isNotEmpty()) {
+                            val nextUri = playableExtraClips.first()
                             player.seekTo(1, extraClipRanges[nextUri]?.first ?: 0L)
                         } else player.seekTo(0, trimStartMs)
                     }
-                } else if (index in 1..extraClips.size) {
-                    val uri = extraClips[index - 1]
+                } else if (index in 1..playableExtraClips.size) {
+                    val uri = playableExtraClips[index - 1]
                     val range = extraClipRanges[uri] ?: (0L to 0L)
                     if (range.second > range.first && player.currentPosition < range.first) {
                         player.seekTo(index, range.first)
                     } else if (range.second > range.first && player.currentPosition >= range.second) {
-                        if (index < extraClips.size) {
-                            val nextUri = extraClips[index]
+                        if (index < playableExtraClips.size) {
+                            val nextUri = playableExtraClips[index]
                             player.seekTo(index + 1, extraClipRanges[nextUri]?.first ?: 0L)
                         } else player.seekTo(0, trimStartMs)
                     }
@@ -299,6 +310,34 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
         }
     }
 
+    val relinkClipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { replacement ->
+        val oldUri = relinkingClipUri
+        relinkingClipUri = null
+        if (replacement == null || oldUri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(replacement, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        saveScope.launch {
+            val expected = missingSavedClips[oldUri] ?: return@launch
+            if (replacement != oldUri && replacement in extraClips) {
+                projectStatus = "That file is already in this timeline. Choose a different source."
+                return@launch
+            }
+            val replacementDuration = withContext(Dispatchers.IO) { readVideoDurationMs(context, replacement) }
+            if (replacementDuration <= 0L || replacementDuration != expected.durationMs) {
+                projectStatus = "The replacement must have the same duration as the missing source."
+                return@launch
+            }
+            val index = extraClips.indexOf(oldUri)
+            if (index < 0) return@launch
+            extraClips = extraClips.toMutableList().also { it[index] = replacement }
+            extraClipRanges = (extraClipRanges - oldUri) + (replacement to (expected.startMs to expected.endMs))
+            extraClipDurations = (extraClipDurations - oldUri) + (replacement to replacementDuration)
+            missingSavedClips = missingSavedClips - oldUri
+            projectStatus = "Missing clip relinked. Its timeline position and trim range were restored."
+        }
+    }
+
     val legacySaveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { destination ->
         val output = pendingLegacyOutput
         pendingLegacyOutput = null
@@ -322,6 +361,10 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
 
     fun exportTrim() {
         if (exporting || durationMs <= 0L || trimEndMs <= trimStartMs) return
+        if (missingSavedClips.isNotEmpty()) {
+            exportMessage = "Relink or remove missing clips before exporting this project."
+            return
+        }
         exporting = true
         exportProgress = 0f
         exportMessage = null
@@ -484,9 +527,17 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
                     if (range.second > range.first) "${formatVideoEditorTime(range.second - range.first)} · trimmed" else "Duration unavailable",
                     color = VideoEditorSilver, fontSize = 10.sp, modifier = Modifier.weight(1f)
                 )
-                TextButton(onClick = { selectedExtraClip = if (selectedExtraClip == index) -1 else index }, enabled = !exporting,
-                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)
-                ) { Text(if (selectedExtraClip == index) "Done" else "Edit", color = VideoEditorBlue, fontSize = 10.sp) }
+                if (uri in missingSavedClips) {
+                    TextButton(
+                        onClick = { relinkingClipUri = uri; relinkClipLauncher.launch(arrayOf("video/*")) },
+                        enabled = !exporting,
+                        contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)
+                    ) { Text("Relink", color = VideoEditorBlue, fontSize = 10.sp) }
+                } else {
+                    TextButton(onClick = { selectedExtraClip = if (selectedExtraClip == index) -1 else index }, enabled = !exporting,
+                        contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)
+                    ) { Text(if (selectedExtraClip == index) "Done" else "Edit", color = VideoEditorBlue, fontSize = 10.sp) }
+                }
                 TextButton(
                     onClick = {
                         extraClips = extraClips.toMutableList().also { clips ->
@@ -517,13 +568,14 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
                     extraClips = extraClips.toMutableList().also { it.removeAt(index) }
                     extraClipRanges = extraClipRanges - uri
                     extraClipDurations = extraClipDurations - uri
+                    missingSavedClips = missingSavedClips - uri
                     if (selectedExtraClip == index) selectedExtraClip = -1
                     else if (selectedExtraClip > index) selectedExtraClip -= 1
                 }, enabled = !exporting) {
                     Text("Remove", color = Color(0xFFFFA2A2), fontSize = 10.sp)
                 }
             }
-            if (selectedExtraClip == index) {
+            if (selectedExtraClip == index && uri !in missingSavedClips) {
                 val clipDuration = extraClipDurations[uri] ?: 0L
                 if (clipDuration > 250L) {
                     Text("CLIP ${index + 2} IN · ${formatVideoEditorTime(range.first)}", color = VideoEditorMuted, fontSize = 10.sp)
@@ -561,14 +613,14 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
             Text("Rendering edited video… ${(exportProgress * 100).toInt()}%", color = VideoEditorMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
         }
         projectStatus?.let {
-            Text(it, color = Color(0xFF9BC9A8), fontSize = 10.sp, modifier = Modifier.padding(bottom = 6.dp))
+            Text(it, color = if (missingSavedClips.isNotEmpty()) Color(0xFFFFC078) else Color(0xFF9BC9A8), fontSize = 10.sp, modifier = Modifier.padding(bottom = 6.dp))
         }
         exportMessage?.let {
             Text(it, color = if (it.startsWith("Saved")) Color(0xFF9BC9A8) else Color(0xFFFFA2A2), fontSize = 12.sp, modifier = Modifier.padding(bottom = 10.dp))
         }
         Button(
             onClick = { exportTrim() },
-            enabled = !exporting && trimEndMs > trimStartMs && durationMs > 0L,
+            enabled = !exporting && missingSavedClips.isEmpty() && trimEndMs > trimStartMs && durationMs > 0L,
             modifier = Modifier.fillMaxWidth().height(54.dp),
             shape = RoundedCornerShape(18.dp),
             colors = ButtonDefaults.buttonColors(containerColor = VideoEditorBlue, contentColor = Color(0xFF081018))
