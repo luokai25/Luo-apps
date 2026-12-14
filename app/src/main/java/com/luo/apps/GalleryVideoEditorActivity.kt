@@ -36,6 +36,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
+import androidx.media3.common.audio.ChannelMixingAudioProcessor
+import androidx.media3.common.audio.ChannelMixingMatrix
+import androidx.media3.common.audio.ToInt16PcmAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
@@ -46,6 +49,7 @@ import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.Effects
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -84,6 +88,44 @@ private fun readVideoDurationMs(context: android.content.Context, uri: Uri): Lon
         retriever.release()
     }
 }
+
+private fun readAudioDurationMs(context: android.content.Context, uri: Uri): Long {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(context, uri)
+        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+    } catch (_: Exception) {
+        0L
+    } finally {
+        retriever.release()
+    }
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+private fun normalizedAudioEffects(volume: Float): Effects {
+    val mixer = ChannelMixingAudioProcessor()
+    for (channels in 1..8) {
+        val coefficients = FloatArray(channels * 2)
+        coefficients[0] = volume
+        if (channels > 1) coefficients[3] = volume
+        for (channel in 2 until channels) {
+            coefficients[channel * 2] = volume * 0.35f
+            coefficients[channel * 2 + 1] = volume * 0.35f
+        }
+        mixer.putChannelMixingMatrix(ChannelMixingMatrix(channels, 2, coefficients))
+    }
+    return Effects(listOf(ToInt16PcmAudioProcessor(), mixer), emptyList())
+}
+
+private fun clippedAudioItem(uri: Uri, startMs: Long, endMs: Long): MediaItem =
+    MediaItem.Builder().setUri(uri)
+        .setClippingConfiguration(
+            MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionMs(startMs)
+                .setEndPositionMs(endMs)
+                .build()
+        )
+        .build()
 
 class GalleryVideoEditorActivity : ComponentActivity() {
     companion object {
