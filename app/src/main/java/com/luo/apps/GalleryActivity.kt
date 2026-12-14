@@ -287,12 +287,15 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
     val albums = remember(entries) { entries.map { it.album }.filter { it.isNotBlank() }.distinct().sorted() }
     val visible = remember(entries, favoriteUris, filter, selectedAlbum, searchText, sortOrder) {
         entries.filter { item ->
-            val typeMatches = when (filter) {
-                "PHOTOS" -> !item.video
-                "VIDEOS" -> item.video
-                "FAVOURITES" -> item.uri.toString() in favoriteUris
-                else -> true
-            }
+            val typeMatches = galleryMatchesCategory(
+                filter = filter,
+                name = item.name,
+                album = item.album,
+                isVideo = item.video,
+                isFavourite = item.uri.toString() in favoriteUris,
+                dateSeconds = item.date,
+                nowSeconds = System.currentTimeMillis() / 1_000L
+            )
             val albumMatches = selectedAlbum == "ALL" || item.album == selectedAlbum
             val searchMatches = searchText.isBlank() || item.name.contains(searchText, ignoreCase = true) || item.album.contains(searchText, ignoreCase = true)
             typeMatches && albumMatches && searchMatches
@@ -430,8 +433,8 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             }
             Text("MOMENTS", color = GalleryMuted, fontSize = 10.sp, letterSpacing = 2.5.sp)
             Text("Every frame, together.", color = GallerySilver, fontSize = 27.sp, fontWeight = FontWeight.Light, modifier = Modifier.padding(top = 5.dp))
-            Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("ALL", "PHOTOS", "VIDEOS", "FAVOURITES").forEach { tab ->
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 16.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("ALL", "PHOTOS", "VIDEOS", "FAVOURITES", "SCREENSHOTS", "DOWNLOADS", "RECENT").forEach { tab ->
                     FilterChip(selected = filter == tab, onClick = { filter = tab }, label = { Text(tab) })
                 }
             }
