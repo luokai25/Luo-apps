@@ -99,6 +99,40 @@ class GalleryVideoTimelineTest {
         assertEquals(project, GalleryVideoProjectStore.decode(GalleryVideoProjectStore.encode(project)))
     }
 
+
+    @Test fun videoProjectStorePersistsToDiskAndLoadsSnapshot() {
+        val source = "content://media/video/disk-round-trip"
+        val project = GalleryVideoProjectDraft(
+            source, 20_000L, 1_000L, 18_000L,
+            listOf(GallerySavedClip("content://media/video/extra", 12_000L, 2_000L, 10_000L)),
+            updatedAtEpochMs = 123_456L
+        )
+        val directory = java.nio.file.Files.createTempDirectory("luo-gallery-project").toFile()
+        try {
+            GalleryVideoProjectStore.save(directory, project)
+            assertEquals(project, GalleryVideoProjectStore.load(directory, source))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test fun videoProjectStoreRecoversPreviousSnapshotWhenCurrentIsCorrupt() {
+        val source = "content://media/video/backup-recovery"
+        val first = GalleryVideoProjectDraft(source, 20_000L, 1_000L, 18_000L, emptyList(), updatedAtEpochMs = 1L)
+        val second = first.copy(sourceStartMs = 2_000L, updatedAtEpochMs = 2L)
+        val directory = java.nio.file.Files.createTempDirectory("luo-gallery-backup").toFile()
+        try {
+            GalleryVideoProjectStore.save(directory, first)
+            GalleryVideoProjectStore.save(directory, second)
+            val current = directory.listFiles()?.firstOrNull { it.name.endsWith(".lgp") }
+                ?: throw AssertionError("Current project snapshot was not created")
+            current.writeText("{corrupt snapshot")
+            assertEquals(first, GalleryVideoProjectStore.load(directory, source))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     @Test fun videoProjectStoreRejectsInvalidClipRange() {
         val invalid = GalleryVideoProjectDraft(
             "content://media/video/1", 20_000L, 0L, 20_000L,

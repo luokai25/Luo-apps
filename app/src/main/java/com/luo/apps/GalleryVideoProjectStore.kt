@@ -102,7 +102,7 @@ internal object GalleryVideoProjectStore {
                 if (backup.exists()) backup.renameTo(target)
                 throw IOException("Cannot commit Gallery project snapshot")
             }
-            backup.delete()
+            // Keep the previous valid snapshot until the next successful save.
         } finally {
             temporary.delete()
         }
