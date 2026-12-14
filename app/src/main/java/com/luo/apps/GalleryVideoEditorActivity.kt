@@ -106,16 +106,9 @@ class GalleryVideoEditorActivity : ComponentActivity() {
 private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val durationMs = remember(source) {
-        runCatching {
-            val retriever = MediaMetadataRetriever()
-            try {
-                retriever.setDataSource(context, source)
-                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
-            } finally {
-                retriever.release()
-            }
-        }.getOrNull()?.coerceAtLeast(0L) ?: 0L
+    var durationMs by remember(source) { mutableLongStateOf(0L) }
+    LaunchedEffect(source) {
+        durationMs = withContext(Dispatchers.IO) { readVideoDurationMs(context, source) }
     }
     var extraClips by remember(source) { mutableStateOf<List<Uri>>(emptyList()) }
     var extraClipRanges by remember(source) { mutableStateOf<Map<Uri, Pair<Long, Long>>>(emptyMap()) }
