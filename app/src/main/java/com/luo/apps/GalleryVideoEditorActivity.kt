@@ -431,6 +431,36 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
         }
     }
 
+    val addAudioLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { selectedUri ->
+        if (selectedUri != null) {
+            val retained = runCatching {
+                context.contentResolver.takePersistableUriPermission(selectedUri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                true
+            }.getOrDefault(false)
+            if (!retained) {
+                audioTrackStatus = "Android could not retain access to this audio file. Choose another provider or file."
+            } else {
+                saveScope.launch {
+                    val audioDuration = withContext(Dispatchers.IO) { readAudioDurationMs(context, selectedUri) }
+                    if (audioDuration <= 0L) {
+                        audioTrackStatus = "This file has no readable audio duration or uses an unsupported format."
+                    } else {
+                        savedAudioTrack = GallerySavedAudioTrack(
+                            uri = selectedUri.toString(),
+                            durationMs = audioDuration,
+                            startMs = 0L,
+                            endMs = audioDuration,
+                            timelineStartMs = 0L,
+                            volume = 0.8f,
+                            muted = false
+                        )
+                        audioTrackStatus = "Music track added"
+                    }
+                }
+            }
+        }
+    }
+
     val addClipsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { selectedUris ->
         val candidates = selectedUris.filterNot { it == source || it in extraClips }
         val accepted = candidates.filter { uri ->
@@ -523,13 +553,35 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
         exportMessage = null
         val output = File(context.cacheDir, "luo-gallery-${System.currentTimeMillis()}.mp4")
         val editedItems = buildList {
-            add(EditedMediaItem.Builder(clippedVideoItem(source, trimStartMs to trimEndMs)).build())
+            add(
+                EditedMediaItem.Builder(clippedVideoItem(source, trimStartMs to trimEndMs))
+                    .setEffects(normalizedAudioEffects(1f))
+                    .build()
+            )
             extraClips.forEach { uri ->
-                add(EditedMediaItem.Builder(clippedVideoItem(uri, extraClipRanges[uri])).build())
+                add(
+                    EditedMediaItem.Builder(clippedVideoItem(uri, extraClipRanges[uri]))
+                        .setEffects(normalizedAudioEffects(1f))
+                        .build()
+                )
             }
         }
-        val videoSequence = EditedMediaItemSequence.withAudioAndVideoFrom(editedItems)
-        val composition = Composition.Builder(videoSequence).build()
+        val videoSequence = EditedMediaItemSequence(editedItems)
+        val sequences = mutableListOf(videoSequence)
+        val music = savedAudioTrack
+        if (music != null && !music.muted && music.volume > 0f) {
+            val musicUri = Uri.parse(music.uri)
+            val audioItem = EditedMediaItem.Builder(
+                clippedAudioItem(musicUri, music.startMs, music.endMs)
+            ).setRemoveVideo(true)
+                .setEffects(normalizedAudioEffects(music.volume.coerceIn(0f, 2f)))
+                .build()
+            val audioSequenceBuilder = EditedMediaItemSequence.Builder()
+            if (music.timelineStartMs > 0L) audioSequenceBuilder.addGap(music.timelineStartMs * 1000L)
+            audioSequenceBuilder.addItem(audioItem)
+            sequences.add(audioSequenceBuilder.build())
+        }
+        val composition = Composition.Builder(sequences).build()
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                 if (!output.exists() || output.length() <= 0L) {
@@ -813,8 +865,79 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
                 }
             }
         }
-        VideoTrackRow("AUDIO", "Audio carried by each source clip", Color(0xFF9BC9A8))
-        Text("Clips export in the order shown. Crossfades and independent music tracks are not enabled yet.", color = VideoEditorMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+        VideoTrackRow("AUDIO", "Source clip sound", Color(0xFF9BC9A8))
+        Row(
+            Modifier.fillMaxWidth().padding(top = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("MUSIC TRACK", color = VideoEditorSilver, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Text(
+                    savedAudioTrack?.let { "Independent audio · starts ${formatVideoEditorTime(it.timelineStartMs)}" } ?: "Add a separate music or audio file",
+                    color = VideoEditorMuted, fontSize = 10.sp
+                )
+            }
+            TextButton(onClick = { addAudioLauncher.launch(arrayOf("audio/*")) }, enabled = !exporting) {
+                Text(if (savedAudioTrack == null) "Add audio" else "Replace", color = VideoEditorBlue)
+            }
+            if (savedAudioTrack != null) {
+                TextButton(onClick = {
+                    audioPlayer.pause()
+                    savedAudioTrack = null
+                    audioTrackStatus = "Music track removed"
+                }, enabled = !exporting) { Text("Remove", color = Color(0xFFFFA2A2)) }
+            }
+        }
+        savedAudioTrack?.let { track ->
+            Text("IN  ·  ${formatVideoEditorTime(track.startMs)}", color = VideoEditorMuted, fontSize = 10.sp)
+            Slider(
+                value = track.startMs.toFloat(),
+                onValueChange = { value ->
+                    val start = value.toLong().coerceIn(0L, (track.endMs - 250L).coerceAtLeast(0L))
+                    savedAudioTrack = track.copy(startMs = start)
+                },
+                valueRange = 0f..(track.durationMs - 250L).coerceAtLeast(0L).toFloat(),
+                enabled = !exporting && track.durationMs > 250L,
+                colors = SliderDefaults.colors(thumbColor = VideoEditorBlue, activeTrackColor = VideoEditorBlue)
+            )
+            Text("OUT  ·  ${formatVideoEditorTime(track.endMs)}", color = VideoEditorMuted, fontSize = 10.sp)
+            Slider(
+                value = track.endMs.toFloat(),
+                onValueChange = { value ->
+                    savedAudioTrack = track.copy(endMs = value.toLong().coerceIn(track.startMs + 250L, track.durationMs))
+                },
+                valueRange = 250f..track.durationMs.toFloat(),
+                enabled = !exporting && track.durationMs > 250L,
+                colors = SliderDefaults.colors(thumbColor = VideoEditorBlue, activeTrackColor = VideoEditorBlue)
+            )
+            Text("TIMELINE START  ·  ${formatVideoEditorTime(track.timelineStartMs)}", color = VideoEditorMuted, fontSize = 10.sp)
+            Slider(
+                value = track.timelineStartMs.coerceIn(0L, timelineDurationMs.coerceAtLeast(0L)).toFloat(),
+                onValueChange = { value ->
+                    savedAudioTrack = track.copy(timelineStartMs = value.toLong().coerceIn(0L, timelineDurationMs))
+                },
+                valueRange = 0f..timelineDurationMs.coerceAtLeast(1L).toFloat(),
+                enabled = !exporting && timelineDurationMs > 0L,
+                colors = SliderDefaults.colors(thumbColor = VideoEditorBlue, activeTrackColor = VideoEditorBlue)
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("VOLUME", color = VideoEditorMuted, fontSize = 10.sp)
+                Slider(
+                    modifier = Modifier.weight(1f),
+                    value = track.volume.coerceIn(0f, 2f),
+                    onValueChange = { value -> savedAudioTrack = track.copy(volume = value) },
+                    valueRange = 0f..2f,
+                    enabled = !exporting,
+                    colors = SliderDefaults.colors(thumbColor = VideoEditorBlue, activeTrackColor = VideoEditorBlue)
+                )
+                Text("${(track.volume * 100).toInt()}%", color = VideoEditorSilver, fontSize = 10.sp)
+                TextButton(onClick = { savedAudioTrack = track.copy(muted = !track.muted) }, enabled = !exporting) {
+                    Text(if (track.muted) "Muted" else "Mute", color = VideoEditorBlue)
+                }
+            }
+        }
+        audioTrackStatus?.let { Text(it, color = VideoEditorMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp)) }
+        Text("Independent music is mixed during export. Crossfades and multiple independent audio tracks are not supported yet.", color = VideoEditorMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
         Spacer(Modifier.height(20.dp))
         if (exporting) {
             LinearProgressIndicator(progress = { exportProgress }, modifier = Modifier.fillMaxWidth(), color = VideoEditorBlue)
