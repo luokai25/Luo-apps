@@ -54,6 +54,31 @@ private val VideoEditorSilver = Color(0xFFE9EDF4)
 private val VideoEditorMuted = Color(0xFFA3ADBA)
 private val VideoEditorBlue = Color(0xFF8CCBFF)
 
+private fun readVideoDurationMs(context: android.content.Context, uri: Uri): Long {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(context, uri)
+        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+    } catch (_: Exception) {
+        0L
+    } finally {
+        retriever.release()
+    }
+}
+
+private fun clippedVideoItem(uri: Uri, range: Pair<Long, Long>? = null): MediaItem {
+    val builder = MediaItem.Builder().setUri(uri)
+    if (range != null && range.second > range.first) {
+        builder.setClippingConfiguration(
+            MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionMs(range.first)
+                .setEndPositionMs(range.second)
+                .build()
+        )
+    }
+    return builder.build()
+}
+
 class GalleryVideoEditorActivity : ComponentActivity() {
     companion object { const val EXTRA_SOURCE_URI = "com.luo.apps.gallery.video.SOURCE_URI" }
 
@@ -89,6 +114,8 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
         }.getOrNull()?.coerceAtLeast(0L) ?: 0L
     }
     var extraClips by remember(source) { mutableStateOf<List<Uri>>(emptyList()) }
+    var extraClipRanges by remember(source) { mutableStateOf<Map<Uri, Pair<Long, Long>>>(emptyMap()) }
+    var selectedExtraClip by remember(source) { mutableIntStateOf(-1) }
     var trimStartMs by remember(source) { mutableLongStateOf(0L) }
     var trimEndMs by remember(source, durationMs) { mutableLongStateOf(durationMs) }
     var exporting by remember { mutableStateOf(false) }
@@ -107,10 +134,10 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
         }
     }
 
-    LaunchedEffect(player, extraClips) {
+    LaunchedEffect(player, extraClips, extraClipRanges) {
         val playlist = buildList {
-            add(MediaItem.fromUri(source))
-            extraClips.forEach { add(MediaItem.fromUri(it)) }
+            add(clippedVideoItem(source, trimStartMs to trimEndMs))
+            extraClips.forEach { uri -> add(clippedVideoItem(uri, extraClipRanges[uri])) }
         }
         player.setMediaItems(playlist, true)
         player.prepare()
@@ -158,6 +185,9 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
                 context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         }
+        extraClipRanges = extraClipRanges + accepted.associateWith { uri ->
+            0L to readVideoDurationMs(context, uri)
+        }
         extraClips = extraClips + accepted
         exportMessage = if (accepted.isEmpty()) "No additional clips selected." else "${accepted.size} clip(s) added to the sequence."
     }
@@ -199,18 +229,9 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
             )
             .build()
         val editedItems = buildList {
-            val first = MediaItem.Builder()
-                .setUri(source)
-                .setClippingConfiguration(
-                    MediaItem.ClippingConfiguration.Builder()
-                        .setStartPositionMs(trimStartMs)
-                        .setEndPositionMs(trimEndMs)
-                        .build()
-                )
-                .build()
-            add(EditedMediaItem.Builder(first).build())
+            add(EditedMediaItem.Builder(clippedVideoItem(source, trimStartMs to trimEndMs)).build())
             extraClips.forEach { uri ->
-                add(EditedMediaItem.Builder(MediaItem.fromUri(uri)).build())
+                add(EditedMediaItem.Builder(clippedVideoItem(uri, extraClipRanges[uri])).build())
             }
         }
         val videoSequence = EditedMediaItemSequence.withAudioAndVideoFrom(editedItems)
@@ -354,13 +375,20 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
         }
         Spacer(Modifier.height(8.dp))
         VideoTrackRow("VIDEO", "Clip 1 · trimmed source", VideoEditorBlue)
-        extraClips.forEachIndexed { index, _ ->
+        extraClips.forEachIndexed { index, uri ->
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 3.dp).background(VideoEditorSurface, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("CLIP ${index + 2}", color = VideoEditorBlue, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(58.dp))
-                Text("Full clip · sequential", color = VideoEditorSilver, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                val range = extraClipRanges[uri] ?: (0L to 0L)
+                Text(
+                    if (range.second > range.first) "${formatVideoEditorTime(range.second - range.first)} · trimmed" else "Duration unavailable",
+                    color = VideoEditorSilver, fontSize = 10.sp, modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = { selectedExtraClip = if (selectedExtraClip == index) -1 else index }, enabled = !exporting,
+                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)
+                ) { Text(if (selectedExtraClip == index) "Done" else "Edit", color = VideoEditorBlue, fontSize = 10.sp) }
                 TextButton(
                     onClick = {
                         extraClips = extraClips.toMutableList().also { clips ->
@@ -387,8 +415,42 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
                     enabled = !exporting && index < extraClips.lastIndex,
                     contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)
                 ) { Text("↓", color = VideoEditorBlue, fontSize = 14.sp) }
-                TextButton(onClick = { extraClips = extraClips.toMutableList().also { it.removeAt(index) } }, enabled = !exporting) {
+                TextButton(onClick = {
+                    extraClips = extraClips.toMutableList().also { it.removeAt(index) }
+                    extraClipRanges = extraClipRanges - uri
+                    if (selectedExtraClip == index) selectedExtraClip = -1
+                    else if (selectedExtraClip > index) selectedExtraClip -= 1
+                }, enabled = !exporting) {
                     Text("Remove", color = Color(0xFFFFA2A2), fontSize = 10.sp)
+                }
+            )
+            if (selectedExtraClip == index) {
+                val clipDuration = range.second
+                if (clipDuration > 250L) {
+                    Text("CLIP ${index + 2} IN · ${formatVideoEditorTime(range.first)}", color = VideoEditorMuted, fontSize = 10.sp)
+                    Slider(
+                        value = range.first.toFloat(),
+                        onValueChange = { value ->
+                            val start = value.toLong().coerceAtMost((range.second - 250L).coerceAtLeast(0L))
+                            extraClipRanges = extraClipRanges + (uri to (start to range.second))
+                        },
+                        valueRange = 0f..(clipDuration - 250L).toFloat(),
+                        enabled = !exporting,
+                        colors = SliderDefaults.colors(thumbColor = VideoEditorBlue, activeTrackColor = VideoEditorBlue)
+                    )
+                    Text("CLIP ${index + 2} OUT · ${formatVideoEditorTime(range.second)}", color = VideoEditorMuted, fontSize = 10.sp)
+                    Slider(
+                        value = range.second.toFloat(),
+                        onValueChange = { value ->
+                            val end = value.toLong().coerceAtLeast(range.first + 250L).coerceAtMost(clipDuration)
+                            extraClipRanges = extraClipRanges + (uri to (range.first to end))
+                        },
+                        valueRange = 250f..clipDuration.toFloat(),
+                        enabled = !exporting,
+                        colors = SliderDefaults.colors(thumbColor = VideoEditorBlue, activeTrackColor = VideoEditorBlue)
+                    )
+                } else {
+                    Text("This clip's duration could not be read, so trim controls are unavailable.", color = VideoEditorMuted, fontSize = 10.sp)
                 }
             }
         }
