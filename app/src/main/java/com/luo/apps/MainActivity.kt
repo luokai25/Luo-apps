@@ -52,6 +52,9 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -279,20 +282,20 @@ private fun LuoHome(
                     },
                     onDragEnd = {
                         val velocity = tracker.calculateVelocity()
-                        val vx = velocity.x.coerceIn(-4200f, 4200f)
-                        val vy = velocity.y.coerceIn(-4200f, 4200f)
+                        val vx = (velocity.x * 0.48f).coerceIn(-2100f, 2100f)
+                        val vy = (velocity.y * 0.48f).coerceIn(-2100f, 2100f)
                         if (kotlin.math.abs(vx) > 100f || kotlin.math.abs(vy) > 100f) {
                             flingJob = scope.launch {
                                 kotlinx.coroutines.coroutineScope {
                                     launch {
                                         val decay = Animatable(pan.x)
-                                        decay.animateDecay(vx, exponentialDecay()) {
+                                        decay.animateDecay(vx, exponentialDecay(frictionMultiplier = 2.35f)) {
                                             pan = pan.copy(x = value)
                                         }
                                     }
                                     launch {
                                         val decay = Animatable(pan.y)
-                                        decay.animateDecay(vy, exponentialDecay()) {
+                                        decay.animateDecay(vy, exponentialDecay(frictionMultiplier = 2.35f)) {
                                             pan = pan.copy(y = value)
                                         }
                                     }
@@ -330,13 +333,60 @@ private fun LuoHome(
             initialValue = 0f,
             targetValue = (Math.PI * 2.0).toFloat(),
             animationSpec = infiniteRepeatable(
-                animation = tween(5200, easing = androidx.compose.animation.core.LinearEasing)
+                animation = tween(16800, easing = androidx.compose.animation.core.LinearEasing)
             ),
             label = "launcherWavePhase"
         )
 
         // Overscan rows and columns flow behind the wave mask; the steady viewport is 4×3.
         Box(Modifier.fillMaxSize().clip(WaveBandShape(backdropDrift)), contentAlignment = Alignment.TopStart) {
+            // Fine liquid-electric filaments connect the moving orbs. They are drawn
+            // behind the icons and inherit the exact same mountain-shaped clipping mask.
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                val pulse = (kotlin.math.sin(wavePhase * 1.35f) + 1f) * 0.5f
+                val silver = Color(0xFFBFC7D2)
+                fun thunderPath(x1: Float, y1: Float, x2: Float, y2: Float, seed: Float): Path {
+                    val dx = x2 - x1
+                    val dy = y2 - y1
+                    val length = kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
+                    val nx = -dy / length
+                    val ny = dx / length
+                    return Path().apply {
+                        moveTo(x1, y1)
+                        for (step in 1..5) {
+                            val t = step / 6f
+                            val wave = kotlin.math.sin(wavePhase * 1.7f + seed + step * 1.91f)
+                            val jitter = wave * (2.0f + pulse * 2.2f) * if (step == 3) 1.45f else 1f
+                            lineTo(x1 + dx * t + nx * jitter, y1 + dy * t + ny * jitter)
+                        }
+                        lineTo(x2, y2)
+                    }
+                }
+                for (row in 0..2) for (column in 0..3) {
+                    val x = (column + 0.5f) * cellWidthPx + residualX
+                    val y = bandTopPx + (row + 0.5f) * cellHeightPx + residualY
+                    val neighbors = buildList {
+                        if (column < 3) add(column + 1 to row)
+                        if (row < 2) add(column to row + 1)
+                        if (column < 3 && row < 2 && (row + column) % 2 == 0) add(column + 1 to row + 1)
+                    }
+                    neighbors.forEach { (nextColumn, nextRow) ->
+                        val endX = (nextColumn + 0.5f) * cellWidthPx + residualX
+                        val endY = bandTopPx + (nextRow + 0.5f) * cellHeightPx + residualY
+                        val path = thunderPath(x, y, endX, endY, (row * 7 + column * 3).toFloat())
+                        drawPath(path, silver.copy(alpha = 0.075f + pulse * 0.055f),
+                            style = Stroke(width = 7.5f, cap = StrokeCap.Round))
+                        drawPath(path, silver.copy(alpha = 0.19f + pulse * 0.18f),
+                            style = Stroke(width = 1.05f, cap = StrokeCap.Round))
+                        // A tiny moving current travels along each connection.
+                        val travel = (wavePhase / (Math.PI.toFloat() * 2f) + row * 0.17f + column * 0.11f) % 1f
+                        val dotX = x + (endX - x) * travel
+                        val dotY = y + (endY - y) * travel
+                        drawCircle(silver.copy(alpha = 0.22f + pulse * 0.2f), radius = 2.1f + pulse,
+                            center = androidx.compose.ui.geometry.Offset(dotX, dotY))
+                    }
+                }
+            }
             if (apps.isNotEmpty()) {
                 for (row in -1..3) {
                     for (column in -1..4) {
@@ -427,54 +477,103 @@ private fun AppOrb(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.90f else 1f,
+        targetValue = if (pressed) 0.94f else 1f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessLow
         ),
         label = "appOrbPress"
     )
+    val phase = motionPhase * 0.42f + motionColumn * 0.63f + motionRow * 0.47f
+    val aura = (kotlin.math.sin(phase * 0.8f + 0.7f) + 1f) * 0.5f
 
-    Surface(
-        modifier = modifier
-            .size(size)
-            .graphicsLayer {
-                // Gentle orbital drift, tiny tilt and breathing scale make the icons feel weightless.
-                val phase = motionPhase * 0.72f + motionColumn * 0.83f + motionRow * 0.61f
-                val floatY = kotlin.math.sin(phase) * 3.2f
-                val tilt = kotlin.math.sin(phase * 0.68f) * 3.0f
-                val breathe = 1f + kotlin.math.sin(phase + 0.9f) * 0.025f
-                translationY = floatY
-                rotationZ = tilt
-                scaleX = pressScale * breathe
-                scaleY = pressScale * breathe
-            }
-            .combinedClickable(
+    Box(
+        modifier = modifier.size(size).graphicsLayer {
+            // Slow, weighty drift: restrained tilt and almost imperceptible breathing.
+            translationY = kotlin.math.sin(phase) * 1.35f
+            rotationZ = kotlin.math.sin(phase * 0.58f) * 1.15f
+            val breathe = 1f + kotlin.math.sin(phase + 0.9f) * 0.010f
+            scaleX = pressScale * breathe
+            scaleY = pressScale * breathe
+        },
+        contentAlignment = Alignment.Center
+    ) {
+        // Diffuse black-silver plasma aura, kept soft enough not to obscure the icon.
+        Box(
+            Modifier.fillMaxSize(0.98f).blur(size * 0.20f)
+                .background(
+                    Brush.radialGradient(
+                        listOf(
+                            Color(0x668D99AA).copy(alpha = 0.16f + aura * 0.10f),
+                            Color(0x55464F5D).copy(alpha = 0.22f + aura * 0.08f),
+                            Color.Transparent
+                        )
+                    ),
+                    CircleShape
+                )
+        )
+        Surface(
+            modifier = Modifier.fillMaxSize(0.91f).combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick,
                 onLongClick = onLongClick
             ),
-        shape = CircleShape,
-        color = Color.Transparent,
-        border = BorderStroke(1.dp, Brush.linearGradient(listOf(Color(0xDDFFFFFF), Color(0x667F858F), Color(0xCCFFFFFF), Color(0x5571747B)))),
-        shadowElevation = if (pressed) 12.dp else 22.dp
-    ) {
-        Box(
-            Modifier.background(Brush.linearGradient(listOf(Color(0x66858B95), Color(0x4023262B), Color(0xAA08090C), Color(0x448D929B)))),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(Modifier.matchParentSize().padding(2.dp).border(1.dp, Brush.verticalGradient(listOf(Color(0x66FFFFFF), Color(0x08FFFFFF), Color(0x447E838B))), CircleShape))
-            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth(0.62f).height(1.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, Color(0xAAFFFFFF), Color.Transparent))))
-            when {
-                app.moduleIconFile != null -> AsyncImage(
-                    model = app.moduleIconFile,
-                    contentDescription = app.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(size * 0.56f).clip(CircleShape)
+            shape = CircleShape,
+            color = Color(0xFF090B10),
+            border = BorderStroke(
+                1.dp,
+                Brush.linearGradient(
+                    listOf(
+                        Color(0xFFE2E8F2).copy(alpha = 0.62f + aura * 0.14f),
+                        Color(0xFF687382).copy(alpha = 0.52f),
+                        Color(0xFF171C24),
+                        Color(0xFFB7C0CC).copy(alpha = 0.58f + aura * 0.12f)
+                    )
                 )
-                app.builtIn == LuoApp.Ai -> LuoAiAvatar(Modifier.size(size * 0.52f))
-                else -> Icon(app.icon, contentDescription = app.title, tint = Silver, modifier = Modifier.size(size * 0.40f))
+            ),
+            shadowElevation = if (pressed) 9.dp else 16.dp
+        ) {
+            Box(
+                Modifier.background(
+                    Brush.radialGradient(
+                        listOf(Color(0xFF343B46), Color(0xFF171C24), Color(0xFF07090D))
+                    )
+                ),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    Modifier.matchParentSize().padding(2.dp).border(
+                        1.dp,
+                        Brush.verticalGradient(
+                            listOf(Color(0x66FFFFFF), Color(0x06FFFFFF), Color(0x557E8998))
+                        ),
+                        CircleShape
+                    )
+                )
+                Box(
+                    Modifier.align(Alignment.TopCenter).fillMaxWidth(0.58f).height(1.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(Color.Transparent, Color(0xBBDCE4EF), Color.Transparent)
+                            )
+                        )
+                )
+                when {
+                    app.moduleIconFile != null -> AsyncImage(
+                        model = app.moduleIconFile,
+                        contentDescription = app.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(size * 0.50f).clip(CircleShape)
+                    )
+                    app.builtIn == LuoApp.Ai -> LuoAiAvatar(Modifier.size(size * 0.48f))
+                    else -> Icon(
+                        app.icon,
+                        contentDescription = app.title,
+                        tint = Color(0xFFE0E6EF),
+                        modifier = Modifier.size(size * 0.38f)
+                    )
+                }
             }
         }
     }
