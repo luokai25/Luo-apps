@@ -126,6 +126,8 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
     var trimStartMs by remember(source) { mutableLongStateOf(0L) }
     var trimEndMs by remember(source, durationMs) { mutableLongStateOf(durationMs) }
     var timelinePositionMs by remember(source) { mutableLongStateOf(0L) }
+    var isTimelineScrubbing by remember(source) { mutableStateOf(false) }
+    var resumePlaybackAfterScrub by remember(source) { mutableStateOf(false) }
     var projectRestored by remember(source) { mutableStateOf(false) }
     var projectId by remember(source) { mutableStateOf<String?>(requestedProjectId) }
     var projectName by remember(source) { mutableStateOf("Video project") }
@@ -314,9 +316,11 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
                     }
                 }
             }
-            timelinePositionMs = galleryTimelinePositionForPlayer(
-                playbackSegments, player.currentMediaItemIndex, player.currentPosition
-            )
+            if (!isTimelineScrubbing) {
+                timelinePositionMs = galleryTimelinePositionForPlayer(
+                    playbackSegments, player.currentMediaItemIndex, player.currentPosition
+                )
+            }
             delay(100)
         }
     }
@@ -519,11 +523,20 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
         Slider(
             value = timelinePositionMs.coerceIn(0L, timelineDurationMs.coerceAtLeast(0L)).toFloat(),
             onValueChange = { value ->
-                val requested = value.toLong()
-                galleryTimelineSeekTarget(playbackSegments, requested)?.let { (index, sourcePosition) ->
-                    player.seekTo(index, sourcePosition)
-                    timelinePositionMs = requested
+                if (!isTimelineScrubbing) {
+                    resumePlaybackAfterScrub = player.isPlaying
+                    player.pause()
+                    isTimelineScrubbing = true
                 }
+                timelinePositionMs = value.toLong().coerceIn(0L, timelineDurationMs)
+            },
+            onValueChangeFinished = {
+                galleryTimelineSeekTarget(playbackSegments, timelinePositionMs)?.let { (index, sourcePosition) ->
+                    player.seekTo(index, sourcePosition)
+                }
+                isTimelineScrubbing = false
+                if (resumePlaybackAfterScrub) player.play()
+                resumePlaybackAfterScrub = false
             },
             valueRange = 0f..timelineDurationMs.coerceAtLeast(1L).toFloat(),
             enabled = !exporting && timelineDurationMs > 0L,
