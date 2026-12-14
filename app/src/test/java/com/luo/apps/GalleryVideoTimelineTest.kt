@@ -67,4 +67,22 @@ class GalleryVideoTimelineTest {
         val audio = GalleryTimelineTrack("audio-1", GalleryTrackKind.AUDIO, listOf(audioClip))
         assertEquals(30_000L, GalleryVideoProject("project-1", tracks = listOf(video, audio)).durationMs)
     }
+
+
+    @Test fun clipTrimStartNeverCrossesMinimumDuration() {
+        assertEquals(7_750L, galleryClampClipTrimStart(9_000L, 8_000L))
+        assertEquals(0L, galleryClampClipTrimStart(-100L, 8_000L))
+        assertEquals(3_000L, galleryClampClipTrimStart(3_000L, 8_000L))
+    }
+
+    @Test fun clipTrimEndNeverCrossesMinimumDurationOrSourceEnd() {
+        assertEquals(4_250L, galleryClampClipTrimEnd(3_000L, 4_000L, 9_000L))
+        assertEquals(9_000L, galleryClampClipTrimEnd(12_000L, 4_000L, 9_000L))
+        assertEquals(9_000L, galleryClampClipTrimEnd(1_000L, 9_500L, 9_000L))
+    }
+
+    @Test fun clipTrimBoundsCanUseCustomMinimumDuration() {
+        assertEquals(6_000L, galleryClampClipTrimStart(8_000L, 7_000L, 1_000L))
+        assertEquals(5_000L, galleryClampClipTrimEnd(4_000L, 3_000L, 10_000L, 2_000L))
+    }
 }

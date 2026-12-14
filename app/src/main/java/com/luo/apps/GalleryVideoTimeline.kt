@@ -59,6 +59,30 @@ data class GalleryVideoProject(
     val durationMs: Long get() = tracks.flatMap { it.clips }.maxOfOrNull { it.timelineEndMs } ?: 0L
 }
 
+
+/** Keep a clip's leading trim at least [minimumDurationMs] before its current out point. */
+internal fun galleryClampClipTrimStart(
+    requestedStartMs: Long,
+    currentEndMs: Long,
+    minimumDurationMs: Long = 250L
+): Long {
+    require(minimumDurationMs > 0L)
+    return requestedStartMs.coerceIn(0L, (currentEndMs - minimumDurationMs).coerceAtLeast(0L))
+}
+
+/** Keep a clip's trailing trim at least [minimumDurationMs] after its current in point. */
+internal fun galleryClampClipTrimEnd(
+    requestedEndMs: Long,
+    currentStartMs: Long,
+    sourceDurationMs: Long,
+    minimumDurationMs: Long = 250L
+): Long {
+    require(minimumDurationMs > 0L)
+    val duration = sourceDurationMs.coerceAtLeast(0L)
+    val minimumEnd = (currentStartMs + minimumDurationMs).coerceAtMost(duration)
+    return requestedEndMs.coerceIn(minimumEnd, duration)
+}
+
 /** Trim the source's leading edge while keeping the clip's timeline end fixed. */
 internal fun galleryTrimClipStart(clip: GalleryTimelineClip, newSourceStartMs: Long): GalleryTimelineClip {
     require(newSourceStartMs >= clip.sourceStartMs && newSourceStartMs < clip.sourceEndMs)

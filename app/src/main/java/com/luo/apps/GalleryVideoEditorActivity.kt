@@ -384,12 +384,12 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         VideoTrackRow("VIDEO", "Clip 1 · trimmed source", VideoEditorBlue)
         extraClips.forEachIndexed { index, uri ->
+            val range = extraClipRanges[uri] ?: (0L to 0L)
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 3.dp).background(VideoEditorSurface, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("CLIP ${index + 2}", color = VideoEditorBlue, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(58.dp))
-                val range = extraClipRanges[uri] ?: (0L to 0L)
                 Text(
                     if (range.second > range.first) "${formatVideoEditorTime(range.second - range.first)} · trimmed" else "Duration unavailable",
                     color = VideoEditorSilver, fontSize = 10.sp, modifier = Modifier.weight(1f)
@@ -439,7 +439,7 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
                     Slider(
                         value = range.first.toFloat(),
                         onValueChange = { value ->
-                            val start = value.toLong().coerceAtMost((range.second - 250L).coerceAtLeast(0L))
+                            val start = galleryClampClipTrimStart(value.toLong(), range.second)
                             extraClipRanges = extraClipRanges + (uri to (start to range.second))
                         },
                         valueRange = 0f..(clipDuration - 250L).toFloat(),
@@ -450,7 +450,7 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
                     Slider(
                         value = range.second.toFloat(),
                         onValueChange = { value ->
-                            val end = value.toLong().coerceAtLeast(range.first + 250L).coerceAtMost(clipDuration)
+                            val end = galleryClampClipTrimEnd(value.toLong(), range.first, clipDuration)
                             extraClipRanges = extraClipRanges + (uri to (range.first to end))
                         },
                         valueRange = 250f..clipDuration.toFloat(),

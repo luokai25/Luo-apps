@@ -182,3 +182,19 @@ Tracks can proceed independently after interfaces/data contracts are agreed. Int
 3. Preserve the existing MediaStore, permissions, favourites, share and delete flows.
 4. Establish regression tests for date grouping, origin analysis, media permissions and viewer behavior where testable.
 5. Deliver the library/viewer and editor as separate reviewed workstreams; do not block the gallery refresh on unimplemented AI features.
+
+
+## Implementation log — 2026-12-14
+
+### Video Studio progress
+- The current editor slice supports a trimmed primary source clip, adding multiple source clips, ordering/removing added clips, per-added-clip in/out trim controls, sequential preview, and sequential MP4 export. Each added clip's source range is applied to its export item; the controls enforce a 250 ms minimum selected duration.
+- Fixed a Kotlin scope defect in the per-clip trim UI: the selected clip range is now declared in the `forEachIndexed` scope shared by the row and its trim controls.
+- Added pure trim-bound helpers and unit coverage for lower/upper bounds and custom minimum duration.
+- Added-clip ranges and ordering are currently in-memory Compose state. Durable project persistence/recovery, exact frame-accurate multi-clip scrubbing, independent music tracks, transitions, captions, overlays and effects remain future work. Do not describe the current editor as a complete NLE.
+
+### Next implementation order
+1. Pass CI for the per-clip trim slice (unit tests, instrumentation, and debug APK assembly).
+2. Introduce a serializable video-project store with atomic autosave/recovery and URI relinking; persist clip order and source in/out points.
+3. Replace the temporary per-row controls with a synchronized, zoomable timeline and split-at-playhead operations.
+4. Add independent audio/music tracks with gain and fade controls, then captions/overlays and a renderer architecture review before promising compositing or transitions.
+5. Validate export and lifecycle behavior on physical devices across supported Android versions/codecs before publishing an APK.
