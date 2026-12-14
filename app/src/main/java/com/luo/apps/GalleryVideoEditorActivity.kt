@@ -101,7 +101,7 @@ private fun readAudioDurationMs(context: android.content.Context, uri: Uri): Lon
     }
 }
 
-@UnstableApi
+@OptIn(UnstableApi::class)
 private fun normalizedAudioEffects(volume: Float): Effects {
     val mixer = ChannelMixingAudioProcessor()
     for (channels in 1..8) {
