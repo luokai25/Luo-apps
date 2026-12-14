@@ -330,8 +330,8 @@ private fun LuoEditorScreen(
                             onDragEnd = { pushEdit(edit) }
                         )
                     }
-                },
-                .pointerInput(Unit) {
+                }
+                .pointerInput(compareOriginal) {
                     detectTapGestures(onPress = {
                         compareOriginal = true
                         try { tryAwaitRelease() } finally { compareOriginal = false }
