@@ -30,7 +30,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.media3.transformer.ProgressHolder
@@ -67,6 +67,7 @@ class GalleryVideoEditorActivity : ComponentActivity() {
     }
 }
 
+@OptIn(UnstableApi::class)
 @Composable
 private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -88,6 +89,7 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
     var exportProgress by remember { mutableFloatStateOf(0f) }
     var exportMessage by remember { mutableStateOf<String?>(null) }
     var activeTransformer by remember { mutableStateOf<Transformer?>(null) }
+    val latestTransformer = rememberUpdatedState(activeTransformer)
 
     val player = remember(source) {
         ExoPlayer.Builder(context).build().apply {
@@ -104,7 +106,7 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             player.release()
-            activeTransformer?.cancel()
+            latestTransformer.value?.cancel()
         }
     }
 
@@ -136,6 +138,7 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                 var destination: Uri? = null
                 runCatching {
+                    check(output.exists() && output.length() > 0L) { "The video renderer returned an empty file." }
                     val values = ContentValues().apply {
                         put(MediaStore.Video.Media.DISPLAY_NAME, "Luo_Edit_${System.currentTimeMillis()}.mp4")
                         put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
@@ -212,7 +215,8 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 repeat(28) { index ->
                     val position = index / 28f
-                    val selected = position >= trimStartMs.toFloat() / durationMs && position <= trimEndMs.toFloat() / durationMs
+                    val safeDuration = durationMs.coerceAtLeast(1L).toFloat()
+                    val selected = position >= trimStartMs.toFloat() / safeDuration && position <= trimEndMs.toFloat() / safeDuration
                     Box(Modifier.weight(1f).height(if (index % 3 == 0) 24.dp else 15.dp).background(if (selected) VideoEditorBlue else Color(0xFF414A56), RoundedCornerShape(3.dp)))
                 }
             }
