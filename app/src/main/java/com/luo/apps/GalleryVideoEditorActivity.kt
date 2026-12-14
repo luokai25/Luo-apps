@@ -119,6 +119,7 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
     var trimStartMs by remember(source) { mutableLongStateOf(0L) }
     var trimEndMs by remember(source, durationMs) { mutableLongStateOf(durationMs) }
     var projectRestored by remember(source) { mutableStateOf(false) }
+    var projectLoadFailed by remember(source) { mutableStateOf(false) }
     var projectStatus by remember(source) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(source, durationMs) {
@@ -126,10 +127,17 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
             projectRestored = true
             return@LaunchedEffect
         }
-        val saved = withContext(Dispatchers.IO) {
-            runCatching { GalleryVideoProjectStore.load(context.filesDir, source.toString()) }.getOrNull()
+        val loadResult = withContext(Dispatchers.IO) {
+            runCatching { GalleryVideoProjectStore.load(context.filesDir, source.toString()) }
         }
-        if (saved != null && saved.sourceDurationMs == durationMs) {
+        val saved = loadResult.getOrNull()
+        if (loadResult.isFailure) {
+            projectLoadFailed = true
+            projectStatus = "The saved project could not be recovered. Autosave is paused to protect the previous data."
+        } else if (saved != null && saved.sourceDurationMs != durationMs) {
+            projectLoadFailed = true
+            projectStatus = "The source duration changed. The previous project is preserved and autosave is paused."
+        } else if (saved != null) {
             trimStartMs = saved.sourceStartMs.coerceIn(0L, (durationMs - 250L).coerceAtLeast(0L))
             trimEndMs = saved.sourceEndMs.coerceIn((trimStartMs + 250L).coerceAtMost(durationMs), durationMs)
             val missing = linkedMapOf<Uri, GallerySavedClip>()
@@ -152,8 +160,8 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
         projectRestored = true
     }
 
-    LaunchedEffect(source, projectRestored, trimStartMs, trimEndMs, extraClips, extraClipRanges, extraClipDurations, missingSavedClips) {
-        if (!projectRestored || durationMs <= 0L) return@LaunchedEffect
+    LaunchedEffect(source, projectRestored, projectLoadFailed, trimStartMs, trimEndMs, extraClips, extraClipRanges, extraClipDurations, missingSavedClips) {
+        if (!projectRestored || projectLoadFailed || durationMs <= 0L) return@LaunchedEffect
         delay(450)
         val saved = withContext(Dispatchers.IO) {
             runCatching {
@@ -182,7 +190,7 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
     val saveScope = rememberCoroutineScope()
     val closeEditor: () -> Unit = {
         saveScope.launch {
-            if (!projectRestored || durationMs <= 0L) {
+            if (!projectRestored || projectLoadFailed || durationMs <= 0L) {
                 onClose()
             } else {
                 val saved = withContext(Dispatchers.IO) {
@@ -625,7 +633,7 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
             Text("Rendering edited video… ${(exportProgress * 100).toInt()}%", color = VideoEditorMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
         }
         projectStatus?.let {
-            Text(it, color = if (missingSavedClips.isNotEmpty()) Color(0xFFFFC078) else Color(0xFF9BC9A8), fontSize = 10.sp, modifier = Modifier.padding(bottom = 6.dp))
+            Text(it, color = if (projectLoadFailed || missingSavedClips.isNotEmpty()) Color(0xFFFFC078) else Color(0xFF9BC9A8), fontSize = 10.sp, modifier = Modifier.padding(bottom = 6.dp))
         }
         exportMessage?.let {
             Text(it, color = if (it.startsWith("Saved")) Color(0xFF9BC9A8) else Color(0xFFFFA2A2), fontSize = 12.sp, modifier = Modifier.padding(bottom = 10.dp))
