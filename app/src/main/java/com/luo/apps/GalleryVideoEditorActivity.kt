@@ -54,6 +54,19 @@ private val VideoEditorSilver = Color(0xFFE9EDF4)
 private val VideoEditorMuted = Color(0xFFA3ADBA)
 private val VideoEditorBlue = Color(0xFF8CCBFF)
 
+private fun clippedVideoItem(uri: Uri, range: Pair<Long, Long>? = null): MediaItem {
+    val builder = MediaItem.Builder().setUri(uri)
+    if (range != null && range.second > range.first) {
+        builder.setClippingConfiguration(
+            MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionMs(range.first)
+                .setEndPositionMs(range.second)
+                .build()
+        )
+    }
+    return builder.build()
+}
+
 private fun readVideoDurationMs(context: android.content.Context, uri: Uri): Long {
     val retriever = MediaMetadataRetriever()
     return try {
@@ -145,8 +158,6 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
     }
 
     LaunchedEffect(player, trimStartMs, trimEndMs, extraClips, extraClipRanges) {
-        player.pause()
-        player.seekTo(0, trimStartMs)
         while (true) {
             if (player.isPlaying) {
                 val index = player.currentMediaItemIndex
@@ -420,7 +431,7 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
                 }, enabled = !exporting) {
                     Text("Remove", color = Color(0xFFFFA2A2), fontSize = 10.sp)
                 }
-            )
+            }
             if (selectedExtraClip == index) {
                 val clipDuration = range.second
                 if (clipDuration > 250L) {
