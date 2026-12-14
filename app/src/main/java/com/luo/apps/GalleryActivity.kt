@@ -323,7 +323,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
         }
         delay(4_000L)
         val currentIndex = photos.indexOfFirst { it.uri == selected?.uri }
-        selected = photos[(currentIndex + 1).mod(photos.size)]
+        selected = photos[if (currentIndex < 0) 0 else (currentIndex + 1) % photos.size]
     }
     LuoGlassBackdrop {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 18.dp)) {
@@ -668,7 +668,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             androidx.compose.ui.window.Dialog(onDismissRequest = { slideshowActive = false; selected = null }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
                 Column(Modifier.fillMaxSize().background(Color(0xF5090B10)).statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { selected = null }) { Icon(Icons.Rounded.ArrowBack, "Back", tint = GallerySilver) }
+                        IconButton(onClick = { slideshowActive = false; selected = null }) { Icon(Icons.Rounded.ArrowBack, "Back", tint = GallerySilver) }
                         Spacer(Modifier.weight(1f))
                         if (!item.video) {
                             IconButton(onClick = { slideshowActive = !slideshowActive }) {
