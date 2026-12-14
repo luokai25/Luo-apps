@@ -618,6 +618,18 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
                         contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)
                     ) { Text("Relink", color = VideoEditorBlue, fontSize = 10.sp) }
                 } else {
+                    TextButton(
+                        onClick = {
+                            val playlistIndex = playableExtraClips.indexOf(uri)
+                            if (playlistIndex >= 0) {
+                                val projectOffset = playbackSegments.take(playlistIndex + 1).sumOf { it.durationMs }
+                                player.seekTo(playlistIndex + 1, range.first)
+                                timelinePositionMs = projectOffset
+                            }
+                        },
+                        enabled = !exporting && uri in playableExtraClips,
+                        contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)
+                    ) { Text("Preview", color = VideoEditorBlue, fontSize = 10.sp) }
                     TextButton(onClick = { selectedExtraClip = if (selectedExtraClip == index) -1 else index }, enabled = !exporting,
                         contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)
                     ) { Text(if (selectedExtraClip == index) "Done" else "Edit", color = VideoEditorBlue, fontSize = 10.sp) }
@@ -631,6 +643,11 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
                                 clips[index] = previous
                             }
                         }
+                        selectedExtraClip = when (selectedExtraClip) {
+                            index -> index - 1
+                            index - 1 -> index
+                            else -> selectedExtraClip
+                        }
                     },
                     enabled = !exporting && index > 0,
                     contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)
@@ -643,6 +660,11 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
                                 clips[index + 1] = clips[index]
                                 clips[index] = next
                             }
+                        }
+                        selectedExtraClip = when (selectedExtraClip) {
+                            index -> index + 1
+                            index + 1 -> index
+                            else -> selectedExtraClip
                         }
                     },
                     enabled = !exporting && index < extraClips.lastIndex,
