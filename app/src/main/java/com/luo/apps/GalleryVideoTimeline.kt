@@ -160,7 +160,7 @@ internal fun gallerySplitTimelineClip(
     if (index < 0) return null
     val original = track.clips[index]
     val parts = gallerySplitClipAt(original, playheadMs) ?: return null
-    val existingIds = track.clips.mapTo(mutableSetOf()) { it.id } - original.id
+    val existingIds = track.clips.mapTo(mutableSetOf()) { it.id }.apply { remove(original.id) }
     fun uniqueId(base: String): String {
         if (base !in existingIds) return base
         var suffix = 2
