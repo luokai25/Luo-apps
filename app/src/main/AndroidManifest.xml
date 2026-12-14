@@ -77,6 +77,7 @@
             </intent-filter>
         </activity>
         <activity android:name=".GalleryPhotoEditorActivity" android:exported="false" />
+        <activity android:name=".GalleryVideoEditorActivity" android:exported="false" />
         <activity android:name=".NotesActivity" android:exported="false" />
         <activity android:name=".LuoCalculatorActivity" android:exported="false" />
         <activity android:name=".LuoCodeActivity" android:exported="false" />
