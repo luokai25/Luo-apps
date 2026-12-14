@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -89,6 +90,7 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
     var exportProgress by remember { mutableFloatStateOf(0f) }
     var exportMessage by remember { mutableStateOf<String?>(null) }
     var activeTransformer by remember { mutableStateOf<Transformer?>(null) }
+    var pendingLegacyOutput by remember { mutableStateOf<File?>(null) }
     val latestTransformer = rememberUpdatedState(activeTransformer)
 
     val player = remember(source) {
@@ -119,6 +121,27 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
         }
     }
 
+    val legacySaveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { destination ->
+        val output = pendingLegacyOutput
+        pendingLegacyOutput = null
+        if (destination == null || output == null) {
+            output?.delete()
+            exportMessage = "Save cancelled."
+            exporting = false
+        } else {
+            runCatching {
+                context.contentResolver.openOutputStream(destination)?.use { sink ->
+                    FileInputStream(output).use { input -> input.copyTo(sink) }
+                } ?: error("The selected location could not be opened.")
+                exportMessage = "Saved to the selected location."
+            }.onFailure { error ->
+                exportMessage = error.message ?: "The edited video could not be saved."
+            }
+            output.delete()
+            exporting = false
+        }
+    }
+
     fun exportTrim() {
         if (exporting || durationMs <= 0L || trimEndMs <= trimStartMs) return
         exporting = true
@@ -136,21 +159,28 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
             .build()
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                check(output.exists() && output.length() > 0L) { "The video renderer returned an empty file." }
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                    pendingLegacyOutput = output
+                    exportMessage = "Choose where to save your edited video."
+                    activeTransformer = null
+                    legacySaveLauncher.launch("Luo_Edit_${System.currentTimeMillis()}.mp4")
+                    return
+                }
                 var destination: Uri? = null
                 runCatching {
-                    check(output.exists() && output.length() > 0L) { "The video renderer returned an empty file." }
                     val values = ContentValues().apply {
                         put(MediaStore.Video.Media.DISPLAY_NAME, "Luo_Edit_${System.currentTimeMillis()}.mp4")
                         put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                        put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Luo Gallery")
-                        put(MediaStore.Video.Media.IS_PENDING, 1)
+                        put("relative_path", "Movies/Luo Gallery")
+                        put("is_pending", 1)
                     }
                     destination = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
                         ?: error("Android could not create the output video.")
                     context.contentResolver.openOutputStream(destination!!)?.use { sink ->
                         FileInputStream(output).use { input -> input.copyTo(sink) }
                     } ?: error("Android could not open the output video.")
-                    val published = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
+                    val published = ContentValues().apply { put("is_pending", 0) }
                     context.contentResolver.update(destination!!, published, null, null)
                     exportMessage = "Saved to Movies / Luo Gallery"
                 }.onFailure { error ->
