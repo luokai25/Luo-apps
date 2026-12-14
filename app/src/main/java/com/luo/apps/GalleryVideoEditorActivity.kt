@@ -107,6 +107,7 @@ private fun normalizedAudioEffects(volume: Float): Effects {
     for (channels in 1..8) {
         val coefficients = FloatArray(channels * 2)
         coefficients[0] = volume
+        if (channels == 1) coefficients[1] = volume
         if (channels > 1) coefficients[3] = volume
         for (channel in 2 until channels) {
             coefficients[channel * 2] = volume * 0.35f
