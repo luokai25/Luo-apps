@@ -123,6 +123,7 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
     var extraClipRanges by remember(source) { mutableStateOf<Map<Uri, Pair<Long, Long>>>(emptyMap()) }
     var extraClipDurations by remember(source) { mutableStateOf<Map<Uri, Long>>(emptyMap()) }
     var missingSavedClips by remember(source) { mutableStateOf<Map<Uri, GallerySavedClip>>(emptyMap()) }
+    var savedAudioTrack by remember(source) { mutableStateOf<GallerySavedAudioTrack?>(null) }
     var relinkingClipUri by remember(source) { mutableStateOf<Uri?>(null) }
     var selectedExtraClip by remember(source) { mutableIntStateOf(-1) }
     var trimStartMs by remember(source) { mutableLongStateOf(0L) }
@@ -152,6 +153,7 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
             projectLoadFailed = true
             projectStatus = "The source duration changed. The previous project is preserved and autosave is paused."
         } else if (saved != null) {
+            savedAudioTrack = saved.audioTrack
             projectId = saved.projectId
             projectName = saved.projectName
             trimStartMs = saved.sourceStartMs.coerceIn(0L, (durationMs - 250L).coerceAtLeast(0L))
@@ -173,6 +175,7 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
             missingSavedClips = missing
             projectStatus = if (missing.isNotEmpty()) "${missing.size} saved clip(s) need relinking. Their order and trim ranges are preserved." else "Project restored"
         } else {
+            savedAudioTrack = null
             projectId = requestedProjectId ?: java.util.UUID.randomUUID().toString()
             projectName = "Video project"
         }
@@ -196,6 +199,7 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
                         if (clipDuration <= 0L || range.first < 0L || range.second > clipDuration || range.second <= range.first) null
                         else GallerySavedClip(uri.toString(), clipDuration, range.first, range.second)
                     },
+                    audioTrack = savedAudioTrack,
                     projectId = projectId ?: return@runCatching,
                     projectName = projectName
                 )
@@ -231,6 +235,7 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
                                 sourceStartMs = trimStartMs,
                                 sourceEndMs = trimEndMs,
                                 clips = clips,
+                                audioTrack = savedAudioTrack,
                                 projectId = projectId ?: return@runCatching,
                                 projectName = projectName
                             )
