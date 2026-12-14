@@ -101,7 +101,7 @@ private fun readAudioDurationMs(context: android.content.Context, uri: Uri): Lon
     }
 }
 
-@androidx.annotation.OptIn(UnstableApi::class)
+@UnstableApi
 private fun normalizedAudioEffects(volume: Float): Effects {
     val mixer = ChannelMixingAudioProcessor()
     for (channels in 1..8) {
@@ -321,7 +321,7 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
     val audioPlayer = remember(source) {
         ExoPlayer.Builder(context).build().apply { playWhenReady = false }
     }
-    LaunchedEffect(audioPlayer, savedAudioTrack) {
+    LaunchedEffect(audioPlayer, savedAudioTrack?.uri, savedAudioTrack?.startMs, savedAudioTrack?.endMs) {
         audioPlayer.pause()
         val track = savedAudioTrack
         if (track == null) {
@@ -334,7 +334,7 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
             } else {
                 runCatching {
                     audioPlayer.setMediaItem(clippedAudioItem(uri, track.startMs, track.endMs))
-                    audioPlayer.volume = if (track.muted) 0f else track.volume.coerceIn(0f, 2f)
+                    audioPlayer.volume = if (track.muted) 0f else track.volume.coerceIn(0f, 1f)
                     audioPlayer.prepare()
                     audioTrackStatus = "Music track ready"
                 }.onFailure {
@@ -442,8 +442,8 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
             } else {
                 saveScope.launch {
                     val audioDuration = withContext(Dispatchers.IO) { readAudioDurationMs(context, selectedUri) }
-                    if (audioDuration <= 0L) {
-                        audioTrackStatus = "This file has no readable audio duration or uses an unsupported format."
+                    if (audioDuration <= 250L) {
+                        audioTrackStatus = "This audio file is too short or has no readable duration."
                     } else {
                         savedAudioTrack = GallerySavedAudioTrack(
                             uri = selectedUri.toString(),
@@ -569,10 +569,11 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
         val videoSequence = EditedMediaItemSequence(editedItems)
         val sequences = mutableListOf(videoSequence)
         val music = savedAudioTrack
-        if (music != null && !music.muted && music.volume > 0f) {
+        if (music != null && !music.muted && music.volume > 0f && music.timelineStartMs < timelineDurationMs) {
             val musicUri = Uri.parse(music.uri)
+            val effectiveAudioEndMs = minOf(music.endMs, music.startMs + (timelineDurationMs - music.timelineStartMs))
             val audioItem = EditedMediaItem.Builder(
-                clippedAudioItem(musicUri, music.startMs, music.endMs)
+                clippedAudioItem(musicUri, music.startMs, effectiveAudioEndMs)
             ).setRemoveVideo(true)
                 .setEffects(normalizedAudioEffects(music.volume.coerceIn(0f, 2f)))
                 .build()
