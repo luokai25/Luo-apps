@@ -1,5 +1,7 @@
 package com.luo.apps
 
+import kotlin.math.roundToLong
+
 /** Track roles supported by Luo Gallery's multi-track video project model. */
 enum class GalleryTrackKind { VIDEO, AUDIO, OVERLAY, TEXT, CAPTION, EFFECT }
 
@@ -60,8 +62,8 @@ data class GalleryVideoProject(
 /** Trim the source's leading edge while keeping the clip's timeline end fixed. */
 internal fun galleryTrimClipStart(clip: GalleryTimelineClip, newSourceStartMs: Long): GalleryTimelineClip {
     require(newSourceStartMs >= clip.sourceStartMs && newSourceStartMs < clip.sourceEndMs)
-    val removedTimelineMs = ((newSourceStartMs - clip.sourceStartMs) / clip.speed).toLong()
-    return clip.copy(sourceStartMs = newSourceStartMs, timelineStartMs = clip.timelineStartMs + removedTimelineMs)
+    val updatedDuration = ((clip.sourceEndMs - newSourceStartMs) / clip.speed).toLong().coerceAtLeast(1L)
+    return clip.copy(sourceStartMs = newSourceStartMs, timelineStartMs = (clip.timelineEndMs - updatedDuration).coerceAtLeast(0L))
 }
 
 /** Trim the source's trailing edge while preserving its timeline start. */
@@ -74,10 +76,12 @@ internal fun galleryTrimClipEnd(clip: GalleryTimelineClip, newSourceEndMs: Long)
 internal fun gallerySplitClipAt(clip: GalleryTimelineClip, timelinePositionMs: Long): Pair<GalleryTimelineClip, GalleryTimelineClip>? {
     if (timelinePositionMs <= clip.timelineStartMs || timelinePositionMs >= clip.timelineEndMs) return null
     val elapsedTimelineMs = timelinePositionMs - clip.timelineStartMs
-    val sourceSplit = (clip.sourceStartMs + elapsedTimelineMs * clip.speed).toLong()
+    val sourceSplit = (clip.sourceStartMs + elapsedTimelineMs.toFloat() * clip.speed).roundToLong()
         .coerceIn(clip.sourceStartMs + 1L, clip.sourceEndMs - 1L)
     val left = clip.copy(id = "${clip.id}-a", sourceEndMs = sourceSplit)
-    val right = clip.copy(id = "${clip.id}-b", sourceStartMs = sourceSplit, timelineStartMs = timelinePositionMs)
+    // Derive the second segment's start from the first segment's rounded duration.
+    // This prevents a 1 ms gap/overlap when playback speed is fractional.
+    val right = clip.copy(id = "${clip.id}-b", sourceStartMs = sourceSplit, timelineStartMs = left.timelineEndMs)
     return left to right
 }
 
