@@ -157,6 +157,27 @@ class GalleryVideoTimelineTest {
         } finally { directory.deleteRecursively() }
     }
 
+
+
+    @Test fun videoProjectLibraryRelinksPrimarySourceWithoutLosingEdits() {
+        val original = GalleryVideoProjectDraft(
+            sourceUri = "content://media/video/missing", sourceDurationMs = 20_000L,
+            sourceStartMs = 2_000L, sourceEndMs = 18_000L,
+            clips = listOf(GallerySavedClip("content://media/video/extra", 10_000L, 1_000L, 9_000L)),
+            updatedAtEpochMs = 10L
+        )
+        val directory = java.nio.file.Files.createTempDirectory("luo-gallery-primary-relink").toFile()
+        try {
+            GalleryVideoProjectStore.save(directory, original)
+            val relinked = GalleryVideoProjectStore.relinkSource(directory, original.projectId, "content://media/video/replacement", 20_000L)
+            assertEquals(original.projectId, relinked.projectId)
+            assertEquals("content://media/video/replacement", relinked.sourceUri)
+            assertEquals(original.sourceStartMs, relinked.sourceStartMs)
+            assertEquals(original.sourceEndMs, relinked.sourceEndMs)
+            assertEquals(original.clips, relinked.clips)
+        } finally { directory.deleteRecursively() }
+    }
+
     @Test fun videoProjectStoreReadsLegacyVersionOneSnapshots() {
         val source = "content://media/video/legacy"
         val legacy = """{"format":"LuoGalleryVideoProject","version":1,"sourceUri":"$source","sourceDurationMs":20000,"sourceStartMs":0,"sourceEndMs":20000,"updatedAtEpochMs":10,"clips":[]}""".toByteArray()

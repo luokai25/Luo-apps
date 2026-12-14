@@ -2,9 +2,12 @@ package com.luo.apps
 
 import android.content.Intent
 import android.net.Uri
+import android.media.MediaMetadataRetriever
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -40,6 +43,18 @@ private val ProjectLibrarySilver = Color(0xFFE9EDF4)
 private val ProjectLibraryMuted = Color(0xFFA3ADBA)
 private val ProjectLibraryBlue = Color(0xFF8CCBFF)
 
+private fun readProjectSourceDurationMs(context: android.content.Context, uri: Uri): Long {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(context, uri)
+        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+    } catch (_: Exception) {
+        0L
+    } finally {
+        runCatching { retriever.release() }
+    }
+}
+
 class GalleryVideoProjectLibraryActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,6 +77,46 @@ private fun GalleryVideoProjectLibraryScreen(onClose: () -> Unit) {
     var renaming by remember { mutableStateOf<GalleryVideoProjectDraft?>(null) }
     var renameText by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf<GalleryVideoProjectDraft?>(null) }
+    var relinkingProject by remember { mutableStateOf<GalleryVideoProjectDraft?>(null) }
+    val sourceRelinkLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { replacement ->
+        val target = relinkingProject
+        relinkingProject = null
+        if (replacement != null && target != null) {
+            val retained = runCatching {
+                context.contentResolver.takePersistableUriPermission(replacement, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                true
+            }.getOrDefault(false)
+            if (!retained) {
+                status = "Android couldn't keep access to that file. Choose a provider that supports persistent access."
+            } else {
+                scope.launch {
+                    val duration = withContext(Dispatchers.IO) { readProjectSourceDurationMs(context, replacement) }
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching { GalleryVideoProjectStore.relinkSource(context.filesDir, target.projectId, replacement.toString(), duration) }
+                    }
+                    status = if (result.isSuccess) "Original source restored. Your edits were preserved." else "Choose a replacement video with the same duration as the original."
+                    refresh()
+                }
+            }
+        }
+    }
+
+    fun continueProject(project: GalleryVideoProjectDraft) {
+        scope.launch {
+            val duration = withContext(Dispatchers.IO) { readProjectSourceDurationMs(context, Uri.parse(project.sourceUri)) }
+            if (duration <= 0L || duration != project.sourceDurationMs) {
+                status = "The original video is unavailable. Select a replacement with the same duration."
+                relinkingProject = project
+                sourceRelinkLauncher.launch(arrayOf("video/*"))
+            } else {
+                context.startActivity(Intent(context, GalleryVideoEditorActivity::class.java).apply {
+                    putExtra(GalleryVideoEditorActivity.EXTRA_SOURCE_URI, project.sourceUri)
+                    putExtra(GalleryVideoEditorActivity.EXTRA_PROJECT_ID, project.projectId)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                })
+            }
+        }
+    }
 
     fun refresh() {
         scope.launch {
@@ -129,13 +184,7 @@ private fun GalleryVideoProjectLibraryScreen(onClose: () -> Unit) {
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Button(
-                                    onClick = {
-                                        context.startActivity(Intent(context, GalleryVideoEditorActivity::class.java).apply {
-                                            putExtra(GalleryVideoEditorActivity.EXTRA_SOURCE_URI, project.sourceUri)
-                                            putExtra(GalleryVideoEditorActivity.EXTRA_PROJECT_ID, project.projectId)
-                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                        })
-                                    },
+                                    onClick = { continueProject(project) },
                                     modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp),
                                     contentPadding = PaddingValues(vertical = 9.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = ProjectLibraryBlue, contentColor = Color(0xFF081018))

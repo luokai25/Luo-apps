@@ -167,6 +167,16 @@ internal object GalleryVideoProjectStore {
     }
 
     @Synchronized
+    fun relinkSource(filesDir: File, projectId: String, replacementUri: String, replacementDurationMs: Long): GalleryVideoProjectDraft {
+        if (replacementUri.isBlank() || replacementUri.length > MAX_URI_LENGTH) throw IOException("Invalid replacement source URI")
+        val current = findProject(filesDir, projectId)
+        if (replacementDurationMs <= 0L || replacementDurationMs != current.sourceDurationMs) {
+            throw IOException("Replacement source duration does not match the saved project")
+        }
+        return current.copy(sourceUri = replacementUri, updatedAtEpochMs = System.currentTimeMillis()).also { save(filesDir, it) }
+    }
+
+    @Synchronized
     fun delete(filesDir: File, projectId: String): Boolean {
         val current = listProjects(filesDir).firstOrNull { it.projectId == projectId } ?: return false
         val target = projectFile(filesDir, projectId)
