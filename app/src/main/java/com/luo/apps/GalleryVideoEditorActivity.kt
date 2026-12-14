@@ -8,6 +8,7 @@ import android.os.Build
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -46,6 +47,7 @@ import androidx.media3.transformer.ExportException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileInputStream
 import java.util.Locale
@@ -171,6 +173,39 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
         }
         if (saved) projectStatus = "Project saved automatically"
     }
+
+    val saveScope = rememberCoroutineScope()
+    val closeEditor = {
+        saveScope.launch {
+            if (!projectRestored || durationMs <= 0L) {
+                onClose()
+            } else {
+                val saved = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val clips = extraClips.mapNotNull { uri ->
+                            val range = extraClipRanges[uri] ?: return@mapNotNull null
+                            val clipDuration = readVideoDurationMs(context, uri)
+                            if (clipDuration <= 0L || range.first < 0L || range.second > clipDuration || range.second <= range.first) null
+                            else GallerySavedClip(uri.toString(), clipDuration, range.first, range.second)
+                        }
+                        GalleryVideoProjectStore.save(
+                            context.filesDir,
+                            GalleryVideoProjectDraft(
+                                sourceUri = source.toString(),
+                                sourceDurationMs = durationMs,
+                                sourceStartMs = trimStartMs,
+                                sourceEndMs = trimEndMs,
+                                clips = clips
+                            )
+                        )
+                    }.isSuccess
+                }
+                if (saved) onClose() else projectStatus = "Couldn't save the latest edits. Please try again before leaving."
+            }
+        }
+    }
+    BackHandler(enabled = !exporting) { closeEditor() }
+
     var exporting by remember { mutableStateOf(false) }
     var exportProgress by remember { mutableFloatStateOf(0f) }
     var exportMessage by remember { mutableStateOf<String?>(null) }
@@ -362,7 +397,7 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
             .verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            IconButton(onClick = onClose, enabled = !exporting) {
+            IconButton(onClick = closeEditor, enabled = !exporting) {
                 Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = VideoEditorSilver)
             }
             Column(Modifier.weight(1f)) {
