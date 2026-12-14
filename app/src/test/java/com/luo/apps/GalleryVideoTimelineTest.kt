@@ -1,0 +1,55 @@
+package com.luo.apps
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
+import org.junit.Test
+
+class GalleryVideoTimelineTest {
+    private fun clip(speed: Float = 1f) = GalleryTimelineClip(
+        id = "clip-1", sourceUri = "content://media/1", sourceDurationMs = 20_000L,
+        sourceStartMs = 2_000L, sourceEndMs = 12_000L, timelineStartMs = 5_000L, speed = speed
+    )
+
+    @Test fun timelineDurationRespectsPlaybackSpeed() {
+        assertEquals(10_000L, clip().timelineDurationMs)
+        assertEquals(5_000L, clip(speed = 2f).timelineDurationMs)
+    }
+
+    @Test fun trimStartKeepsTimelineEndFixed() {
+        val original = clip()
+        val trimmed = galleryTrimClipStart(original, 4_000L)
+        assertEquals(7_000L, trimmed.timelineStartMs)
+        assertEquals(original.timelineEndMs, trimmed.timelineEndMs)
+    }
+
+    @Test fun trimEndKeepsTimelineStartFixed() {
+        val original = clip()
+        val trimmed = galleryTrimClipEnd(original, 9_000L)
+        assertEquals(original.timelineStartMs, trimmed.timelineStartMs)
+        assertEquals(7_000L, trimmed.timelineDurationMs)
+    }
+
+    @Test fun splitProducesAdjacentSourceAndTimelineSegments() {
+        val parts = gallerySplitClipAt(clip(), 9_000L)
+        assertNotNull(parts)
+        val (left, right) = parts!!
+        assertEquals(6_000L, left.sourceEndMs)
+        assertEquals(6_000L, right.sourceStartMs)
+        assertEquals(left.timelineEndMs, right.timelineStartMs)
+        assertEquals("clip-1-a", left.id)
+        assertEquals("clip-1-b", right.id)
+    }
+
+    @Test fun splitOutsideClipReturnsNull() {
+        assertNull(gallerySplitClipAt(clip(), 5_000L))
+        assertNull(gallerySplitClipAt(clip(), 15_000L))
+    }
+
+    @Test fun projectDurationUsesLatestTrackEnd() {
+        val video = GalleryTimelineTrack("video-1", GalleryTrackKind.VIDEO, listOf(clip()))
+        val audioClip = clip().copy(id = "audio-1", timelineStartMs = 20_000L)
+        val audio = GalleryTimelineTrack("audio-1", GalleryTrackKind.AUDIO, listOf(audioClip))
+        assertEquals(30_000L, GalleryVideoProject("project-1", tracks = listOf(video, audio)).durationMs)
+    }
+}
