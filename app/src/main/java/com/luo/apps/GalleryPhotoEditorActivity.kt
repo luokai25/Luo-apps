@@ -403,8 +403,8 @@ private fun LuoEditorScreen(
 
         Spacer(Modifier.height(16.dp))
         Text("CROP & FRAME", color = EditorMuted, fontSize = 10.sp, letterSpacing = 2.sp)
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            listOf<Pair<String, Float?>>("Original" to null, "1:1" to 1f, "4:5" to 0.8f, "16:9" to (16f / 9f)).forEach { (label, ratio) ->
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            listOf<Pair<String, Float?>>("Original" to null, "1:1" to 1f, "4:5" to 0.8f, "3:4" to 0.75f, "2:3" to (2f / 3f), "9:16" to (9f / 16f), "4:3" to (4f / 3f), "3:2" to 1.5f, "16:9" to (16f / 9f)).forEach { (label, ratio) ->
                 FilterChip(
                     selected = edit.cropRatio == ratio,
                     onClick = { pushEdit(edit.copy(cropRatio = ratio, cropX = 0.5f, cropY = 0.5f)) },
