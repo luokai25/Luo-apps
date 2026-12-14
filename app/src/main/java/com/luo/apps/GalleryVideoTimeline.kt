@@ -172,8 +172,8 @@ internal fun gallerySplitTimelineClip(
     val right = parts.second.copy(id = uniqueId("${original.id}-b"))
     val updated = track.clips.toMutableList().also {
         it.removeAt(index)
-        it.add(index, right)
         it.add(index, left)
+        it.add(index + 1, right)
     }
     return track.copy(clips = updated)
 }
