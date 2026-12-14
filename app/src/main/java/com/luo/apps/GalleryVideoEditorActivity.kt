@@ -134,10 +134,10 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
         }
     }
 
-    LaunchedEffect(player, extraClips, extraClipRanges) {
+    LaunchedEffect(player, extraClips) {
         val playlist = buildList {
-            add(clippedVideoItem(source, trimStartMs to trimEndMs))
-            extraClips.forEach { uri -> add(clippedVideoItem(uri, extraClipRanges[uri])) }
+            add(MediaItem.fromUri(source))
+            extraClips.forEach { uri -> add(MediaItem.fromUri(uri)) }
         }
         player.setMediaItems(playlist, true)
         player.prepare()
@@ -157,13 +157,32 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
         }
     }
 
-    LaunchedEffect(player, trimStartMs, trimEndMs, extraClips.size) {
+    LaunchedEffect(player, trimStartMs, trimEndMs, extraClips, extraClipRanges) {
         player.pause()
         player.seekTo(0, trimStartMs)
         while (true) {
-            if (player.isPlaying && player.currentMediaItemIndex == 0 && player.currentPosition >= trimEndMs) {
-                if (extraClips.isNotEmpty()) player.seekTo(1, 0L)
-                else player.seekTo(0, trimStartMs)
+            if (player.isPlaying) {
+                val index = player.currentMediaItemIndex
+                if (index == 0) {
+                    if (player.currentPosition < trimStartMs) player.seekTo(0, trimStartMs)
+                    else if (player.currentPosition >= trimEndMs) {
+                        if (extraClips.isNotEmpty()) {
+                            val nextUri = extraClips.first()
+                            player.seekTo(1, extraClipRanges[nextUri]?.first ?: 0L)
+                        } else player.seekTo(0, trimStartMs)
+                    }
+                } else if (index in 1..extraClips.size) {
+                    val uri = extraClips[index - 1]
+                    val range = extraClipRanges[uri] ?: (0L to 0L)
+                    if (range.second > range.first && player.currentPosition < range.first) {
+                        player.seekTo(index, range.first)
+                    } else if (range.second > range.first && player.currentPosition >= range.second) {
+                        if (index < extraClips.size) {
+                            val nextUri = extraClips[index]
+                            player.seekTo(index + 1, extraClipRanges[nextUri]?.first ?: 0L)
+                        } else player.seekTo(0, trimStartMs)
+                    }
+                }
             }
             delay(100)
         }
