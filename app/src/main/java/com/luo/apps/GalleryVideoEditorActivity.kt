@@ -190,7 +190,9 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
                         val clipDuration = extraClipDurations[uri] ?: readVideoDurationMs(context, uri)
                         if (clipDuration <= 0L || range.first < 0L || range.second > clipDuration || range.second <= range.first) null
                         else GallerySavedClip(uri.toString(), clipDuration, range.first, range.second)
-                    }
+                    },
+                    projectId = projectId ?: return@runCatching,
+                    projectName = projectName
                 )
                 GalleryVideoProjectStore.save(context.filesDir, snapshot)
             }.isSuccess
