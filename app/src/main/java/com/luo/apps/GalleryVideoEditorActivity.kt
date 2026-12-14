@@ -8,6 +8,8 @@ import android.os.Build
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -92,6 +94,7 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
     var activeTransformer by remember { mutableStateOf<Transformer?>(null) }
     var pendingLegacyOutput by remember { mutableStateOf<File?>(null) }
     val latestTransformer = rememberUpdatedState(activeTransformer)
+    val latestLegacyOutput = rememberUpdatedState(pendingLegacyOutput)
 
     val player = remember(source) {
         ExoPlayer.Builder(context).build().apply {
@@ -109,6 +112,7 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
             lifecycleOwner.lifecycle.removeObserver(observer)
             player.release()
             latestTransformer.value?.cancel()
+            latestLegacyOutput.value?.delete()
         }
     }
 
@@ -159,7 +163,13 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
             .build()
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                check(output.exists() && output.length() > 0L) { "The video renderer returned an empty file." }
+                if (!output.exists() || output.length() <= 0L) {
+                    output.delete()
+                    exportMessage = "The video renderer returned an empty file."
+                    exporting = false
+                    activeTransformer = null
+                    return
+                }
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
                     pendingLegacyOutput = output
                     exportMessage = "Choose where to save your edited video."
