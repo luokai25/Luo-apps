@@ -88,6 +88,8 @@ private data class EditState(
     val exposure: Float = 0f,
     val contrast: Float = 1f,
     val saturation: Float = 1f,
+    val temperature: Float = 0f,
+    val tint: Float = 0f,
     val cropRatio: Float? = null,
     val cropX: Float = 0.5f,
     val cropY: Float = 0.5f
@@ -122,11 +124,16 @@ private fun adjustmentMatrix(state: EditState): FloatArray {
     val blue = 0.072f * (1f - saturation)
     val contrast = state.contrast
     val offset = 128f * (1f - contrast) + state.exposure * 255f
+    val temperature = state.temperature.coerceIn(-1f, 1f)
+    val tint = state.tint.coerceIn(-1f, 1f)
+    val redGain = 1f + temperature * 0.12f + tint * 0.035f
+    val greenGain = 1f - tint * 0.10f
+    val blueGain = 1f - temperature * 0.12f + tint * 0.035f
     val warmth = if (state.filter == 2) 1f else 0f
     return floatArrayOf(
-        (red + saturation) * contrast, green * contrast, blue * contrast, 0f, offset + 8f * warmth,
-        red * contrast, (green + saturation) * contrast, blue * contrast, 0f, offset + 3f * warmth,
-        red * contrast, green * contrast, (blue + saturation) * contrast, 0f, offset - 4f * warmth,
+        (red + saturation) * contrast * redGain, green * contrast * redGain, blue * contrast * redGain, 0f, offset + 8f * warmth + temperature * 28f + tint * 8f,
+        red * contrast * greenGain, (green + saturation) * contrast * greenGain, blue * contrast * greenGain, 0f, offset + 3f * warmth - tint * 20f,
+        red * contrast * blueGain, green * contrast * blueGain, (blue + saturation) * contrast * blueGain, 0f, offset - 4f * warmth - temperature * 28f + tint * 8f,
         0f, 0f, 0f, 1f, 0f
     )
 }
@@ -424,6 +431,8 @@ private fun LuoEditorScreen(
         AdjustmentSlider("Exposure", edit.exposure, -1f, 1f, "0.00", { edit = edit.copy(exposure = it) }, { pushEdit(edit) })
         AdjustmentSlider("Contrast", edit.contrast, 0.5f, 1.8f, "1.00", { edit = edit.copy(contrast = it) }, { pushEdit(edit) })
         AdjustmentSlider("Saturation", edit.saturation, 0f, 2f, "1.00", { edit = edit.copy(saturation = it) }, { pushEdit(edit) })
+        AdjustmentSlider("Temperature", edit.temperature, -1f, 1f, "0.00", { edit = edit.copy(temperature = it) }, { pushEdit(edit) })
+        AdjustmentSlider("Tint", edit.tint, -1f, 1f, "0.00", { edit = edit.copy(tint = it) }, { pushEdit(edit) })
 
         TextButton(
             onClick = { pushEdit(EditState()) },
