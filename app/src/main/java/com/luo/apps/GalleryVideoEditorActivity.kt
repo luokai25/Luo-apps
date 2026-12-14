@@ -116,6 +116,18 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
         }
     }
 
+    LaunchedEffect(player, trimStartMs, trimEndMs) {
+        player.pause()
+        player.seekTo(trimStartMs)
+        while (true) {
+            if (player.isPlaying && player.currentPosition >= trimEndMs) {
+                player.pause()
+                player.seekTo(trimStartMs)
+            }
+            delay(100)
+        }
+    }
+
     LaunchedEffect(exporting, activeTransformer) {
         while (exporting) {
             val holder = ProgressHolder()
