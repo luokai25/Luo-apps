@@ -1,0 +1,284 @@
+package com.luo.apps
+
+import android.content.ContentValues
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Bundle
+import android.provider.MediaStore
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.SaveAlt
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import androidx.media3.transformer.ProgressHolder
+import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ExportException
+import kotlinx.coroutines.delay
+import java.io.File
+import java.io.FileInputStream
+import java.util.Locale
+
+private val VideoEditorBg = Color(0xFF090B10)
+private val VideoEditorSurface = Color(0xFF171B22)
+private val VideoEditorSilver = Color(0xFFE9EDF4)
+private val VideoEditorMuted = Color(0xFFA3ADBA)
+private val VideoEditorBlue = Color(0xFF8CCBFF)
+
+class GalleryVideoEditorActivity : ComponentActivity() {
+    companion object { const val EXTRA_SOURCE_URI = "com.luo.apps.gallery.video.SOURCE_URI" }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val source = intent.data ?: intent.getStringExtra(EXTRA_SOURCE_URI)?.let(Uri::parse)
+        if (source == null) {
+            finish()
+            return
+        }
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme(background = VideoEditorBg, surface = VideoEditorSurface, primary = VideoEditorBlue)) {
+                GalleryVideoEditorScreen(source = source, onClose = { finish() })
+            }
+        }
+    }
+}
+
+@Composable
+private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val durationMs = remember(source) {
+        runCatching {
+            MediaMetadataRetriever().use { retriever ->
+                retriever.setDataSource(context, source)
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+            }
+        }.getOrNull()?.coerceAtLeast(1L) ?: 1L
+    }
+    var trimStartMs by remember(source) { mutableLongStateOf(0L) }
+    var trimEndMs by remember(source, durationMs) { mutableLongStateOf(durationMs) }
+    var exporting by remember { mutableStateOf(false) }
+    var exportProgress by remember { mutableFloatStateOf(0f) }
+    var exportMessage by remember { mutableStateOf<String?>(null) }
+    var activeTransformer by remember { mutableStateOf<Transformer?>(null) }
+
+    val player = remember(source) {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(source))
+            prepare()
+            playWhenReady = false
+        }
+    }
+    DisposableEffect(player, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) player.pause()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            player.release()
+            activeTransformer?.cancel()
+        }
+    }
+
+    LaunchedEffect(exporting, activeTransformer) {
+        while (exporting) {
+            val holder = ProgressHolder()
+            val state = activeTransformer?.getProgress(holder) ?: Transformer.PROGRESS_STATE_NOT_STARTED
+            if (state == Transformer.PROGRESS_STATE_AVAILABLE) exportProgress = holder.progress / 100f
+            delay(350)
+        }
+    }
+
+    fun exportTrim() {
+        if (exporting || durationMs <= 0L || trimEndMs <= trimStartMs) return
+        exporting = true
+        exportProgress = 0f
+        exportMessage = null
+        val output = File(context.cacheDir, "luo-gallery-${System.currentTimeMillis()}.mp4")
+        val clippedItem = MediaItem.Builder()
+            .setUri(source)
+            .setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(trimStartMs)
+                    .setEndPositionMs(trimEndMs)
+                    .build()
+            )
+            .build()
+        val listener = object : Transformer.Listener {
+            override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                var destination: Uri? = null
+                runCatching {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Video.Media.DISPLAY_NAME, "Luo_Edit_${System.currentTimeMillis()}.mp4")
+                        put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                        put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Luo Gallery")
+                        put(MediaStore.Video.Media.IS_PENDING, 1)
+                    }
+                    destination = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                        ?: error("Android could not create the output video.")
+                    context.contentResolver.openOutputStream(destination!!)?.use { sink ->
+                        FileInputStream(output).use { input -> input.copyTo(sink) }
+                    } ?: error("Android could not open the output video.")
+                    val published = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
+                    context.contentResolver.update(destination!!, published, null, null)
+                    exportMessage = "Saved to Movies / Luo Gallery"
+                }.onFailure { error ->
+                    destination?.let { runCatching { context.contentResolver.delete(it, null, null) } }
+                    exportMessage = error.message ?: "The edited video could not be saved."
+                }
+                output.delete()
+                exporting = false
+                activeTransformer = null
+            }
+
+            override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                output.delete()
+                exportMessage = exportException.message ?: "Video export failed on this device."
+                exporting = false
+                activeTransformer = null
+            }
+        }
+        runCatching {
+            val transformer = Transformer.Builder(context).addListener(listener).build()
+            activeTransformer = transformer
+            transformer.start(clippedItem, output.absolutePath)
+        }.onFailure { error ->
+            output.delete()
+            exportMessage = error.message ?: "Could not start video export."
+            exporting = false
+            activeTransformer = null
+        }
+    }
+
+    Column(
+        Modifier.fillMaxSize().background(VideoEditorBg).statusBarsPadding().navigationBarsPadding()
+            .verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            IconButton(onClick = onClose, enabled = !exporting) {
+                Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = VideoEditorSilver)
+            }
+            Column(Modifier.weight(1f)) {
+                Text("VIDEO STUDIO", color = VideoEditorSilver, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                Text("Trim · Preview · Export", color = VideoEditorMuted, fontSize = 11.sp)
+            }
+            Icon(Icons.Rounded.Movie, contentDescription = null, tint = VideoEditorBlue)
+        }
+        Spacer(Modifier.height(14.dp))
+        AndroidView(
+            factory = { PlayerView(it).apply { this.player = player; useController = true } },
+            update = { it.player = player },
+            modifier = Modifier.fillMaxWidth().height(220.dp)
+                .background(Color.Black, RoundedCornerShape(22.dp))
+        )
+        Spacer(Modifier.height(22.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.ContentCut, contentDescription = null, tint = VideoEditorBlue)
+            Spacer(Modifier.width(8.dp))
+            Text("TRIM CLIP", color = VideoEditorSilver, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, letterSpacing = 1.5.sp)
+            Spacer(Modifier.weight(1f))
+            Text("${formatVideoEditorTime(trimEndMs - trimStartMs)} selected", color = VideoEditorMuted, fontSize = 11.sp)
+        }
+        Spacer(Modifier.height(10.dp))
+        Box(Modifier.fillMaxWidth().height(44.dp).background(VideoEditorSurface, RoundedCornerShape(12.dp)).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                repeat(28) { index ->
+                    val position = index / 28f
+                    val selected = position >= trimStartMs.toFloat() / durationMs && position <= trimEndMs.toFloat() / durationMs
+                    Box(Modifier.weight(1f).height(if (index % 3 == 0) 24.dp else 15.dp).background(if (selected) VideoEditorBlue else Color(0xFF414A56), RoundedCornerShape(3.dp)))
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("IN  ·  ${formatVideoEditorTime(trimStartMs)}", color = VideoEditorMuted, fontSize = 11.sp)
+        Slider(
+            value = trimStartMs.toFloat(),
+            onValueChange = { trimStartMs = it.toLong().coerceAtMost((trimEndMs - 250L).coerceAtLeast(0L)) },
+            valueRange = 0f..(durationMs - 250L).coerceAtLeast(0L).toFloat(),
+            enabled = durationMs > 250L && !exporting,
+            colors = SliderDefaults.colors(thumbColor = VideoEditorBlue, activeTrackColor = VideoEditorBlue)
+        )
+        Text("OUT  ·  ${formatVideoEditorTime(trimEndMs)}", color = VideoEditorMuted, fontSize = 11.sp)
+        Slider(
+            value = trimEndMs.toFloat(),
+            onValueChange = { trimEndMs = it.toLong().coerceAtLeast(trimStartMs + 250L).coerceAtMost(durationMs) },
+            valueRange = (250L.coerceAtMost(durationMs)).toFloat()..durationMs.toFloat(),
+            enabled = durationMs > 250L && !exporting,
+            colors = SliderDefaults.colors(thumbColor = VideoEditorBlue, activeTrackColor = VideoEditorBlue)
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Original  ${formatVideoEditorTime(durationMs)}", color = VideoEditorMuted, fontSize = 10.sp)
+            Text("Output  ${formatVideoEditorTime(trimEndMs - trimStartMs)}", color = VideoEditorBlue, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(22.dp))
+        Text("TIMELINE", color = VideoEditorMuted, fontSize = 10.sp, letterSpacing = 2.sp)
+        Spacer(Modifier.height(8.dp))
+        VideoTrackRow("VIDEO", "Source clip", VideoEditorBlue)
+        VideoTrackRow("AUDIO", "Original clip audio", Color(0xFF9BC9A8))
+        Text("Multi-clip, music, text and overlay tracks are the next timeline expansion.", color = VideoEditorMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+        Spacer(Modifier.height(20.dp))
+        if (exporting) {
+            LinearProgressIndicator(progress = { exportProgress }, modifier = Modifier.fillMaxWidth(), color = VideoEditorBlue)
+            Text("Rendering edited video… ${(exportProgress * 100).toInt()}%", color = VideoEditorMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+        }
+        exportMessage?.let {
+            Text(it, color = if (it.startsWith("Saved")) Color(0xFF9BC9A8) else Color(0xFFFFA2A2), fontSize = 12.sp, modifier = Modifier.padding(bottom = 10.dp))
+        }
+        Button(
+            onClick = { exportTrim() },
+            enabled = !exporting && trimEndMs > trimStartMs && durationMs > 0L,
+            modifier = Modifier.fillMaxWidth().height(54.dp),
+            shape = RoundedCornerShape(18.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = VideoEditorBlue, contentColor = Color(0xFF081018))
+        ) {
+            if (exporting) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color(0xFF081018))
+            else Icon(Icons.Rounded.SaveAlt, contentDescription = null)
+            Spacer(Modifier.width(9.dp))
+            Text(if (exporting) "Exporting…" else "Export edited video", fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun VideoTrackRow(label: String, description: String, tint: Color) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp).background(VideoEditorSurface, RoundedCornerShape(12.dp)).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = tint, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(58.dp))
+        Box(Modifier.weight(1f).height(24.dp).background(tint.copy(alpha = 0.16f), RoundedCornerShape(6.dp)), contentAlignment = Alignment.CenterStart) {
+            Text(description, color = VideoEditorSilver, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 8.dp))
+        }
+    }
+}
+
+private fun formatVideoEditorTime(timeMs: Long): String {
+    val totalSeconds = (timeMs.coerceAtLeast(0L) / 1000L)
+    return String.format(Locale.US, "%d:%02d", totalSeconds / 60L, totalSeconds % 60L)
+}
