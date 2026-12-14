@@ -125,6 +125,7 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
     var selectedExtraClip by remember(source) { mutableIntStateOf(-1) }
     var trimStartMs by remember(source) { mutableLongStateOf(0L) }
     var trimEndMs by remember(source, durationMs) { mutableLongStateOf(durationMs) }
+    var timelinePositionMs by remember(source) { mutableLongStateOf(0L) }
     var projectRestored by remember(source) { mutableStateOf(false) }
     var projectId by remember(source) { mutableStateOf<String?>(requestedProjectId) }
     var projectName by remember(source) { mutableStateOf("Video project") }
@@ -246,6 +247,16 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
     val playableExtraClips = remember(extraClips, missingSavedClips) {
         extraClips.filterNot { it in missingSavedClips }
     }
+    val playbackSegments = remember(source, trimStartMs, trimEndMs, playableExtraClips, extraClipRanges, extraClipDurations) {
+        buildList {
+            add(GalleryPlaybackSegment(trimStartMs, trimEndMs))
+            playableExtraClips.forEach { uri ->
+                val range = extraClipRanges[uri] ?: (0L to (extraClipDurations[uri] ?: 0L))
+                add(GalleryPlaybackSegment(range.first.coerceAtLeast(0L), range.second.coerceAtLeast(range.first)))
+            }
+        }
+    }
+    val timelineDurationMs = remember(playbackSegments) { playbackSegments.sumOf { it.durationMs } }
 
     val player = remember(source) {
         ExoPlayer.Builder(context).build().apply {
@@ -278,7 +289,7 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
         }
     }
 
-    LaunchedEffect(player, trimStartMs, trimEndMs, playableExtraClips, extraClipRanges) {
+    LaunchedEffect(player, trimStartMs, trimEndMs, playableExtraClips, extraClipRanges, playbackSegments) {
         while (true) {
             if (player.isPlaying) {
                 val index = player.currentMediaItemIndex
@@ -303,6 +314,9 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
                     }
                 }
             }
+            timelinePositionMs = galleryTimelinePositionForPlayer(
+                playbackSegments, player.currentMediaItemIndex, player.currentPosition
+            )
             delay(100)
         }
     }
@@ -496,7 +510,26 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
             modifier = Modifier.fillMaxWidth().height(220.dp)
                 .background(Color.Black, RoundedCornerShape(22.dp))
         )
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(formatVideoEditorTime(timelinePositionMs), color = VideoEditorBlue, fontSize = 11.sp)
+            Spacer(Modifier.weight(1f))
+            Text(formatVideoEditorTime(timelineDurationMs), color = VideoEditorMuted, fontSize = 11.sp)
+        }
+        Slider(
+            value = timelinePositionMs.coerceIn(0L, timelineDurationMs.coerceAtLeast(0L)).toFloat(),
+            onValueChange = { value ->
+                val requested = value.toLong()
+                galleryTimelineSeekTarget(playbackSegments, requested)?.let { (index, sourcePosition) ->
+                    player.seekTo(index, sourcePosition)
+                    timelinePositionMs = requested
+                }
+            },
+            valueRange = 0f..timelineDurationMs.coerceAtLeast(1L).toFloat(),
+            enabled = !exporting && timelineDurationMs > 0L,
+            colors = SliderDefaults.colors(thumbColor = VideoEditorBlue, activeTrackColor = VideoEditorBlue)
+        )
+        Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.ContentCut, contentDescription = null, tint = VideoEditorBlue)
             Spacer(Modifier.width(8.dp))

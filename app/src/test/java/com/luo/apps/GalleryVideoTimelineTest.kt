@@ -270,4 +270,22 @@ class GalleryVideoTimelineTest {
         assertEquals(track, galleryRemoveTimelineClip(track, "missing"))
     }
 
+
+    @Test fun timelineScrubMapsAcrossTrimmedPlaylistSegments() {
+        val segments = listOf(GalleryPlaybackSegment(2_000L, 8_000L), GalleryPlaybackSegment(1_500L, 5_500L))
+        assertEquals(0L, galleryTimelinePositionForPlayer(segments, 0, 2_000L))
+        assertEquals(4_000L, galleryTimelinePositionForPlayer(segments, 0, 6_000L))
+        assertEquals(7_000L, galleryTimelinePositionForPlayer(segments, 1, 2_500L))
+        assertEquals(10_000L, galleryTimelinePositionForPlayer(segments, 1, 9_000L))
+    }
+
+    @Test fun timelineSeekMapsToCorrectSourceAndClampsAtEnds() {
+        val segments = listOf(GalleryPlaybackSegment(2_000L, 8_000L), GalleryPlaybackSegment(1_500L, 5_500L))
+        assertEquals(0 to 2_000L, galleryTimelineSeekTarget(segments, -500L))
+        assertEquals(0 to 6_000L, galleryTimelineSeekTarget(segments, 4_000L))
+        assertEquals(1 to 1_500L, galleryTimelineSeekTarget(segments, 6_000L))
+        assertEquals(1 to 5_500L, galleryTimelineSeekTarget(segments, 99_000L))
+        assertNull(galleryTimelineSeekTarget(emptyList(), 500L))
+    }
+
 }

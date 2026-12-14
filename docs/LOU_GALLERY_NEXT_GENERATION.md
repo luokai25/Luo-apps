@@ -193,9 +193,9 @@ Tracks can proceed independently after interfaces/data contracts are agreed. Int
 - URI restoration depends on Android's persisted read grants for imported clips; if the user revokes access or a provider removes the source, the app must request the file again. This snapshot format is local to the device and is not cloud sync or a portable project package.
 
 ### Remaining work
-- Verify project persistence tests and Android lifecycle/instrumentation behavior on CI and physical devices.
-- Add a project library/rename/duplicate/delete UI.
-- Implement a real synchronized multi-track timeline, independent audio track editing, captions/overlays and renderer-backed transitions after validating device support.
+- Verify project persistence and timeline scrubber behavior on CI and physical devices.
+- Implement a real independently editable multi-track timeline, including clip move/split/reorder controls wired to project persistence, preview and export.
+- Implement independent audio track editing, captions/overlays and renderer-backed transitions end-to-end after validating device support.
 
 
 ### Video Project Library implementation
@@ -209,7 +209,7 @@ Tracks can proceed independently after interfaces/data contracts are agreed. Int
 
 ## Implementation checkpoint — timeline interaction core
 
-The current editor still presents and exports the primary video plus extra video clips as a sequential sequence. It does **not** yet claim independent music, overlays, captions, keyframes, or crossfades. The pure timeline model now has deterministic snap-to-anchor behavior, safe move/remove operations, locked-track protection, and in-place split operations that preserve adjacent timing and avoid generated clip-ID collisions. These operations are covered by unit tests.
+The current editor still presents and exports the primary video plus extra video clips as a sequential sequence. It does **not** yet claim independent music, overlays, captions, keyframes, or crossfades. The pure timeline model now has deterministic snap-to-anchor behavior, safe move/remove operations, locked-track protection, and in-place split operations that preserve adjacent timing and avoid generated clip-ID collisions. These operations are covered by unit tests. The editor now also exposes a project-time scrubber wired to its actual ExoPlayer playlist: it maps the concatenated trimmed source ranges to/from source timestamps, seeks across clip boundaries, and reports the current project position. Unit tests cover both directions of this mapping and end clamping. This is synchronized sequential preview seeking, not yet an independently editable multi-track timeline.
 
 The app currently pins AndroidX Media3 **1.6.1**. Its `Composition` API can combine a video sequence with a separate background-audio sequence, but export has important constraints: compositions do not support audio/video crossfades, audio items participating in a composition must produce compatible 16-bit PCM with matching channel counts, and the output is limited to one video and one audio track. Independent audio is therefore the next end-to-end slice: persisted audio source/range/offset/level, synchronized preview, and composition export must be implemented together before exposing a music-track control.
 

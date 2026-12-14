@@ -60,6 +60,42 @@ data class GalleryVideoProject(
 }
 
 
+/** A source-time window in the editor's sequential preview playlist. */
+data class GalleryPlaybackSegment(val sourceStartMs: Long, val sourceEndMs: Long) {
+    init { require(sourceStartMs >= 0L && sourceEndMs >= sourceStartMs) }
+    val durationMs: Long get() = sourceEndMs - sourceStartMs
+}
+
+/** Convert an absolute source position in the active playlist item to project timeline time. */
+internal fun galleryTimelinePositionForPlayer(
+    segments: List<GalleryPlaybackSegment>, currentIndex: Int, sourcePositionMs: Long
+): Long {
+    if (segments.isEmpty() || currentIndex !in segments.indices) return 0L
+    val offset = segments.take(currentIndex).sumOf { it.durationMs }
+    val active = segments[currentIndex]
+    val within = (sourcePositionMs - active.sourceStartMs).coerceIn(0L, active.durationMs)
+    return offset + within
+}
+
+/** Convert project timeline time to an ExoPlayer playlist index and absolute source position. */
+internal fun galleryTimelineSeekTarget(
+    segments: List<GalleryPlaybackSegment>, requestedTimelineMs: Long
+): Pair<Int, Long>? {
+    if (segments.isEmpty()) return null
+    val total = segments.sumOf { it.durationMs }
+    val requested = requestedTimelineMs.coerceIn(0L, total)
+    var offset = 0L
+    segments.forEachIndexed { index, segment ->
+        val end = offset + segment.durationMs
+        if (requested < end || (index == segments.lastIndex && requested <= end)) {
+            return index to (segment.sourceStartMs + (requested - offset).coerceIn(0L, segment.durationMs))
+        }
+        offset = end
+    }
+    val lastIndex = segments.lastIndex
+    return lastIndex to segments.last().sourceEndMs
+}
+
 /** Keep a clip's leading trim at least [minimumDurationMs] before its current out point. */
 internal fun galleryClampClipTrimStart(
     requestedStartMs: Long,
