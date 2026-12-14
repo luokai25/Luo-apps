@@ -12,6 +12,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,6 +27,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.consume
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
@@ -602,8 +605,48 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
         VideoTrackRow("VIDEO", "Clip 1 · trimmed source", VideoEditorBlue)
         extraClips.forEachIndexed { index, uri ->
             val range = extraClipRanges[uri] ?: (0L to 0L)
+            val currentRowIndex by rememberUpdatedState(index)
+            val currentClips by rememberUpdatedState(extraClips)
+            val currentSelection by rememberUpdatedState(selectedExtraClip)
+            val currentExporting by rememberUpdatedState(exporting)
+            val dragThresholdPx = with(androidx.compose.ui.platform.LocalDensity.current) { 48.dp.toPx() }
             Row(
-                Modifier.fillMaxWidth().padding(vertical = 3.dp).background(VideoEditorSurface, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 7.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 3.dp)
+                    .background(VideoEditorSurface, RoundedCornerShape(10.dp))
+                    .pointerInput(uri) {
+                        var accumulatedDrag = 0f
+                        detectDragGesturesAfterLongPress(
+                            onDragEnd = { accumulatedDrag = 0f },
+                            onDragCancel = { accumulatedDrag = 0f }
+                        ) { change, dragAmount ->
+                            change.consume()
+                            if (currentExporting) return@detectDragGesturesAfterLongPress
+                            accumulatedDrag += dragAmount.y
+                            val from = currentRowIndex
+                            if (accumulatedDrag >= dragThresholdPx && from < currentClips.lastIndex) {
+                                val to = from + 1
+                                extraClips = galleryMoveClipInSequence(currentClips, from, to)
+                                selectedExtraClip = when (currentSelection) {
+                                    from -> to
+                                    to -> from
+                                    else -> currentSelection
+                                }
+                                accumulatedDrag -= dragThresholdPx
+                            } else if (accumulatedDrag <= -dragThresholdPx && from > 0) {
+                                val to = from - 1
+                                extraClips = galleryMoveClipInSequence(currentClips, from, to)
+                                selectedExtraClip = when (currentSelection) {
+                                    from -> to
+                                    to -> from
+                                    else -> currentSelection
+                                }
+                                accumulatedDrag += dragThresholdPx
+                            }
+                        }
+                    }
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("CLIP ${index + 2}", color = VideoEditorBlue, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(58.dp))
@@ -634,42 +677,7 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
                         contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)
                     ) { Text(if (selectedExtraClip == index) "Done" else "Edit", color = VideoEditorBlue, fontSize = 10.sp) }
                 }
-                TextButton(
-                    onClick = {
-                        extraClips = extraClips.toMutableList().also { clips ->
-                            if (index > 0) {
-                                val previous = clips[index - 1]
-                                clips[index - 1] = clips[index]
-                                clips[index] = previous
-                            }
-                        }
-                        selectedExtraClip = when (selectedExtraClip) {
-                            index -> index - 1
-                            index - 1 -> index
-                            else -> selectedExtraClip
-                        }
-                    },
-                    enabled = !exporting && index > 0,
-                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)
-                ) { Text("↑", color = VideoEditorBlue, fontSize = 14.sp) }
-                TextButton(
-                    onClick = {
-                        extraClips = extraClips.toMutableList().also { clips ->
-                            if (index < clips.lastIndex) {
-                                val next = clips[index + 1]
-                                clips[index + 1] = clips[index]
-                                clips[index] = next
-                            }
-                        }
-                        selectedExtraClip = when (selectedExtraClip) {
-                            index -> index + 1
-                            index + 1 -> index
-                            else -> selectedExtraClip
-                        }
-                    },
-                    enabled = !exporting && index < extraClips.lastIndex,
-                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)
-                ) { Text("↓", color = VideoEditorBlue, fontSize = 14.sp) }
+                Text("⠿", color = VideoEditorMuted, fontSize = 18.sp, modifier = Modifier.padding(horizontal = 5.dp))
                 TextButton(onClick = {
                     extraClips = extraClips.toMutableList().also { it.removeAt(index) }
                     extraClipRanges = extraClipRanges - uri
