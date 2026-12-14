@@ -291,14 +291,16 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
     }
 
     val addClipsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { selectedUris ->
-        val accepted = selectedUris.filterNot { it == source || it in extraClips }
-        accepted.forEach { uri ->
+        val candidates = selectedUris.filterNot { it == source || it in extraClips }
+        val accepted = candidates.filter { uri ->
             runCatching {
                 context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
+                true
+            }.getOrDefault(false)
         }
+        val rejected = candidates.size - accepted.size
         if (accepted.isEmpty()) {
-            exportMessage = "No additional clips selected."
+            exportMessage = if (rejected > 0) "Android could not retain access to the selected files. Choose files from a provider that supports persistent access." else "No additional clips selected."
         } else {
             saveScope.launch {
                 val durations = withContext(Dispatchers.IO) {
@@ -307,7 +309,10 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
                 extraClipDurations = extraClipDurations + durations
                 extraClipRanges = extraClipRanges + accepted.associateWith { uri -> 0L to (durations[uri] ?: 0L) }
                 extraClips = extraClips + accepted
-                exportMessage = "${accepted.size} clip(s) added to the sequence."
+                exportMessage = buildString {
+                    append("${accepted.size} clip(s) added to the sequence.")
+                    if (rejected > 0) append(" $rejected skipped because persistent file access was unavailable.")
+                }
             }
         }
     }
@@ -316,8 +321,13 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
         val oldUri = relinkingClipUri
         relinkingClipUri = null
         if (replacement == null || oldUri == null) return@rememberLauncherForActivityResult
-        runCatching {
+        val permissionRetained = runCatching {
             context.contentResolver.takePersistableUriPermission(replacement, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            true
+        }.getOrDefault(false)
+        if (!permissionRetained) {
+            projectStatus = "Android could not retain access to that file. Choose a source that supports persistent access."
+            return@rememberLauncherForActivityResult
         }
         saveScope.launch {
             val expected = missingSavedClips[oldUri] ?: return@launch
