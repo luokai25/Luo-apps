@@ -173,7 +173,9 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
                 GalleryVideoProjectStore.save(context.filesDir, snapshot)
             }.isSuccess
         }
-        if (saved) projectStatus = "Project saved automatically"
+        if (saved) projectStatus = if (missingSavedClips.isNotEmpty()) {
+            "${missingSavedClips.size} saved clip(s) still need relinking. Their order and trim ranges are preserved."
+        } else "Project saved automatically"
     }
 
     var exporting by remember { mutableStateOf(false) }
