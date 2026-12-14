@@ -468,8 +468,8 @@ private fun AppOrb(
         // Living liquid-chrome edge: smooth, independent crescents instead of
         // a web of sharp lines between icons. The highlights orbit very slowly.
         androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-            val center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
-            val radius = size.minDimension * 0.465f
+            val center = androidx.compose.ui.geometry.Offset(this.size.width / 2f, this.size.height / 2f)
+            val radius = this.size.minDimension * 0.465f
             val arcSize = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f)
             val arcTopLeft = androidx.compose.ui.geometry.Offset(center.x - radius, center.y - radius)
             val angle = motionPhase * 0.52f + motionColumn * 0.31f + motionRow * 0.23f
