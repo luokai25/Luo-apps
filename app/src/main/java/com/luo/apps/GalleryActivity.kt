@@ -68,7 +68,7 @@ private val GalleryBg = Color(0xFF090B10)
 private val GallerySilver = Color(0xFFE9EDF4)
 private val GalleryMuted = Color(0xFFA3ADBA)
 
-private data class GalleryEntry(val uri: Uri, val name: String, val video: Boolean, val date: Long, val album: String, val durationMs: Long, val mimeType: String? = null)
+private data class GalleryEntry(val uri: Uri, val name: String, val video: Boolean, val date: Long, val album: String, val durationMs: Long, val mimeType: String? = null, val sizeBytes: Long = 0L)
 
 class GalleryActivity : ComponentActivity() {
     companion object { const val EXTRA_INCOMING_URI = "com.luo.apps.gallery.INCOMING_URI" }
@@ -303,12 +303,14 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             when (sortOrder) {
                 "OLDEST" -> media.sortedBy { it.date }
                 "NAME" -> media.sortedBy { it.name.lowercase() }
+                "LARGEST" -> gallerySortBySize(media, { it.sizeBytes }, descending = true)
+                "SMALLEST" -> gallerySortBySize(media, { it.sizeBytes }, descending = false)
                 else -> media.sortedByDescending { it.date }
             }
         }
     }
     val timeline = remember(visible, sortOrder) {
-        if (sortOrder == "NAME") mapOf("All media" to visible) else visible.groupBy { galleryDateLabel(it.date) }
+        if (sortOrder == "NAME" || sortOrder == "LARGEST" || sortOrder == "SMALLEST") mapOf("All media" to visible) else visible.groupBy { galleryDateLabel(it.date) }
     }
     LuoGlassBackdrop {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 18.dp)) {
@@ -445,6 +447,8 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                 item { FilterChip(selected = sortOrder == "NEWEST", onClick = { sortOrder = "NEWEST" }, label = { Text("Newest") }) }
                 item { FilterChip(selected = sortOrder == "OLDEST", onClick = { sortOrder = "OLDEST" }, label = { Text("Oldest") }) }
                 item { FilterChip(selected = sortOrder == "NAME", onClick = { sortOrder = "NAME" }, label = { Text("Name") }) }
+                item { FilterChip(selected = sortOrder == "LARGEST", onClick = { sortOrder = "LARGEST" }, label = { Text("Largest") }) }
+                item { FilterChip(selected = sortOrder == "SMALLEST", onClick = { sortOrder = "SMALLEST" }, label = { Text("Smallest") }) }
             }
             OutlinedTextField(
                 value = searchText,
@@ -857,6 +861,7 @@ private fun loadGalleryEntries(resolver: android.content.ContentResolver): List<
             add(MediaStore.MediaColumns.DISPLAY_NAME)
             add(MediaStore.MediaColumns.DATE_ADDED)
             add(MediaStore.MediaColumns.DATE_MODIFIED)
+            add(MediaStore.MediaColumns.SIZE)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 add(if (video) MediaStore.Video.VideoColumns.DATE_TAKEN else MediaStore.Images.ImageColumns.DATE_TAKEN)
             }
@@ -869,6 +874,7 @@ private fun loadGalleryEntries(resolver: android.content.ContentResolver): List<
             val nameColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
             val dateAddedColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_ADDED)
             val dateModifiedColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
+            val sizeColumn = cursor.getColumnIndex(MediaStore.MediaColumns.SIZE)
             val dateTakenColumn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) cursor.getColumnIndex(if (video) MediaStore.Video.VideoColumns.DATE_TAKEN else MediaStore.Images.ImageColumns.DATE_TAKEN) else -1
             val albumColumn = cursor.getColumnIndex(bucketColumn)
             val durationColumn = if (video) cursor.getColumnIndex(MediaStore.Video.VideoColumns.DURATION) else -1
@@ -882,6 +888,7 @@ private fun loadGalleryEntries(resolver: android.content.ContentResolver): List<
                 val mediaDate = galleryPreferredTimestampSeconds(takenMillis, added, modified)
                 val album = if (albumColumn >= 0) cursor.getString(albumColumn) ?: "Other" else "Other"
                 val duration = if (video && durationColumn >= 0) cursor.getLong(durationColumn) else 0L
+                val sizeBytes = if (sizeColumn >= 0 && !cursor.isNull(sizeColumn)) cursor.getLong(sizeColumn).coerceAtLeast(0L) else 0L
                 result.add(
                     GalleryEntry(
                         android.content.ContentUris.withAppendedId(collection, id),
@@ -889,7 +896,8 @@ private fun loadGalleryEntries(resolver: android.content.ContentResolver): List<
                         video,
                         mediaDate,
                         album,
-                        duration
+                        duration,
+                        sizeBytes = sizeBytes
                     )
                 )
             }
@@ -935,11 +943,13 @@ private fun galleryEntryFromUri(resolver: android.content.ContentResolver, uri: 
     var date = System.currentTimeMillis() / 1000L
     var album = "Shared"
     var duration = 0L
+    var sizeBytes = 0L
     runCatching {
         val bucketColumn = if (video) MediaStore.Video.VideoColumns.BUCKET_DISPLAY_NAME else MediaStore.Images.ImageColumns.BUCKET_DISPLAY_NAME
         val projection = buildList {
             add(MediaStore.MediaColumns.DISPLAY_NAME)
             add(MediaStore.MediaColumns.DATE_ADDED)
+            add(MediaStore.MediaColumns.SIZE)
             add(bucketColumn)
             if (video) add(MediaStore.Video.VideoColumns.DURATION)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) add(if (video) MediaStore.Video.VideoColumns.DATE_TAKEN else MediaStore.Images.ImageColumns.DATE_TAKEN)
@@ -950,12 +960,13 @@ private fun galleryEntryFromUri(resolver: android.content.ContentResolver, uri: 
                 val added = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_ADDED).takeIf { it >= 0 }?.let { cursor.getLong(it) } ?: date
                 val taken = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) cursor.getColumnIndex(if (video) MediaStore.Video.VideoColumns.DATE_TAKEN else MediaStore.Images.ImageColumns.DATE_TAKEN).takeIf { it >= 0 && !cursor.isNull(it) }?.let { cursor.getLong(it) } else null
                 date = galleryPreferredTimestampSeconds(taken, added, added)
+                cursor.getColumnIndex(MediaStore.MediaColumns.SIZE).takeIf { it >= 0 && !cursor.isNull(it) }?.let { sizeBytes = cursor.getLong(it).coerceAtLeast(0L) }
                 cursor.getColumnIndex(bucketColumn).takeIf { it >= 0 }?.let { album = cursor.getString(it) ?: album }
                 if (video) cursor.getColumnIndex(MediaStore.Video.VideoColumns.DURATION).takeIf { it >= 0 }?.let { duration = cursor.getLong(it) }
             }
         }
     }
-    return GalleryEntry(uri, name, video, date, album, duration, mime)
+    return GalleryEntry(uri, name, video, date, album, duration, mime, sizeBytes)
 }
 
 private fun readGalleryMediaDetails(resolver: android.content.ContentResolver, item: GalleryEntry): GalleryMediaDetails {
