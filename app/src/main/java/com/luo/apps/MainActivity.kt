@@ -340,53 +340,6 @@ private fun LuoHome(
 
         // Overscan rows and columns flow behind the wave mask; the steady viewport is 4×3.
         Box(Modifier.fillMaxSize().clip(WaveBandShape(backdropDrift)), contentAlignment = Alignment.TopStart) {
-            // Fine liquid-electric filaments connect the moving orbs. They are drawn
-            // behind the icons and inherit the exact same mountain-shaped clipping mask.
-            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-                val pulse = (kotlin.math.sin(wavePhase * 1.35f) + 1f) * 0.5f
-                val silver = Color(0xFFBFC7D2)
-                fun thunderPath(x1: Float, y1: Float, x2: Float, y2: Float, seed: Float): Path {
-                    val dx = x2 - x1
-                    val dy = y2 - y1
-                    val length = kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
-                    val nx = -dy / length
-                    val ny = dx / length
-                    return Path().apply {
-                        moveTo(x1, y1)
-                        for (step in 1..5) {
-                            val t = step / 6f
-                            val wave = kotlin.math.sin(wavePhase * 1.7f + seed + step * 1.91f)
-                            val jitter = wave * (2.0f + pulse * 2.2f) * if (step == 3) 1.45f else 1f
-                            lineTo(x1 + dx * t + nx * jitter, y1 + dy * t + ny * jitter)
-                        }
-                        lineTo(x2, y2)
-                    }
-                }
-                for (row in 0..2) for (column in 0..3) {
-                    val x = (column + 0.5f) * cellWidthPx + residualX
-                    val y = bandTopPx + (row + 0.5f) * cellHeightPx + residualY
-                    val neighbors = buildList {
-                        if (column < 3) add(column + 1 to row)
-                        if (row < 2) add(column to row + 1)
-                        if (column < 3 && row < 2 && (row + column) % 2 == 0) add(column + 1 to row + 1)
-                    }
-                    neighbors.forEach { (nextColumn, nextRow) ->
-                        val endX = (nextColumn + 0.5f) * cellWidthPx + residualX
-                        val endY = bandTopPx + (nextRow + 0.5f) * cellHeightPx + residualY
-                        val path = thunderPath(x, y, endX, endY, (row * 7 + column * 3).toFloat())
-                        drawPath(path, silver.copy(alpha = 0.075f + pulse * 0.055f),
-                            style = Stroke(width = 7.5f, cap = StrokeCap.Round))
-                        drawPath(path, silver.copy(alpha = 0.19f + pulse * 0.18f),
-                            style = Stroke(width = 1.05f, cap = StrokeCap.Round))
-                        // A tiny moving current travels along each connection.
-                        val travel = (wavePhase / (Math.PI.toFloat() * 2f) + row * 0.17f + column * 0.11f) % 1f
-                        val dotX = x + (endX - x) * travel
-                        val dotY = y + (endY - y) * travel
-                        drawCircle(silver.copy(alpha = 0.22f + pulse * 0.2f), radius = 2.1f + pulse,
-                            center = androidx.compose.ui.geometry.Offset(dotX, dotY))
-                    }
-                }
-            }
             if (apps.isNotEmpty()) {
                 for (row in -1..3) {
                     for (column in -1..4) {
@@ -512,6 +465,50 @@ private fun AppOrb(
                     CircleShape
                 )
         )
+        // Living liquid-chrome edge: smooth, independent crescents instead of
+        // a web of sharp lines between icons. The highlights orbit very slowly.
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            val center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
+            val radius = size.minDimension * 0.465f
+            val arcSize = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f)
+            val arcTopLeft = androidx.compose.ui.geometry.Offset(center.x - radius, center.y - radius)
+            val angle = motionPhase * 0.52f + motionColumn * 0.31f + motionRow * 0.23f
+            val chrome = Brush.sweepGradient(
+                listOf(
+                    Color.Transparent,
+                    Color(0x12DDE5F0),
+                    Color(0xA9F1F5FA),
+                    Color(0x337C8797),
+                    Color.Transparent,
+                    Color(0x88D8E0EA),
+                    Color.Transparent
+                ), center
+            )
+            drawArc(
+                brush = chrome,
+                startAngle = angle * 18f - 142f,
+                sweepAngle = 238f,
+                useCenter = false,
+                topLeft = arcTopLeft,
+                size = arcSize,
+                style = Stroke(width = 1.25.dp.toPx(), cap = StrokeCap.Round)
+            )
+            drawArc(
+                color = Color(0x668E9AAA).copy(alpha = 0.10f + aura * 0.07f),
+                startAngle = -angle * 13f + 36f,
+                sweepAngle = 72f,
+                useCenter = false,
+                topLeft = androidx.compose.ui.geometry.Offset(center.x - radius * 0.94f, center.y - radius * 0.94f),
+                size = androidx.compose.ui.geometry.Size(radius * 1.88f, radius * 1.88f),
+                style = Stroke(width = 2.8.dp.toPx(), cap = StrokeCap.Round)
+            )
+            val glintAngle = Math.toRadians((angle * 18f - 142f).toDouble())
+            val glint = androidx.compose.ui.geometry.Offset(
+                center.x + kotlin.math.cos(glintAngle).toFloat() * radius,
+                center.y + kotlin.math.sin(glintAngle).toFloat() * radius
+            )
+            drawCircle(Color(0x99F4F7FC).copy(alpha = 0.30f + aura * 0.22f), 1.35.dp.toPx(), glint)
+        }
         Surface(
             modifier = Modifier.fillMaxSize(0.91f).combinedClickable(
                 interactionSource = interactionSource,
