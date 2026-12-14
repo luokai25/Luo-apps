@@ -218,22 +218,31 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
             }
         }
         Spacer(Modifier.height(12.dp))
-        Text("IN  ·  ${formatVideoEditorTime(trimStartMs)}", color = VideoEditorMuted, fontSize = 11.sp)
-        Slider(
-            value = trimStartMs.toFloat(),
-            onValueChange = { trimStartMs = it.toLong().coerceAtMost((trimEndMs - 250L).coerceAtLeast(0L)) },
-            valueRange = 0f..(durationMs - 250L).coerceAtLeast(0L).toFloat(),
-            enabled = durationMs > 250L && !exporting,
-            colors = SliderDefaults.colors(thumbColor = VideoEditorBlue, activeTrackColor = VideoEditorBlue)
-        )
-        Text("OUT  ·  ${formatVideoEditorTime(trimEndMs)}", color = VideoEditorMuted, fontSize = 11.sp)
-        Slider(
-            value = trimEndMs.toFloat(),
-            onValueChange = { trimEndMs = it.toLong().coerceAtLeast(trimStartMs + 250L).coerceAtMost(durationMs) },
-            valueRange = (250L.coerceAtMost(durationMs)).toFloat()..durationMs.toFloat(),
-            enabled = durationMs > 250L && !exporting,
-            colors = SliderDefaults.colors(thumbColor = VideoEditorBlue, activeTrackColor = VideoEditorBlue)
-        )
+        if (durationMs > 250L) {
+            Text("IN  ·  ${formatVideoEditorTime(trimStartMs)}", color = VideoEditorMuted, fontSize = 11.sp)
+            Slider(
+                value = trimStartMs.toFloat(),
+                onValueChange = { trimStartMs = it.toLong().coerceAtMost((trimEndMs - 250L).coerceAtLeast(0L)) },
+                valueRange = 0f..(durationMs - 250L).toFloat(),
+                enabled = !exporting,
+                colors = SliderDefaults.colors(thumbColor = VideoEditorBlue, activeTrackColor = VideoEditorBlue)
+            )
+            Text("OUT  ·  ${formatVideoEditorTime(trimEndMs)}", color = VideoEditorMuted, fontSize = 11.sp)
+            Slider(
+                value = trimEndMs.toFloat(),
+                onValueChange = { trimEndMs = it.toLong().coerceAtLeast(trimStartMs + 250L).coerceAtMost(durationMs) },
+                valueRange = 250f..durationMs.toFloat(),
+                enabled = !exporting,
+                colors = SliderDefaults.colors(thumbColor = VideoEditorBlue, activeTrackColor = VideoEditorBlue)
+            )
+        } else {
+            Text(
+                if (durationMs == 0L) "Video duration could not be read. This file cannot be exported yet."
+                else "This clip is shorter than the minimum trim interval.",
+                color = VideoEditorMuted,
+                fontSize = 11.sp
+            )
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Original  ${formatVideoEditorTime(durationMs)}", color = VideoEditorMuted, fontSize = 10.sp)
             Text("Output  ${formatVideoEditorTime(trimEndMs - trimStartMs)}", color = VideoEditorBlue, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
