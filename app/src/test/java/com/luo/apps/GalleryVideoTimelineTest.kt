@@ -228,4 +228,46 @@ class GalleryVideoTimelineTest {
             throw AssertionError("Oversized project should be rejected")
         } catch (_: java.io.IOException) { }
     }
+
+    @Test fun timelineSnapChoosesNearestAnchorOnlyWithinThreshold() {
+        assertEquals(1_000L, gallerySnapTimelinePosition(1_090L, listOf(1_000L, 1_250L), 100L))
+        assertEquals(1_090L, gallerySnapTimelinePosition(1_090L, listOf(1_000L, 1_250L), 80L))
+        assertEquals(1_090L, gallerySnapTimelinePosition(1_090L, emptyList()))
+    }
+
+    @Test fun movingTimelineClipPreservesSourceRangeAndSnapsItsStart() {
+        val original = clip()
+        val track = GalleryTimelineTrack("video-track", GalleryTrackKind.VIDEO, listOf(original))
+        val moved = galleryMoveTimelineClip(track, original.id, 9_090L, listOf(9_000L), 100L)
+        assertEquals(9_000L, moved.clips.single().timelineStartMs)
+        assertEquals(original.sourceStartMs, moved.clips.single().sourceStartMs)
+        assertEquals(original.sourceEndMs, moved.clips.single().sourceEndMs)
+    }
+
+    @Test fun lockedTimelineTrackDoesNotMoveOrRemoveClips() {
+        val original = clip()
+        val track = GalleryTimelineTrack("locked-track", GalleryTrackKind.VIDEO, listOf(original), locked = true)
+        assertEquals(track, galleryMoveTimelineClip(track, original.id, 12_000L))
+        assertEquals(track, galleryRemoveTimelineClip(track, original.id))
+        assertNull(gallerySplitTimelineClip(track, original.id, 8_000L))
+    }
+
+    @Test fun splittingTimelineTrackReplacesClipWithAdjacentUniqueSegments() {
+        val original = clip()
+        val collision = original.copy(id = "clip-1-a", timelineStartMs = 30_000L)
+        val track = GalleryTimelineTrack("video-track", GalleryTrackKind.VIDEO, listOf(original, collision))
+        val split = gallerySplitTimelineClip(track, original.id, 9_000L)!!
+        assertEquals(listOf("clip-1-a-2", "clip-1-b", "clip-1-a"), split.clips.map { it.id })
+        assertEquals(split.clips[0].timelineEndMs, split.clips[1].timelineStartMs)
+        assertEquals(3, split.clips.map { it.id }.distinct().size)
+    }
+
+    @Test fun removingTimelineClipLeavesOtherClipsInOrder() {
+        val first = clip()
+        val second = first.copy(id = "clip-2", timelineStartMs = 20_000L)
+        val track = GalleryTimelineTrack("video-track", GalleryTrackKind.VIDEO, listOf(first, second))
+        assertEquals(listOf(second), galleryRemoveTimelineClip(track, first.id).clips)
+        assertEquals(track, galleryRemoveTimelineClip(track, "missing"))
+    }
+
 }

@@ -111,3 +111,69 @@ internal fun gallerySplitClipAt(clip: GalleryTimelineClip, timelinePositionMs: L
 
 internal fun galleryMoveClip(clip: GalleryTimelineClip, newTimelineStartMs: Long): GalleryTimelineClip =
     clip.copy(timelineStartMs = newTimelineStartMs.coerceAtLeast(0L))
+
+
+/** Snap a requested timeline position to the nearest anchor within [thresholdMs]. */
+internal fun gallerySnapTimelinePosition(
+    requestedMs: Long,
+    anchorsMs: Collection<Long>,
+    thresholdMs: Long = 120L
+): Long {
+    require(requestedMs >= 0L)
+    require(thresholdMs >= 0L)
+    require(anchorsMs.all { it >= 0L })
+    val nearest = anchorsMs.minByOrNull { kotlin.math.abs(it - requestedMs) } ?: return requestedMs
+    return if (kotlin.math.abs(nearest - requestedMs) <= thresholdMs) nearest else requestedMs
+}
+
+/** Move one clip without changing its source range; locked tracks remain unchanged. */
+internal fun galleryMoveTimelineClip(
+    track: GalleryTimelineTrack,
+    clipId: String,
+    requestedStartMs: Long,
+    snapAnchorsMs: Collection<Long> = emptyList(),
+    snapThresholdMs: Long = 120L
+): GalleryTimelineTrack {
+    if (track.locked) return track
+    val index = track.clips.indexOfFirst { it.id == clipId }
+    if (index < 0) return track
+    val moved = track.clips[index].copy(
+        timelineStartMs = gallerySnapTimelinePosition(requestedStartMs.coerceAtLeast(0L), snapAnchorsMs, snapThresholdMs)
+    )
+    return track.copy(clips = track.clips.toMutableList().also { it[index] = moved })
+}
+
+/** Remove a clip by stable ID. Missing IDs and locked tracks are harmless no-ops. */
+internal fun galleryRemoveTimelineClip(track: GalleryTimelineTrack, clipId: String): GalleryTimelineTrack {
+    if (track.locked || track.clips.none { it.id == clipId }) return track
+    return track.copy(clips = track.clips.filterNot { it.id == clipId })
+}
+
+/** Split a clip in-place in its track, preserving adjacency and avoiding generated-ID collisions. */
+internal fun gallerySplitTimelineClip(
+    track: GalleryTimelineTrack,
+    clipId: String,
+    playheadMs: Long
+): GalleryTimelineTrack? {
+    if (track.locked) return null
+    val index = track.clips.indexOfFirst { it.id == clipId }
+    if (index < 0) return null
+    val original = track.clips[index]
+    val parts = gallerySplitClipAt(original, playheadMs) ?: return null
+    val existingIds = track.clips.mapTo(mutableSetOf()) { it.id } - original.id
+    fun uniqueId(base: String): String {
+        if (base !in existingIds) return base
+        var suffix = 2
+        while ("$base-$suffix" in existingIds) suffix++
+        return "$base-$suffix"
+    }
+    val left = parts.first.copy(id = uniqueId("${original.id}-a"))
+    existingIds += left.id
+    val right = parts.second.copy(id = uniqueId("${original.id}-b"))
+    val updated = track.clips.toMutableList().also {
+        it.removeAt(index)
+        it.add(index, right)
+        it.add(index, left)
+    }
+    return track.copy(clips = updated)
+}

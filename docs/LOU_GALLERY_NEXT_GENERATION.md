@@ -205,3 +205,12 @@ Tracks can proceed independently after interfaces/data contracts are agreed. Int
 - Direct Edit video launches remain compatible and resume the latest project for that source.
 - Added unit coverage for project library operations and legacy version-1 decoding.
 - Added primary-source recovery from the library: unavailable sources trigger a document picker, persistent read access is required, and replacement duration must match before the project is updated.
+
+
+## Implementation checkpoint — timeline interaction core
+
+The current editor still presents and exports the primary video plus extra video clips as a sequential sequence. It does **not** yet claim independent music, overlays, captions, keyframes, or crossfades. The pure timeline model now has deterministic snap-to-anchor behavior, safe move/remove operations, locked-track protection, and in-place split operations that preserve adjacent timing and avoid generated clip-ID collisions. These operations are covered by unit tests.
+
+The app currently pins AndroidX Media3 **1.6.1**. Its `Composition` API can combine a video sequence with a separate background-audio sequence, but export has important constraints: compositions do not support audio/video crossfades, audio items participating in a composition must produce compatible 16-bit PCM with matching channel counts, and the output is limited to one video and one audio track. Independent audio is therefore the next end-to-end slice: persisted audio source/range/offset/level, synchronized preview, and composition export must be implemented together before exposing a music-track control.
+
+References checked against Android's Media3 documentation: [Composition guide](https://developer.android.com/media/media3/transformer/composition), [Transformer API](https://developer.android.com/reference/androidx/media3/transformer/Transformer), and [EditedMediaItemSequence API](https://developer.android.com/reference/androidx/media3/transformer/EditedMediaItemSequence).
