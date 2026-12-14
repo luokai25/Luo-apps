@@ -196,3 +196,11 @@ Tracks can proceed independently after interfaces/data contracts are agreed. Int
 - Verify project persistence tests and Android lifecycle/instrumentation behavior on CI and physical devices.
 - Add a project library/rename/duplicate/delete UI.
 - Implement a real synchronized multi-track timeline, independent audio track editing, captions/overlays and renderer-backed transitions after validating device support.
+
+
+### Video Project Library implementation
+- Added version-2 project identity and editable project names while retaining version-1 snapshot decoding.
+- Added project enumeration, rename, duplicate, delete, and project-ID-based resume. Duplicate projects share original media references but own independent edit snapshots.
+- Added a native Project Library screen reachable from the Gallery toolbar, with Continue, Rename, Duplicate, and Delete actions. Deleting a project removes only its edit snapshot/backup; original media is untouched.
+- Direct Edit video launches remain compatible and resume the latest project for that source.
+- Added unit coverage for project library operations and legacy version-1 decoding.

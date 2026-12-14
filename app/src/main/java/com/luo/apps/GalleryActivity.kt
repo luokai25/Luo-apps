@@ -341,6 +341,9 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                 IconButton(onClick = { showAlbumOverview = !showAlbumOverview }) {
                     Icon(Icons.Rounded.Collections, if (showAlbumOverview) "Close albums" else "Browse albums", tint = if (showAlbumOverview) Color(0xFF8CCBFF) else GallerySilver)
                 }
+                IconButton(onClick = { context.startActivity(Intent(context, GalleryVideoProjectLibraryActivity::class.java)) }) {
+                    Icon(Icons.Rounded.Movie, "Video projects", tint = GallerySilver)
+                }
                 IconButton(onClick = {
                     multiSelectMode = !multiSelectMode
                     selectedUris = emptySet()
