@@ -73,11 +73,14 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val durationMs = remember(source) {
         runCatching {
-            MediaMetadataRetriever().use { retriever ->
+            val retriever = MediaMetadataRetriever()
+            try {
                 retriever.setDataSource(context, source)
                 retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+            } finally {
+                retriever.release()
             }
-        }.getOrNull()?.coerceAtLeast(1L) ?: 1L
+        }.getOrNull()?.coerceAtLeast(0L) ?: 0L
     }
     var trimStartMs by remember(source) { mutableLongStateOf(0L) }
     var trimEndMs by remember(source, durationMs) { mutableLongStateOf(durationMs) }
