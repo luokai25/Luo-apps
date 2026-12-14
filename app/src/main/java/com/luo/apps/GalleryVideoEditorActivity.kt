@@ -361,6 +361,32 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
             ) {
                 Text("CLIP ${index + 2}", color = VideoEditorBlue, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(58.dp))
                 Text("Full clip · sequential", color = VideoEditorSilver, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                TextButton(
+                    onClick = {
+                        extraClips = extraClips.toMutableList().also { clips ->
+                            if (index > 0) {
+                                val previous = clips[index - 1]
+                                clips[index - 1] = clips[index]
+                                clips[index] = previous
+                            }
+                        }
+                    },
+                    enabled = !exporting && index > 0,
+                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)
+                ) { Text("↑", color = VideoEditorBlue, fontSize = 14.sp) }
+                TextButton(
+                    onClick = {
+                        extraClips = extraClips.toMutableList().also { clips ->
+                            if (index < clips.lastIndex) {
+                                val next = clips[index + 1]
+                                clips[index + 1] = clips[index]
+                                clips[index] = next
+                            }
+                        }
+                    },
+                    enabled = !exporting && index < extraClips.lastIndex,
+                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)
+                ) { Text("↓", color = VideoEditorBlue, fontSize = 14.sp) }
                 TextButton(onClick = { extraClips = extraClips.toMutableList().also { it.removeAt(index) } }, enabled = !exporting) {
                     Text("Remove", color = Color(0xFFFFA2A2), fontSize = 10.sp)
                 }
