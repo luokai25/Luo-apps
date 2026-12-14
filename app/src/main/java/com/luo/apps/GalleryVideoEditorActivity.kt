@@ -112,6 +112,7 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
     }
     var extraClips by remember(source) { mutableStateOf<List<Uri>>(emptyList()) }
     var extraClipRanges by remember(source) { mutableStateOf<Map<Uri, Pair<Long, Long>>>(emptyMap()) }
+    var extraClipDurations by remember(source) { mutableStateOf<Map<Uri, Long>>(emptyMap()) }
     var selectedExtraClip by remember(source) { mutableIntStateOf(-1) }
     var trimStartMs by remember(source) { mutableLongStateOf(0L) }
     var trimEndMs by remember(source, durationMs) { mutableLongStateOf(durationMs) }
@@ -133,18 +134,19 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
                 val uri = runCatching { Uri.parse(clip.uri) }.getOrNull() ?: return@mapNotNull null
                 val currentDuration = withContext(Dispatchers.IO) { readVideoDurationMs(context, uri) }
                 if (currentDuration > 0L && currentDuration == clip.durationMs) {
-                    uri to (clip.startMs.coerceIn(0L, currentDuration) to clip.endMs.coerceIn(0L, currentDuration))
+                    Triple(uri, clip.startMs.coerceIn(0L, currentDuration) to clip.endMs.coerceIn(0L, currentDuration), clip.durationMs)
                 } else null
             }
             extraClips = restored.map { it.first }
             extraClipRanges = restored.associate { it.first to it.second }
+            extraClipDurations = restored.associate { it.first to it.third }
             if (restored.size != saved.clips.size) projectStatus = "Some saved clips are unavailable. Re-select their source files to restore them."
             else projectStatus = "Project restored"
         }
         projectRestored = true
     }
 
-    LaunchedEffect(source, projectRestored, trimStartMs, trimEndMs, extraClips, extraClipRanges) {
+    LaunchedEffect(source, projectRestored, trimStartMs, trimEndMs, extraClips, extraClipRanges, extraClipDurations) {
         if (!projectRestored || durationMs <= 0L) return@LaunchedEffect
         delay(450)
         val saved = withContext(Dispatchers.IO) {
@@ -156,7 +158,7 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
                     sourceEndMs = trimEndMs,
                     clips = extraClips.mapNotNull { uri ->
                         val range = extraClipRanges[uri] ?: return@mapNotNull null
-                        val clipDuration = readVideoDurationMs(context, uri)
+                        val clipDuration = extraClipDurations[uri] ?: readVideoDurationMs(context, uri)
                         if (clipDuration <= 0L || range.first < 0L || range.second > clipDuration || range.second <= range.first) null
                         else GallerySavedClip(uri.toString(), clipDuration, range.first, range.second)
                     }
@@ -178,7 +180,7 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
                     runCatching {
                         val clips = extraClips.mapNotNull { uri ->
                             val range = extraClipRanges[uri] ?: return@mapNotNull null
-                            val clipDuration = readVideoDurationMs(context, uri)
+                            val clipDuration = extraClipDurations[uri] ?: readVideoDurationMs(context, uri)
                             if (clipDuration <= 0L || range.first < 0L || range.second > clipDuration || range.second <= range.first) null
                             else GallerySavedClip(uri.toString(), clipDuration, range.first, range.second)
                         }
@@ -282,11 +284,19 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
                 context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         }
-        extraClipRanges = extraClipRanges + accepted.associateWith { uri ->
-            0L to readVideoDurationMs(context, uri)
+        if (accepted.isEmpty()) {
+            exportMessage = "No additional clips selected."
+        } else {
+            saveScope.launch {
+                val durations = withContext(Dispatchers.IO) {
+                    accepted.associateWith { uri -> readVideoDurationMs(context, uri) }
+                }
+                extraClipDurations = extraClipDurations + durations
+                extraClipRanges = extraClipRanges + accepted.associateWith { uri -> 0L to (durations[uri] ?: 0L) }
+                extraClips = extraClips + accepted
+                exportMessage = "${accepted.size} clip(s) added to the sequence."
+            }
         }
-        extraClips = extraClips + accepted
-        exportMessage = if (accepted.isEmpty()) "No additional clips selected." else "${accepted.size} clip(s) added to the sequence."
     }
 
     val legacySaveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { destination ->
@@ -506,6 +516,7 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
                 TextButton(onClick = {
                     extraClips = extraClips.toMutableList().also { it.removeAt(index) }
                     extraClipRanges = extraClipRanges - uri
+                    extraClipDurations = extraClipDurations - uri
                     if (selectedExtraClip == index) selectedExtraClip = -1
                     else if (selectedExtraClip > index) selectedExtraClip -= 1
                 }, enabled = !exporting) {
@@ -513,7 +524,7 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
                 }
             }
             if (selectedExtraClip == index) {
-                val clipDuration = range.second
+                val clipDuration = extraClipDurations[uri] ?: 0L
                 if (clipDuration > 250L) {
                     Text("CLIP ${index + 2} IN · ${formatVideoEditorTime(range.first)}", color = VideoEditorMuted, fontSize = 10.sp)
                     Slider(
@@ -522,7 +533,7 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
                             val start = galleryClampClipTrimStart(value.toLong(), range.second)
                             extraClipRanges = extraClipRanges + (uri to (start to range.second))
                         },
-                        valueRange = 0f..(clipDuration - 250L).toFloat(),
+                        valueRange = 0f..(range.second - 250L).coerceAtLeast(0L).toFloat(),
                         enabled = !exporting,
                         colors = SliderDefaults.colors(thumbColor = VideoEditorBlue, activeTrackColor = VideoEditorBlue)
                     )
