@@ -213,36 +213,27 @@ private fun LuoTheme(content: @Composable () -> Unit) {
 }
 
 /**
- * Wave-bounded, continuously scrolling 4×3 launcher.
- * One vertical cell is exactly one row of four apps.
+ * Clips the launcher to the SAME two mountain contours painted by LuoGlassBackdrop.
+ * No second pair of rails or independently invented wave geometry exists here.
  */
-private class WaveBandShape(
-    private val phase: Float,
-    private val bandTop: Float,
-    private val bandBottom: Float
-) : androidx.compose.ui.graphics.Shape {
-    private fun upper(x: Float, width: Float): Float =
-        bandTop + 15f + kotlin.math.sin((x / width).toDouble() * (Math.PI * 4.0) + phase.toDouble()).toFloat() * 7f
-    private fun lower(x: Float, width: Float): Float =
-        bandBottom - 15f + kotlin.math.sin((x / width).toDouble() * (Math.PI * 4.0) + phase.toDouble() + Math.PI).toFloat() * 7f
-
+private class WaveBandShape(private val drift: Float) : androidx.compose.ui.graphics.Shape {
     override fun createOutline(
         size: androidx.compose.ui.geometry.Size,
         layoutDirection: androidx.compose.ui.unit.LayoutDirection,
         density: androidx.compose.ui.unit.Density
     ): androidx.compose.ui.graphics.Outline {
-        val path = androidx.compose.ui.graphics.Path()
-        val width = size.width.coerceAtLeast(1f)
-        path.moveTo(0f, upper(0f, width))
-        for (step in 1..96) {
-            val x = width * step / 96f
-            path.lineTo(x, upper(x, width))
+        val w = size.width.coerceAtLeast(1f)
+        val h = size.height.coerceAtLeast(1f)
+        val shift = drift * w * 0.035f
+        val path = androidx.compose.ui.graphics.Path().apply {
+            moveTo(0f, h * 0.30f)
+            cubicTo(w * 0.19f + shift, h * 0.19f, w * 0.34f - shift, h * 0.49f, w * 0.57f + shift, h * 0.37f)
+            cubicTo(w * 0.78f + shift, h * 0.25f, w * 0.86f - shift, h * 0.24f, w, h * 0.28f)
+            lineTo(w, h * 0.66f)
+            cubicTo(w * 0.91f + shift, h * 0.61f, w * 0.82f - shift, h * 0.64f, w * 0.61f - shift, h * 0.74f)
+            cubicTo(w * 0.39f + shift, h * 0.83f, w * 0.18f - shift, h * 0.61f, 0f, h * 0.70f)
+            close()
         }
-        for (step in 96 downTo 0) {
-            val x = width * step / 96f
-            path.lineTo(x, lower(x, width))
-        }
-        path.close()
         return androidx.compose.ui.graphics.Outline.Generic(path)
     }
 }
@@ -321,9 +312,11 @@ private fun LuoHome(
         val viewportWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val viewportHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
         val cellWidthPx = viewportWidthPx / 4f
-        val bandHeightPx = viewportHeightPx * 0.70f
+        // The app field occupies the existing mountain-to-mountain opening from LuoGlassBackdrop.
+        val bandHeightPx = viewportHeightPx * 0.40f
         val cellHeightPx = bandHeightPx / 3f
-        val bandTopPx = (viewportHeightPx - bandHeightPx) / 2f
+        val bandTopPx = viewportHeightPx * 0.30f
+        val backdropDrift = LocalLuoBackdropDrift.current
         val baseColumn = kotlin.math.floor(pan.x / cellWidthPx).toInt()
         val baseRow = kotlin.math.floor(pan.y / cellHeightPx).toInt()
         val residualX = pan.x - baseColumn * cellWidthPx
@@ -343,7 +336,7 @@ private fun LuoHome(
         )
 
         // Overscan rows and columns flow behind the wave mask; the steady viewport is 4×3.
-        Box(Modifier.fillMaxSize().clip(WaveBandShape(wavePhase, bandTopPx, bandTopPx + bandHeightPx)), contentAlignment = Alignment.TopStart) {
+        Box(Modifier.fillMaxSize().clip(WaveBandShape(backdropDrift)), contentAlignment = Alignment.TopStart) {
             if (apps.isNotEmpty()) {
                 for (row in -1..3) {
                     for (column in -1..4) {
@@ -357,6 +350,9 @@ private fun LuoHome(
                             AppOrb(
                                 app = app,
                                 size = orbSize,
+                                motionPhase = wavePhase,
+                                motionColumn = globalColumn.toFloat(),
+                                motionRow = globalRow.toFloat(),
                                 modifier = Modifier.offset {
                                     IntOffset((centerX - orbPx / 2f).roundToInt(),
                                         (centerY - orbPx / 2f).roundToInt())
@@ -373,30 +369,6 @@ private fun LuoHome(
                     }
                 }
             }
-        }
-
-        // Wave rails are drawn over the clipping edge, giving rows a liquid pass-under transition.
-        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-            val width = size.width.coerceAtLeast(1f)
-            val bandTop = (size.height - bandHeightPx) / 2f
-            val bandBottom = bandTop + bandHeightPx
-            fun wavePath(yBase: Float, phase: Double): androidx.compose.ui.graphics.Path {
-                val path = androidx.compose.ui.graphics.Path()
-                for (step in 0..96) {
-                    val x = width * step / 96f
-                    val y = yBase + kotlin.math.sin((x / width).toDouble() * (Math.PI * 4.0) + phase).toFloat() * 7f
-                    if (step == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                }
-                return path
-            }
-            val upperPath = wavePath(bandTop + 15f, wavePhase.toDouble())
-            val lowerPath = wavePath(bandBottom - 15f, wavePhase.toDouble() + Math.PI)
-            // These two restrained silver contours are the actual viewport boundaries.
-            // No separate cyan rails or decorative waves are layered over the launcher.
-            drawPath(upperPath, Color(0x667D8794),
-                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.35f))
-            drawPath(lowerPath, Color(0x667D8794),
-                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.35f))
         }
 
         selectedModule?.let { module ->
@@ -445,6 +417,9 @@ private fun LuoHome(
 private fun AppOrb(
     app: LuoLauncherItem,
     size: androidx.compose.ui.unit.Dp,
+    motionPhase: Float,
+    motionColumn: Float,
+    motionRow: Float,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {}
@@ -464,8 +439,15 @@ private fun AppOrb(
         modifier = modifier
             .size(size)
             .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
+                // Gentle orbital drift, tiny tilt and breathing scale make the icons feel weightless.
+                val phase = motionPhase * 0.72f + motionColumn * 0.83f + motionRow * 0.61f
+                val floatY = kotlin.math.sin(phase) * 3.2f
+                val tilt = kotlin.math.sin(phase * 0.68f) * 3.0f
+                val breathe = 1f + kotlin.math.sin(phase + 0.9f) * 0.025f
+                translationY = floatY
+                rotationZ = tilt
+                scaleX = pressScale * breathe
+                scaleY = pressScale * breathe
             }
             .combinedClickable(
                 interactionSource = interactionSource,
