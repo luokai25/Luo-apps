@@ -328,6 +328,9 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                 }) {
                     Icon(if (multiSelectMode) Icons.Rounded.Close else Icons.Rounded.Checklist, if (multiSelectMode) "Exit selection" else "Select multiple", tint = GallerySilver)
                 }
+                IconButton(onClick = { refreshTick++ }, enabled = !loading) {
+                    Icon(Icons.Rounded.Refresh, "Refresh gallery", tint = GallerySilver)
+                }
                 IconButton(onClick = { importPicker.launch(arrayOf("image/*", "video/*")) }) {
                     Icon(Icons.Rounded.Add, "Import media", tint = GallerySilver)
                 }
@@ -369,6 +372,17 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                         Icon(Icons.Rounded.SelectAll, null)
                         Spacer(Modifier.width(5.dp))
                         Text(if (visible.isNotEmpty() && selectedUris.containsAll(visible.map { it.uri.toString() })) "Clear" else "Select all")
+                    }
+                    OutlinedButton(
+                        enabled = visible.isNotEmpty(),
+                        onClick = {
+                            val visibleKeys = visible.map { it.uri.toString() }.toSet()
+                            selectedUris = (selectedUris - visibleKeys) + (visibleKeys - selectedUris)
+                        }
+                    ) {
+                        Icon(Icons.Rounded.Flip, null)
+                        Spacer(Modifier.width(5.dp))
+                        Text("Invert")
                     }
                     OutlinedButton(
                         enabled = selectedUris.isNotEmpty(),
