@@ -174,8 +174,9 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
         if (saved) projectStatus = "Project saved automatically"
     }
 
+    var exporting by remember { mutableStateOf(false) }
     val saveScope = rememberCoroutineScope()
-    val closeEditor = {
+    val closeEditor: () -> Unit = {
         saveScope.launch {
             if (!projectRestored || durationMs <= 0L) {
                 onClose()
@@ -205,8 +206,6 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
         }
     }
     BackHandler(enabled = !exporting) { closeEditor() }
-
-    var exporting by remember { mutableStateOf(false) }
     var exportProgress by remember { mutableFloatStateOf(0f) }
     var exportMessage by remember { mutableStateOf<String?>(null) }
     var activeTransformer by remember { mutableStateOf<Transformer?>(null) }
