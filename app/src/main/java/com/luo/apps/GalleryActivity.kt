@@ -6,8 +6,6 @@ import android.app.RecoverableSecurityException
 import android.content.Intent
 import android.provider.DocumentsContract
 import android.widget.Toast
-import android.widget.MediaController
-import android.widget.VideoView
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.media.ExifInterface
@@ -45,6 +43,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -745,16 +746,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                     }
                     Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
                         if (item.video) {
-                            AndroidView(
-                                factory = { ctx ->
-                                    VideoView(ctx).apply {
-                                        setVideoURI(item.uri)
-                                        setMediaController(MediaController(ctx).also { controller -> controller.setAnchorView(this) })
-                                        setOnPreparedListener { it.start() }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxSize()
-                            )
+                            GalleryVideoPlayer(item.uri)
                         } else {
                             AsyncImage(model = item.uri, contentDescription = item.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
                         }
@@ -858,6 +850,48 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             )
         }
     }
+
+@Composable
+private fun GalleryVideoPlayer(uri: Uri) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val exoPlayer = remember(uri) {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(uri))
+            prepare()
+            playWhenReady = true
+        }
+    }
+    var resumeAfterLifecycle by remember(uri) { mutableStateOf(false) }
+    DisposableEffect(exoPlayer, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> {
+                    resumeAfterLifecycle = exoPlayer.playWhenReady
+                    exoPlayer.pause()
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    if (resumeAfterLifecycle) {
+                        exoPlayer.play()
+                        resumeAfterLifecycle = false
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            exoPlayer.release()
+        }
+    }
+    AndroidView(
+        factory = { viewContext -> PlayerView(viewContext).apply { this.player = exoPlayer; useController = true } },
+        update = { it.player = exoPlayer },
+        modifier = Modifier.fillMaxSize()
+    )
+}
+
 
 private fun hasGalleryPermission(context: android.content.Context): Boolean = when {
     Build.VERSION.SDK_INT >= 34 -> {
