@@ -39,6 +39,8 @@ import androidx.media3.ui.PlayerView
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.Composition
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ExportException
 import kotlinx.coroutines.delay
@@ -86,6 +88,7 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
             }
         }.getOrNull()?.coerceAtLeast(0L) ?: 0L
     }
+    var extraClips by remember(source) { mutableStateOf<List<Uri>>(emptyList()) }
     var trimStartMs by remember(source) { mutableLongStateOf(0L) }
     var trimEndMs by remember(source, durationMs) { mutableLongStateOf(durationMs) }
     var exporting by remember { mutableStateOf(false) }
@@ -137,6 +140,17 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
         }
     }
 
+    val addClipsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { selectedUris ->
+        val accepted = selectedUris.filterNot { it == source || it in extraClips }
+        accepted.forEach { uri ->
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }
+        extraClips = extraClips + accepted
+        exportMessage = if (accepted.isEmpty()) "No additional clips selected." else "${accepted.size} clip(s) added to the sequence."
+    }
+
     val legacySaveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { destination ->
         val output = pendingLegacyOutput
         pendingLegacyOutput = null
@@ -173,6 +187,23 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
                     .build()
             )
             .build()
+        val editedItems = buildList {
+            val first = MediaItem.Builder()
+                .setUri(source)
+                .setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(trimStartMs)
+                        .setEndPositionMs(trimEndMs)
+                        .build()
+                )
+                .build()
+            add(EditedMediaItem.Builder(first).build())
+            extraClips.forEach { uri ->
+                add(EditedMediaItem.Builder(MediaItem.fromUri(uri)).build())
+            }
+        }
+        val videoSequence = EditedMediaItemSequence.withAudioAndVideoFrom(editedItems)
+        val composition = Composition.Builder(videoSequence).build()
         val listener = object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                 if (!output.exists() || output.length() <= 0L) {
@@ -224,7 +255,7 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
         runCatching {
             val transformer = Transformer.Builder(context).addListener(listener).build()
             activeTransformer = transformer
-            transformer.start(clippedItem, output.absolutePath)
+            transformer.start(composition, output.absolutePath)
         }.onFailure { error ->
             output.delete()
             exportMessage = error.message ?: "Could not start video export."
@@ -304,11 +335,28 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
             Text("Output  ${formatVideoEditorTime(trimEndMs - trimStartMs)}", color = VideoEditorBlue, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.height(22.dp))
-        Text("TIMELINE", color = VideoEditorMuted, fontSize = 10.sp, letterSpacing = 2.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("TIMELINE", color = VideoEditorMuted, fontSize = 10.sp, letterSpacing = 2.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = { addClipsLauncher.launch(arrayOf("video/*")) }, enabled = !exporting) {
+                Text("＋ Add clips", color = VideoEditorBlue)
+            }
+        }
         Spacer(Modifier.height(8.dp))
-        VideoTrackRow("VIDEO", "Source clip", VideoEditorBlue)
-        VideoTrackRow("AUDIO", "Original clip audio", Color(0xFF9BC9A8))
-        Text("Multi-clip, music, text and overlay tracks are the next timeline expansion.", color = VideoEditorMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+        VideoTrackRow("VIDEO", "Clip 1 · trimmed source", VideoEditorBlue)
+        extraClips.forEachIndexed { index, _ ->
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 3.dp).background(VideoEditorSurface, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("CLIP ${index + 2}", color = VideoEditorBlue, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(58.dp))
+                Text("Full clip · sequential", color = VideoEditorSilver, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = { extraClips = extraClips.toMutableList().also { it.removeAt(index) } }, enabled = !exporting) {
+                    Text("Remove", color = Color(0xFFFFA2A2), fontSize = 10.sp)
+                }
+            }
+        }
+        VideoTrackRow("AUDIO", "Audio carried by each source clip", Color(0xFF9BC9A8))
+        Text("Clips export in the order shown. Crossfades and independent music tracks are not enabled yet.", color = VideoEditorMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
         Spacer(Modifier.height(20.dp))
         if (exporting) {
             LinearProgressIndicator(progress = { exportProgress }, modifier = Modifier.fillMaxWidth(), color = VideoEditorBlue)
