@@ -128,6 +128,10 @@ class GalleryVideoTimelineTest {
                 ?: throw AssertionError("Current project snapshot was not created")
             current.writeText("{corrupt snapshot")
             assertEquals(first, GalleryVideoProjectStore.load(directory, source))
+            val backup = directory.listFiles()?.firstOrNull { it.name.endsWith(".bak") }
+                ?: throw AssertionError("Recovery backup was not retained")
+            backup.writeText("{corrupt backup")
+            assertEquals(first, GalleryVideoProjectStore.load(directory, source))
         } finally {
             directory.deleteRecursively()
         }

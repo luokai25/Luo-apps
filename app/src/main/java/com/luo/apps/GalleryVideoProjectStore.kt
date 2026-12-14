@@ -85,6 +85,7 @@ internal object GalleryVideoProjectStore {
         }
     }
 
+    @Synchronized
     fun save(filesDir: File, project: GalleryVideoProjectDraft) {
         val bytes = encode(project)
         if (!filesDir.exists() && !filesDir.mkdirs()) throw IOException("Cannot create Gallery project directory")
@@ -108,6 +109,7 @@ internal object GalleryVideoProjectStore {
         }
     }
 
+    @Synchronized
     fun load(filesDir: File, sourceUri: String): GalleryVideoProjectDraft? {
         val target = projectFile(filesDir, sourceUri)
         val backup = File(filesDir, target.name + ".bak")
@@ -116,9 +118,21 @@ internal object GalleryVideoProjectStore {
         var lastError: IOException? = null
         candidates.forEach { candidate ->
             try {
-                return decode(candidate.readBytes()).also {
-                    if (it.sourceUri != sourceUri) throw IOException("Gallery project source mismatch")
+                val bytes = candidate.readBytes()
+                val project = decode(bytes)
+                if (project.sourceUri != sourceUri) throw IOException("Gallery project source mismatch")
+                if (candidate == backup) {
+                    val recovery = File(filesDir, target.name + ".recover.tmp")
+                    runCatching {
+                        FileOutputStream(recovery).use { output ->
+                            output.write(bytes)
+                            output.fd.sync()
+                        }
+                        if (target.exists() && !target.delete()) throw IOException("Cannot replace corrupt Gallery project")
+                        if (!recovery.renameTo(target)) throw IOException("Cannot restore Gallery project backup")
+                    }.onFailure { recovery.delete() }
                 }
+                return project
             } catch (error: IOException) {
                 lastError = error
             }
