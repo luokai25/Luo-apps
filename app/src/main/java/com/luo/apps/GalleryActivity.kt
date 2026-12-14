@@ -740,6 +740,16 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                         Toast.makeText(context, "Couldn't share this media item.", Toast.LENGTH_LONG).show()
                                     }
                                 })
+                                if (item.video) {
+                                    DropdownMenuItem(text = { Text("Edit video") }, leadingIcon = { Icon(Icons.Rounded.MovieEdit, null) }, onClick = {
+                                        showMediaMenu = false
+                                        selected = null
+                                        context.startActivity(Intent(context, GalleryVideoEditorActivity::class.java).apply {
+                                            putExtra(GalleryVideoEditorActivity.EXTRA_SOURCE_URI, item.uri.toString())
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        })
+                                    })
+                                }
                                 if (!item.video) {
                                     DropdownMenuItem(
                                         text = { Text(if (slideshowActive) "Pause slideshow" else "Start slideshow") },
