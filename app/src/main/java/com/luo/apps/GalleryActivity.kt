@@ -119,6 +119,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
     var pendingBulkDeleteUris by remember { mutableStateOf<List<String>>(emptyList()) }
     var filter by remember { mutableStateOf("ALL") }
     var selectedAlbum by remember { mutableStateOf("ALL") }
+    var showAlbumOverview by remember { mutableStateOf(false) }
     var searchText by remember { mutableStateOf("") }
     var sortOrder by remember { mutableStateOf("NEWEST") }
     var favoriteUris by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -337,6 +338,9 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                     Text("LUO GALLERY", color = GallerySilver, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.5.sp)
                     Text(if (multiSelectMode) "${selectedUris.size} selected" else "Your visual world · pinch to resize · hold to select", color = GalleryMuted, fontSize = 11.sp)
                 }
+                IconButton(onClick = { showAlbumOverview = !showAlbumOverview }) {
+                    Icon(Icons.Rounded.Collections, if (showAlbumOverview) "Close albums" else "Browse albums", tint = if (showAlbumOverview) Color(0xFF8CCBFF) else GallerySilver)
+                }
                 IconButton(onClick = {
                     multiSelectMode = !multiSelectMode
                     selectedUris = emptySet()
@@ -521,6 +525,42 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                     Text(loadError.orEmpty(), color = GalleryMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 7.dp))
                     OutlinedButton(onClick = { refreshTick++ }, modifier = Modifier.padding(top = 18.dp)) { Text("Try again") }
                     TextButton(onClick = { permissionRequest.launch(galleryPermissions()) }) { Text("Review permissions") }
+                }
+            } else if (showAlbumOverview) {
+                Column(Modifier.fillMaxWidth().weight(1f)) {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("YOUR ALBUMS", color = GallerySilver, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                            Text("${albums.size} folders · ${entries.size} items", color = GalleryMuted, fontSize = 11.sp)
+                        }
+                        TextButton(onClick = { selectedAlbum = "ALL"; showAlbumOverview = false }) { Text("All media", color = GallerySilver) }
+                    }
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(132.dp),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth().weight(1f)
+                    ) {
+                        items(albums, key = { it }) { album ->
+                            val albumItems = entries.filter { it.album == album }
+                            val cover = albumItems.maxByOrNull { it.date }
+                            LuoGlassPressable(
+                                onClick = { selectedAlbum = album; filter = "ALL"; showAlbumOverview = false },
+                                modifier = Modifier.fillMaxWidth().aspectRatio(0.88f),
+                                shape = RoundedCornerShape(17.dp)
+                            ) {
+                                Box(Modifier.fillMaxSize().background(Color(0xFF171B22))) {
+                                    if (cover != null) AsyncImage(model = cover.uri, contentDescription = "$album album cover", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6090B10)))))
+                                    Column(Modifier.align(Alignment.BottomStart).padding(11.dp)) {
+                                        Text(album, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        Text("${albumItems.size} items", color = Color(0xFFD2D8E2), fontSize = 10.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             } else if (visible.isEmpty()) {
                 Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
