@@ -323,7 +323,8 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
         }
         delay(4_000L)
         val currentIndex = photos.indexOfFirst { it.uri == selected?.uri }
-        selected = photos[if (currentIndex < 0) 0 else (currentIndex + 1) % photos.size]
+        val nextIndex = galleryNextSlideshowIndex(currentIndex, photos.size) ?: return@LaunchedEffect
+        selected = photos[nextIndex]
     }
     LuoGlassBackdrop {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 18.dp)) {
