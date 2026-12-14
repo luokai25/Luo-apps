@@ -66,19 +66,6 @@ private fun readVideoDurationMs(context: android.content.Context, uri: Uri): Lon
     }
 }
 
-private fun clippedVideoItem(uri: Uri, range: Pair<Long, Long>? = null): MediaItem {
-    val builder = MediaItem.Builder().setUri(uri)
-    if (range != null && range.second > range.first) {
-        builder.setClippingConfiguration(
-            MediaItem.ClippingConfiguration.Builder()
-                .setStartPositionMs(range.first)
-                .setEndPositionMs(range.second)
-                .build()
-        )
-    }
-    return builder.build()
-}
-
 class GalleryVideoEditorActivity : ComponentActivity() {
     companion object { const val EXTRA_SOURCE_URI = "com.luo.apps.gallery.video.SOURCE_URI" }
 
@@ -238,15 +225,6 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
         exportProgress = 0f
         exportMessage = null
         val output = File(context.cacheDir, "luo-gallery-${System.currentTimeMillis()}.mp4")
-        val clippedItem = MediaItem.Builder()
-            .setUri(source)
-            .setClippingConfiguration(
-                MediaItem.ClippingConfiguration.Builder()
-                    .setStartPositionMs(trimStartMs)
-                    .setEndPositionMs(trimEndMs)
-                    .build()
-            )
-            .build()
         val editedItems = buildList {
             add(EditedMediaItem.Builder(clippedVideoItem(source, trimStartMs to trimEndMs)).build())
             extraClips.forEach { uri ->
