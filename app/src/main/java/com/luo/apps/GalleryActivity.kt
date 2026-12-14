@@ -741,7 +741,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                     }
                                 })
                                 if (item.video) {
-                                    DropdownMenuItem(text = { Text("Edit video") }, leadingIcon = { Icon(Icons.Rounded.MovieEdit, null) }, onClick = {
+                                    DropdownMenuItem(text = { Text("Edit video") }, leadingIcon = { Icon(Icons.Rounded.Movie, null) }, onClick = {
                                         showMediaMenu = false
                                         selected = null
                                         context.startActivity(Intent(context, GalleryVideoEditorActivity::class.java).apply {
