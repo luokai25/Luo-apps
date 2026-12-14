@@ -23,6 +23,12 @@ class GalleryVideoTimelineTest {
         assertEquals(original.timelineEndMs, trimmed.timelineEndMs)
     }
 
+    @Test fun trimStartKeepsTimelineEndFixedAtFractionalSpeed() {
+        val original = clip(speed = 1.333333f)
+        val trimmed = galleryTrimClipStart(original, 4_000L)
+        assertEquals(original.timelineEndMs, trimmed.timelineEndMs)
+    }
+
     @Test fun trimEndKeepsTimelineStartFixed() {
         val original = clip()
         val trimmed = galleryTrimClipEnd(original, 9_000L)
@@ -39,6 +45,15 @@ class GalleryVideoTimelineTest {
         assertEquals(left.timelineEndMs, right.timelineStartMs)
         assertEquals("clip-1-a", left.id)
         assertEquals("clip-1-b", right.id)
+    }
+
+    @Test fun splitAtFractionalSpeedHasNoTimelineGapOrOverlap() {
+        val original = clip(speed = 1.333333f)
+        val parts = gallerySplitClipAt(original, original.timelineStartMs + 1_000L)
+        assertNotNull(parts)
+        val (left, right) = parts!!
+        assertEquals(left.sourceEndMs, right.sourceStartMs)
+        assertEquals(left.timelineEndMs, right.timelineStartMs)
     }
 
     @Test fun splitOutsideClipReturnsNull() {
