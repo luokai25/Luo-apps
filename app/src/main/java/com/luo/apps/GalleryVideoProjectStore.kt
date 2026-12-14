@@ -7,6 +7,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
+import java.util.UUID
 
 internal data class GallerySavedClip(
     val uri: String,
@@ -21,14 +22,17 @@ internal data class GalleryVideoProjectDraft(
     val sourceStartMs: Long,
     val sourceEndMs: Long,
     val clips: List<GallerySavedClip>,
-    val updatedAtEpochMs: Long = System.currentTimeMillis()
+    val updatedAtEpochMs: Long = System.currentTimeMillis(),
+    val projectId: String = UUID.randomUUID().toString(),
+    val projectName: String = "Video project"
 )
 
 /** Versioned project snapshots. Video bytes stay in MediaStore; only URI references and edit decisions are saved. */
 internal object GalleryVideoProjectStore {
     const val MAX_PROJECT_BYTES = 256 * 1024
+    const val MAX_PROJECT_NAME_LENGTH = 80
     private const val FORMAT = "LuoGalleryVideoProject"
-    private const val VERSION = 1
+    private const val VERSION = 2
     private const val MAX_CLIPS = 64
     private const val MAX_URI_LENGTH = 4096
 
@@ -45,6 +49,8 @@ internal object GalleryVideoProjectStore {
         val root = JSONObject()
             .put("format", FORMAT)
             .put("version", VERSION)
+            .put("projectId", project.projectId)
+            .put("projectName", project.projectName)
             .put("sourceUri", project.sourceUri)
             .put("sourceDurationMs", project.sourceDurationMs)
             .put("sourceStartMs", project.sourceStartMs)
@@ -61,7 +67,8 @@ internal object GalleryVideoProjectStore {
         try {
             val root = JSONObject(String(bytes, Charsets.UTF_8))
             if (requiredString(root, "format") != FORMAT) throw IOException("Unsupported Gallery project format")
-            if (requiredLong(root, "version") != VERSION.toLong()) throw IOException("Unsupported Gallery project version")
+            val version = requiredLong(root, "version")
+            if (version !in 1L..VERSION.toLong()) throw IOException("Unsupported Gallery project version")
             val array = root.optJSONArray("clips") ?: throw IOException("Project clips are missing")
             if (array.length() > MAX_CLIPS) throw IOException("Too many Gallery project clips")
             val clips = (0 until array.length()).map { index ->
@@ -71,10 +78,17 @@ internal object GalleryVideoProjectStore {
                     requiredLong(item, "startMs"), requiredLong(item, "endMs")
                 )
             }
+            val sourceUri = requiredString(root, "sourceUri")
+            val legacyId = "legacy-${digest(sourceUri).take(32)}"
             return GalleryVideoProjectDraft(
-                requiredString(root, "sourceUri"), requiredLong(root, "sourceDurationMs"),
-                requiredLong(root, "sourceStartMs"), requiredLong(root, "sourceEndMs"),
-                clips, requiredLong(root, "updatedAtEpochMs")
+                sourceUri = sourceUri,
+                sourceDurationMs = requiredLong(root, "sourceDurationMs"),
+                sourceStartMs = requiredLong(root, "sourceStartMs"),
+                sourceEndMs = requiredLong(root, "sourceEndMs"),
+                clips = clips,
+                updatedAtEpochMs = requiredLong(root, "updatedAtEpochMs"),
+                projectId = if (version >= 2L) requiredString(root, "projectId") else legacyId,
+                projectName = if (version >= 2L) requiredString(root, "projectName") else "Video project"
             ).also(::validate)
         } catch (error: IOException) {
             throw error
@@ -89,7 +103,7 @@ internal object GalleryVideoProjectStore {
     fun save(filesDir: File, project: GalleryVideoProjectDraft) {
         val bytes = encode(project)
         if (!filesDir.exists() && !filesDir.mkdirs()) throw IOException("Cannot create Gallery project directory")
-        val target = projectFile(filesDir, project.sourceUri)
+        val target = projectFile(filesDir, project.projectId)
         val temporary = File(filesDir, target.name + ".tmp")
         val backup = File(filesDir, target.name + ".bak")
         try {
@@ -103,16 +117,77 @@ internal object GalleryVideoProjectStore {
                 if (backup.exists()) backup.renameTo(target)
                 throw IOException("Cannot commit Gallery project snapshot")
             }
-            // Keep the previous valid snapshot until the next successful save.
         } finally {
             temporary.delete()
         }
     }
 
     @Synchronized
-    fun load(filesDir: File, sourceUri: String): GalleryVideoProjectDraft? {
-        val target = projectFile(filesDir, sourceUri)
+    fun load(filesDir: File, sourceUri: String, projectId: String? = null): GalleryVideoProjectDraft? {
+        if (projectId != null) {
+            val target = projectFile(filesDir, projectId)
+            val found = readWithBackup(target) ?: return null
+            if (found.sourceUri != sourceUri || found.projectId != projectId) throw IOException("Gallery project identity mismatch")
+            return found
+        }
+        return listProjects(filesDir).filter { it.sourceUri == sourceUri }.maxByOrNull { it.updatedAtEpochMs }
+    }
+
+    @Synchronized
+    fun listProjects(filesDir: File): List<GalleryVideoProjectDraft> {
+        if (!filesDir.exists()) return emptyList()
+        return filesDir.listFiles()
+            ?.filter { it.isFile && it.name.startsWith("gallery-video-") && it.name.endsWith(".lgp") }
+            ?.mapNotNull { file -> runCatching { readWithBackup(file) }.getOrNull() }
+            ?.groupBy { it.projectId }
+            ?.values
+            ?.mapNotNull { versions -> versions.maxByOrNull { it.updatedAtEpochMs } }
+            ?.sortedByDescending { it.updatedAtEpochMs }
+            .orEmpty()
+    }
+
+    @Synchronized
+    fun rename(filesDir: File, projectId: String, name: String): GalleryVideoProjectDraft {
+        val cleanName = name.trim().take(MAX_PROJECT_NAME_LENGTH)
+        if (cleanName.isBlank()) throw IOException("Project name cannot be empty")
+        val current = findProject(filesDir, projectId)
+        return current.copy(projectName = cleanName, updatedAtEpochMs = System.currentTimeMillis()).also { save(filesDir, it) }
+    }
+
+    @Synchronized
+    fun duplicate(filesDir: File, projectId: String): GalleryVideoProjectDraft {
+        val current = findProject(filesDir, projectId)
+        val duplicate = current.copy(
+            projectId = UUID.randomUUID().toString(),
+            projectName = "Copy of ${current.projectName}".take(MAX_PROJECT_NAME_LENGTH),
+            updatedAtEpochMs = System.currentTimeMillis()
+        )
+        save(filesDir, duplicate)
+        return duplicate
+    }
+
+    @Synchronized
+    fun delete(filesDir: File, projectId: String): Boolean {
+        val current = listProjects(filesDir).firstOrNull { it.projectId == projectId } ?: return false
+        val target = projectFile(filesDir, projectId)
         val backup = File(filesDir, target.name + ".bak")
+        var success = true
+        if (target.exists() && !target.delete()) success = false
+        if (backup.exists() && !backup.delete()) success = false
+        if (projectId.startsWith("legacy-")) {
+            val legacy = legacyProjectFile(filesDir, current.sourceUri)
+            if (legacy.exists() && !legacy.delete()) success = false
+            val legacyBackup = File(filesDir, legacy.name + ".bak")
+            if (legacyBackup.exists() && !legacyBackup.delete()) success = false
+        }
+        return success
+    }
+
+    private fun findProject(filesDir: File, projectId: String): GalleryVideoProjectDraft =
+        listProjects(filesDir).firstOrNull { it.projectId == projectId } ?: throw IOException("Gallery project not found")
+
+    private fun readWithBackup(target: File): GalleryVideoProjectDraft? {
+        val backup = File(target.parentFile, target.name + ".bak")
         val candidates = listOf(target, backup).filter { it.exists() }
         if (candidates.isEmpty()) return null
         var lastError: IOException? = null
@@ -120,31 +195,29 @@ internal object GalleryVideoProjectStore {
             try {
                 val bytes = candidate.readBytes()
                 val project = decode(bytes)
-                if (project.sourceUri != sourceUri) throw IOException("Gallery project source mismatch")
                 if (candidate == backup) {
-                    val recovery = File(filesDir, target.name + ".recover.tmp")
+                    val recovery = File(target.parentFile, target.name + ".recover.tmp")
                     runCatching {
-                        FileOutputStream(recovery).use { output ->
-                            output.write(bytes)
-                            output.fd.sync()
-                        }
+                        FileOutputStream(recovery).use { output -> output.write(bytes); output.fd.sync() }
                         if (target.exists() && !target.delete()) throw IOException("Cannot replace corrupt Gallery project")
                         if (!recovery.renameTo(target)) throw IOException("Cannot restore Gallery project backup")
                     }.onFailure { recovery.delete() }
                 }
                 return project
-            } catch (error: IOException) {
-                lastError = error
-            }
+            } catch (error: IOException) { lastError = error }
         }
-        throw lastError ?: IOException("Gallery project could not be recovered")
+        if (lastError != null) throw lastError
+        return null
     }
 
-    private fun projectFile(filesDir: File, sourceUri: String): File {
-        val digest = MessageDigest.getInstance("SHA-256").digest(sourceUri.toByteArray(Charsets.UTF_8))
-        val key = digest.joinToString("") { "%02x".format(it) }
-        return File(filesDir, "gallery-video-$key.lgp")
-    }
+    private fun projectFile(filesDir: File, projectId: String): File =
+        File(filesDir, "gallery-video-${digest(projectId)}.lgp")
+
+    private fun legacyProjectFile(filesDir: File, sourceUri: String): File =
+        File(filesDir, "gallery-video-${digest(sourceUri)}.lgp")
+
+    private fun digest(value: String): String = MessageDigest.getInstance("SHA-256")
+        .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
     private fun requiredString(obj: JSONObject, key: String): String =
         (obj.opt(key) as? String)?.takeIf { it.isNotBlank() && it.length <= MAX_URI_LENGTH }
@@ -160,6 +233,10 @@ internal object GalleryVideoProjectStore {
     }
 
     private fun validate(project: GalleryVideoProjectDraft) {
+        if (project.projectId.isBlank() || project.projectId.length > 80 || project.projectId.any { !(it.isLetterOrDigit() || it == '-' || it == '_') }) {
+            throw IOException("Invalid Gallery project ID")
+        }
+        if (project.projectName.isBlank() || project.projectName.length > MAX_PROJECT_NAME_LENGTH) throw IOException("Invalid Gallery project name")
         if (project.sourceUri.isBlank() || project.sourceUri.length > MAX_URI_LENGTH) throw IOException("Invalid project source URI")
         if (project.sourceDurationMs <= 0L || project.sourceEndMs > project.sourceDurationMs ||
             project.sourceStartMs < 0L || project.sourceEndMs - project.sourceStartMs < 1L) {

@@ -137,6 +137,35 @@ class GalleryVideoTimelineTest {
         }
     }
 
+
+    @Test fun videoProjectLibrarySupportsRenameDuplicateAndDelete() {
+        val source = "content://media/video/library"
+        val original = GalleryVideoProjectDraft(source, 20_000L, 0L, 20_000L, emptyList(), updatedAtEpochMs = 10L)
+        val directory = java.nio.file.Files.createTempDirectory("luo-gallery-library").toFile()
+        try {
+            GalleryVideoProjectStore.save(directory, original)
+            assertEquals(1, GalleryVideoProjectStore.listProjects(directory).size)
+            val renamed = GalleryVideoProjectStore.rename(directory, original.projectId, "  Launch Cut  ")
+            assertEquals("Launch Cut", renamed.projectName)
+            val duplicate = GalleryVideoProjectStore.duplicate(directory, original.projectId)
+            assertNotNull(duplicate)
+            assertEquals(original.sourceUri, duplicate.sourceUri)
+            assertEquals("Copy of Launch Cut", duplicate.projectName)
+            assertEquals(2, GalleryVideoProjectStore.listProjects(directory).size)
+            assertEquals(true, GalleryVideoProjectStore.delete(directory, duplicate.projectId))
+            assertEquals(listOf(original.projectId), GalleryVideoProjectStore.listProjects(directory).map { it.projectId })
+        } finally { directory.deleteRecursively() }
+    }
+
+    @Test fun videoProjectStoreReadsLegacyVersionOneSnapshots() {
+        val source = "content://media/video/legacy"
+        val legacy = """{"format":"LuoGalleryVideoProject","version":1,"sourceUri":"$source","sourceDurationMs":20000,"sourceStartMs":0,"sourceEndMs":20000,"updatedAtEpochMs":10,"clips":[]}""".toByteArray()
+        val decoded = GalleryVideoProjectStore.decode(legacy)
+        assertEquals(source, decoded.sourceUri)
+        assertEquals("Video project", decoded.projectName)
+        assertEquals(true, decoded.projectId.startsWith("legacy-"))
+    }
+
     @Test fun videoProjectStoreRejectsInvalidClipRange() {
         val invalid = GalleryVideoProjectDraft(
             "content://media/video/1", 20_000L, 0L, 20_000L,

@@ -84,7 +84,10 @@ private fun readVideoDurationMs(context: android.content.Context, uri: Uri): Lon
 }
 
 class GalleryVideoEditorActivity : ComponentActivity() {
-    companion object { const val EXTRA_SOURCE_URI = "com.luo.apps.gallery.video.SOURCE_URI" }
+    companion object {
+        const val EXTRA_SOURCE_URI = "com.luo.apps.gallery.video.SOURCE_URI"
+        const val EXTRA_PROJECT_ID = "com.luo.apps.gallery.video.PROJECT_ID"
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -95,7 +98,11 @@ class GalleryVideoEditorActivity : ComponentActivity() {
         }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = VideoEditorBg, surface = VideoEditorSurface, primary = VideoEditorBlue)) {
-                GalleryVideoEditorScreen(source = source, onClose = { finish() })
+                GalleryVideoEditorScreen(
+                    source = source,
+                    requestedProjectId = intent.getStringExtra(EXTRA_PROJECT_ID),
+                    onClose = { finish() }
+                )
             }
         }
     }
@@ -103,7 +110,7 @@ class GalleryVideoEditorActivity : ComponentActivity() {
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
+private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, onClose: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var durationMs by remember(source) { mutableLongStateOf(0L) }
@@ -119,6 +126,8 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
     var trimStartMs by remember(source) { mutableLongStateOf(0L) }
     var trimEndMs by remember(source, durationMs) { mutableLongStateOf(durationMs) }
     var projectRestored by remember(source) { mutableStateOf(false) }
+    var projectId by remember(source) { mutableStateOf<String?>(requestedProjectId) }
+    var projectName by remember(source) { mutableStateOf("Video project") }
     var projectLoadFailed by remember(source) { mutableStateOf(false) }
     var projectStatus by remember(source) { mutableStateOf<String?>(null) }
 
@@ -128,7 +137,7 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
             return@LaunchedEffect
         }
         val loadResult = withContext(Dispatchers.IO) {
-            runCatching { GalleryVideoProjectStore.load(context.filesDir, source.toString()) }
+            runCatching { GalleryVideoProjectStore.load(context.filesDir, source.toString(), requestedProjectId) }
         }
         val saved = loadResult.getOrNull()
         if (loadResult.isFailure) {
@@ -138,6 +147,8 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
             projectLoadFailed = true
             projectStatus = "The source duration changed. The previous project is preserved and autosave is paused."
         } else if (saved != null) {
+            projectId = saved.projectId
+            projectName = saved.projectName
             trimStartMs = saved.sourceStartMs.coerceIn(0L, (durationMs - 250L).coerceAtLeast(0L))
             trimEndMs = saved.sourceEndMs.coerceIn((trimStartMs + 250L).coerceAtMost(durationMs), durationMs)
             val missing = linkedMapOf<Uri, GallerySavedClip>()
@@ -156,11 +167,14 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
             extraClipDurations = restored.associate { it.first to it.second.durationMs }
             missingSavedClips = missing
             projectStatus = if (missing.isNotEmpty()) "${missing.size} saved clip(s) need relinking. Their order and trim ranges are preserved." else "Project restored"
+        } else {
+            projectId = requestedProjectId ?: java.util.UUID.randomUUID().toString()
+            projectName = "Video project"
         }
         projectRestored = true
     }
 
-    LaunchedEffect(source, projectRestored, projectLoadFailed, trimStartMs, trimEndMs, extraClips, extraClipRanges, extraClipDurations, missingSavedClips) {
+    LaunchedEffect(source, projectId, projectName, projectRestored, projectLoadFailed, trimStartMs, trimEndMs, extraClips, extraClipRanges, extraClipDurations, missingSavedClips) {
         if (!projectRestored || projectLoadFailed || durationMs <= 0L) return@LaunchedEffect
         delay(450)
         val saved = withContext(Dispatchers.IO) {
@@ -209,7 +223,9 @@ private fun GalleryVideoEditorScreen(source: Uri, onClose: () -> Unit) {
                                 sourceDurationMs = durationMs,
                                 sourceStartMs = trimStartMs,
                                 sourceEndMs = trimEndMs,
-                                clips = clips
+                                clips = clips,
+                                projectId = projectId ?: return@runCatching,
+                                projectName = projectName
                             )
                         )
                     }.isSuccess
