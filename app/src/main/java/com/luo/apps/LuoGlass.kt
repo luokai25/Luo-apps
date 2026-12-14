@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -36,6 +38,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+
+internal val LocalLuoBackdropDrift = compositionLocalOf { 0f }
 
 private val LuoObsidian = Color(0xFF050608)
 private val LuoSilver = Color(0xFFE7E9ED)
@@ -88,7 +92,7 @@ fun LuoGlassBackdrop(content: @Composable BoxScope.() -> Unit) {
             drawPath(upperLine, chrome, style = Stroke(width = 1.2.dp.toPx()))
             drawPath(lowerLine, chrome, style = Stroke(width = 1.2.dp.toPx()))
         }
-        content()
+        CompositionLocalProvider(LocalLuoBackdropDrift provides drift) { content() }
     }
 }
 
