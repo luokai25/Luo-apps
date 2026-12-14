@@ -410,7 +410,7 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
                     if (kotlin.math.abs(audioPlayer.currentPosition - expectedAudioPosition) > 250L) {
                         audioPlayer.seekTo(expectedAudioPosition.coerceAtLeast(music.startMs))
                     }
-                    audioPlayer.volume = music.volume.coerceIn(0f, 2f)
+                    audioPlayer.volume = music.volume.coerceIn(0f, 1f)
                     if (player.isPlaying && !isTimelineScrubbing) audioPlayer.play() else audioPlayer.pause()
                 } else {
                     audioPlayer.pause()
@@ -580,7 +580,7 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
             val audioItem = EditedMediaItem.Builder(
                 clippedAudioItem(musicUri, music.startMs, effectiveAudioEndMs)
             ).setRemoveVideo(true)
-                .setEffects(normalizedAudioEffects(music.volume.coerceIn(0f, 2f)))
+                .setEffects(normalizedAudioEffects(music.volume.coerceIn(0f, 1f)))
                 .build()
             val audioSequenceBuilder = EditedMediaItemSequence.Builder()
             if (music.timelineStartMs > 0L) audioSequenceBuilder.addGap(music.timelineStartMs * 1000L)
@@ -930,13 +930,13 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
                 Text("VOLUME", color = VideoEditorMuted, fontSize = 10.sp)
                 Slider(
                     modifier = Modifier.weight(1f),
-                    value = track.volume.coerceIn(0f, 2f),
+                    value = track.volume.coerceIn(0f, 1f),
                     onValueChange = { value -> savedAudioTrack = track.copy(volume = value) },
-                    valueRange = 0f..2f,
+                    valueRange = 0f..1f,
                     enabled = !exporting,
                     colors = SliderDefaults.colors(thumbColor = VideoEditorBlue, activeTrackColor = VideoEditorBlue)
                 )
-                Text("${(track.volume * 100).toInt()}%", color = VideoEditorSilver, fontSize = 10.sp)
+                Text("${(track.volume.coerceIn(0f, 1f) * 100).toInt()}%", color = VideoEditorSilver, fontSize = 10.sp)
                 TextButton(onClick = { savedAudioTrack = track.copy(muted = !track.muted) }, enabled = !exporting) {
                     Text(if (track.muted) "Muted" else "Mute", color = VideoEditorBlue)
                 }
