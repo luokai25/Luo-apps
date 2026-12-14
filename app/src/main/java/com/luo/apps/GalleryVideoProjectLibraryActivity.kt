@@ -77,6 +77,16 @@ private fun GalleryVideoProjectLibraryScreen(onClose: () -> Unit) {
     var renaming by remember { mutableStateOf<GalleryVideoProjectDraft?>(null) }
     var renameText by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf<GalleryVideoProjectDraft?>(null) }
+
+    fun refresh() {
+        scope.launch {
+            loading = true
+            val result = withContext(Dispatchers.IO) { runCatching { GalleryVideoProjectStore.listProjects(context.filesDir) } }
+            projects = result.getOrDefault(emptyList())
+            status = result.exceptionOrNull()?.let { "Couldn't read saved projects. Your project files were left untouched." }
+            loading = false
+        }
+    }
     var relinkingProject by remember { mutableStateOf<GalleryVideoProjectDraft?>(null) }
     val sourceRelinkLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { replacement ->
         val target = relinkingProject
@@ -118,15 +128,6 @@ private fun GalleryVideoProjectLibraryScreen(onClose: () -> Unit) {
         }
     }
 
-    fun refresh() {
-        scope.launch {
-            loading = true
-            val result = withContext(Dispatchers.IO) { runCatching { GalleryVideoProjectStore.listProjects(context.filesDir) } }
-            projects = result.getOrDefault(emptyList())
-            status = result.exceptionOrNull()?.let { "Couldn't read saved projects. Your project files were left untouched." }
-            loading = false
-        }
-    }
     LaunchedEffect(Unit) { refresh() }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) refresh() }

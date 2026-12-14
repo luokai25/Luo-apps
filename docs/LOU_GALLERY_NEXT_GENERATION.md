@@ -204,3 +204,4 @@ Tracks can proceed independently after interfaces/data contracts are agreed. Int
 - Added a native Project Library screen reachable from the Gallery toolbar, with Continue, Rename, Duplicate, and Delete actions. Deleting a project removes only its edit snapshot/backup; original media is untouched.
 - Direct Edit video launches remain compatible and resume the latest project for that source.
 - Added unit coverage for project library operations and legacy version-1 decoding.
+- Added primary-source recovery from the library: unavailable sources trigger a document picker, persistent read access is required, and replacement duration must match before the project is updated.
