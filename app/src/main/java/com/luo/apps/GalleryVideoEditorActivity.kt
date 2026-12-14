@@ -571,7 +571,7 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
                 )
             }
         }
-        val videoSequence = EditedMediaItemSequence(editedItems)
+        val videoSequence = EditedMediaItemSequence.Builder(editedItems).build()
         val sequences = mutableListOf(videoSequence)
         val music = savedAudioTrack
         if (music != null && !music.muted && music.volume > 0f && music.timelineStartMs < timelineDurationMs) {
