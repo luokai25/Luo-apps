@@ -137,7 +137,14 @@ internal object GalleryVideoProjectStore {
     fun listProjects(filesDir: File): List<GalleryVideoProjectDraft> {
         if (!filesDir.exists()) return emptyList()
         return filesDir.listFiles()
-            ?.filter { it.isFile && it.name.startsWith("gallery-video-") && it.name.endsWith(".lgp") }
+            ?.filter {
+                it.isFile && it.name.startsWith("gallery-video-") &&
+                    (it.name.endsWith(".lgp") || it.name.endsWith(".lgp.bak"))
+            }
+            ?.map { file ->
+                if (file.name.endsWith(".lgp.bak")) File(file.parentFile, file.name.removeSuffix(".bak")) else file
+            }
+            ?.distinctBy { it.name }
             ?.mapNotNull { file -> runCatching { readWithBackup(file) }.getOrNull() }
             ?.groupBy { it.projectId }
             ?.values

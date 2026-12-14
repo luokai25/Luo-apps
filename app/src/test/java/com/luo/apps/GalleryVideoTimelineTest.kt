@@ -159,6 +159,25 @@ class GalleryVideoTimelineTest {
 
 
 
+
+
+    @Test fun videoProjectLibraryFindsBackupWhenPrimarySnapshotIsMissing() {
+        val project = GalleryVideoProjectDraft(
+            sourceUri = "content://media/video/backup-only", sourceDurationMs = 20_000L,
+            sourceStartMs = 0L, sourceEndMs = 20_000L, clips = emptyList(), updatedAtEpochMs = 1L
+        )
+        val directory = java.nio.file.Files.createTempDirectory("luo-gallery-backup-only").toFile()
+        try {
+            GalleryVideoProjectStore.save(directory, project)
+            GalleryVideoProjectStore.save(directory, project.copy(sourceStartMs = 1_000L, updatedAtEpochMs = 2L))
+            val current = directory.listFiles()?.firstOrNull { it.name.endsWith(".lgp") }
+                ?: throw AssertionError("Primary snapshot missing")
+            assertEquals(true, current.delete())
+            assertEquals(listOf(project.projectId), GalleryVideoProjectStore.listProjects(directory).map { it.projectId })
+            assertEquals(0L, GalleryVideoProjectStore.load(directory, project.sourceUri, project.projectId)?.sourceStartMs)
+        } finally { directory.deleteRecursively() }
+    }
+
     @Test fun videoProjectLibraryRelinksPrimarySourceWithoutLosingEdits() {
         val original = GalleryVideoProjectDraft(
             sourceUri = "content://media/video/missing", sourceDurationMs = 20_000L,
