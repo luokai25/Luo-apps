@@ -407,16 +407,17 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
                 val musicTimelineEnd = music.timelineStartMs + (music.endMs - music.startMs)
                 val projectPosition = timelinePositionMs
                 if (projectPosition >= music.timelineStartMs && projectPosition < musicTimelineEnd) {
-                    val expectedAudioPosition = music.startMs + (projectPosition - music.timelineStartMs)
+                    // ExoPlayer exposes positions relative to the clipped media window.
+                    val expectedAudioPosition = projectPosition - music.timelineStartMs
                     if (kotlin.math.abs(audioPlayer.currentPosition - expectedAudioPosition) > 250L) {
-                        audioPlayer.seekTo(expectedAudioPosition.coerceAtLeast(music.startMs))
+                        audioPlayer.seekTo(expectedAudioPosition.coerceAtLeast(0L))
                     }
                     audioPlayer.volume = music.volume.coerceIn(0f, 1f)
                     if (player.isPlaying && !isTimelineScrubbing) audioPlayer.play() else audioPlayer.pause()
                 } else {
                     audioPlayer.pause()
-                    if (projectPosition < music.timelineStartMs && audioPlayer.currentPosition != music.startMs) {
-                        audioPlayer.seekTo(music.startMs)
+                    if (projectPosition < music.timelineStartMs && audioPlayer.currentPosition != 0L) {
+                        audioPlayer.seekTo(0L)
                     }
                 }
             } else {
@@ -900,21 +901,21 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
             Slider(
                 value = track.startMs.toFloat(),
                 onValueChange = { value ->
-                    val start = value.toLong().coerceIn(0L, (track.endMs - 250L).coerceAtLeast(0L))
+                    val start = value.toLong().coerceIn(0L, (track.endMs - 1L).coerceAtLeast(0L))
                     savedAudioTrack = track.copy(startMs = start)
                 },
-                valueRange = 0f..(track.durationMs - 250L).coerceAtLeast(0L).toFloat(),
-                enabled = !exporting && track.durationMs > 250L,
+                valueRange = 0f..(track.durationMs - 1L).coerceAtLeast(0L).toFloat(),
+                enabled = !exporting && track.durationMs > 1L,
                 colors = SliderDefaults.colors(thumbColor = VideoEditorBlue, activeTrackColor = VideoEditorBlue)
             )
             Text("OUT  ·  ${formatVideoEditorTime(track.endMs)}", color = VideoEditorMuted, fontSize = 10.sp)
             Slider(
                 value = track.endMs.toFloat(),
                 onValueChange = { value ->
-                    savedAudioTrack = track.copy(endMs = value.toLong().coerceIn(track.startMs + 250L, track.durationMs))
+                    savedAudioTrack = track.copy(endMs = value.toLong().coerceIn(track.startMs + 1L, track.durationMs))
                 },
-                valueRange = 250f..track.durationMs.toFloat(),
-                enabled = !exporting && track.durationMs > 250L,
+                valueRange = (track.startMs + 1L).toFloat()..track.durationMs.toFloat(),
+                enabled = !exporting && track.durationMs > 1L,
                 colors = SliderDefaults.colors(thumbColor = VideoEditorBlue, activeTrackColor = VideoEditorBlue)
             )
             Text("TIMELINE START  ·  ${formatVideoEditorTime(track.timelineStartMs)}", color = VideoEditorMuted, fontSize = 10.sp)
