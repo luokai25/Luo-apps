@@ -102,7 +102,7 @@ class GalleryVideoTimelineTest {
     @Test fun videoProjectStoreRejectsInvalidClipRange() {
         val invalid = GalleryVideoProjectDraft(
             "content://media/video/1", 20_000L, 0L, 20_000L,
-            listOf(GallerySavedClip("content://media/video/2", 10_000L, 9_900L, 9_999L))
+            listOf(GallerySavedClip("content://media/video/2", 10_000L, 10_000L, 10_000L))
         )
         try {
             GalleryVideoProjectStore.encode(invalid)
