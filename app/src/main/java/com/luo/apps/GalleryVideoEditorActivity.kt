@@ -224,7 +224,7 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
         projectRestored = true
     }
 
-    LaunchedEffect(source, projectId, projectName, projectRestored, projectLoadFailed, trimStartMs, trimEndMs, extraClips, extraClipRanges, extraClipDurations, missingSavedClips) {
+    LaunchedEffect(source, projectId, projectName, projectRestored, projectLoadFailed, trimStartMs, trimEndMs, extraClips, extraClipRanges, extraClipDurations, missingSavedClips, savedAudioTrack) {
         if (!projectRestored || projectLoadFailed || durationMs <= 0L) return@LaunchedEffect
         delay(450)
         val saved = withContext(Dispatchers.IO) {
@@ -309,11 +309,38 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
     }
     val timelineDurationMs = remember(playbackSegments) { playbackSegments.sumOf { it.durationMs } }
 
+    var audioTrackStatus by remember(source) { mutableStateOf<String?>(null) }
     val player = remember(source) {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(source))
             prepare()
             playWhenReady = false
+        }
+    }
+
+    val audioPlayer = remember(source) {
+        ExoPlayer.Builder(context).build().apply { playWhenReady = false }
+    }
+    LaunchedEffect(audioPlayer, savedAudioTrack) {
+        audioPlayer.pause()
+        val track = savedAudioTrack
+        if (track == null) {
+            audioPlayer.clearMediaItems()
+            audioTrackStatus = null
+        } else {
+            val uri = runCatching { Uri.parse(track.uri) }.getOrNull()
+            if (uri == null) {
+                audioTrackStatus = "The saved music source is invalid. Remove it and add it again."
+            } else {
+                runCatching {
+                    audioPlayer.setMediaItem(clippedAudioItem(uri, track.startMs, track.endMs))
+                    audioPlayer.volume = if (track.muted) 0f else track.volume.coerceIn(0f, 2f)
+                    audioPlayer.prepare()
+                    audioTrackStatus = "Music track ready"
+                }.onFailure {
+                    audioTrackStatus = "Music file unavailable. Re-add the audio file to restore access."
+                }
+            }
         }
     }
 
@@ -335,6 +362,7 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             player.release()
+            audioPlayer.release()
             latestTransformer.value?.cancel()
             latestLegacyOutput.value?.delete()
         }
@@ -369,6 +397,26 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
                 timelinePositionMs = galleryTimelinePositionForPlayer(
                     playbackSegments, player.currentMediaItemIndex, player.currentPosition
                 )
+            }
+            val music = savedAudioTrack
+            if (music != null && !music.muted && !exporting) {
+                val musicTimelineEnd = music.timelineStartMs + (music.endMs - music.startMs)
+                val projectPosition = timelinePositionMs
+                if (projectPosition >= music.timelineStartMs && projectPosition < musicTimelineEnd) {
+                    val expectedAudioPosition = music.startMs + (projectPosition - music.timelineStartMs)
+                    if (kotlin.math.abs(audioPlayer.currentPosition - expectedAudioPosition) > 250L) {
+                        audioPlayer.seekTo(expectedAudioPosition.coerceAtLeast(music.startMs))
+                    }
+                    audioPlayer.volume = music.volume.coerceIn(0f, 2f)
+                    if (player.isPlaying && !isTimelineScrubbing) audioPlayer.play() else audioPlayer.pause()
+                } else {
+                    audioPlayer.pause()
+                    if (projectPosition < music.timelineStartMs && audioPlayer.currentPosition != music.startMs) {
+                        audioPlayer.seekTo(music.startMs)
+                    }
+                }
+            } else {
+                audioPlayer.pause()
             }
             delay(100)
         }
