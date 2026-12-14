@@ -20,6 +20,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -118,22 +119,22 @@ private fun cropToRatio(source: Bitmap, ratio: Float?, cropX: Float, cropY: Floa
 }
 
 private fun adjustmentMatrix(state: EditState): FloatArray {
-    val saturation = if (state.filter == 1) 0f else state.saturation
+    val look = galleryPhotoLook(state.filter)
+    val saturation = state.saturation * look.saturationMultiplier
     val red = 0.213f * (1f - saturation)
     val green = 0.715f * (1f - saturation)
     val blue = 0.072f * (1f - saturation)
-    val contrast = state.contrast
-    val offset = 128f * (1f - contrast) + state.exposure * 255f
-    val temperature = state.temperature.coerceIn(-1f, 1f)
+    val contrast = state.contrast * look.contrastMultiplier
+    val offset = 128f * (1f - contrast) + (state.exposure + look.exposureOffset) * 255f
+    val temperature = (state.temperature + look.temperatureOffset).coerceIn(-1f, 1f)
     val tint = state.tint.coerceIn(-1f, 1f)
     val redGain = 1f + temperature * 0.12f + tint * 0.035f
     val greenGain = 1f - tint * 0.10f
     val blueGain = 1f - temperature * 0.12f + tint * 0.035f
-    val warmth = if (state.filter == 2) 1f else 0f
     return floatArrayOf(
-        (red + saturation) * contrast * redGain, green * contrast * redGain, blue * contrast * redGain, 0f, offset + 8f * warmth + temperature * 28f + tint * 8f,
-        red * contrast * greenGain, (green + saturation) * contrast * greenGain, blue * contrast * greenGain, 0f, offset + 3f * warmth - tint * 20f,
-        red * contrast * blueGain, green * contrast * blueGain, (blue + saturation) * contrast * blueGain, 0f, offset - 4f * warmth - temperature * 28f + tint * 8f,
+        (red + saturation) * contrast * redGain, green * contrast * redGain, blue * contrast * redGain, 0f, offset + temperature * 28f + tint * 8f,
+        red * contrast * greenGain, (green + saturation) * contrast * greenGain, blue * contrast * greenGain, 0f, offset - tint * 20f,
+        red * contrast * blueGain, green * contrast * blueGain, (blue + saturation) * contrast * blueGain, 0f, offset - temperature * 28f + tint * 8f,
         0f, 0f, 0f, 1f, 0f
     )
 }
@@ -254,6 +255,7 @@ private fun LuoEditorScreen(
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var edit by remember { mutableStateOf(EditState()) }
     var saving by remember { mutableStateOf(false) }
+    var compareOriginal by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val history = remember { mutableStateListOf(EditState()) }
     var historyIndex by remember { mutableIntStateOf(0) }
@@ -328,6 +330,12 @@ private fun LuoEditorScreen(
                         )
                     }
                 },
+                .pointerInput(Unit) {
+                    detectTapGestures(onPress = {
+                        compareOriginal = true
+                        try { tryAwaitRelease() } finally { compareOriginal = false }
+                    })
+                },
             contentAlignment = Alignment.Center
         ) {
             val image = bitmap
@@ -337,10 +345,10 @@ private fun LuoEditorScreen(
                     bitmap = image.asImageBitmap(),
                     contentDescription = "Image being edited",
                     contentScale = ContentScale.Fit,
-                    colorFilter = ColorFilter.colorMatrix(matrix),
-                    modifier = Modifier.fillMaxSize().padding(12.dp).graphicsLayer(rotationZ = edit.rotation)
+                    colorFilter = if (compareOriginal) null else ColorFilter.colorMatrix(matrix),
+                    modifier = Modifier.fillMaxSize().padding(12.dp).graphicsLayer(rotationZ = if (compareOriginal) 0f else edit.rotation)
                 )
-                edit.cropRatio?.let { ratio ->
+                edit.cropRatio?.takeIf { !compareOriginal }?.let { ratio ->
                     Canvas(Modifier.fillMaxSize().padding(12.dp)) {
                         val imageAspect = if (edit.rotation % 180f != 0f) {
                             image.height.toFloat() / image.width
@@ -383,19 +391,23 @@ private fun LuoEditorScreen(
                 }
             } else if (error != null) Text(error!!, color = EditorMuted)
             else CircularProgressIndicator(color = EditorSilver)
+            if (compareOriginal && bitmap != null) {
+                Text("ORIGINAL", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(16.dp).background(Color(0xAA090B0F), RoundedCornerShape(20.dp)).padding(horizontal = 10.dp, vertical = 6.dp))
+            }
         }
 
+        Text("Press and hold the preview to compare with the original.", color = EditorMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
         Spacer(Modifier.height(18.dp))
         Text("LOOKS", color = EditorMuted, fontSize = 10.sp, letterSpacing = 2.sp)
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Original", "Mono", "Warm").forEachIndexed { index, name ->
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Original", "Mono", "Warm", "Cool", "Vivid", "Fade").forEachIndexed { index, name ->
                 FilterChip(
                     selected = edit.filter == index,
                     onClick = { pushEdit(edit.copy(filter = index)) },
                     label = { Text(name) }
                 )
             }
-            Spacer(Modifier.weight(1f))
             IconButton(onClick = { pushEdit(edit.copy(rotation = (edit.rotation + 90f) % 360f)) }) {
                 Icon(Icons.Rounded.RotateRight, contentDescription = "Rotate image", tint = EditorSilver)
             }
