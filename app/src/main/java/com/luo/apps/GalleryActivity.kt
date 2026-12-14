@@ -635,7 +635,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                 Column(Modifier.fillMaxSize().background(Color(0xF5090B10)).statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { selected = null }) { Icon(Icons.Rounded.ArrowBack, "Back", tint = GallerySilver) }
-                        Text(item.name, color = GallerySilver, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                        Spacer(Modifier.weight(1f))
                         IconButton(onClick = { toggleFavorite(item.uri) }) {
                             Icon(
                                 if (item.uri.toString() in favoriteUris) Icons.Rounded.Star else Icons.Rounded.StarBorder,
@@ -710,33 +710,6 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                             AsyncImage(model = item.uri, contentDescription = item.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
                         }
                     }
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                        color = Color(0x35FFFFFF),
-                        shape = RoundedCornerShape(14.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x35FFFFFF))
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text("ALBUM", color = GalleryMuted, fontSize = 9.sp, letterSpacing = 1.2.sp)
-                                Text(item.album, color = GallerySilver, fontSize = 12.sp, maxLines = 1)
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(if (item.video) "DURATION" else "CAPTURED / DATE", color = GalleryMuted, fontSize = 9.sp, letterSpacing = 1.2.sp)
-                                Text(if (item.video) galleryDuration(item.durationMs) else galleryDateLabel(item.date), color = GallerySilver, fontSize = 12.sp)
-                            }
-                        }
-                    }
-                    Text(
-                        "More actions and media information are available from the ⋮ menu.",
-                        color = GalleryMuted,
-                        fontSize = 11.sp,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
-                    )
                 }
             }
             if (showDetails) {
@@ -750,6 +723,8 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                             if (details == null) {
                                 Text("Reading embedded metadata…", color = GalleryMuted)
                             } else {
+                                GalleryDetailRow("FILE NAME", item.name)
+                                GalleryDetailRow("ALBUM", item.album)
                                 GalleryDetailRow("ORIGIN", details.origin.label)
                                 GalleryDetailRow("CONFIDENCE", details.origin.confidence)
                                 Text(details.origin.explanation, color = GalleryMuted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 12.dp))
