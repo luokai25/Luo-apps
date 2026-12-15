@@ -28,7 +28,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
-import androidx.compose.ui.draw.graphicsLayer
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -564,7 +564,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(onClick = { showAdvancedFilters = !showAdvancedFilters }) {
-                    Icon(if (showAdvancedFilters) Icons.Rounded.Tune else Icons.Rounded.Tune, null, modifier = Modifier.size(17.dp))
+                    Icon(Icons.Rounded.Tune, null, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(5.dp))
                     Text(if (showAdvancedFilters) "Hide options" else "Sort & albums")
                 }
