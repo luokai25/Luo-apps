@@ -111,6 +111,8 @@ dependencies {
     implementation("androidx.camera:camera-view:1.7.0")
     implementation("androidx.camera:camera-video:1.7.0")
     implementation("androidx.media3:media3-exoplayer:1.6.1")
+    implementation("androidx.media3:media3-ui:1.6.1")
+    implementation("androidx.media3:media3-transformer:1.6.1")
     implementation("androidx.media3:media3-session:1.6.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     // ZXing Core: QR encoding/decoding primitives, Apache-2.0.
