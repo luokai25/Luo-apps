@@ -594,7 +594,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                 ) {
                     Icon(Icons.Rounded.DeleteOutline, null)
                     Spacer(Modifier.width(6.dp))
-                    Text(if (filter == "TRASH") "Delete ${selectedUris.size} permanently" else "Move ${selectedUris.size} to Recently Deleted")
+                    Text(if (filter == "TRASH") "Delete ${selectedUris.size} permanently" else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) "Move ${selectedUris.size} to Recently Deleted" else "Delete ${selectedUris.size} selected")
                 }
             }
             Text(
@@ -643,7 +643,11 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                 (listOf("ALL", "PHOTOS", "VIDEOS", "FAVOURITES", "SCREENSHOTS", "DOWNLOADS", "RECENT") +
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) listOf("TRASH") else emptyList()
                 ).forEach { tab ->
-                    FilterChip(selected = filter == tab, onClick = { filter = tab; if (tab == "TRASH") selectedAlbum = "ALL" }, label = { Text(if (tab == "TRASH") "RECENTLY DELETED" else tab) })
+                    FilterChip(selected = filter == tab, onClick = {
+                        filter = tab
+                        selectedUris = emptySet()
+                        if (tab == "TRASH") selectedAlbum = "ALL"
+                    }, label = { Text(if (tab == "TRASH") "RECENTLY DELETED" else tab) })
                 }
             }
             Row(
@@ -679,7 +683,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                         item { FilterChip(selected = selectedAlbum == "ALL", onClick = { selectedAlbum = "ALL" }, label = { Text("All albums") }) }
                         items(albums.size) { index ->
                             val album = albums[index]
-                            FilterChip(selected = selectedAlbum == album, onClick = { selectedAlbum = album }, label = { Text(album) })
+                            FilterChip(selected = selectedAlbum == album, onClick = { selectedAlbum = album; selectedUris = emptySet() }, label = { Text(album) })
                         }
                     }
                 }
@@ -1198,7 +1202,9 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             title = { Text(if (filter == "TRASH") "Delete permanently?" else "Move to Recently Deleted?", color = GallerySilver) },
             text = {
                 Text(
-                    if (filter == "TRASH") "This permanently deletes ${selectedUris.size} items from your device. Android will ask you to confirm. This cannot be undone." else "You are about to move ${selectedUris.size} items to Recently Deleted. You can restore them before Android permanently removes them.",
+                    if (filter == "TRASH") "This permanently deletes ${selectedUris.size} items from your device. Android will ask you to confirm. This cannot be undone."
+                    else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) "You are about to move ${selectedUris.size} items to Recently Deleted. You can restore them before Android permanently removes them."
+                    else "Android will ask you to confirm deletion of ${selectedUris.size} items. This cannot be undone from Luo Gallery.",
                     color = GalleryMuted
                 )
             },
@@ -1344,8 +1350,13 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             AlertDialog(
                 onDismissRequest = { deleteConfirmation = null },
                 containerColor = Color(0xFF1A1F27),
-                title = { Text("Delete this media?", color = GallerySilver) },
-                text = { Text("Android may ask you to confirm deletion. This removes the item from your media library.", color = GalleryMuted) },
+                title = { Text(if (itemToDelete.isTrashed) "Delete permanently?" else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) "Move to Recently Deleted?" else "Delete this media?", color = GallerySilver) },
+                text = { Text(
+                    if (itemToDelete.isTrashed) "This permanently removes the item from your device. This cannot be undone."
+                    else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) "This moves the item to Recently Deleted, where it can be restored before Android removes it."
+                    else "Android may ask you to confirm deletion. This removes the item from your media library.",
+                    color = GalleryMuted
+                ) },
                 confirmButton = {
                     TextButton(onClick = {
                         deleteConfirmation = null
