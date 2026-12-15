@@ -1014,8 +1014,12 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             }
             var showDetails by remember(item.uri) { mutableStateOf(false) }
             var mediaDetails by remember(item.uri) { mutableStateOf<GalleryMediaDetails?>(null) }
-            LaunchedEffect(item.uri) {
-                mediaDetails = withContext(Dispatchers.IO) { readGalleryMediaDetails(context.contentResolver, item) }
+            LaunchedEffect(item.uri, showDetails) {
+                if (showDetails && mediaDetails == null) {
+                    mediaDetails = withContext(Dispatchers.IO) {
+                        readGalleryMediaDetails(context.contentResolver, item)
+                    }
+                }
             }
             androidx.compose.ui.window.Dialog(onDismissRequest = { slideshowActive = false; selected = null }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
                 Column(Modifier.fillMaxSize().background(Color(0xF5090B10)).statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
