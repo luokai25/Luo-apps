@@ -411,6 +411,16 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
     }
 
     val albums = remember(entries, customAlbumNames) { (entries.filter { !it.isTrashed }.map { it.album }.filter { it.isNotBlank() } + customAlbumNames).distinct().sorted() }
+    val albumMedia = remember(entries, customAlbumAssignments) {
+        val grouped = mutableMapOf<String, MutableList<GalleryEntry>>()
+        entries.filterNot { it.isTrashed }.forEach { media ->
+            if (media.album.isNotBlank()) grouped.getOrPut(media.album) { mutableListOf() }.add(media)
+            customAlbumAssignments[media.uri.toString()].orEmpty().forEach { collection ->
+                if (collection != media.album) grouped.getOrPut(collection) { mutableListOf() }.add(media)
+            }
+        }
+        grouped.mapValues { (_, media) -> media.distinctBy { it.uri } }
+    }
     val visible = remember(entries, favoriteUris, customAlbumAssignments, filter, selectedAlbum, searchText, sortOrder) {
         entries.filter { item ->
             val typeMatches = galleryMatchesCategory(
@@ -803,7 +813,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                         modifier = Modifier.fillMaxWidth().weight(1f)
                     ) {
                         items(albums, key = { it }) { album ->
-                            val albumItems = entries.filter { !it.isTrashed && (it.album == album || album in customAlbumAssignments[it.uri.toString()].orEmpty()) }
+                            val albumItems = albumMedia[album].orEmpty()
                             val cover = albumItems.maxByOrNull { it.date }
                             LuoGlassPressable(
                                 onClick = { selectedAlbum = album; filter = "ALL"; showAlbumOverview = false },
