@@ -899,7 +899,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                 AsyncImage(model = item.uri, contentDescription = item.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                                 Column(modifier = Modifier.align(Alignment.TopStart).padding(5.dp)) {
                                     AnimatedVisibility(
-                                        visible = !multiSelectMode && swipedMediaKey == item.uri.toString(),
+                                        visible = !item.isTrashed && !multiSelectMode && swipedMediaKey == item.uri.toString(),
                                         enter = fadeIn() + slideInHorizontally { -it / 3 },
                                         exit = fadeOut() + slideOutHorizontally { -it / 3 }
                                     ) {
@@ -956,19 +956,21 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                         Icon(Icons.Rounded.PlayCircle, null, tint = Color.White, modifier = Modifier.size(19.dp))
                                     }
                                 }
-                                Surface(
-                                    modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).size(30.dp)
-                                        .clickable { toggleFavorite(item.uri) },
-                                    shape = RoundedCornerShape(50),
-                                    color = Color(0x99090B10)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            if (item.uri.toString() in favoriteUris) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                                            contentDescription = if (item.uri.toString() in favoriteUris) "Remove favourite" else "Add favourite",
-                                            tint = if (item.uri.toString() in favoriteUris) Color(0xFFFFD66B) else Color.White,
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                if (!item.isTrashed) {
+                                    Surface(
+                                        modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).size(30.dp)
+                                            .clickable { toggleFavorite(item.uri) },
+                                        shape = RoundedCornerShape(50),
+                                        color = Color(0x99090B10)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                if (item.uri.toString() in favoriteUris) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                                contentDescription = if (item.uri.toString() in favoriteUris) "Remove favourite" else "Add favourite",
+                                                tint = if (item.uri.toString() in favoriteUris) Color(0xFFFFD66B) else Color.White,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
