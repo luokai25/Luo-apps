@@ -280,14 +280,87 @@ private fun InstrumentChoiceCard(item: LuoInstrument, selected: Boolean, onClick
     ) {
         Column(Modifier.width(132.dp).padding(12.dp)) {
             Box(Modifier.fillMaxWidth().height(68.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(item.accent.copy(alpha = 0.24f), Color(0xFF111722)))), contentAlignment = Alignment.Center) {
-                Text(item.icon, color = item.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                InstrumentMiniature(item, Modifier.fillMaxSize())
                 Canvas(Modifier.fillMaxSize()) {
-                    drawCircle(item.accent.copy(alpha = if (selected) 0.25f else 0.12f), size.minDimension * 0.33f, style = Stroke(1.2.dp.toPx()))
+                    drawCircle(item.accent.copy(alpha = if (selected) 0.25f else 0.12f), size.minDimension * 0.43f, style = Stroke(1.2.dp.toPx()))
                 }
             }
             Spacer(Modifier.height(9.dp))
             Text(item.name, color = InstrumentText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(item.family.label, color = item.accent, fontSize = 10.sp)
+        }
+    }
+}
+
+@Composable
+private fun InstrumentMiniature(item: LuoInstrument, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val ink = item.accent
+        val line = 2.5.dp.toPx()
+        when (item.id) {
+            "grand-piano" -> {
+                val body = Path().apply { moveTo(w*.18f,h*.64f); lineTo(w*.35f,h*.3f); lineTo(w*.82f,h*.3f); lineTo(w*.72f,h*.7f); close() }
+                drawPath(body, ink.copy(alpha=.24f)); drawPath(body, ink, style=Stroke(line))
+                drawLine(ink, Offset(w*.35f,h*.3f), Offset(w*.35f,h*.72f), line)
+                drawRoundRect(Color(0xFFE9EEF5), Offset(w*.27f,h*.62f), androidx.compose.ui.geometry.Size(w*.48f,h*.1f), androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
+            }
+            "upright-piano" -> {
+                drawRoundRect(ink.copy(alpha=.22f), Offset(w*.25f,h*.22f), androidx.compose.ui.geometry.Size(w*.5f,h*.55f), androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()))
+                drawRoundRect(ink, Offset(w*.25f,h*.22f), androidx.compose.ui.geometry.Size(w*.5f,h*.55f), androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()), style=Stroke(line))
+                drawRect(Color(0xFFE9EEF5), Offset(w*.3f,h*.59f), androidx.compose.ui.geometry.Size(w*.4f,h*.1f))
+            }
+            "electric-piano", "synthesizer", "drum-machine" -> {
+                drawRoundRect(ink.copy(alpha=.2f), Offset(w*.16f,h*.36f), androidx.compose.ui.geometry.Size(w*.68f,h*.32f), androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
+                drawRoundRect(ink, Offset(w*.16f,h*.36f), androidx.compose.ui.geometry.Size(w*.68f,h*.32f), androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()), style=Stroke(line))
+                for (i in 0..7) drawLine(Color(0xFFEAF0F7), Offset(w*(.22f+i*.08f),h*.43f), Offset(w*(.22f+i*.08f),h*.63f), 1.3.dp.toPx())
+            }
+            "harpsichord" -> {
+                val p=Path().apply { moveTo(w*.2f,h*.68f); lineTo(w*.28f,h*.3f); lineTo(w*.82f,h*.3f); lineTo(w*.72f,h*.68f); close() }
+                drawPath(p,ink.copy(alpha=.22f)); drawPath(p,ink,style=Stroke(line))
+                for(i in 0..7) drawLine(ink,Offset(w*(.3f+i*.055f),h*.53f),Offset(w*(.3f+i*.055f),h*.68f),1.dp.toPx())
+            }
+            "harp" -> {
+                val p=Path().apply { moveTo(w*.3f,h*.78f); cubicTo(w*.12f,h*.45f,w*.34f,h*.18f,w*.78f,h*.2f); lineTo(w*.68f,h*.78f); close() }
+                drawPath(p,ink.copy(alpha=.16f)); drawPath(p,ink,style=Stroke(line))
+                for(i in 0..7) drawLine(ink.copy(alpha=.8f),Offset(w*(.34f+i*.045f),h*.25f),Offset(w*(.68f-i*.008f),h*.75f),1.dp.toPx())
+            }
+            "violin", "viola", "cello" -> {
+                val p=Path().apply { moveTo(w*.5f,h*.18f); cubicTo(w*.22f,h*.3f,w*.28f,h*.45f,w*.4f,h*.5f); cubicTo(w*.2f,h*.7f,w*.4f,h*.86f,w*.5f,h*.74f); cubicTo(w*.6f,h*.86f,w*.8f,h*.7f,w*.6f,h*.5f); cubicTo(w*.72f,h*.45f,w*.78f,h*.3f,w*.5f,h*.18f) }
+                drawPath(p,ink.copy(alpha=.22f)); drawPath(p,ink,style=Stroke(line))
+                drawLine(ink,Offset(w*.5f,h*.08f),Offset(w*.5f,h*.9f),1.8.dp.toPx())
+            }
+            "flute", "ney", "clarinet", "saxophone", "trumpet" -> {
+                val y=h*.5f
+                drawLine(ink,Offset(w*.15f,y),Offset(w*.78f,y),line,cap=StrokeCap.Round)
+                for(i in 0..5) drawCircle(ink,2.2.dp.toPx(),Offset(w*(.28f+i*.085f),y))
+                if(item.id=="trumpet" || item.id=="saxophone") {
+                    val bell=Path().apply { moveTo(w*.76f,y-.05f*h); cubicTo(w*.82f,y-.1f*h,w*.9f,y-.2f*h,w*.88f,y); cubicTo(w*.9f,y+.2f*h,w*.82f,y+.1f*h,w*.76f,y+.05f*h) }
+                    drawPath(bell,ink.copy(alpha=.25f)); drawPath(bell,ink,style=Stroke(line))
+                }
+            }
+            "drum-kit", "tabla", "darbuka" -> {
+                val count=if(item.id=="drum-kit") 3 else 1
+                for(i in 0 until count) {
+                    val x=if(count==1) w*.5f else w*(.25f+i*.25f)
+                    drawRoundRect(ink.copy(alpha=.2f),Offset(x-w*.1f,h*.38f),androidx.compose.ui.geometry.Size(w*.2f,h*.32f),androidx.compose.ui.geometry.CornerRadius(12.dp.toPx()))
+                    drawOval(ink,Offset(x-w*.1f,h*.32f),androidx.compose.ui.geometry.Size(w*.2f,h*.12f),style=Stroke(line))
+                }
+            }
+            "marimba", "kalimba" -> {
+                val bars=if(item.id=="marimba") 7 else 5
+                for(i in 0 until bars) {
+                    val x=w*(.2f+i*.1f)
+                    val height=h*(.28f+(i%3)*.08f)
+                    drawRoundRect(ink.copy(alpha=.72f),Offset(x,h*.68f-height),androidx.compose.ui.geometry.Size(w*.065f,height),androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
+                }
+            }
+            else -> {
+                val p=Path().apply { moveTo(w*.5f,h*.12f); cubicTo(w*.12f,h*.32f,w*.16f,h*.76f,w*.5f,h*.82f); cubicTo(w*.84f,h*.76f,w*.88f,h*.32f,w*.5f,h*.12f) }
+                drawPath(p,ink.copy(alpha=.2f)); drawPath(p,ink,style=Stroke(line))
+                for(i in 0..5) drawLine(Color(0xFFECE5D9),Offset(w*(.43f+i*.025f),h*.15f),Offset(w*(.43f+i*.025f),h*.82f),1.dp.toPx())
+            }
         }
     }
 }
