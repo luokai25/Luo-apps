@@ -141,6 +141,8 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
     var customAlbumNames by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showCollectionDialog by remember { mutableStateOf(false) }
     var newCollectionName by remember { mutableStateOf("") }
+    var manageCollectionName by remember { mutableStateOf<String?>(null) }
+    var renamingCollectionName by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         val prefs = context.getSharedPreferences("luo_gallery", android.content.Context.MODE_PRIVATE)
         favoriteUris = prefs.getStringSet("favorites", emptySet()).orEmpty().toSet()
@@ -155,6 +157,27 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
         favoriteUris = updated
         context.getSharedPreferences("luo_gallery", android.content.Context.MODE_PRIVATE)
             .edit().putStringSet("favorites", updated.toSet()).apply()
+    }
+    fun assignSelectedToCollection(name: String) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty() || selectedUris.isEmpty()) return
+        val updatedNames = customAlbumNames + cleanName
+        val updatedAssignments = customAlbumAssignments.toMutableMap()
+        selectedUris.forEach { updatedAssignments[it] = cleanName }
+        customAlbumNames = updatedNames
+        customAlbumAssignments = updatedAssignments
+        context.getSharedPreferences("luo_gallery", android.content.Context.MODE_PRIVATE)
+            .edit()
+            .putStringSet("custom_album_names", updatedNames)
+            .also { editor -> selectedUris.forEach { key -> editor.putString("custom_album_item:$key", cleanName) } }
+            .apply()
+        selectedAlbum = cleanName
+        filter = "ALL"
+        showAlbumOverview = false
+        multiSelectMode = false
+        selectedUris = emptySet()
+        showCollectionDialog = false
+        Toast.makeText(context, "Added to $cleanName", Toast.LENGTH_SHORT).show()
     }
     var permissionGranted by remember {
         mutableStateOf(hasGalleryPermission(context))
@@ -654,7 +677,14 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                             val cover = albumItems.maxByOrNull { it.date }
                             LuoGlassPressable(
                                 onClick = { selectedAlbum = album; filter = "ALL"; showAlbumOverview = false },
-                                modifier = Modifier.fillMaxWidth().aspectRatio(0.88f),
+                                modifier = Modifier.fillMaxWidth().aspectRatio(0.88f).luoMotionGestures(
+                                    onLongPress = {
+                                        if (album in customAlbumNames) {
+                                            manageCollectionName = album
+                                            renamingCollectionName = album
+                                        }
+                                    }
+                                ),
                                 shape = RoundedCornerShape(17.dp)
                             ) {
                                 Box(Modifier.fillMaxSize().background(Color(0xFF171B22))) {
@@ -1149,6 +1179,18 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             text = {
                 Column {
                     Text("Add ${selectedUris.size} selected items to a personal collection.", color = GalleryMuted, fontSize = 12.sp)
+                    if (customAlbumNames.isNotEmpty()) {
+                        Text("ADD TO AN EXISTING COLLECTION", color = GalleryMuted, fontSize = 10.sp, letterSpacing = 1.sp,
+                            modifier = Modifier.padding(top = 6.dp, bottom = 2.dp))
+                        customAlbumNames.sorted().forEach { collection ->
+                            TextButton(onClick = { assignSelectedToCollection(collection) }, modifier = Modifier.fillMaxWidth()) {
+                                Icon(Icons.Rounded.Collections, null, tint = GallerySilver)
+                                Spacer(Modifier.width(8.dp))
+                                Text(collection, color = GallerySilver, modifier = Modifier.weight(1f))
+                                Text("Add", color = Color(0xFF8CCBFF), fontSize = 11.sp)
+                            }
+                        }
+                    }
                     OutlinedTextField(
                         value = newCollectionName,
                         onValueChange = { newCollectionName = it.take(40) },
@@ -1161,32 +1203,78 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             confirmButton = {
                 TextButton(
                     enabled = newCollectionName.isNotBlank() && selectedUris.isNotEmpty(),
-                    onClick = {
-                        val name = newCollectionName.trim()
-                        val updatedNames = customAlbumNames + name
-                        val updatedAssignments = customAlbumAssignments.toMutableMap()
-                        selectedUris.forEach { updatedAssignments[it] = name }
-                        customAlbumNames = updatedNames
-                        customAlbumAssignments = updatedAssignments
-                        context.getSharedPreferences("luo_gallery", android.content.Context.MODE_PRIVATE)
-                            .edit()
-                            .putStringSet("custom_album_names", updatedNames)
-                            .also { editor -> selectedUris.forEach { key -> editor.putString("custom_album_item:$key", name) } }
-                            .apply()
-                        selectedAlbum = name
-                        filter = "ALL"
-                        showAlbumOverview = false
-                        multiSelectMode = false
-                        selectedUris = emptySet()
-                        showCollectionDialog = false
-                        Toast.makeText(context, "Collection saved", Toast.LENGTH_SHORT).show()
-                    }
+                    onClick = { assignSelectedToCollection(newCollectionName) }
                 ) { Text("Create") }
             },
             dismissButton = {
                 TextButton(onClick = { showCollectionDialog = false }) { Text("Cancel", color = GalleryMuted) }
             },
             containerColor = Color(0xFF171B22)
+        )
+    }
+    if (manageCollectionName != null) {
+        val currentName = manageCollectionName!!
+        AlertDialog(
+            onDismissRequest = { manageCollectionName = null },
+            containerColor = Color(0xFF171B22),
+            title = { Text("Manage collection", color = GallerySilver) },
+            text = {
+                Column {
+                    Text("Rename this collection or remove it from Luo Gallery. Your original photos and videos will not be deleted.",
+                        color = GalleryMuted, fontSize = 12.sp)
+                    OutlinedTextField(
+                        value = renamingCollectionName,
+                        onValueChange = { renamingCollectionName = it.take(40) },
+                        singleLine = true,
+                        label = { Text("Collection name") },
+                        modifier = Modifier.padding(top = 10.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = renamingCollectionName.isNotBlank() && renamingCollectionName.trim() != currentName,
+                    onClick = {
+                        val renamed = renamingCollectionName.trim()
+                        val updatedNames = (customAlbumNames - currentName) + renamed
+                        val updatedAssignments = customAlbumAssignments.mapValues { (_, value) ->
+                            if (value == currentName) renamed else value
+                        }
+                        customAlbumNames = updatedNames
+                        customAlbumAssignments = updatedAssignments
+                        context.getSharedPreferences("luo_gallery", android.content.Context.MODE_PRIVATE)
+                            .edit()
+                            .putStringSet("custom_album_names", updatedNames)
+                            .also { editor ->
+                                updatedAssignments.forEach { (key, value) -> editor.putString("custom_album_item:$key", value) }
+                            }
+                            .apply()
+                        if (selectedAlbum == currentName) selectedAlbum = renamed
+                        manageCollectionName = null
+                        Toast.makeText(context, "Collection renamed", Toast.LENGTH_SHORT).show()
+                    }
+                ) { Text("Rename") }
+            },
+            dismissButton = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = {
+                        val remainingNames = customAlbumNames - currentName
+                        val removedKeys = customAlbumAssignments.filterValues { it == currentName }.keys
+                        val remainingAssignments = customAlbumAssignments - removedKeys
+                        customAlbumNames = remainingNames
+                        customAlbumAssignments = remainingAssignments
+                        context.getSharedPreferences("luo_gallery", android.content.Context.MODE_PRIVATE)
+                            .edit()
+                            .putStringSet("custom_album_names", remainingNames)
+                            .also { editor -> removedKeys.forEach { editor.remove("custom_album_item:$it") } }
+                            .apply()
+                        if (selectedAlbum == currentName) selectedAlbum = "ALL"
+                        manageCollectionName = null
+                        Toast.makeText(context, "Collection removed · original media kept", Toast.LENGTH_SHORT).show()
+                    }) { Text("Delete collection", color = Color(0xFFFFA2A2)) }
+                    TextButton(onClick = { manageCollectionName = null }) { Text("Close", color = GalleryMuted) }
+                }
+            }
         )
     }
     if (deleteConfirmation != null) {
