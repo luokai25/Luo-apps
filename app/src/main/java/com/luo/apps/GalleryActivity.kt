@@ -634,14 +634,22 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                 }
             }
             Text(
-                if (showAlbumOverview) "YOUR ALBUMS" else "YOUR LIBRARY",
+                when {
+                    showAlbumOverview -> "YOUR ALBUMS"
+                    filter == "TRASH" -> "RECENTLY DELETED"
+                    else -> "YOUR LIBRARY"
+                },
                 color = GalleryMuted,
                 fontSize = 10.sp,
                 letterSpacing = 2.1.sp,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                if (showAlbumOverview) "Collections" else "Every moment, in one place.",
+                when {
+                    showAlbumOverview -> "Collections"
+                    filter == "TRASH" -> "Restore what still belongs."
+                    else -> "Every moment, in one place."
+                },
                 color = GallerySilver,
                 fontSize = 25.sp,
                 fontWeight = FontWeight.Light,
@@ -787,11 +795,28 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                 }
             } else if (visible.isEmpty()) {
                 Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Icon(Icons.Rounded.Collections, null, tint = GalleryMuted, modifier = Modifier.size(52.dp))
-                    Text("No media found", color = GallerySilver, fontSize = 17.sp, modifier = Modifier.padding(top = 14.dp))
-                    Text("Photos and videos on your device will appear here automatically.", color = GalleryMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 7.dp))
+                    Icon(
+                        if (filter == "TRASH") Icons.Rounded.DeleteOutline else Icons.Rounded.Collections,
+                        null,
+                        tint = GalleryMuted,
+                        modifier = Modifier.size(52.dp)
+                    )
+                    Text(
+                        if (filter == "TRASH") "Recently Deleted is empty" else "No media found",
+                        color = GallerySilver,
+                        fontSize = 17.sp,
+                        modifier = Modifier.padding(top = 14.dp)
+                    )
+                    Text(
+                        if (filter == "TRASH") "Items you move here can be restored before Android permanently removes them." else "Photos and videos on your device will appear here automatically.",
+                        color = GalleryMuted,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 7.dp)
+                    )
                     OutlinedButton(onClick = { refreshTick++ }, modifier = Modifier.padding(top = 18.dp)) { Text("Refresh gallery") }
-                    TextButton(onClick = { importPicker.launch(arrayOf("image/*", "video/*")) }) { Text("Import from files") }
+                    if (filter != "TRASH") {
+                        TextButton(onClick = { importPicker.launch(arrayOf("image/*", "video/*")) }) { Text("Import from files") }
+                    }
                 }
             } else {
                 LazyVerticalGrid(
