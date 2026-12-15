@@ -42,4 +42,13 @@ class GalleryViewerSwipeNavigationTest {
     @Test fun emptyLibraryHasNoSwipeTarget() {
         assertNull(galleryViewerSwipeNextIndex(0, 0, -120f))
     }
+
+    @Test fun zeroDistanceDoesNotNavigate() {
+        assertNull(galleryViewerSwipeNextIndex(1, 4, 0f))
+    }
+
+    @Test fun nonFiniteDistanceDoesNotNavigate() {
+        assertNull(galleryViewerSwipeNextIndex(1, 4, Float.NaN))
+        assertNull(galleryViewerSwipeNextIndex(1, 4, Float.POSITIVE_INFINITY))
+    }
 }
