@@ -52,6 +52,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -1105,6 +1106,10 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
         }
         selected?.let { item ->
             val viewerIndex = visible.indexOfFirst { it.uri == item.uri }
+            val filmstripState = rememberLazyListState()
+            LaunchedEffect(viewerIndex) {
+                if (viewerIndex >= 0) filmstripState.animateScrollToItem(viewerIndex)
+            }
             var showMediaMenu by remember(item.uri) { mutableStateOf(openMediaMenuFor == item.uri.toString()) }
             var viewerChromeVisible by remember(item.uri) { mutableStateOf(true) }
             LaunchedEffect(item.uri) {
@@ -1378,16 +1383,28 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                             }
                         }
                         LazyRow(
-                            Modifier.fillMaxWidth().height(62.dp),
+                            state = filmstripState,
+                            modifier = Modifier.fillMaxWidth().height(62.dp),
                             horizontalArrangement = Arrangement.spacedBy(7.dp),
                             contentPadding = PaddingValues(horizontal = 3.dp)
                         ) {
                             items(visible.size, key = { index -> visible[index].uri.toString() }) { index ->
                                 val thumbnail = visible[index]
                                 val active = index == viewerIndex
+                                val thumbnailScale by animateFloatAsState(
+                                    targetValue = if (active) 1f else 0.92f,
+                                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+                                    label = "galleryFilmstripScale"
+                                )
+                                val thumbnailBorder by animateColorAsState(
+                                    targetValue = if (active) Color(0xFF8CCBFF) else Color(0x33FFFFFF),
+                                    animationSpec = tween(180),
+                                    label = "galleryFilmstripBorder"
+                                )
                                 Box(
                                     Modifier
                                         .size(width = 58.dp, height = 58.dp)
+                                        .graphicsLayer { scaleX = thumbnailScale; scaleY = thumbnailScale }
                                         .clip(RoundedCornerShape(9.dp))
                                         .background(Color(0xFF202630))
                                         .clickable {
@@ -1395,8 +1412,8 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                             selected = thumbnail
                                         }
                                         .then(
-                                            if (active) Modifier.border(2.dp, Color(0xFF8CCBFF), RoundedCornerShape(9.dp))
-                                            else Modifier.border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(9.dp))
+                                            if (active) Modifier.border(2.dp, thumbnailBorder, RoundedCornerShape(9.dp))
+                                            else Modifier.border(1.dp, thumbnailBorder, RoundedCornerShape(9.dp))
                                         )
                                 ) {
                                     AsyncImage(
