@@ -177,6 +177,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
     var selectedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
     var swipedMediaKey by remember { mutableStateOf<String?>(null) }
     var gridColumns by remember { mutableIntStateOf(3) }
+    var gridPinchAccumulator by remember { mutableFloatStateOf(1f) }
     var deleteConfirmation by remember { mutableStateOf<GalleryEntry?>(null) }
     var pendingDelete by remember { mutableStateOf<GalleryEntry?>(null) }
     var bulkDeleteConfirmation by remember { mutableStateOf(false) }
@@ -959,10 +960,16 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                     verticalArrangement = Arrangement.spacedBy(7.dp),
                     modifier = Modifier.luoMotionGestures(
                         onPinch = { scale ->
-                            gridColumns = when {
-                                scale > 1.04f -> (gridColumns - 1).coerceAtLeast(2)
-                                scale < 0.96f -> (gridColumns + 1).coerceAtMost(6)
-                                else -> gridColumns
+                            gridPinchAccumulator = (gridPinchAccumulator * scale).coerceIn(0.5f, 2f)
+                            when {
+                                gridPinchAccumulator >= 1.24f && gridColumns > 2 -> {
+                                    gridColumns -= 1
+                                    gridPinchAccumulator = 1f
+                                }
+                                gridPinchAccumulator <= 0.81f && gridColumns < 6 -> {
+                                    gridColumns += 1
+                                    gridPinchAccumulator = 1f
+                                }
                             }
                         }
                     )
