@@ -80,7 +80,7 @@ private val GalleryBg = Color(0xFF090B10)
 private val GallerySilver = Color(0xFFE9EDF4)
 private val GalleryMuted = Color(0xFFA3ADBA)
 
-private data class GalleryEntry(val uri: Uri, val name: String, val video: Boolean, val date: Long, val album: String, val durationMs: Long, val mimeType: String? = null, val sizeBytes: Long = 0L)
+private data class GalleryEntry(val uri: Uri, val name: String, val video: Boolean, val date: Long, val album: String, val durationMs: Long, val mimeType: String? = null, val sizeBytes: Long = 0L, val isTrashed: Boolean = false)
 
 class GalleryActivity : ComponentActivity() {
     companion object { const val EXTRA_INCOMING_URI = "com.luo.apps.gallery.INCOMING_URI" }
@@ -127,6 +127,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
     var pendingDelete by remember { mutableStateOf<GalleryEntry?>(null) }
     var bulkDeleteConfirmation by remember { mutableStateOf(false) }
     var pendingBulkDeleteUris by remember { mutableStateOf<List<String>>(emptyList()) }
+    var pendingTrashRestore by remember { mutableStateOf<Boolean?>(null) }
     var filter by remember { mutableStateOf("ALL") }
     var selectedAlbum by remember { mutableStateOf("ALL") }
     var showAlbumOverview by remember { mutableStateOf(false) }
@@ -199,21 +200,33 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
         permissionGranted = hasGalleryPermission(context)
     }
     val deleteIntentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val deletedKeys = pendingBulkDeleteUris.toSet()
-            if (deletedKeys.isNotEmpty()) {
-                val updatedFavorites = favoriteUris - deletedKeys
-                favoriteUris = updatedFavorites
-                context.getSharedPreferences("luo_gallery", android.content.Context.MODE_PRIVATE)
-                    .edit().putStringSet("favorites", updatedFavorites).apply()
+        if (pendingTrashRestore != null) {
+            if (result.resultCode == Activity.RESULT_OK) {
+                val restoring = pendingTrashRestore == true
+                selected = null
                 selectedUris = emptySet()
                 multiSelectMode = false
-                Toast.makeText(context, "${deletedKeys.size} items deleted", Toast.LENGTH_SHORT).show()
-            } else {
-                selected = null
-                Toast.makeText(context, "Media deleted", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, if (restoring) "Media restored" else "Moved to Recently Deleted", Toast.LENGTH_SHORT).show()
+                refreshTick++
             }
-            refreshTick++
+            pendingTrashRestore = null
+        } else {
+            if (result.resultCode == Activity.RESULT_OK) {
+                val deletedKeys = pendingBulkDeleteUris.toSet()
+                if (deletedKeys.isNotEmpty()) {
+                    val updatedFavorites = favoriteUris - deletedKeys
+                    favoriteUris = updatedFavorites
+                    context.getSharedPreferences("luo_gallery", android.content.Context.MODE_PRIVATE)
+                        .edit().putStringSet("favorites", updatedFavorites).apply()
+                    selectedUris = emptySet()
+                    multiSelectMode = false
+                    Toast.makeText(context, "${deletedKeys.size} items deleted", Toast.LENGTH_SHORT).show()
+                } else {
+                    selected = null
+                    Toast.makeText(context, "Media deleted", Toast.LENGTH_SHORT).show()
+                }
+                refreshTick++
+            }
         }
         pendingBulkDeleteUris = emptyList()
         pendingDelete = null
@@ -234,6 +247,22 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             Toast.makeText(context, "Storage permission is needed to delete this item.", Toast.LENGTH_LONG).show()
         }
         pendingDelete = null
+    }
+
+    fun requestTrash(items: List<GalleryEntry>, restore: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || items.isEmpty() || items.any { it.uri.authority != "media" }) {
+            Toast.makeText(context, "Recently Deleted requires Android 11+ media items.", Toast.LENGTH_LONG).show()
+            return
+        }
+        runCatching { MediaStore.createTrashRequest(context.contentResolver, items.map { it.uri }, !restore) }
+            .onSuccess { request ->
+                pendingTrashRestore = restore
+                deleteIntentLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
+            }
+            .onFailure {
+                pendingTrashRestore = null
+                Toast.makeText(context, "Android couldn't open the Recently Deleted confirmation.", Toast.LENGTH_LONG).show()
+            }
     }
 
     fun requestDelete(item: GalleryEntry) {
@@ -335,14 +364,14 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
     val visible = remember(entries, favoriteUris, customAlbumAssignments, filter, selectedAlbum, searchText, sortOrder) {
         entries.filter { item ->
             val typeMatches = galleryMatchesCategory(
-                filter = filter,
+                filter = if (filter == "TRASH") "ALL" else filter,
                 name = item.name,
                 album = item.album,
                 isVideo = item.video,
                 isFavourite = item.uri.toString() in favoriteUris,
                 dateSeconds = item.date,
                 nowSeconds = System.currentTimeMillis() / 1_000L
-            )
+            ) && (if (filter == "TRASH") item.isTrashed else !item.isTrashed)
             val assignedCollection = customAlbumAssignments[item.uri.toString()]
             val albumMatches = selectedAlbum == "ALL" || item.album == selectedAlbum || assignedCollection == selectedAlbum
             val searchMatches = searchText.isBlank() || item.name.contains(searchText, ignoreCase = true) || item.album.contains(searchText, ignoreCase = true) || assignedCollection?.contains(searchText, ignoreCase = true) == true
@@ -597,8 +626,10 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                listOf("ALL", "PHOTOS", "VIDEOS", "FAVOURITES", "SCREENSHOTS", "DOWNLOADS", "RECENT").forEach { tab ->
-                    FilterChip(selected = filter == tab, onClick = { filter = tab }, label = { Text(tab) })
+                (listOf("ALL", "PHOTOS", "VIDEOS", "FAVOURITES", "SCREENSHOTS", "DOWNLOADS", "RECENT") +
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) listOf("TRASH") else emptyList()
+                ).forEach { tab ->
+                    FilterChip(selected = filter == tab, onClick = { filter = tab; if (tab == "TRASH") selectedAlbum = "ALL" }, label = { Text(if (tab == "TRASH") "RECENTLY DELETED" else tab) })
                 }
             }
             Row(
@@ -938,10 +969,22 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                     showMediaMenu = false
                                     toggleFavorite(item.uri)
                                 })
-                                DropdownMenuItem(text = { Text("Delete") }, leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = Color(0xFFFFA2A2)) }, onClick = {
-                                    showMediaMenu = false
-                                    deleteConfirmation = item
-                                })
+                                if (item.isTrashed) {
+                                    DropdownMenuItem(text = { Text("Restore") }, leadingIcon = { Icon(Icons.Rounded.Restore, null) }, onClick = {
+                                        showMediaMenu = false
+                                        requestTrash(listOf(item), restore = true)
+                                    })
+                                    DropdownMenuItem(text = { Text("Delete permanently") }, leadingIcon = { Icon(Icons.Rounded.DeleteForever, null, tint = Color(0xFFFFA2A2)) }, onClick = {
+                                        showMediaMenu = false
+                                        deleteConfirmation = item
+                                    })
+                                } else {
+                                    DropdownMenuItem(text = { Text("Move to Recently Deleted") }, leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = Color(0xFFFFD08A)) }, onClick = {
+                                        showMediaMenu = false
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) requestTrash(listOf(item), restore = false)
+                                        else deleteConfirmation = item
+                                    })
+                                }
                             }
                         }
                     }
@@ -1138,7 +1181,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             title = { Text("Delete selected media?", color = GallerySilver) },
             text = {
                 Text(
-                    "You are about to delete ${selectedUris.size} items. Android will ask you to confirm this action. This cannot be undone from Luo Gallery.",
+                    "You are about to move ${selectedUris.size} items to Recently Deleted. You can restore them before Android permanently removes them.",
                     color = GalleryMuted
                 )
             },
@@ -1147,7 +1190,9 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                     bulkDeleteConfirmation = false
                     val chosen = entries.filter { it.uri.toString() in selectedUris }
                     if (chosen.isEmpty()) return@TextButton
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && chosen.all { it.uri.authority == "media" }) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && chosen.all { it.uri.authority == "media" } && filter != "TRASH") {
+                        requestTrash(chosen, restore = false)
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && chosen.all { it.uri.authority == "media" }) {
                         val uris = chosen.map { it.uri }
                         runCatching { MediaStore.createDeleteRequest(context.contentResolver, uris) }
                             .onSuccess { request ->
@@ -1375,7 +1420,7 @@ private fun loadGalleryEntries(resolver: android.content.ContentResolver): List<
         MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
     } else MediaStore.Video.Media.EXTERNAL_CONTENT_URI
 
-    fun read(collection: Uri, video: Boolean) {
+    fun read(collection: Uri, video: Boolean, trashedOnly: Boolean = false) {
         val bucketColumn = if (video) MediaStore.Video.VideoColumns.BUCKET_DISPLAY_NAME
             else MediaStore.Images.ImageColumns.BUCKET_DISPLAY_NAME
         val projection = buildList {
@@ -1391,7 +1436,16 @@ private fun loadGalleryEntries(resolver: android.content.ContentResolver): List<
             if (video) add(MediaStore.Video.VideoColumns.DURATION)
         }.toTypedArray()
         try {
-            resolver.query(collection, projection, null, null, MediaStore.MediaColumns.DATE_ADDED + " DESC")?.use { cursor ->
+            val cursor = if (trashedOnly && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val queryArgs = android.os.Bundle().apply {
+                    putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY)
+                    putString(android.content.ContentResolver.QUERY_ARG_SQL_SORT_ORDER, MediaStore.MediaColumns.DATE_ADDED + " DESC")
+                }
+                resolver.query(collection, projection, queryArgs, null)
+            } else {
+                resolver.query(collection, projection, null, null, MediaStore.MediaColumns.DATE_ADDED + " DESC")
+            }
+            cursor?.use { cursor ->
             val idColumn = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
             val nameColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
             val dateAddedColumn = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_ADDED)
@@ -1419,7 +1473,8 @@ private fun loadGalleryEntries(resolver: android.content.ContentResolver): List<
                         mediaDate,
                         album,
                         duration,
-                        sizeBytes = sizeBytes
+                        sizeBytes = sizeBytes,
+                        isTrashed = trashedOnly
                     )
                 )
             }
@@ -1432,6 +1487,10 @@ private fun loadGalleryEntries(resolver: android.content.ContentResolver): List<
 
     read(imageCollection, false)
     read(videoCollection, true)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        read(imageCollection, false, trashedOnly = true)
+        read(videoCollection, true, trashedOnly = true)
+    }
     if (successfulQueries == 0) lastQueryFailure?.let { throw it }
     return result.distinctBy { it.uri }.sortedByDescending { it.date }
 }
