@@ -26,9 +26,9 @@ Families:
 
 ## Playback architecture
 
-The initial playback layer generates short, instrument-family-specific PCM tones locally and loads them into Android SoundPool for low-latency polyphonic triggering. Harmonic profiles and amplitude envelopes vary by family. Sound assets are cached in the app cache directory and can be regenerated. The engine must never perform synthesis or file I/O on the UI thread.
+The playback layer generates short, instrument-specific PCM tones locally and loads them into Android SoundPool for low-latency polyphonic triggering. Harmonic profiles and amplitude envelopes vary by instrument. A lightweight offline DSP stage applies adjustable reverb, chorus and tone shaping before samples are loaded. Applying a new sound-shaping preset regenerates the selected instrument's cache on an IO dispatcher. The engine must never perform synthesis or file I/O on the UI thread.
 
-This is a synthesizer foundation, not a claim that the tones are studio-recorded acoustic samples. Future work may add licensed sample packs, velocity layers, sustain/release envelopes, pitch bend, effects, recording, loop arrangement and MIDI support.
+This is a synthesizer foundation, not a claim that the tones are studio-recorded acoustic samples. Future work may add licensed sample packs, velocity layers, sustain/release envelopes, pitch bend, live note-hold capture, loop arrangement and a full multitrack timeline.
 
 ## Interaction model
 
@@ -36,7 +36,7 @@ This is a synthesizer foundation, not a claim that the tones are studio-recorded
 - Strings: tuning-aware pluck/bow lanes with note labels that match guitar, bass, violin, viola, cello, harp, oud and sitar.
 - Winds: fingering pads with instrument-specific playable registers.
 - Percussion: four large drum pads; marimba and kalimba use dedicated mallet-bar/tine surfaces.
-- Studio controls: master volume, metronome enable and tempo adjustment.
+- Studio controls: master volume, metronome enable and tempo adjustment, plus offline reverb, chorus and tone shaping with an explicit Apply action.
 - Performance capture: record played note taps with relative timing, then export a Standard MIDI File (SMF format 0) through Android's secure share sheet.
 - MIDI export preserves pitch, velocity, tempo and note timing. The current capture mode assigns a short fixed note duration to each tap; live note-hold recording is a later refinement.
 - All touch targets must remain usable on compact Android phones and landscape layouts.
