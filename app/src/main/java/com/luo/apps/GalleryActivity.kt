@@ -566,7 +566,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                 val chosen = entries.filter { it.uri.toString() in selectedUris && !it.isTrashed }
                                 if (chosen.isNotEmpty()) {
                                     val shareMime = if (chosen.all { it.video }) "video/*" else if (chosen.all { !it.video }) "image/*" else "*/*"
-                                    if (!LuoShare.shareUris(context, chosen.map { it.uri }, shareMime, "Share \${chosen.size} items")) {
+                                    if (!LuoShare.shareUris(context, chosen.map { it.uri }, shareMime, "Share ${chosen.size} items")) {
                                         Toast.makeText(context, "Couldn't share the selected media.", Toast.LENGTH_LONG).show()
                                     }
                                 }
