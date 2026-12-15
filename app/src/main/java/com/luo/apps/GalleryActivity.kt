@@ -1030,28 +1030,95 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                     }
                 }
             } else if (visible.isEmpty()) {
-                Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Icon(
-                        if (filter == "TRASH") Icons.Rounded.DeleteOutline else Icons.Rounded.Collections,
-                        null,
-                        tint = GalleryMuted,
-                        modifier = Modifier.size(52.dp)
-                    )
-                    Text(
-                        if (filter == "TRASH") "Recently Deleted is empty" else "No media found",
-                        color = GallerySilver,
-                        fontSize = 17.sp,
-                        modifier = Modifier.padding(top = 14.dp)
-                    )
-                    Text(
-                        if (filter == "TRASH") "Items you move here can be restored before Android permanently removes them." else "Photos and videos on your device will appear here automatically.",
-                        color = GalleryMuted,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(top = 7.dp)
-                    )
-                    OutlinedButton(onClick = { refreshTick++ }, modifier = Modifier.padding(top = 18.dp)) { Text("Refresh gallery") }
-                    if (filter != "TRASH") {
-                        TextButton(onClick = { importPicker.launch(arrayOf("image/*", "video/*")) }) { Text("Import from files") }
+                val emptyTitle = when {
+                    searchText.isNotBlank() -> "No matches found"
+                    filter == "TRASH" -> "Recently Deleted is empty"
+                    selectedAlbum != "ALL" -> "This collection is empty"
+                    filter != "ALL" -> "Nothing in this view"
+                    else -> "Your gallery is waiting"
+                }
+                val emptyDescription = when {
+                    searchText.isNotBlank() -> "Try another name or clear your search to see your library again."
+                    filter == "TRASH" -> "Items you move here stay recoverable for a while, before Android removes them permanently."
+                    selectedAlbum != "ALL" -> "Add photos and videos to this collection. Your original files will stay safely in place."
+                    filter != "ALL" -> "There are no items in this category right now. Explore your full library instead."
+                    else -> "Photos and videos on your device will appear here automatically."
+                }
+                val emptyIcon = when {
+                    searchText.isNotBlank() -> Icons.Rounded.Search
+                    filter == "TRASH" -> Icons.Rounded.DeleteOutline
+                    selectedAlbum != "ALL" -> Icons.Rounded.Collections
+                    filter != "ALL" -> Icons.Rounded.FilterList
+                    else -> Icons.Rounded.PhotoLibrary
+                }
+                AnimatedContent(
+                    targetState = Triple(emptyTitle, emptyDescription, emptyIcon),
+                    transitionSpec = {
+                        (fadeIn(tween(220)) + scaleIn(initialScale = 0.96f, animationSpec = tween(220))) togetherWith
+                            (fadeOut(tween(130)) + scaleOut(targetScale = 0.98f, animationSpec = tween(130)))
+                    },
+                    label = "galleryEmptyState"
+                ) { state ->
+                    Box(Modifier.fillMaxSize().padding(horizontal = 28.dp), contentAlignment = Alignment.Center) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier.fillMaxWidth().animateContentSize()
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color(0x1D8CCBFF),
+                                border = BorderStroke(1.dp, Color(0x448CCBFF)),
+                                modifier = Modifier.size(92.dp)
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.background(
+                                        Brush.radialGradient(listOf(Color(0x334F9DD8), Color.Transparent))
+                                    )
+                                ) {
+                                    Icon(state.third, contentDescription = null, tint = Color(0xFF9BCBEE), modifier = Modifier.size(37.dp))
+                                }
+                            }
+                            Text(
+                                state.first,
+                                color = GallerySilver,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Light,
+                                modifier = Modifier.padding(top = 21.dp)
+                            )
+                            Text(
+                                state.second,
+                                color = GalleryMuted,
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
+                                modifier = Modifier.padding(top = 8.dp),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(top = 22.dp)
+                            ) {
+                                if (searchText.isNotBlank()) {
+                                    GalleryCategoryChip("Clear search", selected = true) { searchText = "" }
+                                } else if (filter == "TRASH") {
+                                    GalleryCategoryChip("Refresh", selected = true) { refreshTick++ }
+                                } else if (selectedAlbum != "ALL") {
+                                    GalleryCategoryChip("All moments", selected = true) {
+                                        selectedAlbum = "ALL"
+                                        showAlbumOverview = false
+                                    }
+                                } else if (filter != "ALL") {
+                                    GalleryCategoryChip("Show everything", selected = true) { filter = "ALL" }
+                                } else {
+                                    GalleryCategoryChip("Refresh", selected = true) { refreshTick++ }
+                                    GalleryCategoryChip("Import", selected = false) {
+                                        importPicker.launch(arrayOf("image/*", "video/*"))
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             } else {
