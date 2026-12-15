@@ -25,6 +25,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.input.pointer.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -797,7 +801,52 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                             }
                         }
                     }
-                    Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(vertical = 10.dp)
+                            .pointerInput(visible, item.uri) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(
+                                        requireUnconsumed = false,
+                                        pass = PointerEventPass.Initial
+                                    )
+                                    var totalX = 0f
+                                    var totalY = 0f
+                                    val pointerId = down.id
+                                    do {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        val change = event.changes.firstOrNull { it.id == pointerId }
+                                        if (change != null && change.pressed) {
+                                            val delta = change.position - change.previousPosition
+                                            totalX += delta.x
+                                            totalY += delta.y
+                                        }
+                                    } while (event.changes.any { it.pressed })
+
+                                    val horizontalSwipe = kotlin.math.abs(totalX) > 80.dp.toPx() &&
+                                        kotlin.math.abs(totalX) > kotlin.math.abs(totalY) * 1.25f
+                                    if (horizontalSwipe) {
+                                        val currentIndex = visible.indexOfFirst { it.uri == item.uri }
+                                        if (currentIndex >= 0) {
+                                            val nextIndex = if (totalX < 0f) currentIndex + 1 else currentIndex - 1
+                                            if (nextIndex in visible.indices) {
+                                                slideshowActive = false
+                                                selected = visible[nextIndex]
+                                            } else {
+                                                Toast.makeText(
+                                                    context,
+                                                    if (totalX < 0f) "You're at the last item" else "You're at the first item",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
                         if (item.video) {
                             GalleryVideoPlayer(item.uri)
                         } else {
