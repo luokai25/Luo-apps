@@ -227,7 +227,7 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
                 Text("OCTAVE", color = InstrumentMuted, fontSize = 10.sp, letterSpacing = 1.5.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { octave = (octave - 1).coerceAtLeast(1) }) { Text("−") }
-                    Text("C\${octave}", color = InstrumentText, fontWeight = FontWeight.SemiBold)
+                    Text("C${octave}", color = InstrumentText, fontWeight = FontWeight.SemiBold)
                     TextButton(onClick = { octave = (octave + 1).coerceAtMost(6) }) { Text("+") }
                 }
             }
@@ -511,7 +511,7 @@ private fun StringPlaySurface(item: LuoInstrument, activeNote: Int, onNote: (Int
                         drawCircle(item.accent.copy(alpha = 0.65f), 5.dp.toPx(), Offset(size.width * 0.52f, y))
                     }
                 }
-                Text("STRING \${row + 1}", color = InstrumentMuted, fontSize = 8.sp, modifier = Modifier.align(Alignment.CenterStart).padding(start = 16.dp))
+                Text("STRING ${row + 1}", color = InstrumentMuted, fontSize = 8.sp, modifier = Modifier.align(Alignment.CenterStart).padding(start = 16.dp))
             }
         }
         Text("Slide across a string to trigger a note. Each string has its own pitch.", color = InstrumentMuted, fontSize = 10.sp)
@@ -573,7 +573,7 @@ private class LuoInstrumentAudio(context: Context) {
             }
         }
         for (note in 36..96) {
-            val file = cache.resolve("\${instrument.id}-$note.wav")
+            val file = cache.resolve("${instrument.id}-$note.wav")
             if (!file.exists()) writeWave(file, synthesize(note, instrument))
             val id = next.load(file.absolutePath, 1)
             soundIds[note] = id
