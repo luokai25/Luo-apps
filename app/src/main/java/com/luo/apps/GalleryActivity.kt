@@ -58,6 +58,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -181,6 +182,8 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
     var swipedMediaKey by remember { mutableStateOf<String?>(null) }
     var gridColumns by remember { mutableIntStateOf(3) }
     var gridPinchAccumulator by remember { mutableFloatStateOf(1f) }
+    val mediaGridState = rememberLazyGridState()
+    val albumGridState = rememberLazyGridState()
     var deleteConfirmation by remember { mutableStateOf<GalleryEntry?>(null) }
     var pendingDelete by remember { mutableStateOf<GalleryEntry?>(null) }
     var bulkDeleteConfirmation by remember { mutableStateOf(false) }
@@ -937,6 +940,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                         }
                     } else {
                     LazyVerticalGrid(
+                        state = albumGridState,
                         columns = GridCells.Adaptive(132.dp),
                         contentPadding = PaddingValues(bottom = 24.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1151,6 +1155,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                 }
             } else {
                 LazyVerticalGrid(
+                    state = mediaGridState,
                     columns = GridCells.Fixed(gridColumns),
                     contentPadding = PaddingValues(bottom = 24.dp),
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
