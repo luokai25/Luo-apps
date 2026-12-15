@@ -706,7 +706,8 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                     Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("YOUR ALBUMS", color = GallerySilver, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                            Text("${albums.size} folders · ${entries.size} items", color = GalleryMuted, fontSize = 11.sp)
+                            Text("${albums.size} folders · ${entries.count { !it.isTrashed }} items", color = GalleryMuted, fontSize = 11.sp)
+                            Text("Hold a personal collection to rename or remove it.", color = GalleryMuted, fontSize = 10.sp)
                         }
                         TextButton(onClick = { selectedAlbum = "ALL"; showAlbumOverview = false }) { Text("All media", color = GallerySilver) }
                     }
@@ -718,7 +719,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                         modifier = Modifier.fillMaxWidth().weight(1f)
                     ) {
                         items(albums, key = { it }) { album ->
-                            val albumItems = entries.filter { it.album == album || customAlbumAssignments[it.uri.toString()] == album }
+                            val albumItems = entries.filter { !it.isTrashed && (it.album == album || customAlbumAssignments[it.uri.toString()] == album) }
                             val cover = albumItems.maxByOrNull { it.date }
                             LuoGlassPressable(
                                 onClick = { selectedAlbum = album; filter = "ALL"; showAlbumOverview = false },
@@ -1060,8 +1061,10 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                     .graphicsLayer {
                                         scaleX = imageScale
                                         scaleY = imageScale
-                                        translationX = imageOffsetX
-                                        translationY = imageOffsetY
+                                        val maxPanX = (size.width * (imageScale - 1f) / 2f).coerceAtLeast(0f)
+                                        val maxPanY = (size.height * (imageScale - 1f) / 2f).coerceAtLeast(0f)
+                                        translationX = imageOffsetX.coerceIn(-maxPanX, maxPanX)
+                                        translationY = imageOffsetY.coerceIn(-maxPanY, maxPanY)
                                     }
                                     .transformable(imageTransformState)
                                     .pointerInput(item.uri) {
