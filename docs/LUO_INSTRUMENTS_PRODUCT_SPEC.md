@@ -1,0 +1,56 @@
+# Luo Instruments — Product Specification
+
+## Product intent
+
+Luo Instruments is a native, touch-first music studio inside Luo Apps. It lets users discover an instrument, understand its character and play notes or percussion patterns directly on the phone. It is a built-in launcher app, not a web wrapper or a link to another application.
+
+## Experience principles
+
+- Make the instrument itself the hero: each selection changes the visual artwork, accent palette, description, range and playable surface.
+- Keep the studio calm and immersive: black/silver Liquid Glass foundations with restrained instrument-family accents.
+- Let the player reach a sound quickly: searchable catalogue, family filters and one-tap instrument selection.
+- Make touch interaction feel physical: piano keys depress, strings visibly react to plucks/bows, and drum pads pulse on hits.
+- Keep audio local and offline. No account, network or sample download is required to play the built-in synthesized tones.
+- Keep controls contextual and compact. Octave, master volume and tempo controls should not dominate the instrument.
+
+## Instrument catalogue
+
+Initial catalogue: grand piano, upright piano, electric piano, harpsichord, acoustic guitar, electric guitar, bass guitar, violin, viola, cello, concert harp, oud, sitar, concert flute, ney, clarinet, saxophone, trumpet, drum kit, tabla, darbuka, marimba, kalimba, synthesizer and drum machine.
+
+Families:
+- Keys
+- Strings
+- Winds
+- Percussion
+- Electronic
+
+## Playback architecture
+
+The initial playback layer generates short, instrument-family-specific PCM tones locally and loads them into Android SoundPool for low-latency polyphonic triggering. Harmonic profiles and amplitude envelopes vary by family. Sound assets are cached in the app cache directory and can be regenerated. The engine must never perform synthesis or file I/O on the UI thread.
+
+This is a synthesizer foundation, not a claim that the tones are studio-recorded acoustic samples. Future work may add licensed sample packs, velocity layers, sustain/release envelopes, pitch bend, effects, recording, loop arrangement and MIDI support.
+
+## Interaction model
+
+- Piano/electronic: two-octave keyboard with octave shift.
+- Strings: six touch-sensitive pluck/bow lanes.
+- Percussion: four large pads with instrument-specific labels.
+- Studio controls: master volume, metronome enable and tempo adjustment.
+- All touch targets must remain usable on compact Android phones and landscape layouts.
+
+## Accessibility and performance
+
+- Every instrument and control must have a meaningful content description or label.
+- Respect system font scaling and safe drawing insets.
+- Release SoundPool resources when the activity leaves composition.
+- Bound sample generation and cache growth; avoid generating samples on the main thread.
+- Validate touch latency, overlapping notes, audio focus, interruptions, process recreation and memory use on low- and high-end devices.
+
+## Release gates
+
+1. Android CI compile and unit tests pass.
+2. Verify the activity is reachable from the icon-only launcher and obeys AppLock routing.
+3. Verify every catalogue entry selects and plays its corresponding tone profile.
+4. Test multi-touch/polyphony, audio interruptions, back navigation and resource release.
+5. Test on physical Android API 26–35 devices, including compact screens and the user's target phone.
+6. Only then mark the app device-verified.
