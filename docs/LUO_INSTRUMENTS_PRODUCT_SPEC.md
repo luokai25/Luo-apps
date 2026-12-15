@@ -37,6 +37,8 @@ This is a synthesizer foundation, not a claim that the tones are studio-recorded
 - Winds: fingering pads with instrument-specific playable registers.
 - Percussion: four large drum pads; marimba and kalimba use dedicated mallet-bar/tine surfaces.
 - Studio controls: master volume, metronome enable and tempo adjustment.
+- Performance capture: record played note taps with relative timing, then export a Standard MIDI File (SMF format 0) through Android's secure share sheet.
+- MIDI export preserves pitch, velocity, tempo and note timing. The current capture mode assigns a short fixed note duration to each tap; live note-hold recording is a later refinement.
 - All touch targets must remain usable on compact Android phones and landscape layouts.
 
 ## Accessibility and performance
