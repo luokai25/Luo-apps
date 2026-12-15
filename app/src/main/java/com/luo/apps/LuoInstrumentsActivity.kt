@@ -483,7 +483,7 @@ private fun PianoKeyboard(octave: Int, activeNote: Int, onNote: (Int) -> Unit) {
         }
         blackNotes.forEach { semitone ->
             val note = (octave + 1) * 12 + semitone
-            val whiteIndex = when (semitone % 12) {
+            val whiteIndex = when (semitone) {
                 1 -> 0; 3 -> 1; 6 -> 3; 8 -> 4; 10 -> 5
                 13 -> 7; 15 -> 8; 18 -> 10; 20 -> 11; else -> 12
             }
@@ -591,7 +591,7 @@ private class LuoInstrumentAudio(context: Context) {
                 if (status == 0) soundIds.entries.firstOrNull { it.value == sampleId }?.key?.let { ready.add(it) }
             }
         }
-        for (note in 36..96) {
+        for (note in 21..108) {
             val file = cache.resolve("${instrument.id}-$note.wav")
             if (!file.exists()) writeWave(file, synthesize(note, instrument))
             val id = next.load(file.absolutePath, 1)
@@ -601,7 +601,7 @@ private class LuoInstrumentAudio(context: Context) {
 
     @Synchronized
     fun play(note: Int, volume: Float) {
-        val safe = note.coerceIn(36, 96)
+        val safe = note.coerceIn(21, 108)
         val id = soundIds[safe] ?: return
         if (safe in ready) pool?.play(id, volume.coerceIn(0f, 1f), volume.coerceIn(0f, 1f), 1, 0, 1f)
     }
