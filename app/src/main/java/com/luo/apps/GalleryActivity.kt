@@ -1294,7 +1294,16 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
         AlertDialog(
             onDismissRequest = { bulkDeleteConfirmation = false },
             containerColor = Color(0xFF1A1F27),
-            title = { Text(if (filter == "TRASH") "Delete permanently?" else "Move to Recently Deleted?", color = GallerySilver) },
+            title = {
+                Text(
+                    when {
+                        filter == "TRASH" -> "Delete permanently?"
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> "Move to Recently Deleted?"
+                        else -> "Delete selected media?"
+                    },
+                    color = GallerySilver
+                )
+            },
             text = {
                 Text(
                     if (filter == "TRASH") "This permanently deletes ${selectedUris.size} items from your device. Android will ask you to confirm. This cannot be undone."
