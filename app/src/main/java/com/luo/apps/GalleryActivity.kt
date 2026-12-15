@@ -206,6 +206,29 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
         showCollectionDialog = false
         Toast.makeText(context, "Added to $cleanName", Toast.LENGTH_SHORT).show()
     }
+
+    fun removeSelectedFromCollection(name: String) {
+        if (name !in customAlbumNames || selectedUris.isEmpty()) return
+        val updatedAssignments = customAlbumAssignments.toMutableMap()
+        val changedKeys = selectedUris.toSet()
+        changedKeys.forEach { key ->
+            val remaining = updatedAssignments[key].orEmpty() - name
+            if (remaining.isEmpty()) updatedAssignments.remove(key) else updatedAssignments[key] = remaining
+        }
+        customAlbumAssignments = updatedAssignments
+        context.getSharedPreferences("luo_gallery", android.content.Context.MODE_PRIVATE)
+            .edit()
+            .also { editor ->
+                changedKeys.forEach { key ->
+                    val remaining = updatedAssignments[key]
+                    if (remaining.isNullOrEmpty()) editor.remove("custom_album_items_v2:$key")
+                    else editor.putStringSet("custom_album_items_v2:$key", remaining)
+                }
+            }
+            .apply()
+        selectedUris = emptySet()
+        Toast.makeText(context, "Removed selected items from $name · originals kept", Toast.LENGTH_SHORT).show()
+    }
     var permissionGranted by remember {
         mutableStateOf(hasGalleryPermission(context))
     }
@@ -560,6 +583,17 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                             Text("Delete permanently")
                         }
                     } else {
+                        if (selectedAlbum in customAlbumNames) {
+                            OutlinedButton(
+                                enabled = selectedUris.isNotEmpty(),
+                                onClick = { removeSelectedFromCollection(selectedAlbum) },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.RemoveCircleOutline, null)
+                                Spacer(Modifier.width(5.dp))
+                                Text("Remove from collection")
+                            }
+                        }
                         OutlinedButton(
                             enabled = selectedUris.isNotEmpty(),
                             onClick = {
