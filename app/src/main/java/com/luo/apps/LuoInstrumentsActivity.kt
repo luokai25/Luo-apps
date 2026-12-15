@@ -134,7 +134,10 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
     LaunchedEffect(selected.id) {
         loaded = false
         withContext(Dispatchers.IO) { audio.prepare(selected) }
-        loaded = true
+        kotlinx.coroutines.withTimeoutOrNull(8000L) {
+            while (audio.readyCount() < 88) kotlinx.coroutines.delay(40)
+        }
+        loaded = audio.readyCount() > 0
     }
     LaunchedEffect(metronome, bpm, selected.id, masterVolume) {
         while (metronome) {
@@ -577,6 +580,7 @@ private class LuoInstrumentAudio(context: Context) {
     private var pool: SoundPool? = null
     private val soundIds = mutableMapOf<Int, Int>()
     private val ready = mutableSetOf<Int>()
+    private val completedSamples = mutableSetOf<Int>()
 
     @Synchronized
     fun prepare(instrument: LuoInstrument) {
@@ -588,7 +592,10 @@ private class LuoInstrumentAudio(context: Context) {
         pool = next
         next.setOnLoadCompleteListener { _, sampleId, status ->
             synchronized(this) {
-                if (status == 0) soundIds.entries.firstOrNull { it.value == sampleId }?.key?.let { ready.add(it) }
+                if (status == 0) {
+                    val note = soundIds.entries.firstOrNull { it.value == sampleId }?.key
+                    if (note != null) ready.add(note) else completedSamples.add(sampleId)
+                }
             }
         }
         for (note in 21..108) {
@@ -596,8 +603,12 @@ private class LuoInstrumentAudio(context: Context) {
             if (!file.exists()) writeWave(file, synthesize(note, instrument))
             val id = next.load(file.absolutePath, 1)
             soundIds[note] = id
+            if (completedSamples.remove(id)) ready.add(note)
         }
     }
+
+    @Synchronized
+    fun readyCount(): Int = ready.size
 
     @Synchronized
     fun play(note: Int, volume: Float) {
@@ -614,6 +625,7 @@ private class LuoInstrumentAudio(context: Context) {
         pool = null
         soundIds.clear()
         ready.clear()
+        completedSamples.clear()
     }
 
     private fun synthesize(midi: Int, instrument: LuoInstrument): ShortArray {
