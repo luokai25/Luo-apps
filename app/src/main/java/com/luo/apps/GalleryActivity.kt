@@ -18,6 +18,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateColorAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.scaleIn
@@ -1105,6 +1107,11 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                 if (openMediaMenuFor == item.uri.toString()) openMediaMenuFor = null
             }
             var imageScale by remember(item.uri) { mutableFloatStateOf(1f) }
+            val animatedImageScale by animateFloatAsState(
+                targetValue = imageScale,
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
+                label = "galleryViewerZoom"
+            )
             var imageOffsetX by remember(item.uri) { mutableFloatStateOf(0f) }
             var imageOffsetY by remember(item.uri) { mutableFloatStateOf(0f) }
             val imageTransformState = rememberTransformableState { zoomChange, panChange, _ ->
@@ -1285,36 +1292,46 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        if (item.video) {
-                            GalleryVideoPlayer(item.uri)
-                        } else {
-                            AsyncImage(
-                                model = item.uri,
-                                contentDescription = item.name,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .graphicsLayer {
-                                        scaleX = imageScale
-                                        scaleY = imageScale
-                                        val maxPanX = (size.width * (imageScale - 1f) / 2f).coerceAtLeast(0f)
-                                        val maxPanY = (size.height * (imageScale - 1f) / 2f).coerceAtLeast(0f)
-                                        translationX = imageOffsetX.coerceIn(-maxPanX, maxPanX)
-                                        translationY = imageOffsetY.coerceIn(-maxPanY, maxPanY)
-                                    }
-                                    .transformable(imageTransformState)
-                                    .pointerInput(item.uri) {
-                                        detectTapGestures(onDoubleTap = {
-                                            if (imageScale > 1.01f) {
-                                                imageScale = 1f
-                                                imageOffsetX = 0f
-                                                imageOffsetY = 0f
-                                            } else {
-                                                imageScale = 2.5f
-                                            }
-                                        })
-                                    }
-                            )
+                        AnimatedContent(
+                            targetState = item.uri,
+                            transitionSpec = {
+                                (fadeIn(tween(190)) + scaleIn(initialScale = 0.985f, animationSpec = tween(220))) togetherWith
+                                    (fadeOut(tween(130)) + scaleOut(targetScale = 1.015f, animationSpec = tween(130)))
+                            },
+                            label = "galleryViewerMediaTransition"
+                        ) { mediaUri ->
+                            val displayedItem = visible.firstOrNull { it.uri == mediaUri } ?: item
+                            if (displayedItem.video) {
+                                GalleryVideoPlayer(displayedItem.uri)
+                            } else {
+                                AsyncImage(
+                                    model = displayedItem.uri,
+                                    contentDescription = displayedItem.name,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            scaleX = animatedImageScale
+                                            scaleY = animatedImageScale
+                                            val maxPanX = (size.width * (animatedImageScale - 1f) / 2f).coerceAtLeast(0f)
+                                            val maxPanY = (size.height * (animatedImageScale - 1f) / 2f).coerceAtLeast(0f)
+                                            translationX = imageOffsetX.coerceIn(-maxPanX, maxPanX)
+                                            translationY = imageOffsetY.coerceIn(-maxPanY, maxPanY)
+                                        }
+                                        .transformable(imageTransformState)
+                                        .pointerInput(mediaUri) {
+                                            detectTapGestures(onDoubleTap = {
+                                                if (imageScale > 1.01f) {
+                                                    imageScale = 1f
+                                                    imageOffsetX = 0f
+                                                    imageOffsetY = 0f
+                                                } else {
+                                                    imageScale = 2.5f
+                                                }
+                                            })
+                                        }
+                                )
+                            }
                         }
                     }
                     if (visible.isNotEmpty() && viewerIndex >= 0) {
