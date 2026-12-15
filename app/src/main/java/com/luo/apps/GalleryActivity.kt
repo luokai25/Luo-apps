@@ -522,28 +522,28 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                 Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onClose),
-                    color = Color(0x22FFFFFF)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.ArrowBack, "Back", tint = GallerySilver)
-                    }
+                LuoGlassIconButton(onClick = onClose) {
+                    Icon(Icons.Rounded.ArrowBack, "Back", tint = GallerySilver, modifier = Modifier.size(19.dp))
                 }
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    Text("LUO GALLERY", color = GallerySilver, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.2.sp)
+                    Text("Gallery", color = GallerySilver, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.15.sp)
                     Text(
                         if (multiSelectMode) "${selectedUris.size} selected" else "${visible.size} moments · photos and videos",
                         color = GalleryMuted,
-                        fontSize = 11.sp
+                        fontSize = 10.sp
                     )
                 }
-                IconButton(onClick = { showAlbumOverview = !showAlbumOverview }) {
-                    Icon(Icons.Rounded.Collections, if (showAlbumOverview) "Close albums" else "Browse albums", tint = if (showAlbumOverview) Color(0xFF8CCBFF) else GallerySilver)
+                LuoGlassIconButton(onClick = { showAlbumOverview = !showAlbumOverview }) {
+                    Icon(
+                        Icons.Rounded.Collections,
+                        if (showAlbumOverview) "Close albums" else "Browse albums",
+                        tint = if (showAlbumOverview) Color(0xFF8CCBFF) else GallerySilver,
+                        modifier = Modifier.size(19.dp)
+                    )
                 }
                 Box {
-                    IconButton(onClick = { showGalleryMenu = true }) {
-                        Icon(Icons.Rounded.MoreVert, "Gallery actions", tint = GallerySilver)
+                    LuoGlassIconButton(onClick = { showGalleryMenu = true }) {
+                        Icon(Icons.Rounded.MoreVert, "Gallery actions", tint = GallerySilver, modifier = Modifier.size(19.dp))
                     }
                     DropdownMenu(expanded = showGalleryMenu, onDismissRequest = { showGalleryMenu = false }) {
                         DropdownMenuItem(
