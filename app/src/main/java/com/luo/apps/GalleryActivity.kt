@@ -49,6 +49,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -75,8 +76,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -784,31 +787,41 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                     )
                 }
             }
-            OutlinedTextField(
-                value = searchText,
-                onValueChange = { searchText = it },
+            Surface(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
-                singleLine = true,
-                shape = RoundedCornerShape(18.dp),
-                placeholder = { Text("Search your photos and videos", color = GalleryMuted) },
-                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = GalleryMuted) },
-                trailingIcon = {
-                    if (searchText.isNotEmpty()) {
-                        IconButton(onClick = { searchText = "" }) {
-                            Icon(Icons.Rounded.Close, "Clear search", tint = GalleryMuted)
+                color = Color(0x1BFFFFFF),
+                shape = RoundedCornerShape(17.dp),
+                border = BorderStroke(1.dp, Color(0x338CCBFF))
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.Search, "Search", tint = GalleryMuted, modifier = Modifier.size(19.dp))
+                    Spacer(Modifier.width(11.dp))
+                    BasicTextField(
+                        value = searchText,
+                        onValueChange = { searchText = it },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        textStyle = TextStyle(color = GallerySilver, fontSize = 13.sp),
+                        cursorBrush = SolidColor(Color(0xFF8CCBFF)),
+                        decorationBox = { innerTextField ->
+                            Box(contentAlignment = Alignment.CenterStart) {
+                                if (searchText.isEmpty()) {
+                                    Text("Search photos, videos and collections", color = GalleryMuted, fontSize = 12.sp)
+                                }
+                                innerTextField()
+                            }
+                        }
+                    )
+                    AnimatedVisibility(visible = searchText.isNotEmpty(), enter = fadeIn(tween(120)), exit = fadeOut(tween(100))) {
+                        IconButton(onClick = { searchText = "" }, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Rounded.Close, "Clear search", tint = GalleryMuted, modifier = Modifier.size(17.dp))
                         }
                     }
-                },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = GallerySilver,
-                    unfocusedTextColor = GallerySilver,
-                    focusedBorderColor = Color(0x668CCBFF),
-                    unfocusedBorderColor = Color(0x22FFFFFF),
-                    focusedContainerColor = Color(0x171D2632),
-                    unfocusedContainerColor = Color(0x171D2632),
-                    cursorColor = GallerySilver
-                )
-            )
+                }
+            }
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 9.dp),
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
