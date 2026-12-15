@@ -468,7 +468,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
         }
     }
 
-    val albums = remember(entries, customAlbumNames) { (entries.filter { !it.isTrashed }.map { it.album }.filter { it.isNotBlank() } + customAlbumNames).distinct().sorted() }
+    val albums = remember(entries, customAlbumNames) { (entries.filter { !it.isTrashed }.map { it.album }.filter { it.isNotBlank() } + customAlbumNames).distinct().sortedWith(compareBy<String> { if (it in customAlbumNames) 0 else 1 }.thenBy { it.lowercase() }) }
     val albumMedia = remember(entries, customAlbumAssignments) {
         val grouped = mutableMapOf<String, MutableList<GalleryEntry>>()
         entries.filterNot { it.isTrashed }.forEach { media ->
