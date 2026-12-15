@@ -465,7 +465,7 @@ private fun PianoKeyboard(octave: Int, activeNote: Int, onNote: (Int) -> Unit) {
         Modifier.fillMaxWidth().height(154.dp).clip(RoundedCornerShape(14.dp))
             .background(Color(0xFF080B10)).padding(4.dp)
     ) {
-        val keyWidth = maxWidth / whiteNotes.size
+        val keyWidth = (maxWidth - 13.dp) / whiteNotes.size
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
             whiteNotes.forEach { semitone ->
                 val note = (octave + 1) * 12 + semitone
@@ -502,6 +502,8 @@ private fun PianoKeyboard(octave: Int, activeNote: Int, onNote: (Int) -> Unit) {
 
 @Composable
 private fun StringPlaySurface(item: LuoInstrument, activeNote: Int, onNote: (Int) -> Unit) {
+    val motion = rememberInfiniteTransition(label = "stringVibration")
+    val wave by motion.animateFloat(0f, (2.0 * PI).toFloat(), infiniteRepeatable(tween(360)), label = "stringWave")
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Text(if (item.tone == InstrumentTone.BOW) "TOUCH A STRING TO PLAY" else "PLUCK A STRING", color = InstrumentMuted, fontSize = 9.sp, letterSpacing = 1.5.sp)
         for (row in 0..5) {
@@ -515,10 +517,18 @@ private fun StringPlaySurface(item: LuoInstrument, activeNote: Int, onNote: (Int
                 .clickable { onNote(note) }, contentAlignment = Alignment.Center) {
                 Canvas(Modifier.fillMaxSize()) {
                     val y = size.height / 2f
-                    drawLine(item.accent.copy(alpha = if (activeNote == note) 1f else 0.48f), Offset(14f, y), Offset(size.width - 14f, y), if (activeNote == note) 2.6.dp.toPx() else 1.3.dp.toPx(), cap = StrokeCap.Round)
-                    if (activeNote == note || dragged > 0f) {
-                        drawCircle(item.accent.copy(alpha = 0.65f), 5.dp.toPx(), Offset(size.width * 0.52f, y))
+                    val vibrating = activeNote == note
+                    val path = Path().apply {
+                        moveTo(14f, y)
+                        for (step in 1..32) {
+                            val x = 14f + (size.width - 28f) * step / 32f
+                            val displacement = if (vibrating) sin(wave + step * 0.72f) * 4.2.dp.toPx() else 0f
+                            lineTo(x, y + displacement)
+                        }
                     }
+                    drawPath(path, item.accent.copy(alpha = if (vibrating) 1f else 0.48f),
+                        style = Stroke(width = if (vibrating) 2.6.dp.toPx() else 1.3.dp.toPx(), cap = StrokeCap.Round))
+                    if (vibrating) drawCircle(item.accent.copy(alpha = 0.75f), 5.dp.toPx(), Offset(size.width * 0.52f, y))
                 }
                 Text("STRING ${row + 1}", color = InstrumentMuted, fontSize = 8.sp, modifier = Modifier.align(Alignment.CenterStart).padding(start = 16.dp))
             }
