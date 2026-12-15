@@ -157,7 +157,9 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                 val names = (entry.value as Set<*>).filterIsInstance<String>().toSet()
                 names.takeIf { it.isNotEmpty() }?.let { entry.key.removePrefix("custom_album_items_v2:") to it }
             }.toMap()
-        val mergedAssignments = legacyAssignments.mapValues { (key, names) -> names + multiAssignments[key].orEmpty() } + multiAssignments
+        val mergedAssignments = (legacyAssignments.keys + multiAssignments.keys).associateWith { key ->
+            legacyAssignments[key].orEmpty() + multiAssignments[key].orEmpty()
+        }
         customAlbumAssignments = mergedAssignments
         prefs.edit()
             .also { editor ->
