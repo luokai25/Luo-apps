@@ -1368,8 +1368,19 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                             .clip(RoundedCornerShape(16.dp)),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = { slideshowActive = false; selected = null }) { Icon(Icons.Rounded.ArrowBack, "Back", tint = GallerySilver) }
-                        Spacer(Modifier.weight(1f))
+                        LuoGlassIconButton(onClick = { slideshowActive = false; selected = null }) {
+                            Icon(Icons.Rounded.ArrowBack, "Back", tint = GallerySilver, modifier = Modifier.size(19.dp))
+                        }
+                        Column(Modifier.weight(1f).padding(start = 9.dp)) {
+                            Text(item.name, color = GallerySilver, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                            Text(
+                                if (item.video) "VIDEO · ${galleryDuration(item.durationMs)}" else "PHOTO · ${java.time.Instant.ofEpochSecond(item.date).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("MMM d, yyyy"))}",
+                                color = GalleryMuted,
+                                fontSize = 9.sp,
+                                letterSpacing = 0.35.sp,
+                                maxLines = 1
+                            )
+                        }
                         if (!item.video && !item.isTrashed) {
                             IconButton(onClick = { slideshowActive = !slideshowActive }) {
                                 Icon(
@@ -1529,7 +1540,11 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                         contentAlignment = Alignment.Center
                     ) {
                         if (item.video) {
-                            GalleryVideoPlayer(item.uri, onTap = { viewerChromeVisible = !viewerChromeVisible })
+                            GalleryVideoPlayer(
+                                item.uri,
+                                controlsVisible = viewerChromeVisible,
+                                onTap = { viewerChromeVisible = !viewerChromeVisible }
+                            )
                         } else {
                             AnimatedContent(
                                 targetState = item.uri,
@@ -1960,7 +1975,11 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
     }
 
 @Composable
-private fun GalleryVideoPlayer(uri: Uri, onTap: () -> Unit = {}) {
+private fun GalleryVideoPlayer(
+    uri: Uri,
+    controlsVisible: Boolean,
+    onTap: () -> Unit = {}
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val exoPlayer = remember(uri) {
@@ -1971,6 +1990,17 @@ private fun GalleryVideoPlayer(uri: Uri, onTap: () -> Unit = {}) {
         }
     }
     var resumeAfterLifecycle by remember(uri) { mutableStateOf(false) }
+    var playing by remember(uri) { mutableStateOf(true) }
+    var positionMs by remember(uri) { mutableLongStateOf(0L) }
+    var durationMs by remember(uri) { mutableLongStateOf(0L) }
+    LaunchedEffect(exoPlayer) {
+        while (true) {
+            playing = exoPlayer.isPlaying
+            durationMs = exoPlayer.duration.takeIf { it > 0L } ?: 0L
+            positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+            delay(350)
+        }
+    }
     DisposableEffect(exoPlayer, lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -1993,13 +2023,62 @@ private fun GalleryVideoPlayer(uri: Uri, onTap: () -> Unit = {}) {
             exoPlayer.release()
         }
     }
-    AndroidView(
-        factory = { viewContext -> PlayerView(viewContext).apply { this.player = exoPlayer; useController = true } },
-        update = { it.player = exoPlayer },
-        modifier = Modifier.fillMaxSize().pointerInput(uri) {
-            detectTapGestures(onTap = { onTap() })
+    Box(Modifier.fillMaxSize().background(Color(0xFF05070A))) {
+        AndroidView(
+            factory = { viewContext -> PlayerView(viewContext).apply { this.player = exoPlayer; useController = false; setShutterBackgroundColor(android.graphics.Color.TRANSPARENT) } },
+            update = { it.player = exoPlayer; it.useController = false },
+            modifier = Modifier.fillMaxSize().pointerInput(uri) {
+                detectTapGestures(onTap = { onTap() })
+            }
+        )
+        AnimatedVisibility(
+            visible = controlsVisible,
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+            enter = fadeIn(tween(170)) + slideInVertically { it / 3 },
+            exit = fadeOut(tween(120)) + slideOutVertically { it / 4 },
+            label = "galleryVideoControls"
+        ) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE8090B10), Color(0xF5090B10))))
+                    .padding(horizontal = 17.dp, vertical = 12.dp)
+            ) {
+                Slider(
+                    value = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f,
+                    onValueChange = { fraction ->
+                        if (durationMs > 0L) {
+                            positionMs = (durationMs * fraction).toLong()
+                            exoPlayer.seekTo(positionMs)
+                        }
+                    },
+                    enabled = durationMs > 0L,
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color(0xFFB8DEFF),
+                        activeTrackColor = Color(0xFF8CCBFF),
+                        inactiveTrackColor = Color(0x55FFFFFF)
+                    ),
+                    modifier = Modifier.fillMaxWidth().height(22.dp)
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LuoGlassIconButton(onClick = {
+                        if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                        playing = exoPlayer.isPlaying
+                    }) {
+                        Icon(
+                            if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            if (playing) "Pause video" else "Play video",
+                            tint = GallerySilver,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(galleryDuration(positionMs), color = GallerySilver, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.weight(1f))
+                    Text(galleryDuration(durationMs), color = GalleryMuted, fontSize = 10.sp)
+                }
+            }
         }
-    )
+    }
 }
 
 
