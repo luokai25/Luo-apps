@@ -26,6 +26,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.ui.draw.graphicsLayer
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -785,6 +789,19 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             LaunchedEffect(item.uri) {
                 if (openMediaMenuFor == item.uri.toString()) openMediaMenuFor = null
             }
+            var imageScale by remember(item.uri) { mutableFloatStateOf(1f) }
+            var imageOffsetX by remember(item.uri) { mutableFloatStateOf(0f) }
+            var imageOffsetY by remember(item.uri) { mutableFloatStateOf(0f) }
+            val imageTransformState = rememberTransformableState { zoomChange, panChange, _ ->
+                imageScale = (imageScale * zoomChange).coerceIn(1f, 5f)
+                if (imageScale > 1f) {
+                    imageOffsetX += panChange.x
+                    imageOffsetY += panChange.y
+                } else {
+                    imageOffsetX = 0f
+                    imageOffsetY = 0f
+                }
+            }
             var showDetails by remember(item.uri) { mutableStateOf(false) }
             var mediaDetails by remember(item.uri) { mutableStateOf<GalleryMediaDetails?>(null) }
             LaunchedEffect(item.uri) {
@@ -882,7 +899,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                             .fillMaxWidth()
                             .weight(1f)
                             .padding(vertical = 10.dp)
-                            .pointerInput(visible, item.uri) {
+                            .pointerInput(visible, item.uri, imageScale) {
                                 awaitEachGesture {
                                     val down = awaitFirstDown(
                                         requireUnconsumed = false,
@@ -903,7 +920,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
 
                                     val horizontalSwipe = kotlin.math.abs(totalX) > 80.dp.toPx() &&
                                         kotlin.math.abs(totalX) > kotlin.math.abs(totalY) * 1.25f
-                                    if (horizontalSwipe) {
+                                    if (horizontalSwipe && imageScale <= 1.01f) {
                                         val currentIndex = visible.indexOfFirst { it.uri == item.uri }
                                         if (currentIndex >= 0) {
                                             val nextIndex = if (totalX < 0f) currentIndex + 1 else currentIndex - 1
@@ -926,7 +943,31 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                         if (item.video) {
                             GalleryVideoPlayer(item.uri)
                         } else {
-                            AsyncImage(model = item.uri, contentDescription = item.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                            AsyncImage(
+                                model = item.uri,
+                                contentDescription = item.name,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        scaleX = imageScale
+                                        scaleY = imageScale
+                                        translationX = imageOffsetX
+                                        translationY = imageOffsetY
+                                    }
+                                    .transformable(imageTransformState)
+                                    .pointerInput(item.uri) {
+                                        detectTapGestures(onDoubleTap = {
+                                            if (imageScale > 1.01f) {
+                                                imageScale = 1f
+                                                imageOffsetX = 0f
+                                                imageOffsetY = 0f
+                                            } else {
+                                                imageScale = 2.5f
+                                            }
+                                        })
+                                    }
+                            )
                         }
                     }
                 }
