@@ -746,6 +746,8 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                         when {
                             showAlbumOverview -> "YOUR ALBUMS"
                             filter == "TRASH" -> "RECENTLY DELETED"
+                            selectedAlbum in customAlbumNames -> "PERSONAL COLLECTION"
+                            selectedAlbum != "ALL" -> "ALBUM"
                             else -> "YOUR LIBRARY"
                         },
                         color = Color(0xFF8CCBFF),
@@ -757,6 +759,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                         targetState = when {
                             showAlbumOverview -> "Collections"
                             filter == "TRASH" -> "Recently deleted"
+                            selectedAlbum != "ALL" -> selectedAlbum
                             else -> "Your moments"
                         },
                         transitionSpec = {
