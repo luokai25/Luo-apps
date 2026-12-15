@@ -909,6 +909,33 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                         }
                         TextButton(onClick = { selectedAlbum = "ALL"; showAlbumOverview = false }) { Text("All media", color = GallerySilver) }
                     }
+                    if (albums.isEmpty()) {
+                        Box(
+                            Modifier.fillMaxWidth().weight(1f).padding(horizontal = 24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color(0x1D8CCBFF),
+                                    border = BorderStroke(1.dp, Color(0x448CCBFF)),
+                                    modifier = Modifier.size(84.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Rounded.FolderOpen, null, tint = Color(0xFF9BCBEE), modifier = Modifier.size(34.dp))
+                                    }
+                                }
+                                Text("Your albums will appear here", color = GallerySilver, fontSize = 18.sp, fontWeight = FontWeight.Light,
+                                    modifier = Modifier.padding(top = 19.dp))
+                                Text("Import photos or videos to build your library. You can organize them into personal collections later.",
+                                    color = GalleryMuted, fontSize = 12.sp, lineHeight = 18.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    modifier = Modifier.padding(top = 8.dp))
+                                GalleryCategoryChip("Import media", selected = true) {
+                                    importPicker.launch(arrayOf("image/*", "video/*"))
+                                }
+                            }
+                        }
+                    } else {
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(132.dp),
                         contentPadding = PaddingValues(bottom = 24.dp),
@@ -1027,6 +1054,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                 }
                             }
                         }
+                    }
                     }
                 }
             } else if (visible.isEmpty()) {
