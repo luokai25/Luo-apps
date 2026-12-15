@@ -33,8 +33,9 @@ This is a synthesizer foundation, not a claim that the tones are studio-recorded
 ## Interaction model
 
 - Piano/electronic: two-octave keyboard with octave shift.
-- Strings: six touch-sensitive pluck/bow lanes.
-- Percussion: four large pads with instrument-specific labels.
+- Strings: tuning-aware pluck/bow lanes with note labels that match guitar, bass, violin, viola, cello, harp, oud and sitar.
+- Winds: fingering pads with instrument-specific playable registers.
+- Percussion: four large drum pads; marimba and kalimba use dedicated mallet-bar/tine surfaces.
 - Studio controls: master volume, metronome enable and tempo adjustment.
 - All touch targets must remain usable on compact Android phones and landscape layouts.
 
