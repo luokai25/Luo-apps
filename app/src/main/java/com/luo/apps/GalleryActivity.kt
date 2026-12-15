@@ -1522,8 +1522,8 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                     if (horizontalSwipe && imageScale <= 1.01f) {
                                         val currentIndex = visible.indexOfFirst { it.uri == item.uri }
                                         if (currentIndex >= 0) {
-                                            val nextIndex = if (totalX < 0f) currentIndex + 1 else currentIndex - 1
-                                            if (nextIndex in visible.indices) {
+                                            val nextIndex = galleryViewerSwipeNextIndex(currentIndex, visible.size, totalX)
+                                            if (nextIndex != null) {
                                                 slideshowActive = false
                                                 selected = visible[nextIndex]
                                             } else {
