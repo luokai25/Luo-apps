@@ -727,28 +727,56 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                     }
                 }
             }
-            Text(
-                when {
-                    showAlbumOverview -> "YOUR ALBUMS"
-                    filter == "TRASH" -> "RECENTLY DELETED"
-                    else -> "YOUR LIBRARY"
-                },
-                color = GalleryMuted,
-                fontSize = 10.sp,
-                letterSpacing = 2.1.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                when {
-                    showAlbumOverview -> "Collections"
-                    filter == "TRASH" -> "Restore what still belongs."
-                    else -> "Every moment, in one place."
-                },
-                color = GallerySilver,
-                fontSize = 25.sp,
-                fontWeight = FontWeight.Light,
-                modifier = Modifier.padding(top = 3.dp, bottom = 12.dp)
-            )
+            Row(
+                Modifier.fillMaxWidth().padding(top = 1.dp, bottom = 11.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        when {
+                            showAlbumOverview -> "YOUR ALBUMS"
+                            filter == "TRASH" -> "RECENTLY DELETED"
+                            else -> "YOUR LIBRARY"
+                        },
+                        color = Color(0xFF8CCBFF),
+                        fontSize = 9.sp,
+                        letterSpacing = 2.0.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    AnimatedContent(
+                        targetState = when {
+                            showAlbumOverview -> "Collections"
+                            filter == "TRASH" -> "Recently deleted"
+                            else -> "Your moments"
+                        },
+                        transitionSpec = {
+                            (fadeIn(tween(180)) + slideInVertically { it / 4 }) togetherWith
+                                (fadeOut(tween(120)) + slideOutVertically { -it / 5 })
+                        },
+                        label = "gallerySectionTitle"
+                    ) { title ->
+                        Text(
+                            title,
+                            color = GallerySilver,
+                            fontSize = 25.sp,
+                            fontWeight = FontWeight.Light
+                        )
+                    }
+                }
+                Surface(
+                    color = Color(0x1EFFFFFF),
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, Color(0x22FFFFFF))
+                ) {
+                    Text(
+                        "${visible.size} items",
+                        color = GalleryMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                    )
+                }
+            }
             OutlinedTextField(
                 value = searchText,
                 onValueChange = { searchText = it },
