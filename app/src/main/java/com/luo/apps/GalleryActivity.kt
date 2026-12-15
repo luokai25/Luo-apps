@@ -1008,7 +1008,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { slideshowActive = false; selected = null }) { Icon(Icons.Rounded.ArrowBack, "Back", tint = GallerySilver) }
                         Spacer(Modifier.weight(1f))
-                        if (!item.video) {
+                        if (!item.video && !item.isTrashed) {
                             IconButton(onClick = { slideshowActive = !slideshowActive }) {
                                 Icon(
                                     if (slideshowActive) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
@@ -1017,19 +1017,31 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                 )
                             }
                         }
-                        IconButton(onClick = { toggleFavorite(item.uri) }) {
-                            Icon(
-                                if (item.uri.toString() in favoriteUris) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                                contentDescription = if (item.uri.toString() in favoriteUris) "Remove favourite" else "Add favourite",
-                                tint = if (item.uri.toString() in favoriteUris) Color(0xFFFFD66B) else GallerySilver
-                            )
+                        if (!item.isTrashed) {
+                            IconButton(onClick = { toggleFavorite(item.uri) }) {
+                                Icon(
+                                    if (item.uri.toString() in favoriteUris) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                    contentDescription = if (item.uri.toString() in favoriteUris) "Remove favourite" else "Add favourite",
+                                    tint = if (item.uri.toString() in favoriteUris) Color(0xFFFFD66B) else GallerySilver
+                                )
+                            }
                         }
                         Box {
                             IconButton(onClick = { showMediaMenu = true }) {
                                 Icon(Icons.Rounded.MoreVert, "More actions", tint = GallerySilver)
                             }
                             DropdownMenu(expanded = showMediaMenu, onDismissRequest = { showMediaMenu = false; openMediaMenuFor = null }) {
-                                DropdownMenuItem(text = { Text("Details") }, leadingIcon = { Icon(Icons.Rounded.Info, null) }, onClick = { showMediaMenu = false; showDetails = true })
+                                if (item.isTrashed) {
+                                    DropdownMenuItem(text = { Text("Details") }, leadingIcon = { Icon(Icons.Rounded.Info, null) }, onClick = { showMediaMenu = false; showDetails = true })
+                                    DropdownMenuItem(text = { Text("Restore") }, leadingIcon = { Icon(Icons.Rounded.Restore, null) }, onClick = {
+                                        showMediaMenu = false
+                                        requestTrash(listOf(item), restore = true)
+                                    })
+                                    DropdownMenuItem(text = { Text("Delete permanently") }, leadingIcon = { Icon(Icons.Rounded.DeleteForever, null, tint = Color(0xFFFFA2A2)) }, onClick = {
+                                        showMediaMenu = false
+                                        deleteConfirmation = item
+                                    })
+                                } else {
                                 DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = {
                                     showMediaMenu = false
                                     if (!LuoShare.shareUris(context, listOf(item.uri), item.mimeType ?: if (item.video) "video/*" else "image/*", "Share media")) {
@@ -1098,6 +1110,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) requestTrash(listOf(item), restore = false)
                                         else deleteConfirmation = item
                                     })
+
                                 }
                             }
                         }
