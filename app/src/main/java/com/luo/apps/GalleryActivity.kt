@@ -573,6 +573,20 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                         Text("Favourite")
                     }
                 }
+                if (filter == "TRASH") {
+                    OutlinedButton(
+                        onClick = {
+                            val chosen = entries.filter { it.uri.toString() in selectedUris && it.isTrashed }
+                            requestTrash(chosen, restore = true)
+                        },
+                        enabled = selectedUris.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Restore, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Restore ${selectedUris.size} selected")
+                    }
+                }
                 OutlinedButton(
                     onClick = { bulkDeleteConfirmation = true },
                     enabled = selectedUris.isNotEmpty(),
@@ -580,7 +594,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                 ) {
                     Icon(Icons.Rounded.DeleteOutline, null)
                     Spacer(Modifier.width(6.dp))
-                    Text("Delete ${selectedUris.size} selected")
+                    Text(if (filter == "TRASH") "Delete ${selectedUris.size} permanently" else "Move ${selectedUris.size} to Recently Deleted")
                 }
             }
             Text(
@@ -1178,10 +1192,10 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
         AlertDialog(
             onDismissRequest = { bulkDeleteConfirmation = false },
             containerColor = Color(0xFF1A1F27),
-            title = { Text("Delete selected media?", color = GallerySilver) },
+            title = { Text(if (filter == "TRASH") "Delete permanently?" else "Move to Recently Deleted?", color = GallerySilver) },
             text = {
                 Text(
-                    "You are about to move ${selectedUris.size} items to Recently Deleted. You can restore them before Android permanently removes them.",
+                    if (filter == "TRASH") "This permanently deletes ${selectedUris.size} items from your device. Android will ask you to confirm. This cannot be undone." else "You are about to move ${selectedUris.size} items to Recently Deleted. You can restore them before Android permanently removes them.",
                     color = GalleryMuted
                 )
             },
@@ -1209,7 +1223,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                             Toast.LENGTH_LONG
                         ).show()
                     }
-                }) { Text("Continue", color = Color(0xFFFFB4AB)) }
+                }) { Text(if (filter == "TRASH") "Delete permanently" else "Continue", color = Color(0xFFFFB4AB)) }
             },
             dismissButton = {
                 TextButton(onClick = { bulkDeleteConfirmation = false }) { Text("Cancel", color = GalleryMuted) }
