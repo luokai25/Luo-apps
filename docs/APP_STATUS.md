@@ -20,7 +20,7 @@ All development work stays on the `main` branch. Luo Apps currently contains eig
 
 - Added as the eighteenth built-in launcher app and registered as a non-exported native Android activity.
 - Includes 25 instruments across keyboard, string, wind, percussion and electronic families, with searchable catalogue and family filters.
-- Each instrument has a custom-drawn visual stage and a dedicated playable surface: two-octave piano keyboard, pluck/bow string controls or percussion pads.
+- Each instrument has a custom-drawn visual treatment and a playable surface matched to its family: two-octave piano keyboard with octave shift, instrument-tuned pluck/bow strings, wind fingering pads, mallet bars/tines and percussion pads.
 - Added a local synthesized audio engine with instrument-family harmonic profiles, attack/decay envelopes, polyphonic SoundPool playback and cached WAV tones; no network connection or external sample download is required.
 - Added octave selection, master volume and a BPM-adjustable metronome.
 - Current audio is synthesized rather than recorded acoustic sampling. Sampled sound libraries, full 88-key piano range, multi-track recording, MIDI import/export, effects and physical-device latency/audio-quality validation remain future milestones.
