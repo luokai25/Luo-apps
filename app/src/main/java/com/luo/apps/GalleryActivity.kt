@@ -1103,6 +1103,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
         selected?.let { item ->
             val viewerIndex = visible.indexOfFirst { it.uri == item.uri }
             var showMediaMenu by remember(item.uri) { mutableStateOf(openMediaMenuFor == item.uri.toString()) }
+            var viewerChromeVisible by remember(item.uri) { mutableStateOf(true) }
             LaunchedEffect(item.uri) {
                 if (openMediaMenuFor == item.uri.toString()) openMediaMenuFor = null
             }
@@ -1135,7 +1136,13 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             }
             androidx.compose.ui.window.Dialog(onDismissRequest = { slideshowActive = false; selected = null }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
                 Column(Modifier.fillMaxSize().background(Color(0xF5090B10)).statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .height(if (viewerChromeVisible) 48.dp else 0.dp)
+                            .animateContentSize(tween(190))
+                            .clip(RoundedCornerShape(16.dp)),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         IconButton(onClick = { slideshowActive = false; selected = null }) { Icon(Icons.Rounded.ArrowBack, "Back", tint = GallerySilver) }
                         Spacer(Modifier.weight(1f))
                         if (!item.video && !item.isTrashed) {
@@ -1302,7 +1309,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                         ) { mediaUri ->
                             val displayedItem = visible.firstOrNull { it.uri == mediaUri } ?: item
                             if (displayedItem.video) {
-                                GalleryVideoPlayer(displayedItem.uri)
+                                GalleryVideoPlayer(displayedItem.uri, onTap = { viewerChromeVisible = !viewerChromeVisible })
                             } else {
                                 AsyncImage(
                                     model = displayedItem.uri,
@@ -1320,7 +1327,9 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                         }
                                         .transformable(imageTransformState)
                                         .pointerInput(mediaUri) {
-                                            detectTapGestures(onDoubleTap = {
+                                            detectTapGestures(
+                                                onTap = { viewerChromeVisible = !viewerChromeVisible },
+                                                onDoubleTap = {
                                                 if (imageScale > 1.01f) {
                                                     imageScale = 1f
                                                     imageOffsetX = 0f
@@ -1334,7 +1343,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                             }
                         }
                     }
-                    if (visible.isNotEmpty() && viewerIndex >= 0) {
+                    if (viewerChromeVisible && visible.isNotEmpty() && viewerIndex >= 0) {
                         Row(
                             Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 7.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -1633,7 +1642,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
     }
 
 @Composable
-private fun GalleryVideoPlayer(uri: Uri) {
+private fun GalleryVideoPlayer(uri: Uri, onTap: () -> Unit = {}) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val exoPlayer = remember(uri) {
@@ -1669,7 +1678,9 @@ private fun GalleryVideoPlayer(uri: Uri) {
     AndroidView(
         factory = { viewContext -> PlayerView(viewContext).apply { this.player = exoPlayer; useController = true } },
         update = { it.player = exoPlayer },
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier.fillMaxSize().pointerInput(uri) {
+            detectTapGestures(onTap = { onTap() })
+        }
     )
 }
 
