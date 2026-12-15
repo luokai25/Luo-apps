@@ -261,12 +261,14 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             pendingTrashRestore = null
         } else {
             if (result.resultCode == Activity.RESULT_OK) {
-                val deletedKeys = pendingBulkDeleteUris.toSet() + listOfNotNull(pendingDelete?.uri?.toString())
+                val bulkDeletedKeys = pendingBulkDeleteUris.toSet()
+                val deletedKeys = bulkDeletedKeys + listOfNotNull(pendingDelete?.uri?.toString())
                 removeFavoritesFor(deletedKeys)
-                if (deletedKeys.isNotEmpty()) {
+                if (bulkDeletedKeys.isNotEmpty()) {
+                    selected = null
                     selectedUris = emptySet()
                     multiSelectMode = false
-                    Toast.makeText(context, "${deletedKeys.size} items deleted", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "${bulkDeletedKeys.size} items deleted", Toast.LENGTH_SHORT).show()
                 } else {
                     selected = null
                     Toast.makeText(context, "Media deleted", Toast.LENGTH_SHORT).show()
