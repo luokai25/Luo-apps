@@ -137,9 +137,17 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
     var slideshowActive by remember { mutableStateOf(false) }
     var showGalleryMenu by remember { mutableStateOf(false) }
     var showAdvancedFilters by remember { mutableStateOf(false) }
+    var customAlbumAssignments by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var customAlbumNames by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showCollectionDialog by remember { mutableStateOf(false) }
+    var newCollectionName by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
-        favoriteUris = context.getSharedPreferences("luo_gallery", android.content.Context.MODE_PRIVATE)
-            .getStringSet("favorites", emptySet()).orEmpty().toSet()
+        val prefs = context.getSharedPreferences("luo_gallery", android.content.Context.MODE_PRIVATE)
+        favoriteUris = prefs.getStringSet("favorites", emptySet()).orEmpty().toSet()
+        customAlbumNames = prefs.getStringSet("custom_album_names", emptySet()).orEmpty().toSet()
+        customAlbumAssignments = prefs.all.entries
+            .filter { it.key.startsWith("custom_album_item:") && it.value is String }
+            .associate { it.key.removePrefix("custom_album_item:") to (it.value as String) }
     }
     fun toggleFavorite(uri: Uri) {
         val key = uri.toString()
@@ -300,8 +308,8 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
         }
     }
 
-    val albums = remember(entries) { entries.map { it.album }.filter { it.isNotBlank() }.distinct().sorted() }
-    val visible = remember(entries, favoriteUris, filter, selectedAlbum, searchText, sortOrder) {
+    val albums = remember(entries, customAlbumNames) { (entries.map { it.album }.filter { it.isNotBlank() } + customAlbumNames).distinct().sorted() }
+    val visible = remember(entries, favoriteUris, customAlbumAssignments, filter, selectedAlbum, searchText, sortOrder) {
         entries.filter { item ->
             val typeMatches = galleryMatchesCategory(
                 filter = filter,
@@ -312,8 +320,9 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                 dateSeconds = item.date,
                 nowSeconds = System.currentTimeMillis() / 1_000L
             )
-            val albumMatches = selectedAlbum == "ALL" || item.album == selectedAlbum
-            val searchMatches = searchText.isBlank() || item.name.contains(searchText, ignoreCase = true) || item.album.contains(searchText, ignoreCase = true)
+            val assignedCollection = customAlbumAssignments[item.uri.toString()]
+            val albumMatches = selectedAlbum == "ALL" || item.album == selectedAlbum || assignedCollection == selectedAlbum
+            val searchMatches = searchText.isBlank() || item.name.contains(searchText, ignoreCase = true) || item.album.contains(searchText, ignoreCase = true) || assignedCollection?.contains(searchText, ignoreCase = true) == true
             typeMatches && albumMatches && searchMatches
         }.let { media ->
             when (sortOrder) {
@@ -485,6 +494,15 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                     }
                     OutlinedButton(
                         enabled = selectedUris.isNotEmpty(),
+                        onClick = { newCollectionName = ""; showCollectionDialog = true },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.CreateNewFolder, null)
+                        Spacer(Modifier.width(5.dp))
+                        Text("Collection")
+                    }
+                    OutlinedButton(
+                        enabled = selectedUris.isNotEmpty(),
                         onClick = {
                             val updated = favoriteUris.toMutableSet()
                             val chosenKeys = selectedUris
@@ -632,7 +650,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                         modifier = Modifier.fillMaxWidth().weight(1f)
                     ) {
                         items(albums, key = { it }) { album ->
-                            val albumItems = entries.filter { it.album == album }
+                            val albumItems = entries.filter { it.album == album || customAlbumAssignments[it.uri.toString()] == album }
                             val cover = albumItems.maxByOrNull { it.date }
                             LuoGlassPressable(
                                 onClick = { selectedAlbum = album; filter = "ALL"; showAlbumOverview = false },
@@ -1124,6 +1142,53 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
         )
     }
 
+    if (showCollectionDialog) {
+        AlertDialog(
+            onDismissRequest = { showCollectionDialog = false },
+            title = { Text("Create collection", color = GallerySilver) },
+            text = {
+                Column {
+                    Text("Add ${selectedUris.size} selected items to a personal collection.", color = GalleryMuted, fontSize = 12.sp)
+                    OutlinedTextField(
+                        value = newCollectionName,
+                        onValueChange = { newCollectionName = it.take(40) },
+                        singleLine = true,
+                        label = { Text("Collection name") },
+                        placeholder = { Text("e.g. Family, Trips, Inspiration") }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = newCollectionName.isNotBlank() && selectedUris.isNotEmpty(),
+                    onClick = {
+                        val name = newCollectionName.trim()
+                        val updatedNames = customAlbumNames + name
+                        val updatedAssignments = customAlbumAssignments.toMutableMap()
+                        selectedUris.forEach { updatedAssignments[it] = name }
+                        customAlbumNames = updatedNames
+                        customAlbumAssignments = updatedAssignments
+                        context.getSharedPreferences("luo_gallery", android.content.Context.MODE_PRIVATE)
+                            .edit()
+                            .putStringSet("custom_album_names", updatedNames)
+                            .also { editor -> selectedUris.forEach { key -> editor.putString("custom_album_item:$key", name) } }
+                            .apply()
+                        selectedAlbum = name
+                        filter = "ALL"
+                        showAlbumOverview = false
+                        multiSelectMode = false
+                        selectedUris = emptySet()
+                        showCollectionDialog = false
+                        Toast.makeText(context, "Collection saved", Toast.LENGTH_SHORT).show()
+                    }
+                ) { Text("Create") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCollectionDialog = false }) { Text("Cancel", color = GalleryMuted) }
+            },
+            containerColor = Color(0xFF171B22)
+        )
+    }
     if (deleteConfirmation != null) {
             val itemToDelete = deleteConfirmation!!
             AlertDialog(
