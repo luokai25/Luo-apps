@@ -775,17 +775,22 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                 )
             )
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 9.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 (listOf("ALL", "PHOTOS", "VIDEOS", "FAVOURITES", "SCREENSHOTS", "DOWNLOADS", "RECENT") +
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) listOf("TRASH") else emptyList()
                 ).forEach { tab ->
-                    FilterChip(selected = filter == tab, onClick = {
-                        filter = tab
-                        selectedUris = emptySet()
-                        if (tab == "TRASH") selectedAlbum = "ALL"
-                    }, label = { Text(if (tab == "TRASH") "RECENTLY DELETED" else tab) })
+                    GalleryCategoryChip(
+                        label = if (tab == "TRASH") "Recently deleted" else tab.lowercase().replaceFirstChar { it.uppercase() },
+                        selected = filter == tab,
+                        onClick = {
+                            filter = tab
+                            selectedUris = emptySet()
+                            if (tab == "TRASH") selectedAlbum = "ALL"
+                        }
+                    )
                 }
             }
             Row(
