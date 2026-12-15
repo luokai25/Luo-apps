@@ -21,3 +21,25 @@ class GallerySlideshowTest {
         assertEquals(0, galleryNextSlideshowIndex(3, 4))
     }
 }
+
+class GalleryViewerSwipeNavigationTest {
+    @Test fun swipeLeftAdvancesToNextItem() {
+        assertEquals(2, galleryViewerSwipeNextIndex(1, 4, -120f))
+    }
+
+    @Test fun swipeRightReturnsToPreviousItem() {
+        assertEquals(0, galleryViewerSwipeNextIndex(1, 4, 120f))
+    }
+
+    @Test fun swipeLeftAtLastItemDoesNotWrap() {
+        assertNull(galleryViewerSwipeNextIndex(3, 4, -120f))
+    }
+
+    @Test fun swipeRightAtFirstItemDoesNotWrap() {
+        assertNull(galleryViewerSwipeNextIndex(0, 4, 120f))
+    }
+
+    @Test fun emptyLibraryHasNoSwipeTarget() {
+        assertNull(galleryViewerSwipeNextIndex(0, 0, -120f))
+    }
+}
