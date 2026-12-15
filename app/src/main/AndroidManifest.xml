@@ -54,6 +54,7 @@
         <activity android:name=".DocumentScanActivity" android:exported="false" />
         <activity android:name=".CameraActivity" android:exported="false" />
         <activity android:name=".MusicActivity" android:exported="false" />
+        <activity android:name=".LuoInstrumentsActivity" android:exported="false" />
         <activity android:name=".GalleryActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
