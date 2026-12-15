@@ -79,7 +79,7 @@ private data class LuoInstrument(
     val icon: String
 )
 
-private val luoInstruments = listOf(
+internal val luoInstruments = listOf(
     LuoInstrument("grand-piano", "Grand Piano", InstrumentFamily.KEYS, "Expressive concert piano with a bright attack and warm decay.", InstrumentTone.PIANO, "A0 – C8", Color(0xFF9CC8FF), "PIANO"),
     LuoInstrument("upright-piano", "Upright Piano", InstrumentFamily.KEYS, "Intimate, rounded piano character for close arrangements.", InstrumentTone.PIANO, "A0 – C8", Color(0xFF8CB7E8), "UPRIGHT"),
     LuoInstrument("electric-piano", "Electric Piano", InstrumentFamily.KEYS, "Soft bell-like electric keys with a mellow sustain.", InstrumentTone.SYNTH, "E1 – G7", Color(0xFF91C9FF), "E-PIANO"),
@@ -122,7 +122,7 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
     var selected by remember { mutableStateOf(luoInstruments.first()) }
     var query by remember { mutableStateOf("") }
     var octave by remember { mutableIntStateOf(4) }
-    var sustain by remember { mutableFloatStateOf(0.72f) }
+    var masterVolume by remember { mutableFloatStateOf(0.82f) }
     var metronome by remember { mutableStateOf(false) }
     var bpm by remember { mutableIntStateOf(96) }
     var showControls by remember { mutableStateOf(false) }
@@ -135,6 +135,12 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
         loaded = false
         withContext(Dispatchers.IO) { audio.prepare(selected) }
         loaded = true
+    }
+    LaunchedEffect(metronome, bpm, selected.id) {
+        while (metronome) {
+            audio.play(96, masterVolume)
+            kotlinx.coroutines.delay(60_000L / bpm.coerceIn(40, 220))
+        }
     }
 
     val filtered = remember(selectedFamily, query) {
@@ -161,7 +167,7 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
             Surface(
                 onClick = { showControls = !showControls },
                 shape = CircleShape,
-                color = if (showControls) Color(0xFF263A52) else Color(0x221FFFFFF),
+                color = if (showControls) Color(0xFF263A52) else Color(0x221F2D40),
                 border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x447C9AB9))
             ) { Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Tune, "Studio controls", tint = InstrumentText) } }
         }
@@ -201,7 +207,7 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
         Spacer(Modifier.height(18.dp))
         LuoInstrumentStage(selected, loaded, activeNote, onNote = { note ->
             activeNote = note
-            audio.play(note, sustain)
+            audio.play(note, masterVolume)
             scope.launch {
                 kotlinx.coroutines.delay(140)
                 if (activeNote == note) activeNote = -1
@@ -210,9 +216,9 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
 
         Spacer(Modifier.height(16.dp))
         if (selected.tone == InstrumentTone.DRUM) {
-            DrumPadGrid(selected, onHit = { note -> audio.play(note, sustain); activeNote = note })
+            DrumPadGrid(selected, onHit = { note -> audio.play(note, masterVolume); activeNote = note })
         } else if (selected.tone == InstrumentTone.PIANO || selected.tone == InstrumentTone.SYNTH) {
-            PianoKeyboard(octave, activeNote, onNote = { note -> audio.play(note, sustain); activeNote = note })
+            PianoKeyboard(octave, activeNote, onNote = { note -> audio.play(note, masterVolume); activeNote = note })
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("OCTAVE", color = InstrumentMuted, fontSize = 10.sp, letterSpacing = 1.5.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -222,7 +228,7 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
                 }
             }
         } else {
-            StringPlaySurface(selected, activeNote, onNote = { note -> audio.play(note, sustain); activeNote = note })
+            StringPlaySurface(selected, activeNote, onNote = { note -> audio.play(note, masterVolume); activeNote = note })
         }
 
         Spacer(Modifier.height(12.dp))
@@ -240,8 +246,8 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
                     Text("STUDIO CONTROLS", color = InstrumentText, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.7.sp)
                     Spacer(Modifier.height(10.dp))
-                    Text("Sustain", color = InstrumentMuted, fontSize = 12.sp)
-                    Slider(value = sustain, onValueChange = { sustain = it }, valueRange = 0.15f..1f)
+                    Text("Master volume", color = InstrumentMuted, fontSize = 12.sp)
+                    Slider(value = masterVolume, onValueChange = { masterVolume = it }, valueRange = 0f..1f)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Metronome", color = InstrumentText, modifier = Modifier.weight(1f))
                         Switch(checked = metronome, onCheckedChange = { metronome = it })
@@ -487,7 +493,7 @@ private class LuoInstrumentAudio(context: Context) {
                 if (status == 0) soundIds.entries.firstOrNull { it.value == sampleId }?.key?.let { ready.add(it) }
             }
         }
-        for (note in 48..72) {
+        for (note in 36..96) {
             val file = cache.resolve("\${instrument.id}-$note.wav")
             if (!file.exists()) writeWave(file, synthesize(note, instrument.tone))
             val id = next.load(file.absolutePath, 1)
@@ -496,10 +502,10 @@ private class LuoInstrumentAudio(context: Context) {
     }
 
     @Synchronized
-    fun play(note: Int, sustain: Float) {
-        val safe = note.coerceIn(48, 72)
+    fun play(note: Int, volume: Float) {
+        val safe = note.coerceIn(36, 96)
         val id = soundIds[safe] ?: return
-        if (safe in ready) pool?.play(id, 0.92f, 0.92f, 1, 0, 1f)
+        if (safe in ready) pool?.play(id, volume.coerceIn(0f, 1f), volume.coerceIn(0f, 1f), 1, 0, 1f)
     }
 
     @Synchronized
@@ -541,7 +547,7 @@ private class LuoInstrumentAudio(context: Context) {
                 sample += sin(2.0 * PI * fundamental * (harmonic + 1) * t) * gain
             }
             val vibrato = if (tone == InstrumentTone.BOW || tone == InstrumentTone.REED) 1.0 + 0.003 * sin(2.0 * PI * 5.2 * t) else 1.0
-            val noise = if (tone == InstrumentTone.DRUM) (kotlin.random.Random(i.toLong()).nextDouble() - 0.5) * 0.24 else 0.0
+            val noise = if (tone == InstrumentTone.DRUM) sin(2.0 * PI * (fundamental * 3.71 + 913.0) * t) * 0.24 else 0.0
             val value = (sample / partials.sum() * attack * decay * vibrato + noise * decay) * 0.68
             (value.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
         }
