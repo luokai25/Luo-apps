@@ -809,7 +809,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                         decorationBox = { innerTextField ->
                             Box(contentAlignment = Alignment.CenterStart) {
                                 if (searchText.isEmpty()) {
-                                    Text("Search photos, videos and collections", color = GalleryMuted, fontSize = 12.sp)
+                                    Text("Search your library", color = GalleryMuted, fontSize = 12.sp)
                                 }
                                 innerTextField()
                             }
@@ -945,7 +945,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
-                                                if (isPersonalCollection) Icons.Rounded.CollectionsBookmark else Icons.Rounded.Folder,
+                                                if (isPersonalCollection) Icons.Rounded.Collections else Icons.Rounded.Folder,
                                                 contentDescription = null,
                                                 tint = Color(0xFF9BCBEE),
                                                 modifier = Modifier.size(42.dp)
