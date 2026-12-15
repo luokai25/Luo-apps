@@ -376,7 +376,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
         }
     }
 
-    val albums = remember(entries, customAlbumNames) { (entries.map { it.album }.filter { it.isNotBlank() } + customAlbumNames).distinct().sorted() }
+    val albums = remember(entries, customAlbumNames) { (entries.filter { !it.isTrashed }.map { it.album }.filter { it.isNotBlank() } + customAlbumNames).distinct().sorted() }
     val visible = remember(entries, favoriteUris, customAlbumAssignments, filter, selectedAlbum, searchText, sortOrder) {
         entries.filter { item ->
             val typeMatches = galleryMatchesCategory(
@@ -528,90 +528,100 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                         Spacer(Modifier.width(5.dp))
                         Text("Invert")
                     }
-                    OutlinedButton(
-                        enabled = selectedUris.isNotEmpty(),
-                        onClick = {
-                            val chosen = entries.filter { it.uri.toString() in selectedUris }
-                            if (chosen.isNotEmpty()) {
-                                val shareMime = if (chosen.all { it.video }) "video/*" else if (chosen.all { !it.video }) "image/*" else "*/*"
-                                if (!LuoShare.shareUris(context, chosen.map { it.uri }, shareMime, "Share ${chosen.size} items")) {
-                                    Toast.makeText(context, "Couldn't share the selected media.", Toast.LENGTH_LONG).show()
+                    if (filter == "TRASH") {
+                        OutlinedButton(
+                            onClick = {
+                                val chosen = entries.filter { it.uri.toString() in selectedUris && it.isTrashed }
+                                requestTrash(chosen, restore = true)
+                            },
+                            enabled = selectedUris.isNotEmpty(),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Restore, null)
+                            Spacer(Modifier.width(5.dp))
+                            Text("Restore")
+                        }
+                        OutlinedButton(
+                            onClick = { bulkDeleteConfirmation = true },
+                            enabled = selectedUris.isNotEmpty(),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.DeleteForever, null)
+                            Spacer(Modifier.width(5.dp))
+                            Text("Delete permanently")
+                        }
+                    } else {
+                        OutlinedButton(
+                            enabled = selectedUris.isNotEmpty(),
+                            onClick = {
+                                val chosen = entries.filter { it.uri.toString() in selectedUris && !it.isTrashed }
+                                if (chosen.isNotEmpty()) {
+                                    val shareMime = if (chosen.all { it.video }) "video/*" else if (chosen.all { !it.video }) "image/*" else "*/*"
+                                    if (!LuoShare.shareUris(context, chosen.map { it.uri }, shareMime, "Share \${chosen.size} items")) {
+                                        Toast.makeText(context, "Couldn't share the selected media.", Toast.LENGTH_LONG).show()
+                                    }
                                 }
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Rounded.Share, null)
-                        Spacer(Modifier.width(5.dp))
-                        Text("Share")
-                    }
-                    OutlinedButton(
-                        enabled = selectedUris.isNotEmpty(),
-                        onClick = {
-                            val chosen = entries.filter { it.uri.toString() in selectedUris }
-                            if (chosen.isNotEmpty()) {
-                                VaultIntents.openUris(context, chosen.map { it.uri })
-                                multiSelectMode = false
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Share, null)
+                            Spacer(Modifier.width(5.dp))
+                            Text("Share")
+                        }
+                        OutlinedButton(
+                            enabled = selectedUris.isNotEmpty(),
+                            onClick = {
+                                val chosen = entries.filter { it.uri.toString() in selectedUris && !it.isTrashed }
+                                if (chosen.isNotEmpty()) {
+                                    VaultIntents.openUris(context, chosen.map { it.uri })
+                                    multiSelectMode = false
+                                    selectedUris = emptySet()
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Lock, null)
+                            Spacer(Modifier.width(5.dp))
+                            Text("Vault")
+                        }
+                        OutlinedButton(
+                            enabled = selectedUris.isNotEmpty(),
+                            onClick = { newCollectionName = ""; showCollectionDialog = true },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.CreateNewFolder, null)
+                            Spacer(Modifier.width(5.dp))
+                            Text("Collection")
+                        }
+                        OutlinedButton(
+                            enabled = selectedUris.isNotEmpty(),
+                            onClick = {
+                                val updated = favoriteUris.toMutableSet()
+                                val chosenKeys = selectedUris
+                                if (chosenKeys.all { it in updated }) updated.removeAll(chosenKeys)
+                                else updated.addAll(chosenKeys)
+                                favoriteUris = updated.toSet()
+                                context.getSharedPreferences("luo_gallery", android.content.Context.MODE_PRIVATE)
+                                    .edit().putStringSet("favorites", updated.toSet()).apply()
                                 selectedUris = emptySet()
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Rounded.Lock, null)
-                        Spacer(Modifier.width(5.dp))
-                        Text("Vault")
+                                Toast.makeText(context, "Favourites updated", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Star, null)
+                            Spacer(Modifier.width(5.dp))
+                            Text("Favourite")
+                        }
+                        OutlinedButton(
+                            onClick = { bulkDeleteConfirmation = true },
+                            enabled = selectedUris.isNotEmpty(),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.DeleteOutline, null)
+                            Spacer(Modifier.width(5.dp))
+                            Text(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) "Recently Deleted" else "Delete")
+                        }
                     }
-                    OutlinedButton(
-                        enabled = selectedUris.isNotEmpty(),
-                        onClick = { newCollectionName = ""; showCollectionDialog = true },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Rounded.CreateNewFolder, null)
-                        Spacer(Modifier.width(5.dp))
-                        Text("Collection")
-                    }
-                    OutlinedButton(
-                        enabled = selectedUris.isNotEmpty(),
-                        onClick = {
-                            val updated = favoriteUris.toMutableSet()
-                            val chosenKeys = selectedUris
-                            if (chosenKeys.all { it in updated }) updated.removeAll(chosenKeys)
-                            else updated.addAll(chosenKeys)
-                            favoriteUris = updated.toSet()
-                            context.getSharedPreferences("luo_gallery", android.content.Context.MODE_PRIVATE)
-                                .edit().putStringSet("favorites", updated.toSet()).apply()
-                            selectedUris = emptySet()
-                            Toast.makeText(context, "Favourites updated", Toast.LENGTH_SHORT).show()
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Rounded.Star, null)
-                        Spacer(Modifier.width(5.dp))
-                        Text("Favourite")
-                    }
-                }
-                if (filter == "TRASH") {
-                    OutlinedButton(
-                        onClick = {
-                            val chosen = entries.filter { it.uri.toString() in selectedUris && it.isTrashed }
-                            requestTrash(chosen, restore = true)
-                        },
-                        enabled = selectedUris.isNotEmpty(),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Rounded.Restore, null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Restore ${selectedUris.size} selected")
-                    }
-                }
-                OutlinedButton(
-                    onClick = { bulkDeleteConfirmation = true },
-                    enabled = selectedUris.isNotEmpty(),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Rounded.DeleteOutline, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (filter == "TRASH") "Delete ${selectedUris.size} permanently" else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) "Move ${selectedUris.size} to Recently Deleted" else "Delete ${selectedUris.size} selected")
                 }
             }
             Text(
