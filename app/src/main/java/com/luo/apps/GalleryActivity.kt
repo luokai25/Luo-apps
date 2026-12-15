@@ -1115,6 +1115,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                             }
                         }
                     }
+                    }
                     Box(
                         Modifier
                             .fillMaxWidth()
