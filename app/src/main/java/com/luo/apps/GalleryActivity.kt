@@ -129,6 +129,8 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
     var favoriteUris by remember { mutableStateOf<Set<String>>(emptySet()) }
     var refreshTick by remember { mutableIntStateOf(0) }
     var slideshowActive by remember { mutableStateOf(false) }
+    var showGalleryMenu by remember { mutableStateOf(false) }
+    var showAdvancedFilters by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         favoriteUris = context.getSharedPreferences("luo_gallery", android.content.Context.MODE_PRIVATE)
             .getStringSet("favorites", emptySet()).orEmpty().toSet()
@@ -334,31 +336,63 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
     }
     LuoGlassBackdrop {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 18.dp)) {
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Surface(Modifier.size(42.dp).clip(RoundedCornerShape(15.dp)).clickable(onClick = onClose), color = Color(0x35FFFFFF)) {
-                    Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.ArrowBack, "Back", tint = GallerySilver) }
+            Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onClose),
+                    color = Color(0x22FFFFFF)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.ArrowBack, "Back", tint = GallerySilver)
+                    }
                 }
-                Column(Modifier.weight(1f).padding(start = 13.dp)) {
-                    Text("LUO GALLERY", color = GallerySilver, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.5.sp)
-                    Text(if (multiSelectMode) "${selectedUris.size} selected" else "Your visual world · pinch to resize · hold to select", color = GalleryMuted, fontSize = 11.sp)
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text("LUO GALLERY", color = GallerySilver, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.2.sp)
+                    Text(
+                        if (multiSelectMode) "${selectedUris.size} selected" else "${visible.size} moments · photos and videos",
+                        color = GalleryMuted,
+                        fontSize = 11.sp
+                    )
                 }
                 IconButton(onClick = { showAlbumOverview = !showAlbumOverview }) {
                     Icon(Icons.Rounded.Collections, if (showAlbumOverview) "Close albums" else "Browse albums", tint = if (showAlbumOverview) Color(0xFF8CCBFF) else GallerySilver)
                 }
-                IconButton(onClick = { context.startActivity(Intent(context, GalleryVideoProjectLibraryActivity::class.java)) }) {
-                    Icon(Icons.Rounded.Movie, "Video projects", tint = GallerySilver)
-                }
-                IconButton(onClick = {
-                    multiSelectMode = !multiSelectMode
-                    selectedUris = emptySet()
-                }) {
-                    Icon(if (multiSelectMode) Icons.Rounded.Close else Icons.Rounded.Checklist, if (multiSelectMode) "Exit selection" else "Select multiple", tint = GallerySilver)
-                }
-                IconButton(onClick = { refreshTick++ }, enabled = !loading) {
-                    Icon(Icons.Rounded.Refresh, "Refresh gallery", tint = GallerySilver)
-                }
-                IconButton(onClick = { importPicker.launch(arrayOf("image/*", "video/*")) }) {
-                    Icon(Icons.Rounded.Add, "Import media", tint = GallerySilver)
+                Box {
+                    IconButton(onClick = { showGalleryMenu = true }) {
+                        Icon(Icons.Rounded.MoreVert, "Gallery actions", tint = GallerySilver)
+                    }
+                    DropdownMenu(expanded = showGalleryMenu, onDismissRequest = { showGalleryMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text(if (multiSelectMode) "Exit selection" else "Select items") },
+                            leadingIcon = { Icon(Icons.Rounded.Checklist, null) },
+                            onClick = {
+                                showGalleryMenu = false
+                                multiSelectMode = !multiSelectMode
+                                selectedUris = emptySet()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Video projects") },
+                            leadingIcon = { Icon(Icons.Rounded.Movie, null) },
+                            onClick = {
+                                showGalleryMenu = false
+                                context.startActivity(Intent(context, GalleryVideoProjectLibraryActivity::class.java))
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Import photos or videos") },
+                            leadingIcon = { Icon(Icons.Rounded.Add, null) },
+                            onClick = { showGalleryMenu = false; importPicker.launch(arrayOf("image/*", "video/*")) }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Refresh library") },
+                            leadingIcon = { Icon(Icons.Rounded.Refresh, null) },
+                            enabled = !loading,
+                            onClick = { showGalleryMenu = false; refreshTick++ }
+                        )
+                    }
                 }
             }
             if (hasLimitedGalleryAccess(context)) {
@@ -473,46 +507,88 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                     Text("Delete ${selectedUris.size} selected")
                 }
             }
-            Text("MOMENTS", color = GalleryMuted, fontSize = 10.sp, letterSpacing = 2.5.sp)
-            Text("Every frame, together.", color = GallerySilver, fontSize = 27.sp, fontWeight = FontWeight.Light, modifier = Modifier.padding(top = 5.dp))
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 16.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                if (showAlbumOverview) "YOUR ALBUMS" else "YOUR LIBRARY",
+                color = GalleryMuted,
+                fontSize = 10.sp,
+                letterSpacing = 2.1.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                if (showAlbumOverview) "Collections" else "Every moment, in one place.",
+                color = GallerySilver,
+                fontSize = 25.sp,
+                fontWeight = FontWeight.Light,
+                modifier = Modifier.padding(top = 3.dp, bottom = 12.dp)
+            )
+            OutlinedTextField(
+                value = searchText,
+                onValueChange = { searchText = it },
+                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                singleLine = true,
+                shape = RoundedCornerShape(18.dp),
+                placeholder = { Text("Search your photos and videos", color = GalleryMuted) },
+                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = GalleryMuted) },
+                trailingIcon = {
+                    if (searchText.isNotEmpty()) {
+                        IconButton(onClick = { searchText = "" }) {
+                            Icon(Icons.Rounded.Close, "Clear search", tint = GalleryMuted)
+                        }
+                    }
+                },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = GallerySilver,
+                    unfocusedTextColor = GallerySilver,
+                    focusedBorderColor = Color(0x668CCBFF),
+                    unfocusedBorderColor = Color(0x22FFFFFF),
+                    focusedContainerColor = Color(0x171D2632),
+                    unfocusedContainerColor = Color(0x171D2632),
+                    cursorColor = GallerySilver
+                )
+            )
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
                 listOf("ALL", "PHOTOS", "VIDEOS", "FAVOURITES", "SCREENSHOTS", "DOWNLOADS", "RECENT").forEach { tab ->
                     FilterChip(selected = filter == tab, onClick = { filter = tab }, label = { Text(tab) })
                 }
             }
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                contentPadding = PaddingValues(bottom = 8.dp)
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = if (showAdvancedFilters) 4.dp else 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                item { FilterChip(selected = sortOrder == "NEWEST", onClick = { sortOrder = "NEWEST" }, label = { Text("Newest") }) }
-                item { FilterChip(selected = sortOrder == "OLDEST", onClick = { sortOrder = "OLDEST" }, label = { Text("Oldest") }) }
-                item { FilterChip(selected = sortOrder == "NAME", onClick = { sortOrder = "NAME" }, label = { Text("Name") }) }
-                item { FilterChip(selected = sortOrder == "LARGEST", onClick = { sortOrder = "LARGEST" }, label = { Text("Largest") }) }
-                item { FilterChip(selected = sortOrder == "SMALLEST", onClick = { sortOrder = "SMALLEST" }, label = { Text("Smallest") }) }
-            }
-            OutlinedTextField(
-                value = searchText,
-                onValueChange = { searchText = it },
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                singleLine = true,
-                placeholder = { Text("Search photos, videos and albums", color = GalleryMuted) },
-                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = GalleryMuted) },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = GallerySilver,
-                    unfocusedTextColor = GallerySilver,
-                    focusedBorderColor = Color(0x66FFFFFF),
-                    unfocusedBorderColor = Color(0x35FFFFFF),
-                    cursorColor = GallerySilver
+                TextButton(onClick = { showAdvancedFilters = !showAdvancedFilters }) {
+                    Icon(if (showAdvancedFilters) Icons.Rounded.Tune else Icons.Rounded.Tune, null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(if (showAdvancedFilters) "Hide options" else "Sort & albums")
+                }
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "${visible.size} items",
+                    color = GalleryMuted,
+                    fontSize = 11.sp
                 )
-            )
-            if (albums.isNotEmpty()) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
-                    item {
-                        FilterChip(selected = selectedAlbum == "ALL", onClick = { selectedAlbum = "ALL" }, label = { Text("All albums") })
-                    }
-                    items(albums.size) { index ->
-                        val album = albums[index]
-                        FilterChip(selected = selectedAlbum == album, onClick = { selectedAlbum = album }, label = { Text(album) })
+            }
+            if (showAdvancedFilters) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    contentPadding = PaddingValues(bottom = 7.dp)
+                ) {
+                    item { FilterChip(selected = sortOrder == "NEWEST", onClick = { sortOrder = "NEWEST" }, label = { Text("Newest") }) }
+                    item { FilterChip(selected = sortOrder == "OLDEST", onClick = { sortOrder = "OLDEST" }, label = { Text("Oldest") }) }
+                    item { FilterChip(selected = sortOrder == "NAME", onClick = { sortOrder = "NAME" }, label = { Text("Name") }) }
+                    item { FilterChip(selected = sortOrder == "LARGEST", onClick = { sortOrder = "LARGEST" }, label = { Text("Largest") }) }
+                    item { FilterChip(selected = sortOrder == "SMALLEST", onClick = { sortOrder = "SMALLEST" }, label = { Text("Smallest") }) }
+                }
+                if (albums.isNotEmpty()) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(bottom = 10.dp)) {
+                        item { FilterChip(selected = selectedAlbum == "ALL", onClick = { selectedAlbum = "ALL" }, label = { Text("All albums") }) }
+                        items(albums.size) { index ->
+                            val album = albums[index]
+                            FilterChip(selected = selectedAlbum == album, onClick = { selectedAlbum = album }, label = { Text(album) })
+                        }
                     }
                 }
             }
