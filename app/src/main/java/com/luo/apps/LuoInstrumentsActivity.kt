@@ -393,6 +393,7 @@ private fun PianoKeyboard(octave: Int, activeNote: Int, onNote: (Int) -> Unit) {
             whiteNotes.forEach { semitone ->
                 val note = (octave + 1) * 12 + semitone
                 Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp))
+                    .offset(y = if (activeNote == note) 4.dp else 0.dp)
                     .background(if (activeNote == note) InstrumentBlue else Color(0xFFE8EDF4))
                     .clickable { onNote(note) }, contentAlignment = Alignment.BottomCenter) {
                     Text(if (semitone % 12 == 0) "C" else "", color = Color(0xFF263243), fontSize = 9.sp, modifier = Modifier.padding(bottom = 7.dp))
@@ -407,6 +408,7 @@ private fun PianoKeyboard(octave: Int, activeNote: Int, onNote: (Int) -> Unit) {
                 }
                 Spacer(Modifier.weight(position.toFloat()))
                 Box(Modifier.weight(0.58f).fillMaxHeight(0.62f).clip(RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp))
+                    .offset(y = if (activeNote == note) 3.dp else 0.dp)
                     .background(if (activeNote == note) InstrumentBlue else Color(0xFF202A38))
                     .border(1.dp, Color(0xFF5B6B80), RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp))
                     .clickable { onNote(note) })
@@ -499,7 +501,7 @@ private class LuoInstrumentAudio(context: Context) {
         }
         for (note in 36..96) {
             val file = cache.resolve("\${instrument.id}-$note.wav")
-            if (!file.exists()) writeWave(file, synthesize(note, instrument.tone))
+            if (!file.exists()) writeWave(file, synthesize(note, instrument))
             val id = next.load(file.absolutePath, 1)
             soundIds[note] = id
         }
@@ -522,11 +524,28 @@ private class LuoInstrumentAudio(context: Context) {
         ready.clear()
     }
 
-    private fun synthesize(midi: Int, tone: InstrumentTone): ShortArray {
+    private fun synthesize(midi: Int, instrument: LuoInstrument): ShortArray {
+        val tone = instrument.tone
         val rate = 22050
         val count = (rate * 0.95).toInt()
         val fundamental = 440.0 * 2.0.pow((midi - 69) / 12.0)
-        val partials = when (tone) {
+        val partials = when (instrument.id) {
+            "electric-piano" -> doubleArrayOf(1.0, 0.28, 0.62, 0.24, 0.08)
+            "harpsichord" -> doubleArrayOf(1.0, 0.82, 0.58, 0.34, 0.18)
+            "acoustic-guitar" -> doubleArrayOf(1.0, 0.62, 0.31, 0.16, 0.08)
+            "electric-guitar" -> doubleArrayOf(1.0, 0.9, 0.72, 0.48, 0.32)
+            "bass-guitar" -> doubleArrayOf(1.0, 0.36, 0.12, 0.04)
+            "violin" -> doubleArrayOf(0.9, 0.72, 0.52, 0.36, 0.24, 0.14)
+            "cello" -> doubleArrayOf(1.0, 0.55, 0.32, 0.2, 0.12)
+            "oud" -> doubleArrayOf(1.0, 0.76, 0.4, 0.2, 0.11)
+            "sitar" -> doubleArrayOf(1.0, 0.84, 0.68, 0.42, 0.26, 0.16)
+            "ney" -> doubleArrayOf(1.0, 0.09, 0.025, 0.008)
+            "saxophone" -> doubleArrayOf(1.0, 0.68, 0.48, 0.3, 0.2)
+            "trumpet" -> doubleArrayOf(0.85, 0.82, 0.7, 0.54, 0.4, 0.26)
+            "tabla", "darbuka", "drum-kit", "drum-machine" -> doubleArrayOf(1.0, 0.3, 0.12, 0.05)
+            "kalimba" -> doubleArrayOf(1.0, 0.2, 0.56, 0.18, 0.04)
+            "marimba" -> doubleArrayOf(1.0, 0.42, 0.2, 0.08)
+            else -> when (tone) {
             InstrumentTone.PIANO -> doubleArrayOf(1.0, 0.48, 0.22, 0.11, 0.055)
             InstrumentTone.PLUCK -> doubleArrayOf(1.0, 0.72, 0.42, 0.25, 0.12, 0.06)
             InstrumentTone.BOW -> doubleArrayOf(0.9, 0.65, 0.42, 0.28, 0.16, 0.1)
@@ -535,6 +554,7 @@ private class LuoInstrumentAudio(context: Context) {
             InstrumentTone.BRASS -> doubleArrayOf(0.85, 0.75, 0.62, 0.45, 0.3, 0.18)
             InstrumentTone.DRUM -> doubleArrayOf(1.0, 0.35, 0.15, 0.08)
             InstrumentTone.SYNTH -> doubleArrayOf(1.0, 0.7, 0.5, 0.35, 0.25, 0.18, 0.1)
+            }
         }
         return ShortArray(count) { i ->
             val t = i.toDouble() / rate
