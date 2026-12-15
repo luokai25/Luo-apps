@@ -1351,7 +1351,12 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                             }
                         }
                     }
-                    if (viewerChromeVisible && visible.isNotEmpty() && viewerIndex >= 0) {
+                    AnimatedVisibility(
+                        visible = viewerChromeVisible && visible.isNotEmpty() && viewerIndex >= 0,
+                        enter = fadeIn(tween(180)) + slideInVertically { it / 4 },
+                        exit = fadeOut(tween(130)) + slideOutVertically { it / 5 }
+                    ) {
+                        Column {
                         Row(
                             Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 7.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -1432,6 +1437,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                     }
                                 }
                             }
+                        }
                         }
                     }
                 }
