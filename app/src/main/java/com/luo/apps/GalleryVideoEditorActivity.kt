@@ -36,6 +36,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.media3.common.audio.ToInt16PcmAudioProcessor
@@ -322,6 +324,22 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
     val audioPlayer = remember(source) {
         ExoPlayer.Builder(context).build().apply { playWhenReady = false }
     }
+    DisposableEffect(audioPlayer) {
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                when (playbackState) {
+                    Player.STATE_BUFFERING -> audioTrackStatus = "Loading music preview…"
+                    Player.STATE_READY -> audioTrackStatus = "Music preview ready"
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                audioTrackStatus = "Can't preview this music file. Check file access or choose another file."
+            }
+        }
+        audioPlayer.addListener(listener)
+        onDispose { audioPlayer.removeListener(listener) }
+    }
     LaunchedEffect(audioPlayer, savedAudioTrack?.uri, savedAudioTrack?.startMs, savedAudioTrack?.endMs) {
         audioPlayer.pause()
         val track = savedAudioTrack
@@ -336,8 +354,8 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
                 runCatching {
                     audioPlayer.setMediaItem(clippedAudioItem(uri, track.startMs, track.endMs))
                     audioPlayer.volume = if (track.muted) 0f else track.volume.coerceIn(0f, 1f)
+                    audioTrackStatus = "Loading music preview…"
                     audioPlayer.prepare()
-                    audioTrackStatus = "Music track ready"
                 }.onFailure {
                     audioTrackStatus = "Music file unavailable. Re-add the audio file to restore access."
                 }
