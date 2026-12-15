@@ -14,6 +14,14 @@ import android.os.Bundle
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateColorAsState
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -79,6 +87,46 @@ import java.time.format.DateTimeFormatter
 private val GalleryBg = Color(0xFF090B10)
 private val GallerySilver = Color(0xFFE9EDF4)
 private val GalleryMuted = Color(0xFFA3ADBA)
+
+@Composable
+private fun GalleryCategoryChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val fill by animateColorAsState(
+        targetValue = if (selected) Color(0xFF20384E) else Color(0x1FFFFFFF),
+        animationSpec = tween(190),
+        label = "galleryCategoryFill"
+    )
+    val outline by animateColorAsState(
+        targetValue = if (selected) Color(0x998CCBFF) else Color(0x22FFFFFF),
+        animationSpec = tween(190),
+        label = "galleryCategoryOutline"
+    )
+    LuoGlassPressable(
+        onClick = onClick,
+        modifier = Modifier.height(34.dp),
+        shape = CircleShape
+    ) {
+        Surface(
+            color = fill,
+            shape = CircleShape,
+            border = BorderStroke(1.dp, outline),
+            tonalElevation = 0.dp
+        ) {
+            Box(
+                modifier = Modifier.fillMaxHeight().padding(horizontal = 13.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    label,
+                    color = if (selected) Color(0xFFDCEEFF) else GalleryMuted,
+                    fontSize = 10.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    letterSpacing = 0.45.sp,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
 
 private data class GalleryEntry(val uri: Uri, val name: String, val video: Boolean, val date: Long, val album: String, val durationMs: Long, val mimeType: String? = null, val sizeBytes: Long = 0L, val isTrashed: Boolean = false)
 
