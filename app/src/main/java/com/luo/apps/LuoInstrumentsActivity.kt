@@ -1,9 +1,11 @@
 package com.luo.apps
 
 import android.content.Context
+import android.content.Intent
 import android.media.AudioAttributes
 import android.media.SoundPool
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.animateFloat
@@ -42,6 +44,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -128,6 +131,9 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
     var showControls by remember { mutableStateOf(false) }
     var loaded by remember { mutableStateOf(false) }
     var activeNote by remember { mutableIntStateOf(-1) }
+    var isRecording by remember { mutableStateOf(false) }
+    var recordingStartedAt by remember { mutableLongStateOf(0L) }
+    val recordedNotes = remember { mutableStateListOf<LuoMidiNote>() }
     val audio = remember { LuoInstrumentAudio(context.applicationContext) }
 
     DisposableEffect(Unit) { onDispose { audio.release() } }
@@ -148,6 +154,10 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
 
     fun triggerNote(note: Int) {
         audio.play(note, masterVolume)
+        if (isRecording) {
+            val elapsed = (SystemClock.elapsedRealtime() - recordingStartedAt).coerceAtLeast(0L)
+            recordedNotes.add(LuoMidiNote(note.coerceIn(0, 127), elapsed, 240L))
+        }
         activeNote = note
         scope.launch {
             kotlinx.coroutines.delay(160)
@@ -269,6 +279,50 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
                             TextButton(onClick = { bpm = (bpm + 4).coerceAtMost(220) }) { Text("+") }
                         }
                     }
+                    Spacer(Modifier.height(12.dp))
+                    Text("PERFORMANCE CAPTURE", color = InstrumentMuted, fontSize = 10.sp, letterSpacing = 1.5.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = {
+                                if (isRecording) {
+                                    isRecording = false
+                                } else {
+                                    recordedNotes.clear()
+                                    recordingStartedAt = SystemClock.elapsedRealtime()
+                                    isRecording = true
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = if (isRecording) Color(0xFF8F3D4B) else Color(0xFF263F5A))
+                        ) { Text(if (isRecording) "Stop recording" else "Record") }
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    val bytes = LuoMidiEncoder.encode(recordedNotes.toList(), bpm)
+                                    val folder = context.cacheDir.resolve("instrument-exports").apply { mkdirs() }
+                                    val file = folder.resolve("Luo-${selected.id}-${System.currentTimeMillis()}.mid")
+                                    file.writeBytes(bytes)
+                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
+                                    val share = Intent(Intent.ACTION_SEND).apply {
+                                        type = "audio/midi"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(share, "Export MIDI performance"))
+                                }.onFailure {
+                                    android.widget.Toast.makeText(context, "Could not export MIDI: ${it.message ?: "unknown error"}", android.widget.Toast.LENGTH_LONG).show()
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            enabled = recordedNotes.isNotEmpty() && !isRecording
+                        ) { Text("Export MIDI · ${recordedNotes.size}") }
+                    }
+                    Text(
+                        if (isRecording) "Recording note taps · stop to export your performance."
+                        else "Record note taps, then export a standard MIDI file to another music app.",
+                        color = InstrumentMuted, fontSize = 10.sp
+                    )
                 }
             }
         }
