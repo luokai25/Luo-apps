@@ -126,6 +126,12 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var octave by remember { mutableIntStateOf(4) }
     var masterVolume by remember { mutableFloatStateOf(0.82f) }
+    var reverbAmount by remember { mutableFloatStateOf(0.18f) }
+    var chorusAmount by remember { mutableFloatStateOf(0.12f) }
+    var brightness by remember { mutableFloatStateOf(0.55f) }
+    var appliedReverb by remember { mutableFloatStateOf(0.18f) }
+    var appliedChorus by remember { mutableFloatStateOf(0.12f) }
+    var appliedBrightness by remember { mutableFloatStateOf(0.55f) }
     var metronome by remember { mutableStateOf(false) }
     var bpm by remember { mutableIntStateOf(96) }
     var showControls by remember { mutableStateOf(false) }
@@ -137,9 +143,9 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
     val audio = remember { LuoInstrumentAudio(context.applicationContext) }
 
     DisposableEffect(Unit) { onDispose { audio.release() } }
-    LaunchedEffect(selected.id) {
+    LaunchedEffect(selected.id, appliedReverb, appliedChorus, appliedBrightness) {
         loaded = false
-        withContext(Dispatchers.IO) { audio.prepare(selected) }
+        withContext(Dispatchers.IO) { audio.prepare(selected, appliedReverb, appliedChorus, appliedBrightness) }
         kotlinx.coroutines.withTimeoutOrNull(8000L) {
             while (audio.readyCount() < 88) kotlinx.coroutines.delay(40)
         }
@@ -267,6 +273,21 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
                     Spacer(Modifier.height(10.dp))
                     Text("Master volume", color = InstrumentMuted, fontSize = 12.sp)
                     Slider(value = masterVolume, onValueChange = { masterVolume = it }, valueRange = 0f..1f)
+                    Spacer(Modifier.height(8.dp))
+                    Text("REVERB", color = InstrumentMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
+                    Slider(value = reverbAmount, onValueChange = { reverbAmount = it }, valueRange = 0f..1f)
+                    Text("CHORUS", color = InstrumentMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
+                    Slider(value = chorusAmount, onValueChange = { chorusAmount = it }, valueRange = 0f..1f)
+                    Text("TONE · DARK TO BRIGHT", color = InstrumentMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
+                    Slider(value = brightness, onValueChange = { brightness = it }, valueRange = 0f..1f)
+                    OutlinedButton(
+                        onClick = {
+                            appliedReverb = reverbAmount
+                            appliedChorus = chorusAmount
+                            appliedBrightness = brightness
+                        },
+                        enabled = reverbAmount != appliedReverb || chorusAmount != appliedChorus || brightness != appliedBrightness
+                    ) { Text("Apply sound shaping") }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Metronome", color = InstrumentText, modifier = Modifier.weight(1f))
                         Switch(checked = metronome, onCheckedChange = { metronome = it })
@@ -714,7 +735,7 @@ private class LuoInstrumentAudio(context: Context) {
     private val completedSamples = mutableSetOf<Int>()
 
     @Synchronized
-    fun prepare(instrument: LuoInstrument) {
+    fun prepare(instrument: LuoInstrument, reverb: Float, chorus: Float, brightness: Float) {
         releasePool()
         val builder = SoundPool.Builder().setMaxStreams(24).setAudioAttributes(
             AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
@@ -731,7 +752,7 @@ private class LuoInstrumentAudio(context: Context) {
         }
         for (note in 21..108) {
             val file = cache.resolve("${instrument.id}-$note.wav")
-            if (!file.exists()) writeWave(file, synthesize(note, instrument))
+            writeWave(file, synthesize(note, instrument, reverb, chorus, brightness))
             val id = next.load(file.absolutePath, 1)
             soundIds[note] = id
             if (completedSamples.remove(id)) ready.add(note)
@@ -759,7 +780,7 @@ private class LuoInstrumentAudio(context: Context) {
         completedSamples.clear()
     }
 
-    private fun synthesize(midi: Int, instrument: LuoInstrument): ShortArray {
+    private fun synthesize(midi: Int, instrument: LuoInstrument, reverb: Float, chorus: Float, brightness: Float): ShortArray {
         val tone = instrument.tone
         val rate = 22050
         val count = (rate * 0.95).toInt()
@@ -791,7 +812,7 @@ private class LuoInstrumentAudio(context: Context) {
             InstrumentTone.SYNTH -> doubleArrayOf(1.0, 0.7, 0.5, 0.35, 0.25, 0.18, 0.1)
             }
         }
-        return ShortArray(count) { i ->
+        val dry = ShortArray(count) { i ->
             val t = i.toDouble() / rate
             val attack = (t / if (tone == InstrumentTone.BOW || tone == InstrumentTone.FLUTE) 0.12 else 0.008).coerceIn(0.0, 1.0)
             val decay = when (tone) {
@@ -809,6 +830,37 @@ private class LuoInstrumentAudio(context: Context) {
             val noise = if (tone == InstrumentTone.DRUM) sin(2.0 * PI * (fundamental * 3.71 + 913.0) * t) * 0.24 else 0.0
             val value = (sample / partials.sum() * attack * decay * vibrato + noise * decay) * 0.68
             (value.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+        }
+        return applySoundShaping(dry, reverb, chorus, brightness, rate)
+    }
+
+    private fun applySoundShaping(
+        input: ShortArray,
+        reverb: Float,
+        chorus: Float,
+        brightness: Float,
+        sampleRate: Int
+    ): ShortArray {
+        val reverbA = (sampleRate * 0.037).toInt()
+        val reverbB = (sampleRate * 0.061).toInt()
+        val reverbC = (sampleRate * 0.089).toInt()
+        var lowPass = 0.0
+        val cutoff = 650.0 + brightness.coerceIn(0f, 1f) * 11_500.0
+        val lowPassAlpha = 1.0 - kotlin.math.exp(-2.0 * PI * cutoff / sampleRate)
+        return ShortArray(input.size) { i ->
+            val drySample = input[i].toDouble() / Short.MAX_VALUE
+            lowPass += lowPassAlpha * (drySample - lowPass)
+            val equalized = lowPass + (drySample - lowPass) * (0.25 + brightness.coerceIn(0f, 1f) * 1.5)
+            val phase = 2.0 * PI * 0.23 * i / sampleRate
+            val chorusDelay = (sampleRate * (0.017 + 0.004 * sin(phase))).toInt().coerceAtLeast(1)
+            val chorusTap = if (i > chorusDelay) input[i - chorusDelay].toDouble() / Short.MAX_VALUE else 0.0
+            val tapA = if (i > reverbA) input[i - reverbA].toDouble() / Short.MAX_VALUE else 0.0
+            val tapB = if (i > reverbB) input[i - reverbB].toDouble() / Short.MAX_VALUE else 0.0
+            val tapC = if (i > reverbC) input[i - reverbC].toDouble() / Short.MAX_VALUE else 0.0
+            val wetReverb = tapA * 0.48 + tapB * 0.32 + tapC * 0.20
+            val shaped = equalized * 0.88 + chorusTap * chorus.coerceIn(0f, 1f) * 0.28 +
+                wetReverb * reverb.coerceIn(0f, 1f) * 0.42
+            (shaped.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
         }
     }
 
