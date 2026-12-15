@@ -933,7 +933,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                             } else {
                                                 Toast.makeText(
                                                     context,
-                                                    if (totalX < 0f) "You're at the last item" else "You're at the first item",
+                                                    if (totalX > 0f) "You're at the last item" else "You're at the first item",
                                                     Toast.LENGTH_SHORT
                                                 ).show()
                                             }
