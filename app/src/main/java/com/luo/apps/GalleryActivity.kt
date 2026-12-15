@@ -914,26 +914,112 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                         modifier = Modifier.fillMaxWidth().weight(1f)
                     ) {
                         items(albums, key = { it }) { album ->
-                            val albumItems = albumMedia[album].orEmpty()
-                            val cover = albumItems.maxByOrNull { it.date }
+                            val albumItems = albumMedia[album].orEmpty().sortedByDescending { it.date }
+                            val previews = albumItems.take(4)
+                            val isPersonalCollection = album in customAlbumNames
                             LuoGlassPressable(
                                 onClick = { selectedAlbum = album; filter = "ALL"; showAlbumOverview = false },
                                 modifier = Modifier.fillMaxWidth().aspectRatio(0.88f).luoMotionGestures(
                                     onLongPress = {
-                                        if (album in customAlbumNames) {
+                                        if (isPersonalCollection) {
                                             manageCollectionName = album
                                             renamingCollectionName = album
                                         }
                                     }
                                 ),
-                                shape = RoundedCornerShape(17.dp)
+                                shape = RoundedCornerShape(19.dp)
                             ) {
-                                Box(Modifier.fillMaxSize().background(Color(0xFF171B22))) {
-                                    if (cover != null) AsyncImage(model = cover.uri, contentDescription = "$album album cover", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6090B10)))))
-                                    Column(Modifier.align(Alignment.BottomStart).padding(11.dp)) {
-                                        Text(album, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                        Text("${albumItems.size} items", color = Color(0xFFD2D8E2), fontSize = 10.sp)
+                                Box(
+                                    Modifier.fillMaxSize()
+                                        .background(Brush.linearGradient(listOf(Color(0xFF202A38), Color(0xFF10151D))))
+                                        .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(19.dp))
+                                ) {
+                                    if (previews.isEmpty()) {
+                                        Box(
+                                            Modifier.fillMaxSize().background(
+                                                Brush.radialGradient(
+                                                    listOf(Color(0x554D8CC5), Color.Transparent),
+                                                    radius = 430f
+                                                )
+                                            ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                if (isPersonalCollection) Icons.Rounded.CollectionsBookmark else Icons.Rounded.Folder,
+                                                contentDescription = null,
+                                                tint = Color(0xFF9BCBEE),
+                                                modifier = Modifier.size(42.dp)
+                                            )
+                                        }
+                                    } else if (previews.size == 1) {
+                                        AsyncImage(
+                                            model = previews[0].uri,
+                                            contentDescription = "$album album cover",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxWidth().fillMaxHeight(0.78f)
+                                        )
+                                    } else {
+                                        Column(Modifier.fillMaxWidth().fillMaxHeight(0.78f)) {
+                                            Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                previews.take(2).forEach { preview ->
+                                                    AsyncImage(
+                                                        model = preview.uri,
+                                                        contentDescription = null,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.weight(1f).fillMaxHeight()
+                                                    )
+                                                }
+                                            }
+                                            if (previews.size > 2) {
+                                                Spacer(Modifier.height(2.dp))
+                                                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    previews.drop(2).forEach { preview ->
+                                                        AsyncImage(
+                                                            model = preview.uri,
+                                                            contentDescription = null,
+                                                            contentScale = ContentScale.Crop,
+                                                            modifier = Modifier.weight(1f).fillMaxHeight()
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Box(
+                                        Modifier.fillMaxSize().background(
+                                            Brush.verticalGradient(
+                                                colorStops = arrayOf(
+                                                    0.38f to Color.Transparent,
+                                                    0.62f to Color(0x6610151D),
+                                                    1f to Color(0xF20A0D13)
+                                                )
+                                            )
+                                        )
+                                    )
+                                    Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 11.dp, vertical = 10.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                album,
+                                                color = Color.White,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            if (isPersonalCollection) {
+                                                Icon(
+                                                    Icons.Rounded.Bookmark,
+                                                    contentDescription = "Personal collection",
+                                                    tint = Color(0xFF9BCBEE),
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            "${albumItems.size} ${if (albumItems.size == 1) "item" else "items"}",
+                                            color = Color(0xFFD2D8E2),
+                                            fontSize = 10.sp
+                                        )
                                     }
                                 }
                             }
