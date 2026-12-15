@@ -335,7 +335,11 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                audioTrackStatus = if (isPlaying) "Music preview playing" else "Music preview ready"
+                if (isPlaying) {
+                    audioTrackStatus = "Music preview playing"
+                } else if (audioPlayer.playbackState == Player.STATE_READY) {
+                    audioTrackStatus = "Music preview ready"
+                }
             }
 
             override fun onPlayerError(error: PlaybackException) {
