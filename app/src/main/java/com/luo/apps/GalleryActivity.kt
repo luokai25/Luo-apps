@@ -967,6 +967,12 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                 modifier = Modifier.fillMaxWidth().padding(top = 13.dp, bottom = 5.dp))
                         }
                         items(dayItems, key = { it.uri.toString() }) { item ->
+                            val isSelected = item.uri.toString() in selectedUris
+                            val selectionTint by animateColorAsState(
+                                targetValue = if (isSelected) Color(0x335EA8E8) else Color.Transparent,
+                                animationSpec = tween(170),
+                                label = "galleryTileSelection"
+                            )
                             LuoGlassPressable(
                                 onClick = {
                                     if (multiSelectMode) {
@@ -1012,6 +1018,20 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                         ) { Icon(Icons.Rounded.Share, "Share ${item.name}", tint = Color.White, modifier = Modifier.size(17.dp)) }
                                         IconButton(
                                             onClick = {
+                                                toggleFavorite(item.uri)
+                                                swipedMediaKey = null
+                                            },
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Icon(
+                                                if (item.uri.toString() in favoriteUris) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                                if (item.uri.toString() in favoriteUris) "Remove favourite" else "Add favourite",
+                                                tint = if (item.uri.toString() in favoriteUris) Color(0xFFFFD66B) else Color.White,
+                                                modifier = Modifier.size(17.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
                                                 openMediaMenuFor = item.uri.toString()
                                                 selected = item
                                                 swipedMediaKey = null
@@ -1049,23 +1069,27 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                         Icon(Icons.Rounded.PlayCircle, null, tint = Color.White, modifier = Modifier.size(19.dp))
                                     }
                                 }
-                                if (!item.isTrashed) {
+                                if (!item.isTrashed && item.uri.toString() in favoriteUris) {
                                     Surface(
-                                        modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).size(30.dp)
-                                            .clickable { toggleFavorite(item.uri) },
-                                        shape = RoundedCornerShape(50),
-                                        color = Color(0x99090B10)
+                                        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(21.dp),
+                                        shape = CircleShape,
+                                        color = Color(0xB8090B10),
+                                        border = BorderStroke(1.dp, Color(0x55FFD66B))
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                if (item.uri.toString() in favoriteUris) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                                                contentDescription = if (item.uri.toString() in favoriteUris) "Remove favourite" else "Add favourite",
-                                                tint = if (item.uri.toString() in favoriteUris) Color(0xFFFFD66B) else Color.White,
-                                                modifier = Modifier.size(18.dp)
-                                            )
+                                            Icon(Icons.Rounded.Star, contentDescription = "Favourite", tint = Color(0xFFFFD66B), modifier = Modifier.size(12.dp))
                                         }
                                     }
                                 }
+                                Box(
+                                    Modifier.matchParentSize()
+                                        .background(selectionTint)
+                                        .border(
+                                            width = if (isSelected) 2.dp else 0.5.dp,
+                                            color = if (isSelected) Color(0xFF8CCBFF) else Color(0x18FFFFFF),
+                                            shape = RoundedCornerShape(13.dp)
+                                        )
+                                )
                             }
                                 }
                             }
