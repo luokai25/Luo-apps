@@ -58,7 +58,7 @@ private val InstrumentText = Color(0xFFEAF1FA)
 private val InstrumentMuted = Color(0xFF8D9AAC)
 private val InstrumentBlue = Color(0xFF82BFFF)
 
-private enum class InstrumentFamily(val label: String, val tint: Color) {
+internal enum class InstrumentFamily(val label: String, val tint: Color) {
     KEYS("Keys", Color(0xFF8CBFFF)),
     STRINGS("Strings", Color(0xFFD6A6FF)),
     WINDS("Winds", Color(0xFF82D9C5)),
@@ -66,9 +66,9 @@ private enum class InstrumentFamily(val label: String, val tint: Color) {
     ELECTRONIC("Electronic", Color(0xFF8EDCF5))
 }
 
-private enum class InstrumentTone { PIANO, PLUCK, BOW, FLUTE, REED, BRASS, DRUM, SYNTH }
+internal enum class InstrumentTone { PIANO, PLUCK, BOW, FLUTE, REED, BRASS, DRUM, SYNTH }
 
-private data class LuoInstrument(
+internal data class LuoInstrument(
     val id: String,
     val name: String,
     val family: InstrumentFamily,
@@ -136,10 +136,19 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
         withContext(Dispatchers.IO) { audio.prepare(selected) }
         loaded = true
     }
-    LaunchedEffect(metronome, bpm, selected.id) {
+    LaunchedEffect(metronome, bpm, selected.id, masterVolume) {
         while (metronome) {
             audio.play(96, masterVolume)
             kotlinx.coroutines.delay(60_000L / bpm.coerceIn(40, 220))
+        }
+    }
+
+    fun triggerNote(note: Int) {
+        audio.play(note, masterVolume)
+        activeNote = note
+        scope.launch {
+            kotlinx.coroutines.delay(160)
+            if (activeNote == note) activeNote = -1
         }
     }
 
@@ -206,19 +215,14 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
 
         Spacer(Modifier.height(18.dp))
         LuoInstrumentStage(selected, loaded, activeNote, onNote = { note ->
-            activeNote = note
-            audio.play(note, masterVolume)
-            scope.launch {
-                kotlinx.coroutines.delay(140)
-                if (activeNote == note) activeNote = -1
-            }
+            triggerNote(note)
         }, octave = octave)
 
         Spacer(Modifier.height(16.dp))
         if (selected.tone == InstrumentTone.DRUM) {
-            DrumPadGrid(selected, onHit = { note -> audio.play(note, masterVolume); activeNote = note })
+            DrumPadGrid(selected, onHit = ::triggerNote)
         } else if (selected.tone == InstrumentTone.PIANO || selected.tone == InstrumentTone.SYNTH) {
-            PianoKeyboard(octave, activeNote, onNote = { note -> audio.play(note, masterVolume); activeNote = note })
+            PianoKeyboard(octave, activeNote, onNote = ::triggerNote)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("OCTAVE", color = InstrumentMuted, fontSize = 10.sp, letterSpacing = 1.5.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -228,7 +232,7 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
                 }
             }
         } else {
-            StringPlaySurface(selected, activeNote, onNote = { note -> audio.play(note, masterVolume); activeNote = note })
+            StringPlaySurface(selected, activeNote, onNote = ::triggerNote)
         }
 
         Spacer(Modifier.height(12.dp))
@@ -566,5 +570,5 @@ private class LuoInstrumentAudio(context: Context) {
         }
     }
 
-    private fun Double.pow(power: Double): Double = kotlin.math.exp(this * power)
+    private fun Double.pow(power: Double): Double = kotlin.math.exp(kotlin.math.ln(this) * power)
 }
