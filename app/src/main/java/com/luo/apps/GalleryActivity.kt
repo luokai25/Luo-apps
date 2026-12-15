@@ -1307,18 +1307,18 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        AnimatedContent(
-                            targetState = item.uri,
-                            transitionSpec = {
-                                (fadeIn(tween(190)) + scaleIn(initialScale = 0.985f, animationSpec = tween(220))) togetherWith
-                                    (fadeOut(tween(130)) + scaleOut(targetScale = 1.015f, animationSpec = tween(130)))
-                            },
-                            label = "galleryViewerMediaTransition"
-                        ) { mediaUri ->
-                            val displayedItem = visible.firstOrNull { it.uri == mediaUri } ?: item
-                            if (displayedItem.video) {
-                                GalleryVideoPlayer(displayedItem.uri, onTap = { viewerChromeVisible = !viewerChromeVisible })
-                            } else {
+                        if (item.video) {
+                            GalleryVideoPlayer(item.uri, onTap = { viewerChromeVisible = !viewerChromeVisible })
+                        } else {
+                            AnimatedContent(
+                                targetState = item.uri,
+                                transitionSpec = {
+                                    (fadeIn(tween(190)) + scaleIn(initialScale = 0.985f, animationSpec = tween(220))) togetherWith
+                                        (fadeOut(tween(130)) + scaleOut(targetScale = 1.015f, animationSpec = tween(130)))
+                                },
+                                label = "galleryViewerMediaTransition"
+                            ) { mediaUri ->
+                                val displayedItem = visible.firstOrNull { it.uri == mediaUri } ?: item
                                 AsyncImage(
                                     model = displayedItem.uri,
                                     contentDescription = displayedItem.name,
