@@ -1340,7 +1340,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             onDismissRequest = { showCollectionDialog = false },
             title = { Text("Create collection", color = GallerySilver) },
             text = {
-                Column {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                     Text("Add ${selectedUris.size} selected items to a personal collection.", color = GalleryMuted, fontSize = 12.sp)
                     if (customAlbumNames.isNotEmpty()) {
                         Text("ADD TO AN EXISTING COLLECTION", color = GalleryMuted, fontSize = 10.sp, letterSpacing = 1.sp,
