@@ -785,6 +785,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             }
         }
         selected?.let { item ->
+            val viewerIndex = visible.indexOfFirst { it.uri == item.uri }
             var showMediaMenu by remember(item.uri) { mutableStateOf(openMediaMenuFor == item.uri.toString()) }
             LaunchedEffect(item.uri) {
                 if (openMediaMenuFor == item.uri.toString()) openMediaMenuFor = null
@@ -968,6 +969,77 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                         })
                                     }
                             )
+                        }
+                    }
+                    if (visible.isNotEmpty() && viewerIndex >= 0) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = { if (viewerIndex > 0) { slideshowActive = false; selected = visible[viewerIndex - 1] } },
+                                enabled = viewerIndex > 0
+                            ) {
+                                Icon(Icons.Rounded.ChevronLeft, "Previous media", tint = if (viewerIndex > 0) GallerySilver else GalleryMuted)
+                            }
+                            Text(
+                                "${viewerIndex + 1} / ${visible.size}",
+                                color = GallerySilver,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                if (item.video) "VIDEO" else "PHOTO",
+                                color = GalleryMuted,
+                                fontSize = 10.sp,
+                                letterSpacing = 1.4.sp
+                            )
+                            IconButton(
+                                onClick = { if (viewerIndex < visible.lastIndex) { slideshowActive = false; selected = visible[viewerIndex + 1] } },
+                                enabled = viewerIndex < visible.lastIndex
+                            ) {
+                                Icon(Icons.Rounded.ChevronRight, "Next media", tint = if (viewerIndex < visible.lastIndex) GallerySilver else GalleryMuted)
+                            }
+                        }
+                        LazyRow(
+                            Modifier.fillMaxWidth().height(62.dp),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            contentPadding = PaddingValues(horizontal = 3.dp)
+                        ) {
+                            items(visible.size, key = { index -> visible[index].uri.toString() }) { index ->
+                                val thumbnail = visible[index]
+                                val active = index == viewerIndex
+                                Box(
+                                    Modifier
+                                        .size(width = 58.dp, height = 58.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(Color(0xFF202630))
+                                        .clickable {
+                                            slideshowActive = false
+                                            selected = thumbnail
+                                        }
+                                        .then(
+                                            if (active) Modifier.border(2.dp, Color(0xFF8CCBFF), RoundedCornerShape(9.dp))
+                                            else Modifier.border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(9.dp))
+                                        )
+                                ) {
+                                    AsyncImage(
+                                        model = thumbnail.uri,
+                                        contentDescription = "Go to ${thumbnail.name}",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    if (thumbnail.video) {
+                                        Icon(
+                                            Icons.Rounded.PlayArrow,
+                                            contentDescription = "Video",
+                                            tint = Color.White,
+                                            modifier = Modifier.align(Alignment.BottomEnd).padding(2.dp).size(15.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
