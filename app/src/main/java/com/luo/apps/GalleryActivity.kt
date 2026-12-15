@@ -1991,14 +1991,15 @@ private fun GalleryVideoPlayer(
     }
     var resumeAfterLifecycle by remember(uri) { mutableStateOf(false) }
     var playing by remember(uri) { mutableStateOf(true) }
+    var seeking by remember(uri) { mutableStateOf(false) }
     var positionMs by remember(uri) { mutableLongStateOf(0L) }
     var durationMs by remember(uri) { mutableLongStateOf(0L) }
     LaunchedEffect(exoPlayer) {
         while (true) {
             playing = exoPlayer.isPlaying
             durationMs = exoPlayer.duration.takeIf { it > 0L } ?: 0L
-            positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
-            delay(350)
+            if (!seeking) positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+            delay(250)
         }
     }
     DisposableEffect(exoPlayer, lifecycleOwner) {
@@ -2047,9 +2048,13 @@ private fun GalleryVideoPlayer(
                     value = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f,
                     onValueChange = { fraction ->
                         if (durationMs > 0L) {
+                            seeking = true
                             positionMs = (durationMs * fraction).toLong()
-                            exoPlayer.seekTo(positionMs)
                         }
+                    },
+                    onValueChangeFinished = {
+                        if (durationMs > 0L) exoPlayer.seekTo(positionMs)
+                        seeking = false
                     },
                     enabled = durationMs > 0L,
                     colors = SliderDefaults.colors(
