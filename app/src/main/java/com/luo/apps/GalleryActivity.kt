@@ -1506,9 +1506,11 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                     )
                                     var totalX = 0f
                                     var totalY = 0f
+                                    var multiTouch = false
                                     val pointerId = down.id
                                     do {
                                         val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        if (event.changes.count { it.pressed } > 1) multiTouch = true
                                         val change = event.changes.firstOrNull { it.id == pointerId }
                                         if (change != null && change.pressed) {
                                             val delta = change.position - change.previousPosition
@@ -1517,7 +1519,8 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                         }
                                     } while (event.changes.any { it.pressed })
 
-                                    val horizontalSwipe = kotlin.math.abs(totalX) > 80.dp.toPx() &&
+                                    val horizontalSwipe = !multiTouch &&
+                                        kotlin.math.abs(totalX) > 80.dp.toPx() &&
                                         kotlin.math.abs(totalX) > kotlin.math.abs(totalY) * 1.25f
                                     if (horizontalSwipe && imageScale <= 1.01f) {
                                         val currentIndex = visible.indexOfFirst { it.uri == item.uri }
