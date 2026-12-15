@@ -138,7 +138,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
     var slideshowActive by remember { mutableStateOf(false) }
     var showGalleryMenu by remember { mutableStateOf(false) }
     var showAdvancedFilters by remember { mutableStateOf(false) }
-    var customAlbumAssignments by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var customAlbumAssignments by remember { mutableStateOf<Map<String, Set<String>>>(emptyMap()) }
     var customAlbumNames by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showCollectionDialog by remember { mutableStateOf(false) }
     var newCollectionName by remember { mutableStateOf("") }
@@ -148,9 +148,23 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
         val prefs = context.getSharedPreferences("luo_gallery", android.content.Context.MODE_PRIVATE)
         favoriteUris = prefs.getStringSet("favorites", emptySet()).orEmpty().toSet()
         customAlbumNames = prefs.getStringSet("custom_album_names", emptySet()).orEmpty().toSet()
-        customAlbumAssignments = prefs.all.entries
+        val legacyAssignments = prefs.all.entries
             .filter { it.key.startsWith("custom_album_item:") && it.value is String }
-            .associate { it.key.removePrefix("custom_album_item:") to (it.value as String) }
+            .associate { it.key.removePrefix("custom_album_item:") to setOf(it.value as String) }
+        val multiAssignments = prefs.all.entries
+            .filter { it.key.startsWith("custom_album_items_v2:") && it.value is Set<*> }
+            .mapNotNull { entry ->
+                val names = (entry.value as Set<*>).filterIsInstance<String>().toSet()
+                names.takeIf { it.isNotEmpty() }?.let { entry.key.removePrefix("custom_album_items_v2:") to it }
+            }.toMap()
+        val mergedAssignments = legacyAssignments.mapValues { (key, names) -> names + multiAssignments[key].orEmpty() } + multiAssignments
+        customAlbumAssignments = mergedAssignments
+        prefs.edit()
+            .also { editor ->
+                legacyAssignments.keys.forEach { editor.remove("custom_album_item:$it") }
+                mergedAssignments.forEach { (key, names) -> editor.putStringSet("custom_album_items_v2:$key", names) }
+            }
+            .apply()
     }
     fun toggleFavorite(uri: Uri) {
         val key = uri.toString()
@@ -164,13 +178,13 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
         if (cleanName.isEmpty() || selectedUris.isEmpty()) return
         val updatedNames = customAlbumNames + cleanName
         val updatedAssignments = customAlbumAssignments.toMutableMap()
-        selectedUris.forEach { updatedAssignments[it] = cleanName }
+        selectedUris.forEach { key -> updatedAssignments[key] = updatedAssignments[key].orEmpty() + cleanName }
         customAlbumNames = updatedNames
         customAlbumAssignments = updatedAssignments
         context.getSharedPreferences("luo_gallery", android.content.Context.MODE_PRIVATE)
             .edit()
             .putStringSet("custom_album_names", updatedNames)
-            .also { editor -> selectedUris.forEach { key -> editor.putString("custom_album_item:$key", cleanName) } }
+            .also { editor -> selectedUris.forEach { key -> editor.putStringSet("custom_album_items_v2:$key", updatedAssignments[key].orEmpty()) } }
             .apply()
         selectedAlbum = cleanName
         filter = "ALL"
@@ -372,9 +386,10 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                 dateSeconds = item.date,
                 nowSeconds = System.currentTimeMillis() / 1_000L
             ) && (if (filter == "TRASH") item.isTrashed else !item.isTrashed)
-            val assignedCollection = customAlbumAssignments[item.uri.toString()]
-            val albumMatches = selectedAlbum == "ALL" || item.album == selectedAlbum || assignedCollection == selectedAlbum
-            val searchMatches = searchText.isBlank() || item.name.contains(searchText, ignoreCase = true) || item.album.contains(searchText, ignoreCase = true) || assignedCollection?.contains(searchText, ignoreCase = true) == true
+            val assignedCollections = customAlbumAssignments[item.uri.toString()].orEmpty()
+            val albumMatches = selectedAlbum == "ALL" || item.album == selectedAlbum || selectedAlbum in assignedCollections
+            val searchMatches = searchText.isBlank() || item.name.contains(searchText, ignoreCase = true) ||
+                item.album.contains(searchText, ignoreCase = true) || assignedCollections.any { it.contains(searchText, ignoreCase = true) }
             typeMatches && albumMatches && searchMatches
         }.let { media ->
             when (sortOrder) {
@@ -723,7 +738,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                         modifier = Modifier.fillMaxWidth().weight(1f)
                     ) {
                         items(albums, key = { it }) { album ->
-                            val albumItems = entries.filter { !it.isTrashed && (it.album == album || customAlbumAssignments[it.uri.toString()] == album) }
+                            val albumItems = entries.filter { !it.isTrashed && (it.album == album || album in customAlbumAssignments[it.uri.toString()].orEmpty()) }
                             val cover = albumItems.maxByOrNull { it.date }
                             LuoGlassPressable(
                                 onClick = { selectedAlbum = album; filter = "ALL"; showAlbumOverview = false },
@@ -1305,8 +1320,8 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                     onClick = {
                         val renamed = renamingCollectionName.trim()
                         val updatedNames = (customAlbumNames - currentName) + renamed
-                        val updatedAssignments = customAlbumAssignments.mapValues { (_, value) ->
-                            if (value == currentName) renamed else value
+                        val updatedAssignments = customAlbumAssignments.mapValues { (_, names) ->
+                            if (currentName in names) (names - currentName) + renamed else names
                         }
                         customAlbumNames = updatedNames
                         customAlbumAssignments = updatedAssignments
@@ -1314,7 +1329,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                             .edit()
                             .putStringSet("custom_album_names", updatedNames)
                             .also { editor ->
-                                updatedAssignments.forEach { (key, value) -> editor.putString("custom_album_item:$key", value) }
+                                updatedAssignments.forEach { (key, names) -> editor.putStringSet("custom_album_items_v2:$key", names) }
                             }
                             .apply()
                         if (selectedAlbum == currentName) selectedAlbum = renamed
@@ -1327,14 +1342,18 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = {
                         val remainingNames = customAlbumNames - currentName
-                        val removedKeys = customAlbumAssignments.filterValues { it == currentName }.keys
-                        val remainingAssignments = customAlbumAssignments - removedKeys
+                        val remainingAssignments = customAlbumAssignments.mapValues { (_, names) -> names - currentName }
+                            .filterValues { it.isNotEmpty() }
+                        val removedKeys = customAlbumAssignments.keys - remainingAssignments.keys
                         customAlbumNames = remainingNames
                         customAlbumAssignments = remainingAssignments
                         context.getSharedPreferences("luo_gallery", android.content.Context.MODE_PRIVATE)
                             .edit()
                             .putStringSet("custom_album_names", remainingNames)
-                            .also { editor -> removedKeys.forEach { editor.remove("custom_album_item:$it") } }
+                            .also { editor ->
+                                remainingAssignments.forEach { (key, names) -> editor.putStringSet("custom_album_items_v2:$key", names) }
+                                removedKeys.forEach { editor.remove("custom_album_items_v2:$it") }
+                            }
                             .apply()
                         if (selectedAlbum == currentName) selectedAlbum = "ALL"
                         manageCollectionName = null
