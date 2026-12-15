@@ -222,20 +222,22 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
         }, octave = octave)
 
         Spacer(Modifier.height(16.dp))
-        if (selected.tone == InstrumentTone.DRUM) {
-            DrumPadGrid(selected, onHit = ::triggerNote)
-        } else if (selected.tone == InstrumentTone.PIANO || selected.tone == InstrumentTone.SYNTH) {
-            PianoKeyboard(octave, activeNote, onNote = ::triggerNote)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("OCTAVE", color = InstrumentMuted, fontSize = 10.sp, letterSpacing = 1.5.sp)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { octave = (octave - 1).coerceAtLeast(1) }) { Text("−") }
-                    Text("C${octave}", color = InstrumentText, fontWeight = FontWeight.SemiBold)
-                    TextButton(onClick = { octave = (octave + 1).coerceAtMost(6) }) { Text("+") }
+        when {
+            selected.tone == InstrumentTone.DRUM -> DrumPadGrid(selected, onHit = ::triggerNote)
+            selected.id in setOf("grand-piano", "upright-piano", "electric-piano", "harpsichord", "synthesizer") -> {
+                PianoKeyboard(octave, activeNote, onNote = ::triggerNote)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("OCTAVE", color = InstrumentMuted, fontSize = 10.sp, letterSpacing = 1.5.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { octave = (octave - 1).coerceAtLeast(1) }) { Text("−") }
+                        Text("C${octave}", color = InstrumentText, fontWeight = FontWeight.SemiBold)
+                        TextButton(onClick = { octave = (octave + 1).coerceAtMost(6) }) { Text("+") }
+                    }
                 }
             }
-        } else {
-            StringPlaySurface(selected, activeNote, onNote = ::triggerNote)
+            selected.family == InstrumentFamily.WINDS -> WindPlaySurface(selected, activeNote, onNote = ::triggerNote)
+            selected.id == "marimba" || selected.id == "kalimba" -> MalletPlaySurface(selected, activeNote, onNote = ::triggerNote)
+            else -> StringPlaySurface(selected, activeNote, onNote = ::triggerNote)
         }
 
         Spacer(Modifier.height(12.dp))
@@ -503,19 +505,35 @@ private fun PianoKeyboard(octave: Int, activeNote: Int, onNote: (Int) -> Unit) {
     }
 }
 
+private fun instrumentStringNotes(item: LuoInstrument): List<Int> = when (item.id) {
+    "acoustic-guitar", "electric-guitar" -> listOf(40, 45, 50, 55, 59, 64)
+    "bass-guitar" -> listOf(28, 33, 38, 43, 47, 52)
+    "violin" -> listOf(55, 62, 69, 76)
+    "viola" -> listOf(48, 55, 62, 69)
+    "cello" -> listOf(36, 43, 50, 57)
+    "harp" -> listOf(48, 52, 55, 60, 64, 67)
+    "oud" -> listOf(45, 50, 55, 60, 64, 69)
+    "sitar" -> listOf(38, 45, 50, 55, 59, 62)
+    else -> listOf(52, 54, 56, 58, 60, 62)
+}
+
+private fun instrumentNoteName(midi: Int): String {
+    val names = listOf("C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B")
+    return names[Math.floorMod(midi, 12)] + (midi / 12 - 1)
+}
+
 @Composable
 private fun StringPlaySurface(item: LuoInstrument, activeNote: Int, onNote: (Int) -> Unit) {
     val motion = rememberInfiniteTransition(label = "stringVibration")
     val wave by motion.animateFloat(0f, (2.0 * PI).toFloat(), infiniteRepeatable(tween(360)), label = "stringWave")
+    val notes = remember(item.id) { instrumentStringNotes(item) }
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Text(if (item.tone == InstrumentTone.BOW) "TOUCH A STRING TO PLAY" else "PLUCK A STRING", color = InstrumentMuted, fontSize = 9.sp, letterSpacing = 1.5.sp)
-        for (row in 0..5) {
-            val note = 52 + row * 2
-            var dragged by remember { mutableFloatStateOf(0f) }
-            Box(Modifier.fillMaxWidth().height(34.dp).clip(RoundedCornerShape(10.dp))
+        notes.forEachIndexed { index, note ->
+            Box(Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(10.dp))
                 .background(Color(0xFF171F2B))
                 .pointerInput(note) {
-                    detectDragGestures(onDragStart = { dragged = 1f; onNote(note) }, onDrag = { change, _ -> change.consume(); dragged = (dragged + 0.08f).coerceAtMost(1f) })
+                    detectDragGestures(onDragStart = { onNote(note) }, onDrag = { change, _ -> change.consume() })
                 }
                 .clickable { onNote(note) }, contentAlignment = Alignment.Center) {
                 Canvas(Modifier.fillMaxSize()) {
@@ -533,12 +551,71 @@ private fun StringPlaySurface(item: LuoInstrument, activeNote: Int, onNote: (Int
                         style = Stroke(width = if (vibrating) 2.6.dp.toPx() else 1.3.dp.toPx(), cap = StrokeCap.Round))
                     if (vibrating) drawCircle(item.accent.copy(alpha = 0.75f), 5.dp.toPx(), Offset(size.width * 0.52f, y))
                 }
-                Text("STRING ${row + 1}", color = InstrumentMuted, fontSize = 8.sp, modifier = Modifier.align(Alignment.CenterStart).padding(start = 16.dp))
+                Text("STRING ${index + 1}  ·  ${instrumentNoteName(note)}", color = InstrumentMuted, fontSize = 8.sp, modifier = Modifier.align(Alignment.CenterStart).padding(start = 16.dp))
             }
         }
-        Text("Slide across a string to trigger a note. Each string has its own pitch.", color = InstrumentMuted, fontSize = 10.sp)
+        Text("Each string follows the instrument's tuning. Drag or tap to play.", color = InstrumentMuted, fontSize = 10.sp)
     }
 }
+
+@Composable
+private fun WindPlaySurface(item: LuoInstrument, activeNote: Int, onNote: (Int) -> Unit) {
+    val firstNote = when (item.id) {
+        "clarinet" -> 64
+        "saxophone", "trumpet" -> 58
+        else -> 72
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("FINGER THE NOTES", color = InstrumentMuted, fontSize = 9.sp, letterSpacing = 1.5.sp)
+        for (row in 0..1) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (column in 0..3) {
+                    val index = row * 4 + column
+                    val note = firstNote + index
+                    Surface(
+                        onClick = { onNote(note) },
+                        modifier = Modifier.weight(1f).height(66.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (activeNote == note) item.accent.copy(alpha = 0.24f) else InstrumentPanel,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, item.accent.copy(alpha = if (activeNote == note) 0.85f else 0.35f))
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            Box(Modifier.size(17.dp).clip(CircleShape).background(if (activeNote == note) item.accent else Color(0xFF070B11))
+                                .border(1.dp, item.accent.copy(alpha = 0.7f), CircleShape))
+                            Spacer(Modifier.height(5.dp))
+                            Text(instrumentNoteName(note), color = InstrumentText, fontSize = 9.sp)
+                        }
+                    }
+                }
+            }
+        }
+        Text("Tap a fingering pad to play a note in this instrument's register.", color = InstrumentMuted, fontSize = 10.sp)
+    }
+}
+
+@Composable
+private fun MalletPlaySurface(item: LuoInstrument, activeNote: Int, onNote: (Int) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(if (item.id == "kalimba") "PLAY THE TINES" else "PLAY THE BARS", color = InstrumentMuted, fontSize = 9.sp, letterSpacing = 1.5.sp)
+        Row(Modifier.fillMaxWidth().height(116.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.Bottom) {
+            (0..7).forEach { index ->
+                val note = 60 + index * 2
+                Surface(
+                    onClick = { onNote(note) },
+                    modifier = Modifier.weight(1f).fillMaxHeight(if (index % 3 == 1) 0.76f else 1f),
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (activeNote == note) item.accent else Color(0xFF283647),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, item.accent.copy(alpha = 0.55f))
+                ) {
+                    Box(contentAlignment = Alignment.BottomCenter) {
+                        Text(instrumentNoteName(note), color = InstrumentText, fontSize = 8.sp, modifier = Modifier.padding(bottom = 7.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
 
 @Composable
 private fun DrumPadGrid(item: LuoInstrument, onHit: (Int) -> Unit) {
