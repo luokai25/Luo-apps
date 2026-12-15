@@ -461,32 +461,41 @@ private fun LuoInstrumentStage(
 private fun PianoKeyboard(octave: Int, activeNote: Int, onNote: (Int) -> Unit) {
     val whiteNotes = listOf(0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19, 21, 23)
     val blackNotes = listOf(1, 3, 6, 8, 10, 13, 15, 18, 20, 22)
-    Box(Modifier.fillMaxWidth().height(154.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF080B10)).padding(4.dp)) {
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().height(154.dp).clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF080B10)).padding(4.dp)
+    ) {
+        val keyWidth = maxWidth / whiteNotes.size
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
             whiteNotes.forEach { semitone ->
                 val note = (octave + 1) * 12 + semitone
-                Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp))
-                    .offset(y = if (activeNote == note) 4.dp else 0.dp)
-                    .background(if (activeNote == note) InstrumentBlue else Color(0xFFE8EDF4))
-                    .clickable { onNote(note) }, contentAlignment = Alignment.BottomCenter) {
+                Box(
+                    Modifier.weight(1f).fillMaxHeight()
+                        .clip(RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp))
+                        .offset(y = if (activeNote == note) 4.dp else 0.dp)
+                        .background(if (activeNote == note) InstrumentBlue else Color(0xFFE8EDF4))
+                        .clickable { onNote(note) },
+                    contentAlignment = Alignment.BottomCenter
+                ) {
                     Text(if (semitone % 12 == 0) "C" else "", color = Color(0xFF263243), fontSize = 9.sp, modifier = Modifier.padding(bottom = 7.dp))
                 }
             }
         }
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            blackNotes.forEach { semitone ->
-                val note = (octave + 1) * 12 + semitone
-                val position = when (semitone % 12) {
-                    1 -> 0; 3 -> 1; 6 -> 3; 8 -> 4; else -> 5
-                }
-                Spacer(Modifier.weight(position.toFloat()))
-                Box(Modifier.weight(0.58f).fillMaxHeight(0.62f).clip(RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp))
-                    .offset(y = if (activeNote == note) 3.dp else 0.dp)
+        blackNotes.forEach { semitone ->
+            val note = (octave + 1) * 12 + semitone
+            val whiteIndex = when (semitone % 12) {
+                1 -> 0; 3 -> 1; 6 -> 3; 8 -> 4; 10 -> 5
+                13 -> 7; 15 -> 8; 18 -> 10; 20 -> 11; else -> 12
+            }
+            Box(
+                Modifier.align(Alignment.TopStart)
+                    .offset(x = keyWidth * (whiteIndex + 0.68f), y = if (activeNote == note) 3.dp else 0.dp)
+                    .width(keyWidth * 0.62f).height(maxHeight * 0.62f)
+                    .clip(RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp))
                     .background(if (activeNote == note) InstrumentBlue else Color(0xFF202A38))
                     .border(1.dp, Color(0xFF5B6B80), RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp))
-                    .clickable { onNote(note) })
-                Spacer(Modifier.weight((6 - position).toFloat()))
-            }
+                    .clickable { onNote(note) }
+            )
         }
     }
 }
