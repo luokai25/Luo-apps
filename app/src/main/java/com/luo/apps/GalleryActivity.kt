@@ -175,6 +175,16 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
         context.getSharedPreferences("luo_gallery", android.content.Context.MODE_PRIVATE)
             .edit().putStringSet("favorites", updated.toSet()).apply()
     }
+
+    fun removeFavoritesFor(keys: Set<String>) {
+        if (keys.isEmpty()) return
+        val updated = favoriteUris - keys
+        if (updated != favoriteUris) {
+            favoriteUris = updated
+            context.getSharedPreferences("luo_gallery", android.content.Context.MODE_PRIVATE)
+                .edit().putStringSet("favorites", updated).apply()
+        }
+    }
     fun assignSelectedToCollection(name: String) {
         val cleanName = name.trim()
         if (cleanName.isEmpty() || selectedUris.isEmpty()) return
@@ -228,12 +238,9 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             pendingTrashRestore = null
         } else {
             if (result.resultCode == Activity.RESULT_OK) {
-                val deletedKeys = pendingBulkDeleteUris.toSet()
+                val deletedKeys = pendingBulkDeleteUris.toSet() + listOfNotNull(pendingDelete?.uri?.toString())
+                removeFavoritesFor(deletedKeys)
                 if (deletedKeys.isNotEmpty()) {
-                    val updatedFavorites = favoriteUris - deletedKeys
-                    favoriteUris = updatedFavorites
-                    context.getSharedPreferences("luo_gallery", android.content.Context.MODE_PRIVATE)
-                        .edit().putStringSet("favorites", updatedFavorites).apply()
                     selectedUris = emptySet()
                     multiSelectMode = false
                     Toast.makeText(context, "${deletedKeys.size} items deleted", Toast.LENGTH_SHORT).show()
@@ -253,6 +260,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             runCatching { context.contentResolver.delete(item.uri, null, null) > 0 }
                 .onSuccess { deleted ->
                     if (deleted) {
+                        removeFavoritesFor(setOf(item.uri.toString()))
                         selected = null
                         refreshTick++
                         Toast.makeText(context, "Media deleted", Toast.LENGTH_SHORT).show()
@@ -296,6 +304,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             runCatching { context.contentResolver.delete(item.uri, null, null) }
                 .onSuccess { count ->
                     if (count > 0) {
+                        removeFavoritesFor(setOf(item.uri.toString()))
                         selected = null
                         refreshTick++
                         Toast.makeText(context, "Media deleted", Toast.LENGTH_SHORT).show()
