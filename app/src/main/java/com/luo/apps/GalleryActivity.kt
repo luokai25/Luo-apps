@@ -904,7 +904,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                     Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("YOUR ALBUMS", color = GallerySilver, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                            Text("${albums.size} folders · ${entries.count { !it.isTrashed }} items", color = GalleryMuted, fontSize = 11.sp)
+                            Text("${albums.size} albums & collections · ${entries.count { !it.isTrashed }} items", color = GalleryMuted, fontSize = 11.sp)
                             Text("Hold a personal collection to rename or remove it.", color = GalleryMuted, fontSize = 10.sp)
                         }
                         TextButton(onClick = { selectedAlbum = "ALL"; showAlbumOverview = false }) { Text("All media", color = GallerySilver) }
