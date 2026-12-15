@@ -903,7 +903,14 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                     TextButton(onClick = { permissionRequest.launch(galleryPermissions()) }) { Text("Review permissions") }
                 }
             } else if (showAlbumOverview) {
-                Column(Modifier.fillMaxWidth().weight(1f)) {
+                AnimatedVisibility(
+                    visible = true,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    enter = fadeIn(tween(220)) + slideInHorizontally { it / 12 },
+                    exit = fadeOut(tween(130)) + slideOutHorizontally { -it / 16 },
+                    label = "galleryAlbumBrowserTransition"
+                ) {
+                Column(Modifier.fillMaxSize().animateContentSize(tween(240))) {
                     Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("YOUR ALBUMS", color = GallerySilver, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
@@ -1060,6 +1067,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                         }
                     }
                     }
+                }
                 }
             } else if (visible.isEmpty()) {
                 val emptyTitle = when {
@@ -1396,6 +1404,10 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                         deleteConfirmation = item
                                     })
                                 } else {
+                                DropdownMenuItem(text = { Text("Details") }, leadingIcon = { Icon(Icons.Rounded.Info, null) }, onClick = {
+                                    showMediaMenu = false
+                                    showDetails = true
+                                })
                                 DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = {
                                     showMediaMenu = false
                                     if (!LuoShare.shareUris(context, listOf(item.uri), item.mimeType ?: if (item.video) "video/*" else "image/*", "Share media")) {
@@ -1652,40 +1664,111 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                 }
             }
             if (showDetails) {
-                AlertDialog(
+                androidx.compose.ui.window.Dialog(
                     onDismissRequest = { showDetails = false },
-                    containerColor = Color(0xFF171B22),
-                    title = { Text("Media details", color = GallerySilver) },
-                    text = {
-                        val details = mediaDetails
-                        Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState())) {
-                            if (details == null) {
-                                Text("Reading embedded metadata…", color = GalleryMuted)
-                            } else {
-                                GalleryDetailRow("FILE NAME", item.name)
-                                GalleryDetailRow("ALBUM", item.album)
-                                GalleryDetailRow("ORIGIN", details.origin.label)
-                                GalleryDetailRow("CONFIDENCE", details.origin.confidence)
-                                Text(details.origin.explanation, color = GalleryMuted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 12.dp))
-                                GalleryDetailRow("TYPE", details.mimeType ?: "Unknown")
-                                GalleryDetailRow("FILE SIZE", details.sizeBytes?.let(::galleryFileSize) ?: "Unavailable")
-                                GalleryDetailRow("RESOLUTION", if (details.width > 0 && details.height > 0) "${details.width} × ${details.height}" else "Unavailable")
-                                GalleryDetailRow("DATE CAPTURED", details.capturedAt ?: "Not recorded")
-                                GalleryDetailRow("SAVED IN", details.relativePath ?: item.album)
-                                GalleryDetailRow("SAVED BY APP", details.origin.savingApp ?: details.ownerPackage?.let { GalleryOriginAnalyzer.appDisplayName(it) ?: it } ?: "Not recorded")
-                                GalleryDetailRow("SOCIAL PLATFORM", details.origin.socialPlatformHint ?: "No platform marker found")
-                                GalleryDetailRow("CAMERA APP", details.origin.cameraAppHint ?: "Not recorded")
-                                GalleryDetailRow("AI GENERATION SIGNAL", details.origin.aiGenerationHint ?: "No AI metadata marker found · not proof either way")
-                                GalleryDetailRow("CONTENT CREDENTIALS", details.origin.contentCredentialsHint ?: "No C2PA / Content Credentials marker found")
-                                if (!details.cameraModel.isNullOrBlank()) GalleryDetailRow("CAMERA DEVICE", details.cameraModel)
-                                if (!details.exifSoftware.isNullOrBlank()) GalleryDetailRow("CREATOR SOFTWARE", details.exifSoftware)
-                                if (!details.exifDescription.isNullOrBlank()) GalleryDetailRow("DESCRIPTION", details.exifDescription)
-                                details.origin.evidence.forEach { evidence -> Text("• $evidence", color = GalleryMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp)) }
+                    properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+                ) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).heightIn(max = 680.dp),
+                        shape = RoundedCornerShape(26.dp),
+                        color = Color(0xF51A202A),
+                        border = BorderStroke(1.dp, Color(0x448CCBFF)),
+                        shadowElevation = 24.dp
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(19.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color(0x223F8BC8),
+                                    border = BorderStroke(1.dp, Color(0x448CCBFF)),
+                                    modifier = Modifier.size(42.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Rounded.Info, null, tint = Color(0xFF9BCBEE), modifier = Modifier.size(20.dp))
+                                    }
+                                }
+                                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                    Text("Media details", color = GallerySilver, fontSize = 19.sp, fontWeight = FontWeight.Medium)
+                                    Text(if (item.video) "VIDEO INFORMATION" else "PHOTO INFORMATION", color = Color(0xFF8CCBFF), fontSize = 9.sp, letterSpacing = 1.5.sp)
+                                }
+                                IconButton(onClick = { showDetails = false }) {
+                                    Icon(Icons.Rounded.Close, "Close details", tint = GalleryMuted)
+                                }
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            Surface(
+                                color = Color(0x1FFFFFFF),
+                                shape = RoundedCornerShape(15.dp),
+                                border = BorderStroke(1.dp, Color(0x22FFFFFF)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(Modifier.padding(12.dp)) {
+                                    Text(item.name, color = GallerySilver, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 2)
+                                    Text(item.album, color = GalleryMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
+                                }
+                            }
+                            Spacer(Modifier.height(13.dp))
+                            val details = mediaDetails
+                            Column(
+                                Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                if (details == null) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        CircularProgressIndicator(color = Color(0xFF8CCBFF), modifier = Modifier.size(17.dp), strokeWidth = 2.dp)
+                                        Text("Reading embedded metadata…", color = GalleryMuted, fontSize = 12.sp, modifier = Modifier.padding(start = 10.dp))
+                                    }
+                                } else {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                                        Surface(Modifier.weight(1f), color = Color(0x1E8CCBFF), shape = RoundedCornerShape(12.dp)) {
+                                            Column(Modifier.padding(10.dp)) {
+                                                Text("RESOLUTION", color = GalleryMuted, fontSize = 8.sp, letterSpacing = 1.sp)
+                                                Text(if (details.width > 0 && details.height > 0) "${details.width} × ${details.height}" else "Unavailable", color = GallerySilver, fontSize = 12.sp)
+                                            }
+                                        }
+                                        Surface(Modifier.weight(1f), color = Color(0x1E8CCBFF), shape = RoundedCornerShape(12.dp)) {
+                                            Column(Modifier.padding(10.dp)) {
+                                                Text("FILE SIZE", color = GalleryMuted, fontSize = 8.sp, letterSpacing = 1.sp)
+                                                Text(details.sizeBytes?.let(::galleryFileSize) ?: "Unavailable", color = GallerySilver, fontSize = 12.sp)
+                                            }
+                                        }
+                                    }
+                                    Spacer(Modifier.height(12.dp))
+                                    GalleryDetailRow("ORIGIN", details.origin.label)
+                                    GalleryDetailRow("CONFIDENCE", details.origin.confidence)
+                                    Text(details.origin.explanation, color = GalleryMuted, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(bottom = 11.dp))
+                                    GalleryDetailRow("TYPE", details.mimeType ?: "Unknown")
+                                    GalleryDetailRow("DATE CAPTURED", details.capturedAt ?: "Not recorded")
+                                    GalleryDetailRow("SAVED IN", details.relativePath ?: item.album)
+                                    GalleryDetailRow("SAVED BY APP", details.origin.savingApp ?: details.ownerPackage?.let { GalleryOriginAnalyzer.appDisplayName(it) ?: it } ?: "Not recorded")
+                                    GalleryDetailRow("SOCIAL PLATFORM", details.origin.socialPlatformHint ?: "No platform marker found")
+                                    GalleryDetailRow("CAMERA APP", details.origin.cameraAppHint ?: "Not recorded")
+                                    GalleryDetailRow("AI GENERATION SIGNAL", details.origin.aiGenerationHint ?: "No AI metadata marker found · not proof either way")
+                                    GalleryDetailRow("CONTENT CREDENTIALS", details.origin.contentCredentialsHint ?: "No C2PA / Content Credentials marker found")
+                                    if (!details.cameraModel.isNullOrBlank()) GalleryDetailRow("CAMERA DEVICE", details.cameraModel)
+                                    if (!details.exifSoftware.isNullOrBlank()) GalleryDetailRow("CREATOR SOFTWARE", details.exifSoftware)
+                                    if (!details.exifDescription.isNullOrBlank()) GalleryDetailRow("DESCRIPTION", details.exifDescription)
+                                    details.origin.evidence.forEach { evidence ->
+                                        Text("• $evidence", color = GalleryMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            LuoGlassPressable(
+                                onClick = { showDetails = false },
+                                modifier = Modifier.fillMaxWidth().height(44.dp),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Box(
+                                    Modifier.fillMaxSize().background(Color(0xFF20384E), RoundedCornerShape(14.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("Done", color = Color(0xFFDCEEFF), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
                             }
                         }
-                    },
-                    confirmButton = { TextButton(onClick = { showDetails = false }) { Text("Close", color = GallerySilver) } }
-                )
+                    }
+                }
             }
         }
         if (bulkDeleteConfirmation) {
