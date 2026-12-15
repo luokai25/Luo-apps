@@ -592,7 +592,7 @@ private class LuoInstrumentAudio(context: Context) {
         pool = next
         next.setOnLoadCompleteListener { _, sampleId, status ->
             synchronized(this) {
-                if (status == 0) {
+                if (pool === next && status == 0) {
                     val note = soundIds.entries.firstOrNull { it.value == sampleId }?.key
                     if (note != null) ready.add(note) else completedSamples.add(sampleId)
                 }
