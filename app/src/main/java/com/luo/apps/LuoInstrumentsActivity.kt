@@ -153,7 +153,13 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
         loaded = audio.readyCount() > 0
     }
     LaunchedEffect(metronome, bpm, selected.id, volume) {
-        while (metronome) { audio.playMetronome(volume); kotlinx.coroutines.delay(60_000L / bpm.coerceIn(40, 220)) }
+        var nextBeatAt = SystemClock.elapsedRealtime()
+        while (metronome) {
+            audio.playMetronome(volume)
+            nextBeatAt += 60_000L / bpm.coerceIn(40, 220)
+            val remaining = nextBeatAt - SystemClock.elapsedRealtime()
+            kotlinx.coroutines.delay(remaining.coerceAtLeast(1L))
+        }
     }
     fun play(note: Int) {
         audio.play(note, volume)
