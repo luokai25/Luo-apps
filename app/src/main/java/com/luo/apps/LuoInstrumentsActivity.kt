@@ -305,20 +305,89 @@ private fun InstrumentHero(item:LuoInstrument,loaded:Boolean,active:Int,p:Instru
                 val w=size.width;val h=size.height;val trim=p.trim
                 when(item.id) {
                     "grand-piano","upright-piano","electric-piano","harpsichord" -> {
-                        val body=Path().apply { moveTo(w*.07f,h*.58f);quadraticTo(w*.1f,h*.08f,w*.42f,h*.12f);lineTo(w*.91f,h*.2f);lineTo(w*.9f,h*.68f);lineTo(w*.08f,h*.72f);close() }
-                        drawPath(body,Brush.verticalGradient(listOf(Color(0xFF48443D),Color(0xFF090909))));drawPath(body,trim,style=Stroke(1.4.dp.toPx()))
-                        drawRoundRect(Color(0xFF050505),Offset(w*.13f,h*.49f),androidx.compose.ui.geometry.Size(w*.74f,h*.32f),androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
-                        val kw=w*.74f/28f
-                        for(i in 0..27) drawRoundRect(Color(0xFFECE4D4),Offset(w*.13f+i*kw,h*.51f),androidx.compose.ui.geometry.Size(kw*.94f,h*.28f),androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()))
-                        for(i in 0..26) if(i%7 !in listOf(2,6)) drawRoundRect(Color(0xFF191817),Offset(w*.13f+(i+.68f)*kw,h*.51f),androidx.compose.ui.geometry.Size(kw*.58f,h*.18f),androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()))
+                        when(item.id) {
+                            "upright-piano" -> {
+                                drawRoundRect(Brush.verticalGradient(listOf(Color(0xFF3D3933),Color(0xFF090909))),Offset(w*.22f,h*.10f),androidx.compose.ui.geometry.Size(w*.56f,h*.70f),androidx.compose.ui.geometry.CornerRadius(5.dp.toPx()))
+                                drawRoundRect(trim,Offset(w*.22f,h*.10f),androidx.compose.ui.geometry.Size(w*.56f,h*.70f),androidx.compose.ui.geometry.CornerRadius(5.dp.toPx()),style=Stroke(1.3.dp.toPx()))
+                                drawRoundRect(Color(0xFF080808),Offset(w*.28f,h*.45f),androidx.compose.ui.geometry.Size(w*.44f,h*.27f),androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
+                                for(i in 0..20) drawLine(Color(0xFFECE4D4),Offset(w*(.30f+i*.019f),h*.48f),Offset(w*(.30f+i*.019f),h*.70f),1.dp.toPx())
+                                drawLine(trim,Offset(w*.29f,h*.27f),Offset(w*.71f,h*.27f),1.dp.toPx())
+                                drawLine(Color(0xFF5B4934),Offset(w*.30f,h*.80f),Offset(w*.27f,h*.98f),3.dp.toPx())
+                                drawLine(Color(0xFF5B4934),Offset(w*.70f,h*.80f),Offset(w*.73f,h*.98f),3.dp.toPx())
+                            }
+                            "electric-piano" -> {
+                                drawRoundRect(Brush.verticalGradient(listOf(Color(0xFF45413A),Color(0xFF171615))),Offset(w*.09f,h*.28f),androidx.compose.ui.geometry.Size(w*.82f,h*.48f),androidx.compose.ui.geometry.CornerRadius(7.dp.toPx()))
+                                drawRoundRect(trim,Offset(w*.09f,h*.28f),androidx.compose.ui.geometry.Size(w*.82f,h*.48f),androidx.compose.ui.geometry.CornerRadius(7.dp.toPx()),style=Stroke(1.2.dp.toPx()))
+                                for(i in 0..25) drawLine(Color(0xFFECE4D4),Offset(w*(.14f+i*.027f),h*.43f),Offset(w*(.14f+i*.027f),h*.68f),1.dp.toPx())
+                                for(i in 0..5) drawCircle(trim,3.dp.toPx(),Offset(w*(.20f+i*.105f),h*.35f))
+                                drawRoundRect(Color(0xFF111211),Offset(w*.15f,h*.75f),androidx.compose.ui.geometry.Size(w*.70f,h*.06f),androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
+                            }
+                            "harpsichord" -> {
+                                val case=Path().apply{moveTo(w*.12f,h*.63f);lineTo(w*.25f,h*.20f);lineTo(w*.88f,h*.28f);lineTo(w*.78f,h*.68f);close()}
+                                drawPath(case,Brush.verticalGradient(listOf(Color(0xFF9C633A),Color(0xFF3B2114))))
+                                drawPath(case,trim,style=Stroke(1.5.dp.toPx()))
+                                drawLine(trim,Offset(w*.24f,h*.19f),Offset(w*.78f,h*.12f),2.dp.toPx())
+                                for(i in 0..19) drawLine(Color(0xFFE4D3B2),Offset(w*(.28f+i*.024f),h*.42f),Offset(w*(.28f+i*.024f),h*.64f),.8.dp.toPx())
+                                drawRoundRect(Color(0xFF090909),Offset(w*.23f,h*.59f),androidx.compose.ui.geometry.Size(w*.57f,h*.12f),androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+                            }
+                            else -> {
+                                val body=Path().apply{moveTo(w*.07f,h*.58f);quadraticTo(w*.1f,h*.08f,w*.42f,h*.12f);lineTo(w*.91f,h*.2f);lineTo(w*.9f,h*.68f);lineTo(w*.08f,h*.72f);close()}
+                                drawPath(body,Brush.verticalGradient(listOf(Color(0xFF48443D),Color(0xFF090909))))
+                                drawPath(body,trim,style=Stroke(1.4.dp.toPx()))
+                                drawRoundRect(Color(0xFF050505),Offset(w*.13f,h*.49f),androidx.compose.ui.geometry.Size(w*.74f,h*.32f),androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
+                                val kw=w*.74f/28f
+                                for(i in 0..27)drawRoundRect(Color(0xFFECE4D4),Offset(w*.13f+i*kw,h*.51f),androidx.compose.ui.geometry.Size(kw*.94f,h*.28f),androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()))
+                                for(i in 0..26)if(i%7 !in listOf(2,6))drawRoundRect(Color(0xFF191817),Offset(w*.13f+(i+.68f)*kw,h*.51f),androidx.compose.ui.geometry.Size(kw*.58f,h*.18f),androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()))
+                            }
+                        }
                     }
                     "acoustic-guitar","electric-guitar","bass-guitar","oud","sitar","harp" -> {
-                        val body=Path().apply { moveTo(w*.5f,h*.08f);cubicTo(w*.18f,h*.13f,w*.22f,h*.43f,w*.36f,h*.5f);cubicTo(w*.14f,h*.73f,w*.32f,h*.97f,w*.5f,h*.82f);cubicTo(w*.68f,h*.97f,w*.86f,h*.73f,w*.64f,h*.5f);cubicTo(w*.78f,h*.43f,w*.82f,h*.13f,w*.5f,h*.08f) }
-                        drawPath(body,Brush.verticalGradient(listOf(p.body,Color(0xFF3B2114))));drawPath(body,trim,style=Stroke(1.5.dp.toPx()))
-                        drawRoundRect(Color(0xFF2A1C13),Offset(w*.45f,h*.02f),androidx.compose.ui.geometry.Size(w*.10f,h*.72f),androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
-                        for(i in 0..5) drawLine(Color(0xFFE8D9BD),Offset(w*(.46f+i*.016f),h*.02f),Offset(w*(.46f+i*.016f),h*.84f),.8.dp.toPx())
-                        for(i in 1..6) drawLine(trim.copy(alpha=.7f),Offset(w*.43f,h*(.14f+i*.08f)),Offset(w*.57f,h*(.14f+i*.08f)),.7.dp.toPx())
-                        drawCircle(Color(0xFF21150E),w*.08f,Offset(w*.5f,h*.61f));drawCircle(trim,w*.08f,Offset(w*.5f,h*.61f),style=Stroke(1.dp.toPx()))
+                        when(item.id) {
+                            "harp" -> {
+                                val frame=Path().apply{moveTo(w*.18f,h*.90f);lineTo(w*.24f,h*.12f);quadraticTo(w*.55f,h*.02f,w*.82f,h*.14f);lineTo(w*.76f,h*.90f);close()}
+                                drawPath(frame,Brush.verticalGradient(listOf(p.body,Color(0xFF3A2114))))
+                                drawPath(frame,trim,style=Stroke(3.dp.toPx()))
+                                for(i in 0..13)drawLine(Color(0xFFE7D7B8),Offset(w*(.27f+i*.035f),h*(.18f+i*.004f)),Offset(w*(.30f+i*.034f),h*.88f),.8.dp.toPx())
+                                drawLine(trim,Offset(w*.18f,h*.90f),Offset(w*.76f,h*.90f),3.dp.toPx())
+                            }
+                            "oud" -> {
+                                val bowl=Path().apply{moveTo(w*.5f,h*.30f);cubicTo(w*.20f,h*.25f,w*.13f,h*.57f,w*.27f,h*.82f);cubicTo(w*.39f,h*.99f,w*.62f,h*.99f,w*.74f,h*.82f);cubicTo(w*.88f,h*.57f,w*.80f,h*.25f,w*.5f,h*.30f)}
+                                drawPath(bowl,Brush.verticalGradient(listOf(Color(0xFFC18A54),Color(0xFF593019))))
+                                drawPath(bowl,trim,style=Stroke(1.5.dp.toPx()))
+                                drawRoundRect(Color(0xFF28170F),Offset(w*.45f,h*.02f),androidx.compose.ui.geometry.Size(w*.10f,h*.50f),androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
+                                for(i in 0..10)drawLine(Color(0xFFE8D9BD),Offset(w*(.455f+i*.009f),h*.03f),Offset(w*(.455f+i*.009f),h*.84f),.65.dp.toPx())
+                                drawCircle(Color(0xFF321E12),w*.09f,Offset(w*.5f,h*.67f))
+                                for(i in 0..7)drawCircle(trim,1.4.dp.toPx(),Offset(w*(.45f+(i%4)*.03f),h*(.62f+(i/4)*.08f)))
+                            }
+                            "sitar" -> {
+                                val gourd=Path().apply{moveTo(w*.49f,h*.46f);cubicTo(w*.16f,h*.36f,w*.17f,h*.82f,w*.49f,h*.91f);cubicTo(w*.81f,h*.82f,w*.82f,h*.36f,w*.49f,h*.46f)}
+                                drawPath(gourd,Brush.verticalGradient(listOf(Color(0xFFC28B50),Color(0xFF60351D))))
+                                drawPath(gourd,trim,style=Stroke(1.5.dp.toPx()))
+                                drawRoundRect(Color(0xFF392317),Offset(w*.44f,h*.02f),androidx.compose.ui.geometry.Size(w*.12f,h*.58f),androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
+                                for(i in 0..6)drawLine(Color(0xFFE9D7B7),Offset(w*(.46f+i*.012f),h*.03f),Offset(w*(.46f+i*.012f),h*.88f),.7.dp.toPx())
+                                for(i in 0..4)drawLine(trim,Offset(w*.40f,h*(.17f+i*.075f)),Offset(w*.60f,h*(.17f+i*.075f)),2.dp.toPx())
+                            }
+                            else -> {
+                                val electric=item.id=="electric-guitar"
+                                val bass=item.id=="bass-guitar"
+                                val body=Path().apply{
+                                    if(electric){moveTo(w*.46f,h*.28f);lineTo(w*.32f,h*.18f);lineTo(w*.23f,h*.27f);lineTo(w*.31f,h*.48f);lineTo(w*.22f,h*.70f);quadraticTo(w*.50f,h*.95f,w*.72f,h*.70f);lineTo(w*.65f,h*.48f);lineTo(w*.76f,h*.27f);lineTo(w*.64f,h*.18f);lineTo(w*.54f,h*.28f);close()}
+                                    else{moveTo(w*.5f,h*.08f);cubicTo(w*.18f,h*.13f,w*.22f,h*.43f,w*.36f,h*.5f);cubicTo(w*.14f,h*.73f,w*.32f,h*.97f,w*.5f,h*.82f);cubicTo(w*.68f,h*.97f,w*.86f,h*.73f,w*.64f,h*.5f);cubicTo(w*.78f,h*.43f,w*.82f,h*.13f,w*.5f,h*.08f)}
+                                }
+                                drawPath(body,Brush.verticalGradient(listOf(p.body,Color(0xFF3B2114))))
+                                drawPath(body,trim,style=Stroke(1.5.dp.toPx()))
+                                drawRoundRect(Color(0xFF2A1C13),Offset(w*(if(bass).46f else .45f),h*.02f),androidx.compose.ui.geometry.Size(w*(if(bass).08f else .10f),h*.72f),androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
+                                val stringCount=if(bass)4 else 6
+                                for(i in 0 until stringCount)drawLine(Color(0xFFE8D9BD),Offset(w*(.46f+i*(if(bass).018f else .016f)),h*.02f),Offset(w*(.46f+i*(if(bass).018f else .016f)),h*.84f),if(bass)1.1.dp.toPx() else .8.dp.toPx())
+                                if(electric){
+                                    drawRoundRect(Color(0xFF171615),Offset(w*.40f,h*.54f),androidx.compose.ui.geometry.Size(w*.20f,h*.045f),androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+                                    drawRoundRect(Color(0xFF171615),Offset(w*.40f,h*.66f),androidx.compose.ui.geometry.Size(w*.20f,h*.045f),androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+                                }else{
+                                    drawCircle(Color(0xFF21150E),w*.08f,Offset(w*.5f,h*.61f))
+                                    drawCircle(trim,w*.08f,Offset(w*.5f,h*.61f),style=Stroke(1.dp.toPx()))
+                                }
+                            }
+                        }
                     }
                     "violin","viola","cello" -> {
                         val body=Path().apply { moveTo(w*.5f,h*.02f);cubicTo(w*.2f,h*.12f,w*.31f,h*.34f,w*.41f,h*.42f);cubicTo(w*.18f,h*.62f,w*.28f,h*.94f,w*.5f,h*.82f);cubicTo(w*.72f,h*.94f,w*.82f,h*.62f,w*.59f,h*.42f);cubicTo(w*.69f,h*.34f,w*.8f,h*.12f,w*.5f,h*.02f) }
