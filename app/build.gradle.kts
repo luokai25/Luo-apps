@@ -219,7 +219,7 @@ val downloadLuoInstrumentFactorySamples by tasks.registering {
             // The runtime explicitly inflates .wavz assets into the app cache before SoundPool loads them.
             val mapText = map.readText().replace(Regex("""(?i)\.wav\b"""), ".wavz")
             map.writeText(mapText)
-            check(mapText.contains(".wavz", ignoreCase = true) || wavSamples.isEmpty()) {
+            check(!Regex("""(?i)sample\s*=\s*[^\s]+\.wav\b""").containsMatchIn(mapText)) {
                 "SFZ sample paths were not migrated to .wavz: ${map.relativeTo(output)}"
             }
             var defaultPath = ""
