@@ -577,41 +577,118 @@ private fun RealWindBoard(item:LuoInstrument,active:Int,onNote:(Int)->Unit) {
 
 @Composable
 private fun RealPercussionBoard(item:LuoInstrument,active:Int,onHit:(Int)->Unit) {
-    if(item.id=="darbuka"||item.id=="tabla") {
-        val labels=if(item.id=="darbuka")listOf("DOUM","TEK","KA","SLAP") else listOf("GE","NA","TIN","TA")
-        val notes=if(item.id=="darbuka")listOf(48,51,54,57) else listOf(48,50,53,55)
-        Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
-            Text(if(item.id=="darbuka")"SKIN ZONES · DOUM / TEK" else "DAYAN & BAYAN · BOL",color=Color(0xFFD1B98C),fontSize=8.sp,letterSpacing=1.sp)
-            Row(Modifier.fillMaxWidth().height(124.dp),horizontalArrangement=Arrangement.spacedBy(7.dp)) {
-                labels.forEachIndexed { i,label ->
-                    val n=notes[i]
-                    Surface(onClick={onHit(n)},modifier=Modifier.weight(1f).fillMaxHeight(),color=if(active==n)Color(0xFFB98C56) else Color(0xFF4B3527),
-                        shape=RoundedCornerShape(topStart=42.dp,topEnd=42.dp,bottomStart=15.dp,bottomEnd=15.dp),border=androidx.compose.foundation.BorderStroke(2.dp,Color(0xFFD7C39B))) {
-                        Box(contentAlignment=Alignment.Center) {
-                            Canvas(Modifier.fillMaxSize()) {
-                                drawOval(Color(0xFFE9DDC5),Offset(size.width*.08f,size.height*.08f),androidx.compose.ui.geometry.Size(size.width*.84f,size.height*.40f))
-                                drawOval(Color(0xFFBBAA8D),Offset(size.width*.08f,size.height*.08f),androidx.compose.ui.geometry.Size(size.width*.84f,size.height*.40f),style=Stroke(2.dp.toPx()))
+    when(item.id) {
+        "darbuka","tabla" -> {
+            val labels=if(item.id=="darbuka")listOf("DOUM","TEK","KA","SLAP") else listOf("GE · BAYAN","NA · DAYAN","TIN · DAYAN","TA · DAYAN")
+            val notes=if(item.id=="darbuka")listOf(48,51,54,57) else listOf(48,50,53,55)
+            Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                Text(if(item.id=="darbuka")"DARBuka · SKIN ARTICULATION" else "TABLA · BAYAN & DAYAN BOLS",
+                    color=Color(0xFFD1B98C),fontSize=8.sp,letterSpacing=1.sp)
+                Row(Modifier.fillMaxWidth().height(124.dp),horizontalArrangement=Arrangement.spacedBy(7.dp)) {
+                    labels.forEachIndexed { i,label ->
+                        val n=notes[i]
+                        Surface(onClick={onHit(n)},modifier=Modifier.weight(1f).fillMaxHeight(),
+                            color=if(active==n)Color(0xFFB98C56) else Color(0xFF4B3527),
+                            shape=RoundedCornerShape(topStart=42.dp,topEnd=42.dp,bottomStart=15.dp,bottomEnd=15.dp),
+                            border=androidx.compose.foundation.BorderStroke(2.dp,Color(0xFFD7C39B))) {
+                            Box(contentAlignment=Alignment.Center) {
+                                Canvas(Modifier.fillMaxSize()) {
+                                    drawOval(Color(0xFFE9DDC5),Offset(size.width*.08f,size.height*.08f),androidx.compose.ui.geometry.Size(size.width*.84f,size.height*.40f))
+                                    drawOval(Color(0xFFBBAA8D),Offset(size.width*.08f,size.height*.08f),androidx.compose.ui.geometry.Size(size.width*.84f,size.height*.40f),style=Stroke(2.dp.toPx()))
+                                    drawCircle(Color(0xFFD9C7A7),size.width*.10f,Offset(size.width*.5f,size.height*.28f),style=Stroke(1.dp.toPx()))
+                                }
+                                Column(horizontalAlignment=Alignment.CenterHorizontally) {
+                                    Spacer(Modifier.height(48.dp))
+                                    Text(label,color=Color(0xFFF1E3C8),fontSize=if(item.id=="tabla")7.sp else 10.sp,fontWeight=FontWeight.Bold)
+                                    Text(instrumentNoteName(n),color=Color(0xFFD2BE9C),fontSize=7.sp)
+                                }
                             }
-                            Column(horizontalAlignment=Alignment.CenterHorizontally){Spacer(Modifier.height(45.dp));Text(label,color=Color(0xFFF1E3C8),fontSize=10.sp,fontWeight=FontWeight.Bold);Text(instrumentNoteName(n),color=Color(0xFFD2BE9C),fontSize=7.sp)}
                         }
                     }
                 }
             }
         }
-    } else {
-        val pads=if(item.id=="drum-machine")listOf("KICK","SNARE","CLOSED HAT","OPEN HAT","CLAP","TOM") else listOf("KICK","SNARE","HI-HAT","HIGH TOM","MID TOM","FLOOR TOM")
-        Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
-            Text("DRUM KIT · PLAYABLE DRUM HEADS",color=Color(0xFFD1B98C),fontSize=8.sp,letterSpacing=1.sp)
-            for(row in 0..1)Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                for(col in 0..2){val i=row*3+col;val n=36+i*2
-                    Surface(onClick={onHit(n)},modifier=Modifier.weight(1f).height(58.dp),color=if(active==n)Color(0xFFB98C56) else Color(0xFF282724),shape=RoundedCornerShape(10.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF8B7758))) {
-                        Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
-                            Canvas(Modifier.size(23.dp)){drawCircle(Color(0xFFE5DCCB),size.minDimension*.46f);drawCircle(Color(0xFF66533B),size.minDimension*.46f,style=Stroke(2.dp.toPx()));drawCircle(Color(0xFF39322A),size.minDimension*.23f)}
-                            Text(pads[i],color=Color(0xFFE4D9C5),fontSize=7.sp,fontWeight=FontWeight.Bold)
+        "drum-kit" -> {
+            // General MIDI percussion notes: kick 36, snare 38, hats 42/46,
+            // toms 50/47/43, crash 49 and ride 51.
+            val pieces=listOf(
+                Triple("CRASH",49,"cymbal"),Triple("RIDE",51,"cymbal"),Triple("HI-HAT",42,"cymbal"),
+                Triple("HIGH TOM",50,"tom"),Triple("SNARE",38,"snare"),Triple("MID TOM",47,"tom"),
+                Triple("FLOOR TOM",43,"tom"),Triple("KICK",36,"kick"),Triple("OPEN HAT",46,"cymbal")
+            )
+            Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                Text("ACOUSTIC KIT · CYMBALS / TOMS / SNARE / KICK",color=Color(0xFFD1B98C),fontSize=8.sp,letterSpacing=.7.sp)
+                Column(verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                    Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                        pieces.take(3).forEach { (label,note,kind) -> DrumKitPiece(label,note,kind,active,Modifier.weight(1f),onHit) }
+                    }
+                    Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                        pieces.slice(3..5).forEach { (label,note,kind) -> DrumKitPiece(label,note,kind,active,Modifier.weight(1f),onHit) }
+                    }
+                    Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                        pieces.slice(6..8).forEach { (label,note,kind) -> DrumKitPiece(label,note,kind,active,Modifier.weight(1f),onHit) }
+                    }
+                }
+            }
+        }
+        else -> {
+            val pads=listOf(
+                "KICK" to 36,"SNARE" to 38,"CLAP" to 39,"CLOSED HAT" to 42,
+                "OPEN HAT" to 46,"LOW TOM" to 45,"MID TOM" to 47,"HIGH TOM" to 50,
+                "CRASH" to 49,"RIDE" to 51,"RIM" to 37,"PERC" to 54,
+                "SHAKER" to 70,"COWBELL" to 56,"TAMB" to 54,"CLICK" to 75
+            )
+            Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                Text("DRUM MACHINE · 4 × 4 PERFORMANCE PADS",color=Color(0xFFD1B98C),fontSize=8.sp,letterSpacing=.8.sp)
+                for(row in 0..3) Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                    for(col in 0..3) {
+                        val (label,note)=pads[row*4+col]
+                        Surface(onClick={onHit(note)},modifier=Modifier.weight(1f).height(49.dp),
+                            color=if(active==note)Color(0xFFB98C56) else Color(0xFF282724),
+                            shape=RoundedCornerShape(8.dp),
+                            border=androidx.compose.foundation.BorderStroke(1.dp,if(active==note)Color(0xFFF0D7A8) else Color(0xFF8B7758))) {
+                            Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
+                                Canvas(Modifier.size(13.dp)) {
+                                    drawRoundRect(Color(0xFFE5DCCB),cornerRadius=androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
+                                    drawRoundRect(Color(0xFF66533B),cornerRadius=androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()),style=Stroke(1.dp.toPx()))
+                                }
+                                Text(label,color=Color(0xFFE4D9C5),fontSize=6.sp,fontWeight=FontWeight.Bold,maxLines=1)
+                            }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DrumKitPiece(label:String,note:Int,kind:String,active:Int,modifier:Modifier,onHit:(Int)->Unit) {
+    val selected=active==note
+    Surface(onClick={onHit(note)},modifier=modifier.height(64.dp),
+        color=if(selected)Color(0xFFB98C56) else Color(0xFF282724),
+        shape=RoundedCornerShape(9.dp),
+        border=androidx.compose.foundation.BorderStroke(1.dp,if(selected)Color(0xFFF0D7A8) else Color(0xFF8B7758))) {
+        Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
+            Canvas(Modifier.size(if(kind=="cymbal")25.dp else 22.dp)) {
+                when(kind) {
+                    "cymbal" -> {
+                        drawOval(Color(0xFFD9B86E),Offset(size.width*.05f,size.height*.25f),androidx.compose.ui.geometry.Size(size.width*.90f,size.height*.48f))
+                        drawOval(Color(0xFF6B5634),Offset(size.width*.05f,size.height*.25f),androidx.compose.ui.geometry.Size(size.width*.90f,size.height*.48f),style=Stroke(1.2.dp.toPx()))
+                        drawCircle(Color(0xFF6B5634),size.width*.08f,Offset(size.width*.5f,size.height*.49f))
+                    }
+                    "kick" -> {
+                        drawCircle(Color(0xFFDDD5C6),size.minDimension*.46f)
+                        drawCircle(Color(0xFF77634A),size.minDimension*.46f,style=Stroke(2.dp.toPx()))
+                        drawCircle(Color(0xFF3B3023),size.minDimension*.20f)
+                    }
+                    else -> {
+                        drawCircle(Color(0xFFE4DCCB),size.minDimension*.46f)
+                        drawCircle(Color(0xFF78664D),size.minDimension*.46f,style=Stroke(2.dp.toPx()))
+                    }
+                }
+            }
+            Text(label,color=Color(0xFFE4D9C5),fontSize=6.sp,fontWeight=FontWeight.Bold,maxLines=1)
         }
     }
 }
