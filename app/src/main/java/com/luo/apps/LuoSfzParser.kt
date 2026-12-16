@@ -15,13 +15,16 @@ internal data class LuoSfzRegion(
 )
 
 internal class LuoSfzSampleBank(private val regions: List<LuoSfzRegion>) {
+    fun regionsFor(note: Int): List<LuoSfzRegion> {
+        if (note !in 0..127) return emptyList()
+        return regions.filter {
+            note in it.lowKey..it.highKey && 1 in it.lowChannel..it.highChannel
+        }.sortedWith(compareBy<LuoSfzRegion> { it.lowVelocity }.thenBy { it.highVelocity })
+    }
+
     fun regionsFor(note: Int, velocity: Int): List<LuoSfzRegion> {
-        if (note !in 0..127 || velocity !in 1..127) return emptyList()
-        val matching = regions.filter {
-            note in it.lowKey..it.highKey &&
-                velocity in it.lowVelocity..it.highVelocity &&
-                1 in it.lowChannel..it.highChannel
-        }
+        if (velocity !in 1..127) return emptyList()
+        val matching = regionsFor(note).filter { velocity in it.lowVelocity.coerceAtLeast(1)..it.highVelocity }
         val narrowestVelocityLayer = matching.minOfOrNull { it.highVelocity - it.lowVelocity } ?: return emptyList()
         return matching.filter { it.highVelocity - it.lowVelocity == narrowestVelocityLayer }
     }
