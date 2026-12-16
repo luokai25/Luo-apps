@@ -11,6 +11,7 @@ import org.junit.runner.RunWith
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.ConcurrentHashMap
+import java.util.zip.GZIPInputStream
 
 @RunWith(AndroidJUnit4::class)
 class LuoInstrumentSampleAssetTest {
@@ -35,8 +36,22 @@ class LuoInstrumentSampleAssetTest {
                 "luo-instruments/$packId/$relativePath"
             }.distinct()
             samplePaths.forEach { assetPath ->
-                context.assets.open(assetPath).use { input ->
-                    assertTrue("Mapped sample is empty: $assetPath", input.read() >= 0)
+                if (assetPath.endsWith(".wav.gz", ignoreCase = true)) {
+                    GZIPInputStream(context.assets.open(assetPath)).use { input ->
+                        val header = ByteArray(12)
+                        var offset = 0
+                        while (offset < header.size) {
+                            val count = input.read(header, offset, header.size - offset)
+                            assertTrue("Compressed WAV is truncated: $assetPath", count > 0)
+                            offset += count
+                        }
+                        assertEquals("RIFF", String(header, 0, 4, Charsets.US_ASCII))
+                        assertEquals("WAVE", String(header, 8, 4, Charsets.US_ASCII))
+                    }
+                } else {
+                    context.assets.open(assetPath).use { input ->
+                        assertTrue("Mapped sample is empty: $assetPath", input.read() >= 0)
+                    }
                 }
                 checkedSamples++
             }
@@ -81,7 +96,13 @@ class LuoInstrumentSampleAssetTest {
                 val relativePath = LuoSfzParser.resolveAssetPath(region.sample, region.defaultPath)
                     ?: throw AssertionError("Unsafe or unresolved sample path in $packId")
                 val assetPath = "luo-instruments/$packId/$relativePath"
-                if (assetPath.endsWith(".wav", ignoreCase = true)) {
+                if (assetPath.endsWith(".wav.gz", ignoreCase = true)) {
+                    val cachedSample = context.cacheDir.resolve("luo-test-${packId}-${relativePath.replace('/', '_').removeSuffix(".gz")}")
+                    GZIPInputStream(context.assets.open(assetPath)).use { input ->
+                        cachedSample.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    pool.load(cachedSample.absolutePath, 1)
+                } else if (assetPath.endsWith(".wav", ignoreCase = true)) {
                     val cachedSample = context.cacheDir.resolve("luo-test-${packId}-${relativePath.replace('/', '_')}")
                     context.assets.open(assetPath).use { input ->
                         cachedSample.outputStream().use { output -> input.copyTo(output) }
