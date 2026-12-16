@@ -10,7 +10,7 @@ Luo Instruments is a native, touch-first music studio inside Luo Apps. It lets u
 - Keep the studio calm and immersive: black/silver Liquid Glass foundations with restrained instrument-family accents.
 - Let the player reach a sound quickly: searchable catalogue, family filters and one-tap instrument selection.
 - Make touch interaction feel physical: piano keys depress, strings visibly react to plucks/bows, and drum pads pulse on hits.
-- Keep playback local and offline after installation. The APK includes factory piano and guitar sample libraries; no in-app sample download or account is required.
+- Keep playback local and offline after installation. The APK build includes mandatory factory sample libraries; no in-app sample download or account is required.
 - Keep controls contextual and compact. Octave, master volume and tempo controls should not dominate the instrument.
 
 ## Instrument catalogue
@@ -24,11 +24,18 @@ Families:
 - Percussion
 - Electronic
 
-## Playback architecture
+## Playback architecture and current coverage
 
-The playback layer generates short, instrument-specific PCM tones locally and loads them into Android SoundPool for low-latency polyphonic triggering. Harmonic profiles and amplitude envelopes vary by instrument. A lightweight offline DSP stage applies adjustable reverb, chorus and tone shaping before samples are loaded. Applying a new sound-shaping preset regenerates the selected instrument's cache on an IO dispatcher. The engine must never perform synthesis or file I/O on the UI thread.
+The playback layer uses Android SoundPool for low-latency note triggering. Three catalogue entries currently use recorded, offline CC0 factory samples:
+- Grand Piano — Meta Open Sound Meta Piano.
+- Acoustic Guitar — Meta Open Sound Meta Nylon Guitar.
+- Electric Guitar — Meta Open Sound Meta Steel Guitar.
 
-This is a synthesizer foundation, not a claim that the tones are studio-recorded acoustic samples. Future work may add licensed sample packs, velocity layers, sustain/release envelopes, pitch bend, live note-hold capture, loop arrangement and a full multitrack timeline.
+The three factory archives are mandatory build inputs, not optional in-app downloads. The Gradle task downloads the pinned OGG release archives, extracts the OGG samples, fetches each SFZ map and license, and fails if an archive contains no OGG files. OGG assets are kept uncompressed in the APK so Android can load them through AssetFileDescriptor. Sample zones are selected from the SFZ key and velocity metadata, and note pitch is mapped relative to each region's root key within SoundPool's supported playback-rate range.
+
+The other catalogue instruments currently use locally synthesized PCM fallback voices with instrument-specific harmonic profiles and amplitude envelopes. The current app selects the sample layer at a fixed performance velocity; expressive touch velocity, SFZ crossfade/round-robin behavior, and full SFZ opcode support are not implemented yet. Reverb, chorus and tone shaping are applied to synthesized fallback voices; recorded factory samples currently bypass those DSP effects. This distinction is intentional and must remain clear in product claims.
+
+The engine must never perform synthesis or file I/O on the UI thread. Factory samples remain available offline after installation. The synthesized fallback remains available for instruments without a recorded factory pack and for notes outside a pack's mapped range.
 
 ## Interaction model
 
@@ -38,7 +45,7 @@ This is a synthesizer foundation, not a claim that the tones are studio-recorded
 - Percussion: four large drum pads; marimba and kalimba use dedicated mallet-bar/tine surfaces.
 - Studio controls: master volume, metronome enable and tempo adjustment, plus offline reverb, chorus and tone shaping with an explicit Apply action.
 - Performance capture: record played note taps with relative timing, then export a Standard MIDI File (SMF format 0) through Android's secure share sheet.
-- MIDI export preserves pitch, velocity, tempo and note timing. The current capture mode assigns a short fixed note duration to each tap; live note-hold recording is a later refinement.
+- Current capture assigns a short fixed note duration and fixed velocity to each tap; live note-hold, pressure-sensitive velocity and a multitrack timeline are future work.
 - All touch targets must remain usable on compact Android phones and landscape layouts.
 
 ## Accessibility and performance
@@ -52,8 +59,8 @@ This is a synthesizer foundation, not a claim that the tones are studio-recorded
 ## Release gates
 
 1. Android CI compile and unit tests pass.
-2. Verify the activity is reachable from the icon-only launcher and obeys AppLock routing.
-3. Verify every catalogue entry selects and plays its corresponding tone profile.
-4. Verify all mandatory sample assets are present in the APK and that piano/guitar sampled notes play offline; test fallback voices for the remaining catalogue.\n5. Test multi-touch/polyphony, audio interruptions, back navigation and resource release.
-5. Test on physical Android API 26–35 devices, including compact screens and the user's target phone.
+2. Verify all three recorded factory sample banks are present in the APK and play offline.
+3. Verify synthesized fallback voices for every remaining catalogue entry.
+4. Test multi-touch/polyphony, pitch mapping, audio interruptions, back navigation and resource release.
+5. Test on physical Android API 26–35 devices, including compact screens and the target phone.
 6. Only then mark the app device-verified.
