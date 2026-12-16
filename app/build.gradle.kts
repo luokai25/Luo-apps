@@ -271,7 +271,7 @@ val buildLuoMailNative by tasks.registering(Exec::class) {
 
 downloadLuoInstrumentFactorySamples.configure {
     // Bump when generated asset transformation changes; Gradle otherwise reuses stale raw WAV outputs.
-    inputs.property("sampleAssetCompressionVersion", "gzip-v2-verified")
+    inputs.property("sampleAssetCompressionVersion", "gzip-v3-aapt-strips-gz-suffix")
     inputs.property("vcslCommit", vcslCommit)
     inputs.property("vcslSampleManifest", (vcslMarimbaSamples + vcslDarbukaSamples).joinToString("|") { "${it.first}:${it.second}" })
 }
