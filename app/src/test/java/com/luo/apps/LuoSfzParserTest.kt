@@ -111,6 +111,21 @@ class LuoSfzParserTest {
     }
 
     @Test
+    fun rotatesAcrossMatchingRoundRobinRegionsWithinOneVelocityLayer() {
+        val bank = LuoSfzSampleBank(LuoSfzParser.parse("""
+            <control> default_path=wav/
+            <group> lovel=64 hivel=127
+            <region> key=54 sample=Darbuka_3_vl2_rr1.wav
+            <region> key=54 sample=Darbuka_3_vl2_rr2.wav
+        """.trimIndent()))
+        assertEquals(
+            listOf("Darbuka_3_vl2_rr1.wav", "Darbuka_3_vl2_rr2.wav"),
+            bank.regionsFor(54, 96).map { it.sample }
+        )
+        assertEquals("Darbuka_3_vl2_rr1.wav", bank.regionFor(54, 96)?.sample)
+    }
+
+    @Test
     fun parsesFiveDarbukaPadsAndTwoVelocityLayers() {
         val bank = LuoSfzSampleBank(LuoSfzParser.parse("""
             <control> default_path=wav/
