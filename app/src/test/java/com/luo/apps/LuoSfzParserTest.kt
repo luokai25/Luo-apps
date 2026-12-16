@@ -34,6 +34,21 @@ class LuoSfzParserTest {
     }
 
     @Test
+    fun sampleBankSelectsVelocityLayersAndMapsPitch() {
+        val bank = LuoSfzSampleBank(
+            listOf(
+                LuoSfzRegion("soft.ogg", 48, 72, 60, 1, 80),
+                LuoSfzRegion("loud.ogg", 48, 72, 60, 81, 127)
+            )
+        )
+        assertEquals("soft.ogg", bank.regionFor(60, 64)?.sample)
+        assertEquals("loud.ogg", bank.regionFor(60, 110)?.sample)
+        assertNull(bank.regionFor(40, 110))
+        assertEquals(1f, bank.playbackRate(60, bank.regionFor(60, 64)!!), 0.001f)
+        assertEquals(2f, bank.playbackRate(72, bank.regionFor(72, 64)!!), 0.001f)
+    }
+
+    @Test
     fun sampleResolverRejectsTraversalAndAcceptsPackFiles() {
         val root = Files.createTempDirectory("luo-sfz").toFile()
         val samples = root.resolve("Samples").apply { mkdirs() }
