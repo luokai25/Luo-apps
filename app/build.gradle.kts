@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.io.File
 import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.Executors
@@ -224,7 +225,7 @@ val downloadLuoInstrumentFactorySamples by tasks.registering {
                 }
                 Regex("""sample\s*=\s*([^\s]+)""").find(clean)?.let { match ->
                     val sample = match.groupValues[1]
-                    val resolved = java.io.File(map.parentFile, defaultPath).resolve(sample).canonicalFile
+                    val resolved = File(map.parentFile, defaultPath).resolve(sample).canonicalFile
                     check(resolved.toPath().startsWith(map.parentFile.canonicalFile.toPath()) && resolved.isFile) {
                         "SFZ sample reference is missing after compression: ${map.relativeTo(output)} -> $sample"
                     }
