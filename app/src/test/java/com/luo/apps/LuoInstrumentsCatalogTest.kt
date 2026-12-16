@@ -29,6 +29,16 @@ class LuoInstrumentsCatalogTest {
     }
 
     @Test
+    fun pianoKeyboardCoversTheRealA0ToC8Range() {
+        assertEquals(21, pianoKeyPitch(0, 0))
+        assertEquals(44, pianoKeyPitch(0, 23))
+        assertEquals(93, pianoKeyPitch(6, 0))
+        assertEquals(108, pianoKeyPitch(6, 15))
+        assertEquals(21, pianoKeyPitch(-1, 0))
+        assertEquals(93, pianoKeyPitch(7, 0))
+    }
+
+    @Test
     fun acousticGuitarUsesStandardSixStringTuningFromLowToHigh() {
         val guitar = luoInstruments.single { it.id == "acoustic-guitar" }
         assertEquals(listOf(40, 45, 50, 55, 59, 64), instrumentStringNotes(guitar))
