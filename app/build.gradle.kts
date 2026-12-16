@@ -40,15 +40,25 @@ val vcslMarimbaSamples = listOf(
 )
 val vcslDarbukaSamples = listOf(
             "Darbuka_1_hit_vl1_rr1.wav" to "2fff6fabad83af96915d42ba49acf4c4974660c7",
+            "Darbuka_1_hit_vl1_rr2.wav" to "a3bf8cdd9b19f568f76296ae74aa03ed50cee5a0",
             "Darbuka_1_hit_vl2_rr1.wav" to "3d649d5d643ff1be9df55322e6babfbf95eb671c",
+            "Darbuka_1_hit_vl2_rr2.wav" to "87b6a617f788153000779be0bd3ee4b0631734a8",
             "Darbuka_2_hit_vl1_rr1.wav" to "26615d39a241c80321ea23d30d3b94dd4965fc0a",
+            "Darbuka_2_hit_vl1_rr2.wav" to "6d9cd1d5df968343be0903b2f98273815b0ec28d",
             "Darbuka_2_hit_vl2_rr1.wav" to "dfe1a99231d1bf3ac9fdc782c27e010e840b3efb",
+            "Darbuka_2_hit_vl2_rr2.wav" to "2efcc10161913699627e3069aece67d4fd2bb5f7",
             "Darbuka_3_hit_vl1_rr1.wav" to "faaa4121344eb518874bb44d82eb85595ffb95b2",
+            "Darbuka_3_hit_vl1_rr2.wav" to "5e2063611823a3dcd1cf720634ef7ad6533a64b5",
             "Darbuka_3_hit_vl2_rr1.wav" to "718228b0c3be6042359c21d7703017cc6c57de83",
+            "Darbuka_3_hit_vl2_rr2.wav" to "e1937bb2321212b339af46ad82c8efa328d5461a",
             "Darbuka_4_hit_vl1_rr1.wav" to "fce89433d5620c5766010dcfa8b23f7ede6c9a17",
+            "Darbuka_4_hit_vl1_rr2.wav" to "033331180d6de4f1ec8c2e1a106eac57a90be5d7",
             "Darbuka_4_hit_vl2_rr1.wav" to "fc179d5d5c76b4a93d4d2cb29a664da14d4bbde8",
+            "Darbuka_4_hit_vl2_rr2.wav" to "1b44ea0a82eb0ca6d584fb78ee24f87196d42cff",
             "Darbuka_5_hit_vl1_rr1.wav" to "a26b08a3ebb9b1c81e371a6f1d34fc8c45682868",
-            "Darbuka_5_hit_vl2_rr1.wav" to "a02b1f7d5b9f8274be5efec3aed31de0eb6e19af"
+            "Darbuka_5_hit_vl1_rr2.wav" to "3b5ef56004ecc9747b3546f67f79175f68ce4094",
+            "Darbuka_5_hit_vl2_rr1.wav" to "a02b1f7d5b9f8274be5efec3aed31de0eb6e19af",
+            "Darbuka_5_hit_vl2_rr2.wav" to "ad6e359c4b0dbed0eff0ea1e9b2f2d6f60faf8a8"
 )
 
 val downloadLuoInstrumentFactorySamples by tasks.registering {
@@ -176,7 +186,9 @@ val downloadLuoInstrumentFactorySamples by tasks.registering {
                     appendLine("<group> lovel=${layer.second} hivel=${layer.third}")
                     for (hit in 1..5) {
                         val note = 48 + (hit - 1) * 3
-                        appendLine("<region> key=$note sample=Darbuka_${hit}_hit_${layer.first}_rr1.wav")
+                        for (roundRobin in 1..2) {
+                            appendLine("<region> key=$note sample=Darbuka_${hit}_hit_${layer.first}_rr${roundRobin}.wav")
+                        }
                     }
                 }
             }
