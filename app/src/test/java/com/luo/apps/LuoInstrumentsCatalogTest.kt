@@ -6,14 +6,14 @@ import org.junit.Test
 
 class LuoInstrumentsCatalogTest {
     @Test
-    fun catalogueHasTwentyFiveDistinctInstruments() {
-        assertEquals(25, luoInstruments.size)
-        assertEquals(25, luoInstruments.map { it.id }.distinct().size)
-        assertEquals(25, luoInstruments.map { it.name }.distinct().size)
+    fun catalogueContainsOnlyPianoAndGuitar() {
+        assertEquals(listOf("grand-piano", "acoustic-guitar"), luoInstruments.map { it.id })
+        assertEquals(2, luoInstruments.map { it.id }.distinct().size)
+        assertEquals(2, luoInstruments.map { it.name }.distinct().size)
     }
 
     @Test
-    fun everyInstrumentHasPlayableMetadata() {
+    fun bothInstrumentsHavePlayableMetadata() {
         luoInstruments.forEach { instrument ->
             assertTrue(instrument.id.isNotBlank())
             assertTrue(instrument.name.isNotBlank())
@@ -24,7 +24,7 @@ class LuoInstrumentsCatalogTest {
     }
 
     @Test
-    fun allFiveInstrumentFamiliesAreRepresented() {
-        assertEquals(5, luoInstruments.map { it.family }.distinct().size)
+    fun catalogueContainsOnlyTheTwoRequestedFamilies() {
+        assertEquals(setOf(InstrumentFamily.KEYS, InstrumentFamily.STRINGS), luoInstruments.map { it.family }.toSet())
     }
 }
