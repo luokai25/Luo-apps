@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -727,7 +728,7 @@ private fun DrumPadGrid(item: LuoInstrument, onHit: (Int) -> Unit) {
     }
 }
 
-private class LuoInstrumentAudio(context: Context) {
+private class LuoInstrumentAudio(private val context: Context) {
     private val cache = context.cacheDir.resolve("luo-instruments").apply { mkdirs() }
     private var pool: SoundPool? = null
     private val soundIds = mutableMapOf<Int, Int>()
