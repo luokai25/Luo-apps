@@ -750,10 +750,38 @@ private class LuoInstrumentAudio(context: Context) {
                 }
             }
         }
+        val factoryPack = when (instrument.id) {
+            "grand-piano" -> "meta-piano"
+            "acoustic-guitar" -> "meta-nylon-guitar"
+            "electric-guitar" -> "meta-steel-guitar"
+            else -> null
+        }
+        val sampleBank = factoryPack?.let { packId ->
+            runCatching {
+                context.assets.open("luo-instruments/$packId/map.sfz").bufferedReader().use {
+                    LuoSfzSampleBank(LuoSfzParser.parse(it.readText()))
+                }
+            }.getOrNull()
+        }
         for (note in 21..108) {
-            val file = cache.resolve("${instrument.id}-$note.wav")
-            writeWave(file, synthesize(note, instrument, reverb, chorus, brightness))
-            val id = next.load(file.absolutePath, 1)
+            val region = sampleBank?.regionFor(note, 96)
+            val relativeSample = region?.let { LuoSfzParser.resolveAssetPath(it.sample, it.defaultPath) }
+            val assetPath = if (factoryPack != null && relativeSample != null) {
+                "luo-instruments/$factoryPack/$relativeSample"
+            } else null
+            val id = if (assetPath != null) {
+                runCatching {
+                    context.assets.openFd(assetPath).use { descriptor -> next.load(descriptor, 1) }
+                }.getOrElse {
+                    val file = cache.resolve("${instrument.id}-$note.wav")
+                    writeWave(file, synthesize(note, instrument, reverb, chorus, brightness))
+                    next.load(file.absolutePath, 1)
+                }
+            } else {
+                val file = cache.resolve("${instrument.id}-$note.wav")
+                writeWave(file, synthesize(note, instrument, reverb, chorus, brightness))
+                next.load(file.absolutePath, 1)
+            }
             soundIds[note] = id
             if (completedSamples.remove(id)) ready.add(note)
         }
