@@ -10,7 +10,7 @@ Luo Instruments is a native, touch-first music studio inside Luo Apps. It lets u
 - Keep the studio calm and immersive: black/silver Liquid Glass foundations with restrained instrument-family accents.
 - Let the player reach a sound quickly: searchable catalogue, family filters and one-tap instrument selection.
 - Make touch interaction feel physical: piano keys depress, strings visibly react to plucks/bows, and drum pads pulse on hits.
-- Keep audio local and offline. No account, network or sample download is required to play the built-in synthesized tones.
+- Keep playback local and offline after installation. The APK includes factory piano and guitar sample libraries; no in-app sample download or account is required.
 - Keep controls contextual and compact. Octave, master volume and tempo controls should not dominate the instrument.
 
 ## Instrument catalogue
@@ -54,6 +54,6 @@ This is a synthesizer foundation, not a claim that the tones are studio-recorded
 1. Android CI compile and unit tests pass.
 2. Verify the activity is reachable from the icon-only launcher and obeys AppLock routing.
 3. Verify every catalogue entry selects and plays its corresponding tone profile.
-4. Test multi-touch/polyphony, audio interruptions, back navigation and resource release.
+4. Verify all mandatory sample assets are present in the APK and that piano/guitar sampled notes play offline; test fallback voices for the remaining catalogue.\n5. Test multi-touch/polyphony, audio interruptions, back navigation and resource release.
 5. Test on physical Android API 26–35 devices, including compact screens and the user's target phone.
 6. Only then mark the app device-verified.
