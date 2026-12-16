@@ -34,6 +34,30 @@ class LuoSfzParserTest {
     }
 
     @Test
+    fun masterChannelRoutingIsInheritedByGroupsAndRegions() {
+        val bank = LuoSfzSampleBank(LuoSfzParser.parse("""
+            <master> lochan=1 hichan=1
+            <group> lovel=1 hivel=127
+            <region> key=60 sample=channel-one.ogg
+            <master> lochan=2 hichan=2
+            <group> lovel=1 hivel=127
+            <region> key=60 sample=channel-two.ogg
+        """.trimIndent()))
+        assertEquals("channel-one.ogg", bank.regionFor(60, 96)?.sample)
+        assertEquals(listOf("channel-one.ogg"), bank.regionsFor(60).map { it.sample })
+    }
+
+    @Test
+    fun regionChannelSettingsOverrideMasterRouting() {
+        val regions = LuoSfzParser.parse("""
+            <master> lochan=1 hichan=1
+            <region> key=60 lochan=2 hichan=2 sample=channel-two.ogg
+        """.trimIndent())
+        assertEquals(2, regions.single().lowChannel)
+        assertEquals(2, regions.single().highChannel)
+    }
+
+    @Test
     fun sampleBankHonorsSfZChannelRoutingAndDefaultsToChannelOne() {
         val regions = listOf(
             LuoSfzRegion("channel-two.ogg", 40, 60, 40, 1, 127, "ogg/", 2, 2),
