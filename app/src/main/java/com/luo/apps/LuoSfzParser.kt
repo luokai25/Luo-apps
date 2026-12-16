@@ -8,7 +8,8 @@ internal data class LuoSfzRegion(
     val highKey: Int,
     val rootKey: Int,
     val lowVelocity: Int,
-    val highVelocity: Int
+    val highVelocity: Int,
+    val defaultPath: String = ""
 )
 
 internal class LuoSfzSampleBank(private val regions: List<LuoSfzRegion>) {
@@ -40,17 +41,17 @@ internal object LuoSfzParser {
         fun finishRegion() {
             val values = region ?: return
             val sample = values["sample"]?.trim('"', '\'').orEmpty()
-            val lowKey = values["lokey"]?.toIntOrNull() ?: 0
-            val highKey = values["hikey"]?.toIntOrNull() ?: 127
-            val rootKey = values["pitch_keycenter"]?.toIntOrNull()
-                ?: values["key"]?.toIntOrNull()
-                ?: 60
+            val exactKey = values["key"]?.toIntOrNull()
+            val lowKey = values["lokey"]?.toIntOrNull() ?: exactKey ?: 0
+            val highKey = values["hikey"]?.toIntOrNull() ?: exactKey ?: 127
+            val rootKey = values["pitch_keycenter"]?.toIntOrNull() ?: exactKey ?: 60
+            val defaultPath = values["default_path"].orEmpty()
             val lowVelocity = values["lovel"]?.toIntOrNull() ?: 0
             val highVelocity = values["hivel"]?.toIntOrNull() ?: 127
             if (sample.isNotBlank() && lowKey in 0..127 && highKey in lowKey..127 &&
                 rootKey in 0..127 && lowVelocity in 0..127 && highVelocity in lowVelocity..127
             ) {
-                regions += LuoSfzRegion(sample, lowKey, highKey, rootKey, lowVelocity, highVelocity)
+                regions += LuoSfzRegion(sample, lowKey, highKey, rootKey, lowVelocity, highVelocity, defaultPath)
             }
             region = null
         }
@@ -101,11 +102,11 @@ internal object LuoSfzParser {
         return regions
     }
 
-    fun resolveSample(packRoot: File, relativeSample: String): File? {
-        if (relativeSample.isBlank() || File(relativeSample).isAbsolute) return null
+    fun resolveSample(packRoot: File, relativeSample: String, defaultPath: String = ""): File? {
+        if (relativeSample.isBlank() || File(relativeSample).isAbsolute || File(defaultPath).isAbsolute) return null
         return runCatching {
             val root = packRoot.canonicalFile
-            val candidate = File(root, relativeSample).canonicalFile
+            val candidate = File(File(root, defaultPath), relativeSample).canonicalFile
             val insideRoot = candidate.path.startsWith(root.path + File.separator)
             if (insideRoot && candidate.isFile) candidate else null
         }.getOrNull()
