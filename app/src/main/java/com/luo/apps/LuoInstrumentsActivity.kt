@@ -398,13 +398,38 @@ private fun InstrumentHero(item:LuoInstrument,loaded:Boolean,active:Int,p:Instru
                         drawLine(trim,Offset(w*.19f,h*.35f),Offset(w*.81f,h*.35f),2.dp.toPx())
                     }
                     "darbuka","tabla","drum-kit" -> {
-                        val count=if(item.id=="drum-kit")3 else if(item.id=="tabla")2 else 1
-                        for(i in 0 until count) {
-                            val cx=w*(if(count==1).5f else .28f+i*.22f);val dw=if(count==1)w*.38f else w*.21f
-                            val shell=Path().apply { moveTo(cx-dw*.5f,h*.25f);lineTo(cx-dw*.36f,h*.84f);quadraticTo(cx,h*.96f,cx+dw*.36f,h*.84f);lineTo(cx+dw*.5f,h*.25f);close() }
-                            drawPath(shell,Brush.verticalGradient(listOf(p.body,Color(0xFF2B1C13))));drawPath(shell,trim,style=Stroke(1.2.dp.toPx()))
-                            drawOval(Color(0xFFE7DCC6),Offset(cx-dw*.5f,h*.16f),androidx.compose.ui.geometry.Size(dw,h*.18f))
-                            drawOval(trim,Offset(cx-dw*.5f,h*.16f),androidx.compose.ui.geometry.Size(dw,h*.18f),style=Stroke(2.dp.toPx()))
+                        if(item.id=="drum-kit") {
+                            // A recognizable compact acoustic kit: kick, snare, mounted toms and cymbals.
+                            val kick=Offset(w*.50f,h*.68f)
+                            drawOval(Brush.verticalGradient(listOf(Color(0xFFB58A55),Color(0xFF392317))),
+                                Offset(w*.34f,h*.49f),androidx.compose.ui.geometry.Size(w*.32f,h*.40f))
+                            drawOval(Color(0xFFE8DDC9),Offset(w*.34f,h*.49f),androidx.compose.ui.geometry.Size(w*.32f,h*.40f),style=Stroke(2.dp.toPx()))
+                            drawCircle(Color(0xFF39291D),w*.055f,kick)
+                            drawCircle(trim,w*.055f,kick,style=Stroke(1.dp.toPx()))
+                            for(i in 0..1) {
+                                val x=w*(.34f+i*.32f)
+                                drawRoundRect(Brush.verticalGradient(listOf(p.body,Color(0xFF2B1C13))),
+                                    Offset(x-w*.105f,h*.32f),androidx.compose.ui.geometry.Size(w*.21f,h*.23f),androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
+                                drawOval(Color(0xFFE7DCC6),Offset(x-w*.105f,h*.29f),androidx.compose.ui.geometry.Size(w*.21f,h*.075f))
+                                drawOval(trim,Offset(x-w*.105f,h*.29f),androidx.compose.ui.geometry.Size(w*.21f,h*.075f),style=Stroke(1.2.dp.toPx()))
+                            }
+                            drawLine(Color(0xFFB7A98E),Offset(w*.18f,h*.25f),Offset(w*.18f,h*.88f),1.5.dp.toPx())
+                            drawLine(Color(0xFFB7A98E),Offset(w*.82f,h*.25f),Offset(w*.82f,h*.88f),1.5.dp.toPx())
+                            drawOval(Color(0xFFD7B66F),Offset(w*.07f,h*.10f),androidx.compose.ui.geometry.Size(w*.22f,h*.12f))
+                            drawOval(trim,Offset(w*.07f,h*.10f),androidx.compose.ui.geometry.Size(w*.22f,h*.12f),style=Stroke(1.4.dp.toPx()))
+                            drawOval(Color(0xFFD7B66F),Offset(w*.71f,h*.12f),androidx.compose.ui.geometry.Size(w*.22f,h*.12f))
+                            drawOval(trim,Offset(w*.71f,h*.12f),androidx.compose.ui.geometry.Size(w*.22f,h*.12f),style=Stroke(1.4.dp.toPx()))
+                            drawLine(trim,Offset(w*.18f,h*.16f),Offset(w*.18f,h*.88f),1.dp.toPx())
+                            drawLine(trim,Offset(w*.82f,h*.18f),Offset(w*.82f,h*.88f),1.dp.toPx())
+                        } else {
+                            val count=if(item.id=="tabla")2 else 1
+                            for(i in 0 until count) {
+                                val cx=w*(if(count==1).5f else .28f+i*.44f);val dw=if(count==1)w*.38f else w*.28f
+                                val shell=Path().apply { moveTo(cx-dw*.5f,h*.25f);lineTo(cx-dw*.36f,h*.84f);quadraticTo(cx,h*.96f,cx+dw*.36f,h*.84f);lineTo(cx+dw*.5f,h*.25f);close() }
+                                drawPath(shell,Brush.verticalGradient(listOf(p.body,Color(0xFF2B1C13))));drawPath(shell,trim,style=Stroke(1.2.dp.toPx()))
+                                drawOval(Color(0xFFE7DCC6),Offset(cx-dw*.5f,h*.16f),androidx.compose.ui.geometry.Size(dw,h*.18f))
+                                drawOval(trim,Offset(cx-dw*.5f,h*.16f),androidx.compose.ui.geometry.Size(dw,h*.18f),style=Stroke(2.dp.toPx()))
+                            }
                         }
                     }
                     "flute","ney","clarinet","saxophone","trumpet" -> {
@@ -582,7 +607,7 @@ private fun RealPercussionBoard(item:LuoInstrument,active:Int,onHit:(Int)->Unit)
             val labels=if(item.id=="darbuka")listOf("DOUM","TEK","KA","SLAP") else listOf("GE · BAYAN","NA · DAYAN","TIN · DAYAN","TA · DAYAN")
             val notes=if(item.id=="darbuka")listOf(48,51,54,57) else listOf(48,50,53,55)
             Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                Text(if(item.id=="darbuka")"DARBuka · SKIN ARTICULATION" else "TABLA · BAYAN & DAYAN BOLS",
+                Text(if(item.id=="darbuka")"DARBUKA · SKIN ARTICULATION" else "TABLA · BAYAN & DAYAN BOLS",
                     color=Color(0xFFD1B98C),fontSize=8.sp,letterSpacing=1.sp)
                 Row(Modifier.fillMaxWidth().height(124.dp),horizontalArrangement=Arrangement.spacedBy(7.dp)) {
                     labels.forEachIndexed { i,label ->
