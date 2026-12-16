@@ -69,6 +69,20 @@ class LuoSfzParserTest {
     }
 
     @Test
+    fun sampleBankExposesEveryVelocityLayerForSamplePreloading() {
+        val bank = LuoSfzSampleBank(
+            listOf(
+                LuoSfzRegion("soft.ogg", 48, 72, 60, 1, 42),
+                LuoSfzRegion("medium.ogg", 48, 72, 60, 43, 85),
+                LuoSfzRegion("loud.ogg", 48, 72, 60, 86, 127)
+            )
+        )
+        assertEquals(listOf("soft.ogg", "medium.ogg", "loud.ogg"), bank.regionsFor(60).map { it.sample })
+        assertEquals(listOf(1, 43, 86), bank.regionsFor(60).map { it.lowVelocity })
+        assertEquals(emptyList<LuoSfzRegion>(), bank.regionsFor(80))
+    }
+
+    @Test
     fun sampleBankSelectsVelocityLayersAndMapsPitch() {
         val bank = LuoSfzSampleBank(
             listOf(
