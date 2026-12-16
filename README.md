@@ -21,7 +21,6 @@
 15. **Luo Share** — a standalone universal file-transfer app with multi-file selection, a bounded-memory streaming core and SHA-256 integrity foundation. QR/LAN, Bluetooth and worldwide internet transports are being implemented in stages; they are not yet advertised as operational.
 16. **Luo Calculator** — a decimal-safe standard calculator with operator precedence, parentheses, percentages and calculation history. Scientific functions and graphing remain future extensions.
 17. **Luo Code** — mobile source-code workspace with SAF project-folder access, file/folder management, tabs, syntax highlighting, search, undo/redo, autosave and a restricted JavaScript runner. It recognizes /claude, stores Agent Host credentials with Android Keystore, syncs selected project folders, streams Claude sessions with per-tool approvals, and can apply reviewed changes with local conflict checks. The isolated Luo App Module runtime is still in development.
-18. **Luo Instruments** — a touch-playable music studio with 25 instruments across keyboard, string, wind, percussion and electronic families. Each instrument has a dedicated visual treatment, instrument-specific synthesized timbre, a playable surface, octave selection, master volume and a tempo-controlled metronome. Acoustic sample packs, multitrack recording and MIDI export remain future milestones.
 
 ## Shared capabilities
 
