@@ -15,21 +15,28 @@ internal data class LuoSfzRegion(
 )
 
 internal class LuoSfzSampleBank(private val regions: List<LuoSfzRegion>) {
-    fun regionsFor(note: Int): List<LuoSfzRegion> {
-        if (note !in 0..127) return emptyList()
+    fun regionsFor(note: Int): List<LuoSfzRegion> = regionsForChannel(note, 1)
+
+    fun regionsForChannel(note: Int, channel: Int): List<LuoSfzRegion> {
+        if (note !in 0..127 || channel !in 1..16) return emptyList()
         return regions.filter {
-            note in it.lowKey..it.highKey && 1 in it.lowChannel..it.highChannel
+            note in it.lowKey..it.highKey && channel in it.lowChannel..it.highChannel
         }.sortedWith(compareBy<LuoSfzRegion> { it.lowVelocity }.thenBy { it.highVelocity })
     }
 
-    fun regionsFor(note: Int, velocity: Int): List<LuoSfzRegion> {
+    fun regionsFor(note: Int, velocity: Int): List<LuoSfzRegion> = regionsFor(note, velocity, 1)
+
+    fun regionsFor(note: Int, velocity: Int, channel: Int): List<LuoSfzRegion> {
         if (velocity !in 1..127) return emptyList()
-        val matching = regionsFor(note).filter { velocity in it.lowVelocity.coerceAtLeast(1)..it.highVelocity }
+        val matching = regionsForChannel(note, channel).filter { velocity in it.lowVelocity.coerceAtLeast(1)..it.highVelocity }
         val narrowestVelocityLayer = matching.minOfOrNull { it.highVelocity - it.lowVelocity } ?: return emptyList()
         return matching.filter { it.highVelocity - it.lowVelocity == narrowestVelocityLayer }
     }
 
     fun regionFor(note: Int, velocity: Int): LuoSfzRegion? = regionsFor(note, velocity).firstOrNull()
+
+    fun regionFor(note: Int, velocity: Int, channel: Int): LuoSfzRegion? =
+        regionsFor(note, velocity, channel).firstOrNull()
 
     fun playbackRate(note: Int, region: LuoSfzRegion): Float {
         if (note !in 0..127) return 1f
