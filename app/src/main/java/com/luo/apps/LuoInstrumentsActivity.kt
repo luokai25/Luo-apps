@@ -731,6 +731,7 @@ private class LuoInstrumentAudio(context: Context) {
     private val cache = context.cacheDir.resolve("luo-instruments").apply { mkdirs() }
     private var pool: SoundPool? = null
     private val soundIds = mutableMapOf<Int, Int>()
+    private val playbackRates = mutableMapOf<Int, Float>()
     private val ready = mutableSetOf<Int>()
     private val completedSamples = mutableSetOf<Int>()
 
@@ -769,15 +770,16 @@ private class LuoInstrumentAudio(context: Context) {
             val assetPath = if (factoryPack != null && relativeSample != null) {
                 "luo-instruments/$factoryPack/$relativeSample"
             } else null
-            val id = if (assetPath != null) {
+            val sampledId = if (assetPath != null) {
                 runCatching {
                     context.assets.openFd(assetPath).use { descriptor -> next.load(descriptor, 1) }
-                }.getOrElse {
-                    val file = cache.resolve("${instrument.id}-$note.wav")
-                    writeWave(file, synthesize(note, instrument, reverb, chorus, brightness))
-                    next.load(file.absolutePath, 1)
-                }
+                }.getOrNull()?.takeIf { it != 0 }
+            } else null
+            val id = if (sampledId != null) {
+                playbackRates[note] = region?.let { sampleBank?.playbackRate(note, it) } ?: 1f
+                sampledId
             } else {
+                playbackRates[note] = 1f
                 val file = cache.resolve("${instrument.id}-$note.wav")
                 writeWave(file, synthesize(note, instrument, reverb, chorus, brightness))
                 next.load(file.absolutePath, 1)
@@ -794,7 +796,14 @@ private class LuoInstrumentAudio(context: Context) {
     fun play(note: Int, volume: Float) {
         val safe = note.coerceIn(21, 108)
         val id = soundIds[safe] ?: return
-        if (safe in ready) pool?.play(id, volume.coerceIn(0f, 1f), volume.coerceIn(0f, 1f), 1, 0, 1f)
+        if (safe in ready) pool?.play(
+            id,
+            volume.coerceIn(0f, 1f),
+            volume.coerceIn(0f, 1f),
+            1,
+            0,
+            playbackRates[safe] ?: 1f
+        )
     }
 
     @Synchronized
@@ -804,6 +813,7 @@ private class LuoInstrumentAudio(context: Context) {
         pool?.release()
         pool = null
         soundIds.clear()
+        playbackRates.clear()
         ready.clear()
         completedSamples.clear()
     }
