@@ -571,33 +571,110 @@ private fun RealStringBoard(item:LuoInstrument,active:Int,onNote:(Int)->Unit) {
 
 @Composable
 private fun RealWindBoard(item:LuoInstrument,active:Int,onNote:(Int)->Unit) {
-    val first=when(item.id){"clarinet"->55;"saxophone","trumpet"->58;else->60}
-    val holes=remember(item.id){mutableStateListOf(false,false,false,false,false,false,false)}
-    val note=(first+7-holes.count{it}).coerceIn(36,96)
+    // Visual layouts are instrument-specific. The pitch mapping remains explicitly
+    // labelled as a prototype until each fingering chart is validated against a method book.
+    val keys = remember(item.id) {
+        mutableStateListOf<Boolean>().also { state ->
+            repeat(if(item.id=="trumpet")3 else if(item.id=="flute" || item.id=="ney")7 else 10) { state.add(false) }
+        }
+    }
+    val first = when(item.id) { "clarinet" -> 55; "saxophone" -> 58; "trumpet" -> 58; "ney" -> 60; else -> 60 }
+    val note = (first + keys.count { !it }).coerceIn(36,96)
+    val title = when(item.id) {
+        "flute" -> "CONCERT FLUTE · SIDE KEYS"
+        "ney" -> "NEY · OPENING / CLOSING HOLES"
+        "clarinet" -> "CLARINET · UPPER / LOWER JOINT"
+        "saxophone" -> "SAXOPHONE · PEARL KEYS"
+        else -> "TRUMPET · THREE-VALVE BLOCK"
+    }
+    val labels = when(item.id) {
+        "trumpet" -> listOf("1","2","3")
+        "flute" -> listOf("TH","1","2","3","4","5","6")
+        "ney" -> listOf("TH","1","2","3","4","5","6")
+        "clarinet" -> listOf("TH","A","G","F","E","D","C","B","A","G")
+        else -> listOf("TH","1","2","3","4","5","6","7","8","9")
+    }
     Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
-        Text("INSTRUMENT BODY · FINGER HOLES",color=Color(0xFFD0B27B),fontSize=8.sp,letterSpacing=1.1.sp)
-        Surface(color=Color(0xFF252522),shape=RoundedCornerShape(12.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF81765F))) {
+        Text(title,color=Color(0xFFD0B27B),fontSize=8.sp,letterSpacing=.9.sp)
+        Surface(color=Color(0xFF252522),shape=RoundedCornerShape(12.dp),
+            border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF81765F))) {
             Column(Modifier.fillMaxWidth().padding(9.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                Canvas(Modifier.fillMaxWidth().height(54.dp)) {
-                    val y=size.height*.5f
-                    drawRoundRect(Brush.verticalGradient(listOf(Color(0xFFE1D9C4),Color(0xFF77766D),Color(0xFF393A38))),Offset(size.width*.07f,y-size.height*.18f),androidx.compose.ui.geometry.Size(size.width*.86f,size.height*.36f),androidx.compose.ui.geometry.CornerRadius(16.dp.toPx()))
-                    for(i in 0..6){val x=size.width*(.20f+i*.095f);drawCircle(Color(0xFF171819),5.dp.toPx(),Offset(x,y));drawCircle(Color(0xFFD0B981),5.dp.toPx(),Offset(x,y),style=Stroke(1.dp.toPx()));if(holes[i])drawCircle(Color(0xFFD0B981),2.5.dp.toPx(),Offset(x,y))}
-                }
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                    holes.forEachIndexed { i,covered ->
-                        Surface(onClick={holes[i]=!covered;onNote((first+7-holes.count{it}).coerceIn(36,96))},modifier=Modifier.weight(1f).height(35.dp),
-                            color=if(covered)Color(0xFFB99B68) else Color(0xFF17191A),shape=RoundedCornerShape(7.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF8C8069))) {
-                            Box(contentAlignment=Alignment.Center){Text((i+1).toString(),color=if(covered)Color(0xFF1B1710) else Color(0xFFE1D6C3),fontSize=9.sp)}
+                Canvas(Modifier.fillMaxWidth().height(76.dp)) {
+                    val metal=Brush.verticalGradient(listOf(Color(0xFFE8E1D0),Color(0xFF9C9A8C),Color(0xFF41413D)))
+                    when(item.id) {
+                        "trumpet" -> {
+                            drawRoundRect(metal,Offset(size.width*.12f,size.height*.39f),androidx.compose.ui.geometry.Size(size.width*.61f,size.height*.20f),androidx.compose.ui.geometry.CornerRadius(9.dp.toPx()))
+                            drawOval(metal,Offset(size.width*.66f,size.height*.08f),androidx.compose.ui.geometry.Size(size.width*.29f,size.height*.82f))
+                            for(i in 0..2) drawRoundRect(Color(0xFFBDA36E),Offset(size.width*(.28f+i*.13f),size.height*.10f),androidx.compose.ui.geometry.Size(size.width*.075f,size.height*.31f),androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
+                        }
+                        "saxophone" -> {
+                            val path=Path().apply { moveTo(size.width*.30f,size.height*.06f); cubicTo(size.width*.30f,size.height*.58f,size.width*.72f,size.height*.48f,size.width*.65f,size.height*.88f) }
+                            drawPath(path,Color(0xFFB88C43),style=Stroke(13.dp.toPx(),cap=StrokeCap.Round))
+                            drawOval(Color(0xFF8E682F),Offset(size.width*.52f,size.height*.70f),androidx.compose.ui.geometry.Size(size.width*.30f,size.height*.28f))
+                            for(i in 0..5) drawCircle(Color(0xFFE8D6A6),4.dp.toPx(),Offset(size.width*(.29f+i*.055f),size.height*(.18f+i*.075f)))
+                        }
+                        "clarinet" -> {
+                            drawRoundRect(metal,Offset(size.width*.39f,size.height*.04f),androidx.compose.ui.geometry.Size(size.width*.22f,size.height*.88f),androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
+                            for(i in 0..7) {
+                                val y=size.height*(.14f+i*.095f)
+                                drawCircle(Color(0xFF20211F),4.dp.toPx(),Offset(size.width*.46f,y))
+                                drawCircle(Color(0xFFD9C9A1),5.dp.toPx(),Offset(size.width*.58f,y),style=Stroke(1.2.dp.toPx()))
+                            }
+                        }
+                        else -> {
+                            drawRoundRect(metal,Offset(size.width*.12f,size.height*.36f),androidx.compose.ui.geometry.Size(size.width*.76f,size.height*.24f),androidx.compose.ui.geometry.CornerRadius(14.dp.toPx()))
+                            for(i in 0..6) {
+                                val x=size.width*(.22f+i*.085f)
+                                drawCircle(Color(0xFF20211F),4.dp.toPx(),Offset(x,size.height*.48f))
+                                if(item.id=="flute") drawCircle(Color(0xFFD8C69B),7.dp.toPx(),Offset(x,size.height*.48f),style=Stroke(1.dp.toPx()))
+                            }
+                            if(item.id=="flute") for(i in 0..4) drawRoundRect(Color(0xFFD7C49A),Offset(size.width*(.30f+i*.09f),size.height*.19f),androidx.compose.ui.geometry.Size(size.width*.035f,size.height*.19f),androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
                         }
                     }
                 }
-                Text("Fingering · "+instrumentNoteName(note),color=Color(0xFFCBB98F),fontSize=8.sp,modifier=Modifier.padding(top=4.dp))
+                Spacer(Modifier.height(7.dp))
+                if(item.id=="trumpet") {
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        labels.forEachIndexed { i,label ->
+                            Surface(onClick={keys[i]=!keys[i];onNote((first+keys.count{!it}).coerceIn(36,96))},
+                                modifier=Modifier.weight(1f).height(64.dp),
+                                color=if(keys[i])Color(0xFFB99B68) else Color(0xFF17191A),
+                                shape=RoundedCornerShape(9.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF9A865F))) {
+                                Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
+                                    Canvas(Modifier.size(22.dp)){drawCircle(Color(0xFF171716));drawCircle(Color(0xFFD6BD88),style=Stroke(2.dp.toPx()));drawLine(Color(0xFFE9D9B7),Offset(size.width*.5f,size.height*.18f),Offset(size.width*.5f,size.height*.43f),2.dp.toPx())}
+                                    Text("VALVE $label",color=Color(0xFFE1D6C3),fontSize=7.sp)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    val columns=if(item.id=="clarinet"||item.id=="saxophone")5 else 7
+                    labels.forEachIndexed { i,label ->
+                        if(i%columns==0) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                            for(j in i until minOf(i+columns,labels.size)) {
+                                Surface(onClick={keys[j]=!keys[j];onNote((first+keys.count{!it}).coerceIn(36,96))},
+                                    modifier=Modifier.weight(1f).height(36.dp),
+                                    color=if(keys[j])Color(0xFFB99B68) else Color(0xFF17191A),
+                                    shape=RoundedCornerShape(7.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF8C8069))) {
+                                    Box(contentAlignment=Alignment.Center){Text(labelForWindKey(item.id,j),color=if(keys[j])Color(0xFF1B1710) else Color(0xFFE1D6C3),fontSize=8.sp)}
+                                }
+                            }
+                        }
+                    }
+                }
+                Text("Prototype fingering · "+instrumentNoteName(note),color=Color(0xFFCBB98F),fontSize=8.sp,modifier=Modifier.padding(top=5.dp))
             }
         }
-        Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-            for(i in 0..7){val n=first+i;Surface(onClick={onNote(n)},modifier=Modifier.weight(1f).height(31.dp),color=if(active==n)Color(0xFFB99A62) else Color(0xFF292A28),shape=RoundedCornerShape(6.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF5C5B54))){Box(contentAlignment=Alignment.Center){Text(instrumentNoteName(n),color=Color(0xFFE1D6C3),fontSize=7.sp)}}}
-        }
+        Text("Pitch mapping is a playable prototype; instrument-specific fingering charts still require musical validation.",
+            color=Color(0xFF9B8A72),fontSize=8.sp)
     }
+}
+
+private fun labelForWindKey(instrumentId:String,index:Int):String = when(instrumentId) {
+    "clarinet" -> listOf("TH","A","G","F","E","D","C","B","A","G")[index]
+    "saxophone" -> listOf("TH","OCT","1","2","3","4","5","6","7","8")[index]
+    "flute" -> listOf("TH","1","2","3","4","5","6")[index]
+    else -> listOf("TH","1","2","3","4","5","6")[index]
 }
 
 @Composable
