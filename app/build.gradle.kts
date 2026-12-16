@@ -107,7 +107,8 @@ val downloadLuoInstrumentFactorySamples by tasks.registering {
                 destination.outputStream().buffered().use { target -> input.copyTo(target) }
             }
             val digest = MessageDigest.getInstance("SHA-1")
-            digest.update("blob ${destination.length()}\\u0000".toByteArray(Charsets.UTF_8))
+            digest.update("blob ${destination.length()}".toByteArray(Charsets.UTF_8))
+            digest.update(byteArrayOf(0))
             destination.inputStream().buffered().use { input ->
                 val buffer = ByteArray(64 * 1024)
                 while (true) {
@@ -140,11 +141,13 @@ val downloadLuoInstrumentFactorySamples by tasks.registering {
                 futures.forEach { it.get() }
                 packDir.resolve("map.sfz").writeText(mapText)
                 packDir.resolve("LICENSE.txt").writeBytes(vcsLicense.readBytes())
-                packDir.resolve("SOURCE.txt").writeText(
-                    "Versilian Community Sample Library / $packId\\n" +
-                        "Source: https://github.com/sgossner/VCSL\\nCommit: $vcslCommit\\n" +
-                        "License: CC0-1.0\\nOnly the curated sample files listed in the Luo Apps build manifest are bundled.\\n"
-                )
+                packDir.resolve("SOURCE.txt").writeText(buildString {
+                    appendLine("Versilian Community Sample Library / $packId")
+                    appendLine("Source: https://github.com/sgossner/VCSL")
+                    appendLine("Commit: $vcslCommit")
+                    appendLine("License: CC0-1.0")
+                    appendLine("Only the curated sample files listed in the Luo Apps build manifest are bundled.")
+                })
                 check(wavDir.listFiles()?.size == sampleManifest.size) { "VCSL pack $packId is incomplete." }
             }
             val marimbaRoots = listOf(
