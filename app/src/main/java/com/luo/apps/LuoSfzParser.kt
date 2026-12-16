@@ -18,6 +18,7 @@ internal object LuoSfzParser {
         val global = linkedMapOf<String, String>()
         var group = linkedMapOf<String, String>()
         var region: MutableMap<String, String>? = null
+        var activeSection = "global"
         val regions = mutableListOf<LuoSfzRegion>()
 
         fun finishRegion() {
@@ -51,13 +52,20 @@ internal object LuoSfzParser {
                                 putAll(global)
                                 putAll(group)
                             }
+                            activeSection = "region"
                         }
                         "group" -> {
                             finishRegion()
                             group = linkedMapOf()
+                            activeSection = "group"
                         }
                         "global" -> {
                             finishRegion()
+                            activeSection = "global"
+                        }
+                        else -> {
+                            finishRegion()
+                            activeSection = "ignore"
                         }
                     }
                 } else {
@@ -65,10 +73,10 @@ internal object LuoSfzParser {
                     if (separator <= 0) return@forEach
                     val key = token.substring(0, separator).lowercase()
                     val value = token.substring(separator + 1).trim('"', '\'')
-                    when {
-                        region != null -> region!![key] = value
-                        key in setOf("sample", "lokey", "hikey", "pitch_keycenter", "key", "lovel", "hivel") -> global[key] = value
-                        else -> Unit
+                    when (activeSection) {
+                        "region" -> region?.set(key, value)
+                        "group" -> group[key] = value
+                        "global" -> global[key] = value
                     }
                 }
             }
@@ -78,7 +86,7 @@ internal object LuoSfzParser {
     }
 
     fun resolveSample(packRoot: File, relativeSample: String): File? {
-        if (relativeSample.isBlank()) return null
+        if (relativeSample.isBlank() || File(relativeSample).isAbsolute) return null
         return runCatching {
             val root = packRoot.canonicalFile
             val candidate = File(root, relativeSample).canonicalFile
