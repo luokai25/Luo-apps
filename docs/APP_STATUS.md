@@ -4,7 +4,7 @@
 
 The user approved Luo Home, Luo 3D, Luo Code, Luo Academy and Luo Maps as standalone apps, plus Luo Calculator as a standalone app and Luo Video Editing only as a feature inside Luo Gallery. Luo Calculator and Luo Code are now integrated; the remaining approved items are planned. The scope, product contracts, safety boundaries and delivery order are documented in `APP_EXPANSION_BATCH_01.md`. Luo Home, Luo 3D, Luo Academy, Luo Maps and Gallery video editing remain planned, not implemented or device-verified.
 
-All development work stays on the `main` branch. Luo Apps currently contains eighteen native Android app experiences inside one icon-only launcher.
+All development work stays on the `main` branch. Luo Apps currently contains seventeen native Android app experiences inside one icon-only launcher.
 
 ## Luo Motion Launcher
 
@@ -14,20 +14,13 @@ All development work stays on the `main` branch. Luo Apps currently contains eig
 - Pinch to zoom the app field.
 - Icons respond with depth, scale, ambient motion, spring feedback and haptics.
 - Safe drawing insets keep the field clear of system bars and display cutouts.
-- Eighteen app icons: Gallery, Camera, Music, Notes, Files, Planner, Settings, Recorder, Network, AI, Vault, Browser, Mail, Paint, Share, Calculator, Code and Instruments.
+- Seventeen app icons: Gallery, Camera, Music, Notes, Files, Planner, Settings, Recorder, Network, AI, Vault, Browser, Mail, Paint, Share, Calculator and Code.
 
 
-- Added as the eighteenth built-in launcher app and registered as a non-exported native Android activity.
-- Includes 25 instruments across keyboard, string, wind, percussion and electronic families, with searchable catalogue and family filters.
-- Each instrument has a custom-drawn visual treatment and a playable surface matched to its family: two-octave piano keyboard with octave shift, instrument-tuned pluck/bow strings, wind fingering pads, mallet bars/tines and percussion pads.
-- Added a local synthesized audio engine with instrument-family harmonic profiles, attack/decay envelopes, polyphonic SoundPool playback and cached WAV tones; no network connection or external sample download is required.
-- Added octave selection, master volume and a BPM-adjustable metronome.
-- Current audio is synthesized rather than recorded acoustic sampling. Sampled sound libraries, full 88-key piano range, multi-track recording, MIDI import/export, effects and physical-device latency/audio-quality validation remain future milestones.
-- CI compilation and automated interaction/audio validation are pending; do not treat a successful APK build as proof of instrument realism or device-level performance.
 
 ## Luo Code
 
-- Added as the seventeenth launcher app, registered as a non-exported activity and included in AppLock target routing.
+- Added as the sixteenth launcher app, registered as a non-exported activity and included in AppLock target routing.
 - Uses Android's Storage Access Framework: the user explicitly chooses a project folder and Luo Code persists only that folder permission.
 - Project explorer supports directory navigation, create file/folder, open, rename and delete through the selected storage provider.
 - Multi-tab source editor with lexical syntax coloring for common languages, line-number gutter, in-file search, undo/redo and debounced auto-save.
