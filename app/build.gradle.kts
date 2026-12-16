@@ -219,10 +219,10 @@ val downloadLuoInstrumentFactorySamples by tasks.registering {
             var defaultPath = ""
             rewritten.lineSequence().forEach { line ->
                 val clean = line.substringBefore("//").trim()
-                Regex("""default_path\\s*=\\s*([^\\s]+)""").find(clean)?.let {
+                Regex("""default_path\s*=\s*([^\s]+)""").find(clean)?.let {
                     defaultPath = it.groupValues[1]
                 }
-                Regex("""sample\\s*=\\s*([^\\s]+)""").find(clean)?.let { match ->
+                Regex("""sample\s*=\s*([^\s]+)""").find(clean)?.let { match ->
                     val sample = match.groupValues[1]
                     val resolved = java.io.File(map.parentFile, defaultPath).resolve(sample).canonicalFile
                     check(resolved.toPath().startsWith(map.parentFile.canonicalFile.toPath()) && resolved.isFile) {
