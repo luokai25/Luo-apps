@@ -201,7 +201,7 @@ val downloadLuoInstrumentFactorySamples by tasks.registering {
         }
         val wavSamples = output.walkTopDown().filter { it.isFile && it.extension.equals("wav", ignoreCase = true) }.toList()
         wavSamples.forEach { source ->
-            val compressed = source.resolveSibling(source.name + ".gz")
+            val compressed = source.resolveSibling(source.name + "z")
             source.inputStream().buffered().use { input ->
                 GZIPOutputStream(compressed.outputStream().buffered()).use { gzip -> input.copyTo(gzip) }
             }
@@ -209,17 +209,18 @@ val downloadLuoInstrumentFactorySamples by tasks.registering {
             check(source.delete()) { "Failed to remove uncompressed factory sample: ${source.name}" }
         }
         val compressedWavSamples = output.walkTopDown()
-            .filter { it.isFile && it.name.endsWith(".wav.gz", ignoreCase = true) }
+            .filter { it.isFile && it.name.endsWith(".wavz", ignoreCase = true) }
             .toList()
         check(compressedWavSamples.size == wavSamples.size) {
             "WAV compression count mismatch: expected ${wavSamples.size}, found ${compressedWavSamples.size}."
         }
         output.walkTopDown().filter { it.isFile && it.extension.equals("sfz", ignoreCase = true) }.forEach { map ->
-            // AAPT strips the .gz suffix when packaging gzip assets. Keep SFZ paths as .wav;
-            // Android's AssetManager exposes the packaged asset under that original name.
-            val mapText = map.readText()
-            check(!mapText.contains(".wav.gz", ignoreCase = true)) {
-                "SFZ maps must use .wav paths because AAPT removes the .gz suffix: ${map.relativeTo(output)}"
+            // Use a non-special extension so AAPT does not transparently unwrap gzip data.
+            // The runtime explicitly inflates .wavz assets into the app cache before SoundPool loads them.
+            val mapText = map.readText().replace(Regex("""(?i)\.wav\b"""), ".wavz")
+            map.writeText(mapText)
+            check(mapText.contains(".wavz", ignoreCase = true) || wavSamples.isEmpty()) {
+                "SFZ sample paths were not migrated to .wavz: ${map.relativeTo(output)}"
             }
             var defaultPath = ""
             mapText.lineSequence().forEach { line ->
@@ -230,9 +231,7 @@ val downloadLuoInstrumentFactorySamples by tasks.registering {
                 Regex("""sample\s*=\s*([^\s]+)""").find(clean)?.let { match ->
                     val sample = match.groupValues[1]
                     val mappedFile = File(map.parentFile, defaultPath).resolve(sample).canonicalFile
-                    val packagedSource = if (sample.endsWith(".wav", ignoreCase = true)) {
-                        File(mappedFile.path + ".gz")
-                    } else mappedFile
+                    val packagedSource = mappedFile
                     check(packagedSource.toPath().startsWith(map.parentFile.canonicalFile.toPath()) && packagedSource.isFile) {
                         "SFZ sample source is missing after compression: ${map.relativeTo(output)} -> $sample"
                     }
@@ -271,7 +270,7 @@ val buildLuoMailNative by tasks.registering(Exec::class) {
 
 downloadLuoInstrumentFactorySamples.configure {
     // Bump when generated asset transformation changes; Gradle otherwise reuses stale raw WAV outputs.
-    inputs.property("sampleAssetCompressionVersion", "gzip-v3-aapt-strips-gz-suffix")
+    inputs.property("sampleAssetCompressionVersion", "gzip-v4-explicit-wavz-container")
     inputs.property("vcslCommit", vcslCommit)
     inputs.property("vcslSampleManifest", (vcslMarimbaSamples + vcslDarbukaSamples).joinToString("|") { "${it.first}:${it.second}" })
 }
