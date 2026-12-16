@@ -3,6 +3,7 @@ import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.zip.ZipInputStream
+import java.util.zip.GZIPOutputStream
 
 val luoInstrumentAssets = layout.buildDirectory.dir("generated/luoInstrumentAssets")
 val vcslCommit = "c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e"
@@ -197,6 +198,19 @@ val downloadLuoInstrumentFactorySamples by tasks.registering {
         } finally {
             vcsExecutor.shutdownNow()
         }
+        val wavSamples = output.walkTopDown().filter { it.isFile && it.extension.equals("wav", ignoreCase = true) }.toList()
+        wavSamples.forEach { source ->
+            val compressed = source.resolveSibling(source.name + ".gz")
+            source.inputStream().buffered().use { input ->
+                GZIPOutputStream(compressed.outputStream().buffered()).use { gzip -> input.copyTo(gzip) }
+            }
+            check(compressed.isFile && compressed.length() > 0L) { "Failed to compress factory sample: ${source.name}" }
+            check(source.delete()) { "Failed to remove uncompressed factory sample: ${source.name}" }
+        }
+        output.walkTopDown().filter { it.isFile && it.extension.equals("sfz", ignoreCase = true) }.forEach { map ->
+            map.writeText(map.readText().replace(".wav", ".wav.gz"))
+        }
+        println("Compressed ${wavSamples.size} lossless WAV samples into gzip assets.")
     }
 }
 
