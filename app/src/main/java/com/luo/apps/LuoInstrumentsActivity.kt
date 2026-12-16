@@ -122,616 +122,383 @@ class LuoInstrumentsActivity : ComponentActivity() {
 private fun LuoInstrumentsScreen(onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var selectedFamily by remember { mutableStateOf<InstrumentFamily?>(null) }
     var selected by remember { mutableStateOf(luoInstruments.first()) }
-    var query by remember { mutableStateOf("") }
     var octave by remember { mutableIntStateOf(4) }
-    var masterVolume by remember { mutableFloatStateOf(0.82f) }
-    var reverbAmount by remember { mutableFloatStateOf(0.18f) }
-    var chorusAmount by remember { mutableFloatStateOf(0.12f) }
-    var brightness by remember { mutableFloatStateOf(0.55f) }
-    var appliedReverb by remember { mutableFloatStateOf(0.18f) }
-    var appliedChorus by remember { mutableFloatStateOf(0.12f) }
-    var appliedBrightness by remember { mutableFloatStateOf(0.55f) }
+    var volume by remember { mutableFloatStateOf(.82f) }
+    var reverb by remember { mutableFloatStateOf(.18f) }
+    var chorus by remember { mutableFloatStateOf(.12f) }
+    var brightness by remember { mutableFloatStateOf(.55f) }
+    var appliedReverb by remember { mutableFloatStateOf(.18f) }
+    var appliedChorus by remember { mutableFloatStateOf(.12f) }
+    var appliedBrightness by remember { mutableFloatStateOf(.55f) }
     var metronome by remember { mutableStateOf(false) }
     var bpm by remember { mutableIntStateOf(96) }
-    var showControls by remember { mutableStateOf(false) }
+    var controls by remember { mutableStateOf(false) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
     var loaded by remember { mutableStateOf(false) }
-    var activeNote by remember { mutableIntStateOf(-1) }
-    var activeNoteGeneration by remember { mutableIntStateOf(0) }
-    var isRecording by remember { mutableStateOf(false) }
-    var recordingStartedAt by remember { mutableLongStateOf(0L) }
-    val recordedNotes = remember { mutableStateListOf<LuoMidiNote>() }
+    var active by remember { mutableIntStateOf(-1) }
+    var generation by remember { mutableIntStateOf(0) }
+    var recording by remember { mutableStateOf(false) }
+    var startedAt by remember { mutableLongStateOf(0L) }
+    val notes = remember { mutableStateListOf<LuoMidiNote>() }
     val audio = remember { LuoInstrumentAudio(context.applicationContext) }
+    val palette = instrumentRoomPalette(selected.id)
 
     DisposableEffect(Unit) { onDispose { audio.release() } }
     LaunchedEffect(selected.id, appliedReverb, appliedChorus, appliedBrightness) {
         loaded = false
         withContext(Dispatchers.IO) { audio.prepare(selected, appliedReverb, appliedChorus, appliedBrightness) }
-        kotlinx.coroutines.withTimeoutOrNull(8000L) {
-            while (audio.readyCount() < 88) kotlinx.coroutines.delay(40)
-        }
+        kotlinx.coroutines.withTimeoutOrNull(8000L) { while (audio.readyCount() < 88) kotlinx.coroutines.delay(40) }
         loaded = audio.readyCount() > 0
     }
-    LaunchedEffect(metronome, bpm, selected.id, masterVolume) {
-        while (metronome) {
-            audio.playMetronome(masterVolume)
-            kotlinx.coroutines.delay(60_000L / bpm.coerceIn(40, 220))
-        }
+    LaunchedEffect(metronome, bpm, selected.id, volume) {
+        while (metronome) { audio.playMetronome(volume); kotlinx.coroutines.delay(60_000L / bpm.coerceIn(40, 220)) }
     }
-
-    fun triggerNote(note: Int) {
-        audio.play(note, masterVolume)
-        if (isRecording) {
-            val elapsed = (SystemClock.elapsedRealtime() - recordingStartedAt).coerceAtLeast(0L)
-            recordedNotes.add(LuoMidiNote(note.coerceIn(0, 127), elapsed, 240L))
-        }
-        activeNote = note
-        val generation = ++activeNoteGeneration
-        scope.launch {
-            kotlinx.coroutines.delay(160)
-            if (activeNoteGeneration == generation) activeNote = -1
-        }
+    fun play(note: Int) {
+        audio.play(note, volume)
+        if (recording) notes.add(LuoMidiNote(note.coerceIn(0,127), (SystemClock.elapsedRealtime()-startedAt).coerceAtLeast(0L), 240L))
+        active = note
+        val token = ++generation
+        scope.launch { kotlinx.coroutines.delay(180); if (generation == token) active = -1 }
     }
+    val visible = remember(query) { luoInstruments.filter { query.isBlank() || it.name.contains(query,true) || it.family.label.contains(query,true) } }
 
-    val filtered = remember(selectedFamily, query) {
-        luoInstruments.filter {
-            (selectedFamily == null || it.family == selectedFamily) &&
-                (query.isBlank() || it.name.contains(query, true) || it.description.contains(query, true))
-        }
-    }
-
-    Column(
-        Modifier.fillMaxSize().background(InstrumentInk)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .verticalScroll(rememberScrollState())
-            .padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 28.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose) {
-                Icon(Icons.Rounded.ArrowBack, "Back", tint = InstrumentText)
-            }
+    Column(Modifier.fillMaxSize().background(Color(0xFF090909)).windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal=13.dp, vertical=7.dp)) {
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            IconButton(onClick=onClose,modifier=Modifier.size(40.dp)) { Icon(Icons.Rounded.ArrowBack,"Back",tint=Color(0xFFE8DDC9)) }
             Column(Modifier.weight(1f)) {
-                Text("LUO INSTRUMENTS", color = InstrumentText, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.4.sp)
-                Text("A world of sound, at your fingertips", color = InstrumentMuted, fontSize = 11.sp)
+                Text("LUO INSTRUMENTS",color=Color(0xFFB9A477),fontSize=9.sp,fontWeight=FontWeight.Bold,letterSpacing=2.sp)
+                Text(selected.name,color=Color(0xFFF0E8DA),fontSize=18.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
             }
-            Surface(
-                onClick = { showControls = !showControls },
-                shape = CircleShape,
-                color = if (showControls) Color(0xFF263A52) else Color(0x221F2D40),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x447C9AB9))
-            ) { Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Tune, "Studio controls", tint = InstrumentText) } }
-        }
-
-        Spacer(Modifier.height(22.dp))
-        Text("FIND YOUR SOUND", color = InstrumentMuted, fontSize = 10.sp, letterSpacing = 2.sp)
-        Spacer(Modifier.height(9.dp))
-        OutlinedTextField(
-            value = query, onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Search instruments", color = InstrumentMuted) },
-            leadingIcon = { Icon(Icons.Rounded.Search, null, tint = InstrumentMuted) },
-            singleLine = true,
-            shape = RoundedCornerShape(18.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = InstrumentBlue,
-                unfocusedBorderColor = Color(0x334F6279),
-                focusedTextColor = InstrumentText,
-                unfocusedTextColor = InstrumentText,
-                cursorColor = InstrumentBlue
-            )
-        )
-        Spacer(Modifier.height(12.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = selectedFamily == null, onClick = { selectedFamily = null }, label = { Text("All") })
-            InstrumentFamily.entries.forEach { family ->
-                FilterChip(selected = selectedFamily == family, onClick = { selectedFamily = if (selectedFamily == family) null else family }, label = { Text(family.label) })
+            Surface(onClick={searchOpen=!searchOpen},color=Color(0xFF211F1B),shape=CircleShape,border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF65543A))) {
+                Box(Modifier.size(36.dp),contentAlignment=Alignment.Center) { Icon(Icons.Rounded.Search,"Search",tint=Color(0xFFD9C49B)) }
+            }
+            Spacer(Modifier.width(6.dp))
+            Surface(onClick={controls=!controls},color=if(controls) Color(0xFF5A4228) else Color(0xFF211F1B),shape=CircleShape,border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF65543A))) {
+                Box(Modifier.size(36.dp),contentAlignment=Alignment.Center) { Icon(Icons.Rounded.Tune,"Controls",tint=Color(0xFFE4D5B9)) }
             }
         }
-        Spacer(Modifier.height(14.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(end = 8.dp)) {
-            items(filtered, key = { it.id }) { instrument ->
-                InstrumentChoiceCard(instrument, selected.id == instrument.id) { selected = instrument }
-            }
+        if(searchOpen) {
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),placeholder={Text("Find an instrument",color=Color(0xFF9A8D78))},singleLine=true,shape=RoundedCornerShape(10.dp),
+                colors=OutlinedTextFieldDefaults.colors(focusedBorderColor=palette.trim,unfocusedBorderColor=Color(0xFF514637),focusedTextColor=Color(0xFFF0E8DA),unfocusedTextColor=Color(0xFFF0E8DA)))
         }
-
-        Spacer(Modifier.height(18.dp))
-        LuoInstrumentStage(selected, loaded, activeNote, onNote = { note ->
-            triggerNote(note)
-        }, octave = octave)
-
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(8.dp))
+        LazyRow(horizontalArrangement=Arrangement.spacedBy(7.dp),contentPadding=PaddingValues(end=4.dp),modifier=Modifier.height(59.dp)) {
+            items(visible,key={it.id}) { item -> InstrumentRoomSelector(item,selected.id==item.id) { selected=item } }
+        }
+        Spacer(Modifier.height(8.dp))
+        InstrumentHero(selected,loaded,active,palette)
+        Spacer(Modifier.height(10.dp))
         when {
-            selected.tone == InstrumentTone.DRUM -> DrumPadGrid(selected, onHit = ::triggerNote)
-            selected.id in setOf("grand-piano", "upright-piano", "electric-piano", "harpsichord", "synthesizer") -> {
-                PianoKeyboard(octave, activeNote, onNote = ::triggerNote)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("OCTAVE", color = InstrumentMuted, fontSize = 10.sp, letterSpacing = 1.5.sp)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { octave = (octave - 1).coerceAtLeast(1) }) { Text("−") }
-                        Text("C${octave}", color = InstrumentText, fontWeight = FontWeight.SemiBold)
-                        TextButton(onClick = { octave = (octave + 1).coerceAtMost(6) }) { Text("+") }
+            selected.id in setOf("grand-piano","upright-piano","electric-piano","harpsichord") -> {
+                PianoKeyboard(octave,active,::play)
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Text("OCTAVE",color=Color(0xFF9B8E78),fontSize=9.sp,letterSpacing=1.2.sp,modifier=Modifier.weight(1f))
+                    TextButton(onClick={octave=(octave-1).coerceAtLeast(1)}) { Text("−",color=palette.trim) }
+                    Text("C"+octave,color=Color(0xFFE9DDC9),fontSize=11.sp)
+                    TextButton(onClick={octave=(octave+1).coerceAtMost(6)}) { Text("+",color=palette.trim) }
+                }
+            }
+            selected.id in setOf("acoustic-guitar","electric-guitar","bass-guitar","oud","sitar","violin","viola","cello","harp") -> RealStringBoard(selected,active,::play)
+            selected.family==InstrumentFamily.WINDS -> RealWindBoard(selected,active,::play)
+            selected.id in setOf("darbuka","tabla","drum-kit","drum-machine") -> RealPercussionBoard(selected,active,::play)
+            selected.id in setOf("marimba","kalimba") -> RealMalletBoard(selected,active,::play)
+            else -> RealSynthBoard(active,::play)
+        }
+        Spacer(Modifier.height(5.dp))
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(if(recording) "● RECORDING" else "PERFORMANCE",color=if(recording) Color(0xFFE27661) else Color(0xFFAA9878),fontSize=8.sp,letterSpacing=1.3.sp)
+                Text(if(loaded) "Instrument samples ready · "+selected.range else "Preparing instrument samples…",color=Color(0xFFBDB19E),fontSize=9.sp)
+            }
+            TextButton(onClick={
+                if(recording) recording=false else { notes.clear(); startedAt=SystemClock.elapsedRealtime(); recording=true }
+            }) { Text(if(recording) "STOP" else "● REC",color=Color(0xFFD8B77C),fontSize=9.sp) }
+            TextButton(enabled=notes.isNotEmpty()&&!recording,onClick={
+                runCatching {
+                    val folder=context.cacheDir.resolve("instrument-exports").apply { mkdirs() }
+                    val file=folder.resolve("Luo-"+selected.id+"-"+System.currentTimeMillis()+".mid")
+                    file.writeBytes(LuoMidiEncoder.encode(notes.toList(),bpm))
+                    val uri=FileProvider.getUriForFile(context,context.packageName+".provider",file)
+                    val send=Intent(Intent.ACTION_SEND).apply { type="audio/midi"; putExtra(Intent.EXTRA_STREAM,uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                    context.startActivity(Intent.createChooser(send,"Export MIDI performance"))
+                }.onFailure { android.widget.Toast.makeText(context,"MIDI export failed: "+(it.message?:"unknown error"),android.widget.Toast.LENGTH_LONG).show() }
+            }) { Text("MIDI",color=Color(0xFFD8B77C),fontSize=9.sp) }
+        }
+        if(controls) {
+            Surface(color=Color(0xFF191815),shape=RoundedCornerShape(14.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF574A35))) {
+                Column(Modifier.fillMaxWidth().padding(horizontal=11.dp,vertical=7.dp)) {
+                    listOf("MASTER" to volume,"REVERB" to reverb,"CHORUS" to chorus,"TONE" to brightness).forEach { pair ->
+                        Row(verticalAlignment=Alignment.CenterVertically) {
+                            Text(pair.first,color=Color(0xFFB9A98C),fontSize=8.sp,modifier=Modifier.width(57.dp))
+                            Slider(value=pair.second,onValueChange={v->when(pair.first){"MASTER"->volume=v;"REVERB"->reverb=v;"CHORUS"->chorus=v;else->brightness=v}},modifier=Modifier.weight(1f))
+                        }
+                    }
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Text("METRONOME",color=Color(0xFFB9A98C),fontSize=8.sp,modifier=Modifier.weight(1f))
+                        Switch(checked=metronome,onCheckedChange={metronome=it})
+                        TextButton(onClick={bpm=(bpm-2).coerceAtLeast(40)}) { Text("−",color=palette.trim) }
+                        Text(bpm.toString()+" BPM",color=Color(0xFFE8DDC9),fontSize=9.sp)
+                        TextButton(onClick={bpm=(bpm+2).coerceAtMost(220)}) { Text("+",color=palette.trim) }
+                    }
+                    Button(onClick={appliedReverb=reverb;appliedChorus=chorus;appliedBrightness=brightness},
+                        enabled=reverb!=appliedReverb||chorus!=appliedChorus||brightness!=appliedBrightness,
+                        modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF654A2D))) {
+                        Text("Apply sound settings",color=Color(0xFFF1E5D0))
                     }
                 }
             }
-            selected.family == InstrumentFamily.WINDS -> WindPlaySurface(selected, activeNote, onNote = ::triggerNote)
-            selected.id == "marimba" || selected.id == "kalimba" -> MalletPlaySurface(selected, activeNote, onNote = ::triggerNote)
-            else -> StringPlaySurface(selected, activeNote, onNote = ::triggerNote)
         }
+    }
+}
 
-        Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+private data class InstrumentRoomColors(val body:Color,val trim:Color,val dark:Color,val surface:Color)
+private fun instrumentRoomPalette(id:String):InstrumentRoomColors = when(id) {
+    "grand-piano","upright-piano","harpsichord" -> InstrumentRoomColors(Color(0xFF242220),Color(0xFFD6B87C),Color(0xFF080808),Color(0xFF302D28))
+    "electric-piano","synthesizer","drum-machine" -> InstrumentRoomColors(Color(0xFF34312B),Color(0xFFBCA16B),Color(0xFF101111),Color(0xFF37332B))
+    "acoustic-guitar","harp","marimba","kalimba" -> InstrumentRoomColors(Color(0xFF92552F),Color(0xFFE0BE84),Color(0xFF2B190F),Color(0xFF50301D))
+    "electric-guitar","bass-guitar" -> InstrumentRoomColors(Color(0xFF3A302A),Color(0xFFD0B37B),Color(0xFF111012),Color(0xFF2D2722))
+    "violin","viola","cello" -> InstrumentRoomColors(Color(0xFF87492D),Color(0xFFD9B77A),Color(0xFF29160F),Color(0xFF4C2B1A))
+    "oud","sitar" -> InstrumentRoomColors(Color(0xFFA06438),Color(0xFFE8C68E),Color(0xFF2D1B10),Color(0xFF59351F))
+    "darbuka","tabla","drum-kit" -> InstrumentRoomColors(Color(0xFF76513B),Color(0xFFD9C6A0),Color(0xFF211812),Color(0xFF493427))
+    "flute","ney","clarinet","saxophone","trumpet" -> InstrumentRoomColors(Color(0xFF9B9A91),Color(0xFFE0C17D),Color(0xFF17191A),Color(0xFF393A36))
+    else -> InstrumentRoomColors(Color(0xFF393631),Color(0xFFB9A06D),Color(0xFF101112),Color(0xFF2D2A25))
+}
+
+@Composable
+private fun InstrumentRoomSelector(item:LuoInstrument,selected:Boolean,onClick:()->Unit) {
+    val p=instrumentRoomPalette(item.id)
+    Surface(onClick=onClick,color=if(selected)p.surface else Color(0xFF171716),shape=RoundedCornerShape(10.dp),
+        border=androidx.compose.foundation.BorderStroke(1.dp,if(selected)p.trim else Color(0xFF38342E))) {
+        Row(Modifier.widthIn(min=90.dp,max=126.dp).fillMaxHeight().padding(horizontal=8.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            Canvas(Modifier.size(28.dp)) { drawCircle(p.body,size.minDimension*.48f);drawCircle(p.trim,size.minDimension*.48f,style=Stroke(1.dp.toPx()));drawCircle(p.dark,size.minDimension*.23f) }
             Column {
-                Text("PLAYING", color = InstrumentMuted, fontSize = 9.sp, letterSpacing = 1.8.sp)
-                Text(selected.name, color = InstrumentText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            }
-            Text(if (loaded) "SOUND READY" else "PREPARING SOUND…", color = if (loaded) Color(0xFF8BD8B6) else InstrumentMuted, fontSize = 9.sp, letterSpacing = 1.sp)
-        }
-
-        if (showControls) {
-            Spacer(Modifier.height(16.dp))
-            Surface(color = InstrumentPanel, shape = RoundedCornerShape(22.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x334F6279))) {
-                Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("STUDIO CONTROLS", color = InstrumentText, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.7.sp)
-                    Spacer(Modifier.height(10.dp))
-                    Text("Master volume", color = InstrumentMuted, fontSize = 12.sp)
-                    Slider(value = masterVolume, onValueChange = { masterVolume = it }, valueRange = 0f..1f)
-                    Spacer(Modifier.height(8.dp))
-                    Text("REVERB", color = InstrumentMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
-                    Slider(value = reverbAmount, onValueChange = { reverbAmount = it }, valueRange = 0f..1f)
-                    Text("CHORUS", color = InstrumentMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
-                    Slider(value = chorusAmount, onValueChange = { chorusAmount = it }, valueRange = 0f..1f)
-                    Text("TONE · DARK TO BRIGHT", color = InstrumentMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
-                    Slider(value = brightness, onValueChange = { brightness = it }, valueRange = 0f..1f)
-                    OutlinedButton(
-                        onClick = {
-                            appliedReverb = reverbAmount
-                            appliedChorus = chorusAmount
-                            appliedBrightness = brightness
-                        },
-                        enabled = reverbAmount != appliedReverb || chorusAmount != appliedChorus || brightness != appliedBrightness
-                    ) { Text("Apply sound shaping") }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Metronome", color = InstrumentText, modifier = Modifier.weight(1f))
-                        Switch(checked = metronome, onCheckedChange = { metronome = it })
-                    }
-                    if (metronome) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("TEMPO", color = InstrumentMuted, fontSize = 10.sp, letterSpacing = 1.5.sp, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { bpm = (bpm - 4).coerceAtLeast(40) }) { Text("−") }
-                            Text("$bpm BPM", color = InstrumentText)
-                            TextButton(onClick = { bpm = (bpm + 4).coerceAtMost(220) }) { Text("+") }
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Text("PERFORMANCE CAPTURE", color = InstrumentMuted, fontSize = 10.sp, letterSpacing = 1.5.sp)
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        Button(
-                            onClick = {
-                                if (isRecording) {
-                                    isRecording = false
-                                } else {
-                                    recordedNotes.clear()
-                                    recordingStartedAt = SystemClock.elapsedRealtime()
-                                    isRecording = true
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = if (isRecording) Color(0xFF8F3D4B) else Color(0xFF263F5A))
-                        ) { Text(if (isRecording) "Stop recording" else "Record") }
-                        OutlinedButton(
-                            onClick = {
-                                runCatching {
-                                    val bytes = LuoMidiEncoder.encode(recordedNotes.toList(), bpm)
-                                    val folder = context.cacheDir.resolve("instrument-exports").apply { mkdirs() }
-                                    val file = folder.resolve("Luo-${selected.id}-${System.currentTimeMillis()}.mid")
-                                    file.writeBytes(bytes)
-                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-                                    val share = Intent(Intent.ACTION_SEND).apply {
-                                        type = "audio/midi"
-                                        putExtra(Intent.EXTRA_STREAM, uri)
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    }
-                                    context.startActivity(Intent.createChooser(share, "Export MIDI performance"))
-                                }.onFailure {
-                                    android.widget.Toast.makeText(context, "Could not export MIDI: ${it.message ?: "unknown error"}", android.widget.Toast.LENGTH_LONG).show()
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                            enabled = recordedNotes.isNotEmpty() && !isRecording
-                        ) { Text("Export MIDI · ${recordedNotes.size}") }
-                    }
-                    Text(
-                        if (isRecording) "Recording note taps · stop to export your performance."
-                        else "Record note taps, then export a standard MIDI file to another music app.",
-                        color = InstrumentMuted, fontSize = 10.sp
-                    )
-                }
+                Text(item.name,color=Color(0xFFE9E0D1),fontSize=9.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
+                Text(item.family.label.uppercase(),color=p.trim,fontSize=7.sp,letterSpacing=.7.sp)
             }
         }
     }
 }
 
 @Composable
-private fun InstrumentChoiceCard(item: LuoInstrument, selected: Boolean, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        color = if (selected) Color(0xFF1D2B3C) else InstrumentPanel,
-        shape = RoundedCornerShape(18.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) item.accent.copy(alpha = 0.8f) else Color(0x224F6279))
-    ) {
-        Column(Modifier.width(132.dp).padding(12.dp)) {
-            Box(Modifier.fillMaxWidth().height(68.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(item.accent.copy(alpha = 0.24f), Color(0xFF111722)))), contentAlignment = Alignment.Center) {
-                InstrumentMiniature(item, Modifier.fillMaxSize())
-                Canvas(Modifier.fillMaxSize()) {
-                    drawCircle(item.accent.copy(alpha = if (selected) 0.25f else 0.12f), size.minDimension * 0.43f, style = Stroke(1.2.dp.toPx()))
-                }
-            }
-            Spacer(Modifier.height(9.dp))
-            Text(item.name, color = InstrumentText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(item.family.label, color = item.accent, fontSize = 10.sp)
-        }
-    }
-}
-
-@Composable
-private fun InstrumentMiniature(item: LuoInstrument, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        val ink = item.accent
-        val line = 2.5.dp.toPx()
-        when (item.id) {
-            "grand-piano" -> {
-                val body = Path().apply { moveTo(w*.18f,h*.64f); lineTo(w*.35f,h*.3f); lineTo(w*.82f,h*.3f); lineTo(w*.72f,h*.7f); close() }
-                drawPath(body, ink.copy(alpha=.24f)); drawPath(body, ink, style=Stroke(line))
-                drawLine(ink, Offset(w*.35f,h*.3f), Offset(w*.35f,h*.72f), line)
-                drawRoundRect(Color(0xFFE9EEF5), Offset(w*.27f,h*.62f), androidx.compose.ui.geometry.Size(w*.48f,h*.1f), androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
-            }
-            "upright-piano" -> {
-                drawRoundRect(ink.copy(alpha=.22f), Offset(w*.25f,h*.22f), androidx.compose.ui.geometry.Size(w*.5f,h*.55f), androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()))
-                drawRoundRect(ink, Offset(w*.25f,h*.22f), androidx.compose.ui.geometry.Size(w*.5f,h*.55f), androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()), style=Stroke(line))
-                drawRect(Color(0xFFE9EEF5), Offset(w*.3f,h*.59f), androidx.compose.ui.geometry.Size(w*.4f,h*.1f))
-            }
-            "electric-piano", "synthesizer", "drum-machine" -> {
-                drawRoundRect(ink.copy(alpha=.2f), Offset(w*.16f,h*.36f), androidx.compose.ui.geometry.Size(w*.68f,h*.32f), androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
-                drawRoundRect(ink, Offset(w*.16f,h*.36f), androidx.compose.ui.geometry.Size(w*.68f,h*.32f), androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()), style=Stroke(line))
-                for (i in 0..7) drawLine(Color(0xFFEAF0F7), Offset(w*(.22f+i*.08f),h*.43f), Offset(w*(.22f+i*.08f),h*.63f), 1.3.dp.toPx())
-            }
-            "harpsichord" -> {
-                val p=Path().apply { moveTo(w*.2f,h*.68f); lineTo(w*.28f,h*.3f); lineTo(w*.82f,h*.3f); lineTo(w*.72f,h*.68f); close() }
-                drawPath(p,ink.copy(alpha=.22f)); drawPath(p,ink,style=Stroke(line))
-                for(i in 0..7) drawLine(ink,Offset(w*(.3f+i*.055f),h*.53f),Offset(w*(.3f+i*.055f),h*.68f),1.dp.toPx())
-            }
-            "harp" -> {
-                val p=Path().apply { moveTo(w*.3f,h*.78f); cubicTo(w*.12f,h*.45f,w*.34f,h*.18f,w*.78f,h*.2f); lineTo(w*.68f,h*.78f); close() }
-                drawPath(p,ink.copy(alpha=.16f)); drawPath(p,ink,style=Stroke(line))
-                for(i in 0..7) drawLine(ink.copy(alpha=.8f),Offset(w*(.34f+i*.045f),h*.25f),Offset(w*(.68f-i*.008f),h*.75f),1.dp.toPx())
-            }
-            "violin", "viola", "cello" -> {
-                val p=Path().apply { moveTo(w*.5f,h*.18f); cubicTo(w*.22f,h*.3f,w*.28f,h*.45f,w*.4f,h*.5f); cubicTo(w*.2f,h*.7f,w*.4f,h*.86f,w*.5f,h*.74f); cubicTo(w*.6f,h*.86f,w*.8f,h*.7f,w*.6f,h*.5f); cubicTo(w*.72f,h*.45f,w*.78f,h*.3f,w*.5f,h*.18f) }
-                drawPath(p,ink.copy(alpha=.22f)); drawPath(p,ink,style=Stroke(line))
-                drawLine(ink,Offset(w*.5f,h*.08f),Offset(w*.5f,h*.9f),1.8.dp.toPx())
-            }
-            "flute", "ney", "clarinet", "saxophone", "trumpet" -> {
-                val y=h*.5f
-                drawLine(ink,Offset(w*.15f,y),Offset(w*.78f,y),line,cap=StrokeCap.Round)
-                for(i in 0..5) drawCircle(ink,2.2.dp.toPx(),Offset(w*(.28f+i*.085f),y))
-                if(item.id=="trumpet" || item.id=="saxophone") {
-                    val bell=Path().apply { moveTo(w*.76f,y-.05f*h); cubicTo(w*.82f,y-.1f*h,w*.9f,y-.2f*h,w*.88f,y); cubicTo(w*.9f,y+.2f*h,w*.82f,y+.1f*h,w*.76f,y+.05f*h) }
-                    drawPath(bell,ink.copy(alpha=.25f)); drawPath(bell,ink,style=Stroke(line))
-                }
-            }
-            "drum-kit", "tabla", "darbuka" -> {
-                val count=if(item.id=="drum-kit") 3 else 1
-                for(i in 0 until count) {
-                    val x=if(count==1) w*.5f else w*(.25f+i*.25f)
-                    drawRoundRect(ink.copy(alpha=.2f),Offset(x-w*.1f,h*.38f),androidx.compose.ui.geometry.Size(w*.2f,h*.32f),androidx.compose.ui.geometry.CornerRadius(12.dp.toPx()))
-                    drawOval(ink,Offset(x-w*.1f,h*.32f),androidx.compose.ui.geometry.Size(w*.2f,h*.12f),style=Stroke(line))
-                }
-            }
-            "marimba", "kalimba" -> {
-                val bars=if(item.id=="marimba") 7 else 5
-                for(i in 0 until bars) {
-                    val x=w*(.2f+i*.1f)
-                    val height=h*(.28f+(i%3)*.08f)
-                    drawRoundRect(ink.copy(alpha=.72f),Offset(x,h*.68f-height),androidx.compose.ui.geometry.Size(w*.065f,height),androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
-                }
-            }
-            else -> {
-                val p=Path().apply { moveTo(w*.5f,h*.12f); cubicTo(w*.12f,h*.32f,w*.16f,h*.76f,w*.5f,h*.82f); cubicTo(w*.84f,h*.76f,w*.88f,h*.32f,w*.5f,h*.12f) }
-                drawPath(p,ink.copy(alpha=.2f)); drawPath(p,ink,style=Stroke(line))
-                for(i in 0..5) drawLine(Color(0xFFECE5D9),Offset(w*(.43f+i*.025f),h*.15f),Offset(w*(.43f+i*.025f),h*.82f),1.dp.toPx())
-            }
-        }
-    }
-}
-
-@Composable
-private fun LuoInstrumentStage(
-    item: LuoInstrument,
-    loaded: Boolean,
-    activeNote: Int,
-    onNote: (Int) -> Unit,
-    octave: Int
-) {
-    val transition = rememberInfiniteTransition(label = "instrumentMotion")
-    val pulse by transition.animateFloat(0.2f, 1f, infiniteRepeatable(tween(1250)), label = "stringPulse")
-    Surface(
-        color = Color(0xFF111923),
-        shape = RoundedCornerShape(26.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Brush.linearGradient(listOf(item.accent.copy(alpha = 0.65f), Color(0x223F5369), Color(0x667A8EA6))))
-    ) {
-        Column(Modifier.fillMaxWidth().padding(17.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+private fun InstrumentHero(item:LuoInstrument,loaded:Boolean,active:Int,p:InstrumentRoomColors) {
+    val motion=rememberInfiniteTransition(label="heroMotion")
+    val glow by motion.animateFloat(.10f,.28f,infiniteRepeatable(tween(1500)),label="heroGlow")
+    Surface(color=p.dark,shape=RoundedCornerShape(17.dp),border=androidx.compose.foundation.BorderStroke(1.dp,p.trim.copy(alpha=.75f))) {
+        Column(Modifier.fillMaxWidth().padding(11.dp)) {
+            Row(verticalAlignment=Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(item.family.label.uppercase(), color = item.accent, fontSize = 9.sp, letterSpacing = 2.sp)
-                    Text(item.name, color = InstrumentText, fontSize = 21.sp, fontWeight = FontWeight.Light)
+                    Text(item.family.label.uppercase(),color=p.trim,fontSize=8.sp,letterSpacing=1.7.sp)
+                    Text(item.name,color=Color(0xFFF1E8D9),fontSize=18.sp,fontWeight=FontWeight.Light)
+                    Text(item.description,color=Color(0xFFBEB3A1),fontSize=8.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
                 }
-                Surface(color = item.accent.copy(alpha = 0.14f), shape = CircleShape) {
-                    Text(item.range, color = item.accent, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Canvas(Modifier.fillMaxWidth().height(174.dp)) {
-                val w = size.width
-                val h = size.height
-                val center = Offset(w / 2f, h / 2f)
-                val glow = item.accent.copy(alpha = 0.10f + pulse * 0.07f)
-                drawCircle(glow, size.minDimension * 0.43f, center)
-                when (item.tone) {
-                    InstrumentTone.PIANO, InstrumentTone.SYNTH -> {
-                        val body = Path().apply {
-                            moveTo(w * 0.12f, h * 0.48f); cubicTo(w * 0.2f, h * 0.25f, w * 0.72f, h * 0.2f, w * 0.88f, h * 0.45f)
-                            lineTo(w * 0.82f, h * 0.75f); lineTo(w * 0.18f, h * 0.75f); close()
-                        }
-                        drawPath(body, Color(0xFF293646), style = Stroke(2.dp.toPx()))
-                        drawRoundRect(Color(0xFF080B10), Offset(w * 0.18f, h * 0.49f), androidx.compose.ui.geometry.Size(w * 0.64f, h * 0.25f), androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
-                        for (i in 0..13) {
-                            val x = w * 0.2f + i * w * 0.6f / 14f
-                            drawLine(Color(0xFFE6ECF4), Offset(x, h * 0.51f), Offset(x, h * 0.72f), 1.4.dp.toPx())
-                        }
-                        for (i in 0..9) {
-                            val x = w * 0.23f + i * w * 0.6f / 10f
-                            if (i % 7 !in listOf(2, 6)) drawRoundRect(Color(0xFF11151D), Offset(x, h * 0.50f), androidx.compose.ui.geometry.Size(w * 0.035f, h * 0.13f), androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
-                        }
-                    }
-                    InstrumentTone.PLUCK, InstrumentTone.BOW -> {
-                        val body = Path().apply {
-                            moveTo(w * 0.38f, h * 0.22f); cubicTo(w * 0.08f, h * 0.29f, w * 0.12f, h * 0.79f, w * 0.39f, h * 0.82f)
-                            cubicTo(w * 0.51f, h * 0.84f, w * 0.54f, h * 0.68f, w * 0.55f, h * 0.55f)
-                            cubicTo(w * 0.59f, h * 0.85f, w * 0.9f, h * 0.8f, w * 0.88f, h * 0.51f)
-                            cubicTo(w * 0.87f, h * 0.24f, w * 0.62f, h * 0.15f, w * 0.38f, h * 0.22f)
-                        }
-                        drawPath(body, Color(0xFF4A342B), style = Stroke(2.4.dp.toPx()))
-                        drawLine(item.accent.copy(alpha = 0.8f), Offset(w * 0.49f, h * 0.1f), Offset(w * 0.49f, h * 0.9f), 4.dp.toPx(), cap = StrokeCap.Round)
-                        for (i in 0..5) {
-                            val x = w * (0.43f + i * 0.022f)
-                            drawLine(Color(0xFFE8DCC8).copy(alpha = 0.55f + pulse * 0.35f), Offset(x, h * 0.15f), Offset(x, h * 0.86f), 1.dp.toPx())
-                        }
-                        drawCircle(item.accent.copy(alpha = 0.7f), 5.dp.toPx(), Offset(w * 0.49f, h * 0.55f))
-                    }
-                    InstrumentTone.FLUTE, InstrumentTone.REED, InstrumentTone.BRASS -> {
-                        drawRoundRect(Color(0xFFB9A77E), Offset(w * 0.14f, h * 0.43f), androidx.compose.ui.geometry.Size(w * 0.72f, h * 0.15f), androidx.compose.ui.geometry.CornerRadius(20.dp.toPx()))
-                        for (i in 0..6) {
-                            val x = w * (0.25f + i * 0.085f)
-                            drawCircle(Color(0xFF111923), 5.dp.toPx(), Offset(x, h * 0.49f))
-                            drawCircle(item.accent.copy(alpha = pulse * 0.55f), 2.dp.toPx(), Offset(x, h * 0.49f))
-                        }
-                        drawLine(item.accent.copy(alpha = 0.7f), Offset(w * 0.14f, h * 0.64f), Offset(w * 0.86f, h * 0.64f), 1.dp.toPx())
-                    }
-                    InstrumentTone.DRUM -> {
-                        for (i in 0..2) {
-                            val x = w * (0.28f + i * 0.22f)
-                            drawRoundRect(Color(0xFF694C3A), Offset(x - w * 0.09f, h * 0.36f), androidx.compose.ui.geometry.Size(w * 0.18f, h * 0.32f), androidx.compose.ui.geometry.CornerRadius(18.dp.toPx()))
-                            drawOval(Color(0xFFE7D7BE), Offset(x - w * 0.09f, h * 0.32f), androidx.compose.ui.geometry.Size(w * 0.18f, h * 0.1f), style = Stroke(2.dp.toPx()))
-                            drawOval(item.accent.copy(alpha = 0.2f + pulse * 0.15f), Offset(x - w * 0.09f, h * 0.32f), androidx.compose.ui.geometry.Size(w * 0.18f, h * 0.1f))
-                        }
-                    }
+                Column(horizontalAlignment=Alignment.End) {
+                    Text(if(loaded)"SAMPLES READY" else "LOADING",color=if(loaded)Color(0xFF9EC99F) else p.trim,fontSize=7.sp)
+                    Text(item.range,color=Color(0xFFBDB09A),fontSize=8.sp)
                 }
             }
-            Text(item.description, color = InstrumentMuted, fontSize = 12.sp, lineHeight = 17.sp)
-            if (!loaded) {
-                Spacer(Modifier.height(8.dp))
-                LinearProgressIndicator(Modifier.fillMaxWidth(), color = item.accent, trackColor = Color(0x223F5369))
+            Canvas(Modifier.fillMaxWidth().height(104.dp)) {
+                val w=size.width;val h=size.height;val trim=p.trim
+                when(item.id) {
+                    "grand-piano","upright-piano","electric-piano","harpsichord" -> {
+                        val body=Path().apply { moveTo(w*.07f,h*.58f);quadraticTo(w*.1f,h*.08f,w*.42f,h*.12f);lineTo(w*.91f,h*.2f);lineTo(w*.9f,h*.68f);lineTo(w*.08f,h*.72f);close() }
+                        drawPath(body,Brush.verticalGradient(listOf(Color(0xFF48443D),Color(0xFF090909))));drawPath(body,trim,style=Stroke(1.4.dp.toPx()))
+                        drawRoundRect(Color(0xFF050505),Offset(w*.13f,h*.49f),androidx.compose.ui.geometry.Size(w*.74f,h*.32f),androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
+                        val kw=w*.74f/28f
+                        for(i in 0..27) drawRoundRect(Color(0xFFECE4D4),Offset(w*.13f+i*kw,h*.51f),androidx.compose.ui.geometry.Size(kw*.94f,h*.28f),androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()))
+                        for(i in 0..26) if(i%7 !in listOf(2,6)) drawRoundRect(Color(0xFF191817),Offset(w*.13f+(i+.68f)*kw,h*.51f),androidx.compose.ui.geometry.Size(kw*.58f,h*.18f),androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()))
+                    }
+                    "acoustic-guitar","electric-guitar","bass-guitar","oud","sitar","harp" -> {
+                        val body=Path().apply { moveTo(w*.5f,h*.08f);cubicTo(w*.18f,h*.13f,w*.22f,h*.43f,w*.36f,h*.5f);cubicTo(w*.14f,h*.73f,w*.32f,h*.97f,w*.5f,h*.82f);cubicTo(w*.68f,h*.97f,w*.86f,h*.73f,w*.64f,h*.5f);cubicTo(w*.78f,h*.43f,w*.82f,h*.13f,w*.5f,h*.08f) }
+                        drawPath(body,Brush.verticalGradient(listOf(p.body,Color(0xFF3B2114))));drawPath(body,trim,style=Stroke(1.5.dp.toPx()))
+                        drawRoundRect(Color(0xFF2A1C13),Offset(w*.45f,h*.02f),androidx.compose.ui.geometry.Size(w*.10f,h*.72f),androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
+                        for(i in 0..5) drawLine(Color(0xFFE8D9BD),Offset(w*(.46f+i*.016f),h*.02f),Offset(w*(.46f+i*.016f),h*.84f),.8.dp.toPx())
+                        for(i in 1..6) drawLine(trim.copy(alpha=.7f),Offset(w*.43f,h*(.14f+i*.08f)),Offset(w*.57f,h*(.14f+i*.08f)),.7.dp.toPx())
+                        drawCircle(Color(0xFF21150E),w*.08f,Offset(w*.5f,h*.61f));drawCircle(trim,w*.08f,Offset(w*.5f,h*.61f),style=Stroke(1.dp.toPx()))
+                    }
+                    "violin","viola","cello" -> {
+                        val body=Path().apply { moveTo(w*.5f,h*.02f);cubicTo(w*.2f,h*.12f,w*.31f,h*.34f,w*.41f,h*.42f);cubicTo(w*.18f,h*.62f,w*.28f,h*.94f,w*.5f,h*.82f);cubicTo(w*.72f,h*.94f,w*.82f,h*.62f,w*.59f,h*.42f);cubicTo(w*.69f,h*.34f,w*.8f,h*.12f,w*.5f,h*.02f) }
+                        drawPath(body,Brush.verticalGradient(listOf(p.body,Color(0xFF3B2114))));drawPath(body,trim,style=Stroke(1.3.dp.toPx()))
+                        drawRoundRect(Color(0xFF251A14),Offset(w*.46f,h*.02f),androidx.compose.ui.geometry.Size(w*.08f,h*.53f),androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+                        for(i in 0..3) drawLine(Color(0xFFE8D9BD),Offset(w*(.47f+i*.018f),h*.02f),Offset(w*(.47f+i*.018f),h*.81f),.8.dp.toPx())
+                        drawRoundRect(trim,Offset(w*.39f,h*.49f),androidx.compose.ui.geometry.Size(w*.22f,h*.025f),androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+                        drawLine(trim,Offset(w*.19f,h*.35f),Offset(w*.81f,h*.35f),2.dp.toPx())
+                    }
+                    "darbuka","tabla","drum-kit" -> {
+                        val count=if(item.id=="drum-kit")3 else if(item.id=="tabla")2 else 1
+                        for(i in 0 until count) {
+                            val cx=w*(if(count==1).5f else .28f+i*.22f);val dw=if(count==1)w*.38f else w*.21f
+                            val shell=Path().apply { moveTo(cx-dw*.5f,h*.25f);lineTo(cx-dw*.36f,h*.84f);quadraticTo(cx,h*.96f,cx+dw*.36f,h*.84f);lineTo(cx+dw*.5f,h*.25f);close() }
+                            drawPath(shell,Brush.verticalGradient(listOf(p.body,Color(0xFF2B1C13))));drawPath(shell,trim,style=Stroke(1.2.dp.toPx()))
+                            drawOval(Color(0xFFE7DCC6),Offset(cx-dw*.5f,h*.16f),androidx.compose.ui.geometry.Size(dw,h*.18f))
+                            drawOval(trim,Offset(cx-dw*.5f,h*.16f),androidx.compose.ui.geometry.Size(dw,h*.18f),style=Stroke(2.dp.toPx()))
+                        }
+                    }
+                    "flute","ney","clarinet","saxophone","trumpet" -> {
+                        drawRoundRect(Brush.verticalGradient(listOf(Color(0xFFE2D8C0),p.body,Color(0xFF55554F))),Offset(w*.08f,h*.39f),androidx.compose.ui.geometry.Size(w*.82f,h*.19f),androidx.compose.ui.geometry.CornerRadius(12.dp.toPx()))
+                        for(i in 0..7) { val x=w*(.2f+i*.085f);drawCircle(Color(0xFF171819),4.dp.toPx(),Offset(x,h*.48f));drawCircle(trim,4.dp.toPx(),Offset(x,h*.48f),style=Stroke(1.dp.toPx())) }
+                    }
+                    "marimba","kalimba" -> {
+                        drawRoundRect(Color(0xFF352216),Offset(w*.10f,h*.18f),androidx.compose.ui.geometry.Size(w*.80f,h*.68f),androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
+                        for(i in 0..10) { val x=w*(.14f+i*.067f);val bh=h*(.30f+(i%4)*.035f);drawRoundRect(Brush.verticalGradient(listOf(Color(0xFFE5C58F),p.body)),Offset(x,h*.78f-bh),androidx.compose.ui.geometry.Size(w*.052f,bh),androidx.compose.ui.geometry.CornerRadius(3.dp.toPx())) }
+                    }
+                    else -> {
+                        drawRoundRect(Brush.verticalGradient(listOf(Color(0xFF4A463F),Color(0xFF171717))),Offset(w*.07f,h*.16f),androidx.compose.ui.geometry.Size(w*.86f,h*.70f),androidx.compose.ui.geometry.CornerRadius(9.dp.toPx()))
+                        for(i in 0..7) { val x=w*(.15f+i*.10f);drawCircle(trim,7.dp.toPx(),Offset(x,h*.38f));drawCircle(Color(0xFF111111),4.dp.toPx(),Offset(x,h*.38f));drawRoundRect(trim.copy(alpha=.6f),Offset(x-w*.017f,h*.57f),androidx.compose.ui.geometry.Size(w*.034f,h*.18f),androidx.compose.ui.geometry.CornerRadius(3.dp.toPx())) }
+                    }
+                }
+                if(active>=0) drawCircle(trim.copy(alpha=glow),h*.45f,Offset(w*.5f,h*.52f))
             }
         }
     }
 }
 
 @Composable
-private fun PianoKeyboard(octave: Int, activeNote: Int, onNote: (Int) -> Unit) {
-    val whiteNotes = listOf(0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19, 21, 23)
-    val blackNotes = listOf(1, 3, 6, 8, 10, 13, 15, 18, 20, 22)
-    BoxWithConstraints(
-        Modifier.fillMaxWidth().height(154.dp).clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF080B10)).padding(4.dp)
-    ) {
-        val keyWidth = (maxWidth - 13.dp) / whiteNotes.size
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
-            whiteNotes.forEach { semitone ->
-                val note = (octave + 1) * 12 + semitone
-                Box(
-                    Modifier.weight(1f).fillMaxHeight()
-                        .clip(RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp))
-                        .offset(y = if (activeNote == note) 4.dp else 0.dp)
-                        .background(if (activeNote == note) InstrumentBlue else Color(0xFFE8EDF4))
-                        .clickable { onNote(note) },
-                    contentAlignment = Alignment.BottomCenter
-                ) {
-                    Text(if (semitone % 12 == 0) "C" else "", color = Color(0xFF263243), fontSize = 9.sp, modifier = Modifier.padding(bottom = 7.dp))
-                }
-            }
-        }
-        blackNotes.forEach { semitone ->
-            val note = (octave + 1) * 12 + semitone
-            val whiteIndex = when (semitone) {
-                1 -> 0; 3 -> 1; 6 -> 3; 8 -> 4; 10 -> 5
-                13 -> 7; 15 -> 8; 18 -> 10; 20 -> 11; else -> 12
-            }
-            Box(
-                Modifier.align(Alignment.TopStart)
-                    .offset(x = keyWidth * (whiteIndex + 0.68f), y = if (activeNote == note) 3.dp else 0.dp)
-                    .width(keyWidth * 0.62f).height(maxHeight * 0.62f)
-                    .clip(RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp))
-                    .background(if (activeNote == note) InstrumentBlue else Color(0xFF202A38))
-                    .border(1.dp, Color(0xFF5B6B80), RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp))
-                    .clickable { onNote(note) }
-            )
-        }
-    }
-}
-
-private fun instrumentStringNotes(item: LuoInstrument): List<Int> = when (item.id) {
-    "acoustic-guitar", "electric-guitar" -> listOf(40, 45, 50, 55, 59, 64)
-    "bass-guitar" -> listOf(28, 33, 38, 43, 47, 52)
-    "violin" -> listOf(55, 62, 69, 76)
-    "viola" -> listOf(48, 55, 62, 69)
-    "cello" -> listOf(36, 43, 50, 57)
-    "harp" -> listOf(48, 52, 55, 60, 64, 67)
-    "oud" -> listOf(45, 50, 55, 60, 64, 69)
-    "sitar" -> listOf(38, 45, 50, 55, 59, 62)
-    else -> listOf(52, 54, 56, 58, 60, 62)
-}
-
-private fun instrumentNoteName(midi: Int): String {
-    val names = listOf("C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B")
-    return names[Math.floorMod(midi, 12)] + (midi / 12 - 1)
-}
-
-@Composable
-private fun StringPlaySurface(item: LuoInstrument, activeNote: Int, onNote: (Int) -> Unit) {
-    val motion = rememberInfiniteTransition(label = "stringVibration")
-    val wave by motion.animateFloat(0f, (2.0 * PI).toFloat(), infiniteRepeatable(tween(360)), label = "stringWave")
-    val notes = remember(item.id) { instrumentStringNotes(item) }
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Text(if (item.tone == InstrumentTone.BOW) "TOUCH A STRING TO PLAY" else "PLUCK A STRING", color = InstrumentMuted, fontSize = 9.sp, letterSpacing = 1.5.sp)
-        notes.forEachIndexed { index, note ->
-            Box(Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFF171F2B))
-                .pointerInput(note) {
-                    detectDragGestures(onDragStart = { onNote(note) }, onDrag = { change, _ -> change.consume() })
-                }
-                .clickable { onNote(note) }, contentAlignment = Alignment.Center) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val y = size.height / 2f
-                    val vibrating = activeNote == note
-                    val path = Path().apply {
-                        moveTo(14f, y)
-                        for (step in 1..32) {
-                            val x = 14f + (size.width - 28f) * step / 32f
-                            val displacement = if (vibrating) sin(wave + step * 0.72f) * 4.2.dp.toPx() else 0f
-                            lineTo(x, y + displacement)
-                        }
-                    }
-                    drawPath(path, item.accent.copy(alpha = if (vibrating) 1f else 0.48f),
-                        style = Stroke(width = if (vibrating) 2.6.dp.toPx() else 1.3.dp.toPx(), cap = StrokeCap.Round))
-                    if (vibrating) drawCircle(item.accent.copy(alpha = 0.75f), 5.dp.toPx(), Offset(size.width * 0.52f, y))
-                }
-                Text("STRING ${index + 1}  ·  ${instrumentNoteName(note)}", color = InstrumentMuted, fontSize = 8.sp, modifier = Modifier.align(Alignment.CenterStart).padding(start = 16.dp))
-            }
-        }
-        Text("Each string follows the instrument's tuning. Drag or tap to play.", color = InstrumentMuted, fontSize = 10.sp)
-    }
-}
-
-@Composable
-private fun WindPlaySurface(item: LuoInstrument, activeNote: Int, onNote: (Int) -> Unit) {
-    val firstNote = when (item.id) {
-        "clarinet" -> 64
-        "saxophone", "trumpet" -> 58
-        else -> 72
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("FINGER THE NOTES", color = InstrumentMuted, fontSize = 9.sp, letterSpacing = 1.5.sp)
-        for (row in 0..1) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (column in 0..3) {
-                    val index = row * 4 + column
-                    val note = firstNote + index
-                    Surface(
-                        onClick = { onNote(note) },
-                        modifier = Modifier.weight(1f).height(66.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (activeNote == note) item.accent.copy(alpha = 0.24f) else InstrumentPanel,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, item.accent.copy(alpha = if (activeNote == note) 0.85f else 0.35f))
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                            Box(Modifier.size(17.dp).clip(CircleShape).background(if (activeNote == note) item.accent else Color(0xFF070B11))
-                                .border(1.dp, item.accent.copy(alpha = 0.7f), CircleShape))
-                            Spacer(Modifier.height(5.dp))
-                            Text(instrumentNoteName(note), color = InstrumentText, fontSize = 9.sp)
-                        }
-                    }
-                }
-            }
-        }
-        Text("Tap a fingering pad to play a note in this instrument's register.", color = InstrumentMuted, fontSize = 10.sp)
-    }
-}
-
-@Composable
-private fun MalletPlaySurface(item: LuoInstrument, activeNote: Int, onNote: (Int) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(if (item.id == "kalimba") "PLAY THE TINES" else "PLAY THE BARS", color = InstrumentMuted, fontSize = 9.sp, letterSpacing = 1.5.sp)
-        Row(Modifier.fillMaxWidth().height(116.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.Bottom) {
-            (0..7).forEach { index ->
-                val note = 60 + index * 2
-                Surface(
-                    onClick = { onNote(note) },
-                    modifier = Modifier.weight(1f).fillMaxHeight(if (index % 3 == 1) 0.76f else 1f),
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (activeNote == note) item.accent else Color(0xFF283647),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, item.accent.copy(alpha = 0.55f))
-                ) {
-                    Box(contentAlignment = Alignment.BottomCenter) {
-                        Text(instrumentNoteName(note), color = InstrumentText, fontSize = 8.sp, modifier = Modifier.padding(bottom = 7.dp))
-                    }
-                }
-            }
-        }
-    }
-}
-
-
-@Composable
-private fun DrumPadGrid(item: LuoInstrument, onHit: (Int) -> Unit) {
-    val pads = when (item.id) {
-        "tabla" -> listOf("NA", "TIN", "GE", "KE")
-        "darbuka" -> listOf("HIT 1", "HIT 2", "HIT 3", "HIT 4", "HIT 5")
-        "drum-machine" -> listOf("KICK", "CLAP", "CLOSED HAT", "OPEN HAT")
-        else -> listOf("KICK", "SNARE", "HI-HAT", "TOM")
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("TAP TO PLAY", color = InstrumentMuted, fontSize = 9.sp, letterSpacing = 1.5.sp)
-        val rowCount = (pads.size + 1) / 2
-        for (row in 0 until rowCount) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (col in 0..1) {
-                    val index = row * 2 + col
-                    if (index < pads.size) {
-                        Surface(
-                            onClick = { onHit(48 + index * 3) },
-                            modifier = Modifier.weight(1f).height(82.dp),
-                            color = InstrumentPanel,
-                            shape = RoundedCornerShape(18.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, item.accent.copy(alpha = 0.38f))
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
+private fun RealStringBoard(item:LuoInstrument,active:Int,onNote:(Int)->Unit) {
+    val tuning=remember(item.id){instrumentStringNotes(item)}
+    val frets=if(item.id in setOf("violin","viola","cello"))5 else 7
+    Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+        Text(if(item.tone==InstrumentTone.BOW)"FINGERBOARD · BOWED STRINGS" else "FRETBOARD · PLUCK / STRUM",color=Color(0xFFD0B27B),fontSize=8.sp,letterSpacing=1.1.sp)
+        Surface(color=Color(0xFF29190F),shape=RoundedCornerShape(10.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF9B7047))) {
+            Column(Modifier.fillMaxWidth().padding(6.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                tuning.forEachIndexed { index,open ->
+                    Row(Modifier.fillMaxWidth().height(27.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Text((tuning.size-index).toString(),color=Color(0xFFD5B98A),fontSize=7.sp,modifier=Modifier.width(13.dp))
+                        for(fret in 0..frets) {
+                            val note=open+fret
+                            Box(Modifier.weight(1f).fillMaxHeight().padding(horizontal=1.dp).clip(RoundedCornerShape(2.dp))
+                                .background(if(active==note)Color(0xFFBD8E53) else Color(0xFF4B2D1B)).clickable{onNote(note)},contentAlignment=Alignment.Center) {
                                 Canvas(Modifier.fillMaxSize()) {
-                                    drawCircle(item.accent.copy(alpha = 0.08f), size.minDimension * 0.44f)
-                                    drawCircle(item.accent.copy(alpha = 0.42f), size.minDimension * 0.27f, style = Stroke(1.2.dp.toPx()))
+                                    drawLine(Color(0xFFD9C39C).copy(alpha=.7f),Offset(size.width*.5f,0f),Offset(size.width*.5f,size.height),if(fret==0)1.dp.toPx() else .6.dp.toPx())
+                                    drawLine(Color(0xFFE6D7BE),Offset(0f,size.height*.5f),Offset(size.width,size.height*.5f),if(index==0)1.5.dp.toPx() else 1.dp.toPx())
                                 }
-                                Text(pads[index], color = InstrumentText, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                                if(active==note)Text(instrumentNoteName(note),color=Color(0xFF21170D),fontSize=6.sp,fontWeight=FontWeight.Bold)
                             }
                         }
-                    } else {
-                        Spacer(Modifier.weight(1f).height(82.dp))
                     }
                 }
             }
         }
+        Text("Tap a string position to finger the note. String tuning follows the selected instrument.",color=Color(0xFF9B8A72),fontSize=8.sp)
+    }
+}
+
+@Composable
+private fun RealWindBoard(item:LuoInstrument,active:Int,onNote:(Int)->Unit) {
+    val first=when(item.id){"clarinet"->55;"saxophone","trumpet"->58;else->60}
+    val holes=remember(item.id){mutableStateListOf(false,false,false,false,false,false,false)}
+    val note=(first+7-holes.count{it}).coerceIn(36,96)
+    Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+        Text("INSTRUMENT BODY · FINGER HOLES",color=Color(0xFFD0B27B),fontSize=8.sp,letterSpacing=1.1.sp)
+        Surface(color=Color(0xFF252522),shape=RoundedCornerShape(12.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF81765F))) {
+            Column(Modifier.fillMaxWidth().padding(9.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                Canvas(Modifier.fillMaxWidth().height(54.dp)) {
+                    val y=size.height*.5f
+                    drawRoundRect(Brush.verticalGradient(listOf(Color(0xFFE1D9C4),Color(0xFF77766D),Color(0xFF393A38))),Offset(size.width*.07f,y-size.height*.18f),androidx.compose.ui.geometry.Size(size.width*.86f,size.height*.36f),androidx.compose.ui.geometry.CornerRadius(16.dp.toPx()))
+                    for(i in 0..6){val x=size.width*(.20f+i*.095f);drawCircle(Color(0xFF171819),5.dp.toPx(),Offset(x,y));drawCircle(Color(0xFFD0B981),5.dp.toPx(),Offset(x,y),style=Stroke(1.dp.toPx()));if(holes[i])drawCircle(Color(0xFFD0B981),2.5.dp.toPx(),Offset(x,y))}
+                }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                    holes.forEachIndexed { i,covered ->
+                        Surface(onClick={holes[i]=!covered;onNote((first+7-holes.count{it}).coerceIn(36,96))},modifier=Modifier.weight(1f).height(35.dp),
+                            color=if(covered)Color(0xFFB99B68) else Color(0xFF17191A),shape=RoundedCornerShape(7.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF8C8069))) {
+                            Box(contentAlignment=Alignment.Center){Text((i+1).toString(),color=if(covered)Color(0xFF1B1710) else Color(0xFFE1D6C3),fontSize=9.sp)}
+                        }
+                    }
+                }
+                Text("Fingering · "+instrumentNoteName(note),color=Color(0xFFCBB98F),fontSize=8.sp,modifier=Modifier.padding(top=4.dp))
+            }
+        }
+        Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+            for(i in 0..7){val n=first+i;Surface(onClick={onNote(n)},modifier=Modifier.weight(1f).height(31.dp),color=if(active==n)Color(0xFFB99A62) else Color(0xFF292A28),shape=RoundedCornerShape(6.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF5C5B54))){Box(contentAlignment=Alignment.Center){Text(instrumentNoteName(n),color=Color(0xFFE1D6C3),fontSize=7.sp)}}}
+        }
+    }
+}
+
+@Composable
+private fun RealPercussionBoard(item:LuoInstrument,active:Int,onHit:(Int)->Unit) {
+    if(item.id=="darbuka"||item.id=="tabla") {
+        val labels=if(item.id=="darbuka")listOf("DOUM","TEK","KA","SLAP") else listOf("GE","NA","TIN","TA")
+        val notes=if(item.id=="darbuka")listOf(48,51,54,57) else listOf(48,50,53,55)
+        Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+            Text(if(item.id=="darbuka")"SKIN ZONES · DOUM / TEK" else "DAYAN & BAYAN · BOL",color=Color(0xFFD1B98C),fontSize=8.sp,letterSpacing=1.sp)
+            Row(Modifier.fillMaxWidth().height(124.dp),horizontalArrangement=Arrangement.spacedBy(7.dp)) {
+                labels.forEachIndexed { i,label ->
+                    val n=notes[i]
+                    Surface(onClick={onHit(n)},modifier=Modifier.weight(1f).fillMaxHeight(),color=if(active==n)Color(0xFFB98C56) else Color(0xFF4B3527),
+                        shape=RoundedCornerShape(topStart=42.dp,topEnd=42.dp,bottomStart=15.dp,bottomEnd=15.dp),border=androidx.compose.foundation.BorderStroke(2.dp,Color(0xFFD7C39B))) {
+                        Box(contentAlignment=Alignment.Center) {
+                            Canvas(Modifier.fillMaxSize()) {
+                                drawOval(Color(0xFFE9DDC5),Offset(size.width*.08f,size.height*.08f),androidx.compose.ui.geometry.Size(size.width*.84f,size.height*.40f))
+                                drawOval(Color(0xFFBBAA8D),Offset(size.width*.08f,size.height*.08f),androidx.compose.ui.geometry.Size(size.width*.84f,size.height*.40f),style=Stroke(2.dp.toPx()))
+                            }
+                            Column(horizontalAlignment=Alignment.CenterHorizontally){Spacer(Modifier.height(45.dp));Text(label,color=Color(0xFFF1E3C8),fontSize=10.sp,fontWeight=FontWeight.Bold);Text(instrumentNoteName(n),color=Color(0xFFD2BE9C),fontSize=7.sp)}
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        val pads=if(item.id=="drum-machine")listOf("KICK","SNARE","CLOSED HAT","OPEN HAT","CLAP","TOM") else listOf("KICK","SNARE","HI-HAT","HIGH TOM","MID TOM","FLOOR TOM")
+        Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+            Text("DRUM KIT · PLAYABLE DRUM HEADS",color=Color(0xFFD1B98C),fontSize=8.sp,letterSpacing=1.sp)
+            for(row in 0..1)Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                for(col in 0..2){val i=row*3+col;val n=36+i*2
+                    Surface(onClick={onHit(n)},modifier=Modifier.weight(1f).height(58.dp),color=if(active==n)Color(0xFFB98C56) else Color(0xFF282724),shape=RoundedCornerShape(10.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF8B7758))) {
+                        Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
+                            Canvas(Modifier.size(23.dp)){drawCircle(Color(0xFFE5DCCB),size.minDimension*.46f);drawCircle(Color(0xFF66533B),size.minDimension*.46f,style=Stroke(2.dp.toPx()));drawCircle(Color(0xFF39322A),size.minDimension*.23f)}
+                            Text(pads[i],color=Color(0xFFE4D9C5),fontSize=7.sp,fontWeight=FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RealMalletBoard(item:LuoInstrument,active:Int,onNote:(Int)->Unit) {
+    val kalimba=item.id=="kalimba"
+    val notes=if(kalimba)listOf(72,76,74,79,77,84,81,86,83,88,91) else (48..59).toList()
+    Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+        Text(if(kalimba)"METAL TINES · THUMB PLAY" else "WOODEN BARS · MALLETS",color=Color(0xFFC6A875),fontSize=8.sp,letterSpacing=1.sp)
+        Surface(color=Color(0xFF3B2819),shape=RoundedCornerShape(10.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFFB58B55))) {
+            Row(Modifier.fillMaxWidth().height(112.dp).padding(7.dp),horizontalArrangement=Arrangement.spacedBy(2.dp),verticalAlignment=Alignment.Bottom) {
+                notes.forEachIndexed { i,n ->
+                    val height=if(kalimba)(.42f+if(i%2==0).38f else .22f) else (.58f+(i%4)*.08f)
+                    Surface(onClick={onNote(n)},modifier=Modifier.weight(1f).fillMaxHeight(height),color=if(active==n)Color(0xFFE6C58D) else if(kalimba)Color(0xFFB9B9B1) else Color(0xFFB9824D),
+                        shape=RoundedCornerShape(3.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF59402A))) {
+                        Box(contentAlignment=Alignment.BottomCenter){Text(instrumentNoteName(n).takeWhile{it.isLetter()||it=='♯'},color=Color(0xFF34271B),fontSize=6.sp,modifier=Modifier.padding(bottom=4.dp))}
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RealSynthBoard(active:Int,onNote:(Int)->Unit) {
+    Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+        Text("ANALOG SYNTH · OSCILLATOR / FILTER / ENVELOPE",color=Color(0xFFBBA474),fontSize=8.sp,letterSpacing=1.sp)
+        Surface(color=Color(0xFF252522),shape=RoundedCornerShape(10.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF6F644D))) {
+            Column(Modifier.fillMaxWidth().padding(8.dp)) {
+                Canvas(Modifier.fillMaxWidth().height(39.dp)) {
+                    drawRoundRect(Color(0xFF11191A),cornerRadius=androidx.compose.ui.geometry.CornerRadius(5.dp.toPx()))
+                    val path=Path().apply{moveTo(0f,size.height*.5f);for(i in 1..80){val x=size.width*i/80f;lineTo(x,size.height*.5f+sin(i*.34f).toFloat()*size.height*.22f+sin(i*.91f).toFloat()*size.height*.08f)}}
+                    drawPath(path,Color(0xFF9FC5A7),style=Stroke(1.4.dp.toPx()))
+                }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
+                    listOf("OSC","FILTER","ENV","LFO").forEachIndexed { i,label ->
+                        Column(horizontalAlignment=Alignment.CenterHorizontally) {
+                            Canvas(Modifier.size(30.dp).clickable{onNote(60+i*2)}){drawCircle(Color(0xFF171716),size.minDimension*.48f);drawCircle(Color(0xFFB9A16F),size.minDimension*.48f,style=Stroke(2.dp.toPx()));drawLine(Color(0xFFE6D4B3),Offset(size.width*.5f,size.height*.16f),Offset(size.width*.5f,size.height*.45f),2.dp.toPx())}
+                            Text(label,color=Color(0xFFD5C6A8),fontSize=7.sp)
+                        }
+                    }
+                }
+            }
+        }
+        PianoKeyboard(4,active,onNote)
     }
 }
 
