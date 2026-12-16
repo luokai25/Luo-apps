@@ -24,7 +24,7 @@ internal class LuoSfzSampleBank(private val regions: List<LuoSfzRegion>) {
 
     fun playbackRate(note: Int, region: LuoSfzRegion): Float {
         if (note !in 0..127) return 1f
-        return 2.0.pow((note - region.rootKey) / 12.0).toFloat().coerceIn(0.25f, 4f)
+        return 2.0.pow((note - region.rootKey) / 12.0).toFloat().coerceIn(0.5f, 2f)
     }
 
     private fun Double.pow(power: Double): Double = kotlin.math.exp(kotlin.math.ln(this) * power)
