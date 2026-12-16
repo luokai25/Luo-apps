@@ -11,6 +11,22 @@ internal data class LuoSfzRegion(
     val highVelocity: Int
 )
 
+internal class LuoSfzSampleBank(private val regions: List<LuoSfzRegion>) {
+    fun regionFor(note: Int, velocity: Int): LuoSfzRegion? {
+        if (note !in 0..127 || velocity !in 1..127) return null
+        return regions.asSequence()
+            .filter { note in it.lowKey..it.highKey && velocity in it.lowVelocity..it.highVelocity }
+            .minByOrNull { it.highVelocity - it.lowVelocity }
+    }
+
+    fun playbackRate(note: Int, region: LuoSfzRegion): Float {
+        if (note !in 0..127) return 1f
+        return 2.0.pow((note - region.rootKey) / 12.0).toFloat().coerceIn(0.25f, 4f)
+    }
+
+    private fun Double.pow(power: Double): Double = kotlin.math.exp(kotlin.math.ln(this) * power)
+}
+
 internal object LuoSfzParser {
     private val tokenPattern = Regex("""<[^>]+>|[A-Za-z][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|[^\s]+)""")
 
