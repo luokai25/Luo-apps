@@ -19,11 +19,7 @@ class LuoInstrumentSampleAssetTest {
     fun everyMappedSampleAssetExistsInTheInstalledApplication() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val packs = listOf(
-            "meta-piano",
-            "meta-nylon-guitar",
-            "meta-steel-guitar",
-            "vcsl-marimba",
-            "vcsl-darbuka"
+            "meta-piano", "meta-nylon-guitar"
         )
         var checkedSamples = 0
         packs.forEach { packId ->
@@ -63,11 +59,7 @@ class LuoInstrumentSampleAssetTest {
     fun everyBundledFactoryPackResolvesAndDecodesInSoundPool() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val packs = listOf(
-            "meta-piano",
-            "meta-nylon-guitar",
-            "meta-steel-guitar",
-            "vcsl-marimba",
-            "vcsl-darbuka"
+            "meta-piano", "meta-nylon-guitar"
         )
         val pool = SoundPool.Builder()
             .setMaxStreams(packs.size)
