@@ -16,7 +16,6 @@ All development work stays on the `main` branch. Luo Apps currently contains eig
 - Safe drawing insets keep the field clear of system bars and display cutouts.
 - Eighteen app icons: Gallery, Camera, Music, Notes, Files, Planner, Settings, Recorder, Network, AI, Vault, Browser, Mail, Paint, Share, Calculator, Code and Instruments.
 
-## Luo Instruments
 
 - Added as the eighteenth built-in launcher app and registered as a non-exported native Android activity.
 - Includes 25 instruments across keyboard, string, wind, percussion and electronic families, with searchable catalogue and family filters.
