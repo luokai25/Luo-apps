@@ -408,12 +408,44 @@ private fun InstrumentHero(item:LuoInstrument,loaded:Boolean,active:Int,p:Instru
                         }
                     }
                     "flute","ney","clarinet","saxophone","trumpet" -> {
-                        drawRoundRect(Brush.verticalGradient(listOf(Color(0xFFE2D8C0),p.body,Color(0xFF55554F))),Offset(w*.08f,h*.39f),androidx.compose.ui.geometry.Size(w*.82f,h*.19f),androidx.compose.ui.geometry.CornerRadius(12.dp.toPx()))
-                        for(i in 0..7) { val x=w*(.2f+i*.085f);drawCircle(Color(0xFF171819),4.dp.toPx(),Offset(x,h*.48f));drawCircle(trim,4.dp.toPx(),Offset(x,h*.48f),style=Stroke(1.dp.toPx())) }
+                        when(item.id) {
+                            "trumpet" -> {
+                                val tube=Path().apply{moveTo(w*.14f,h*.48f);lineTo(w*.67f,h*.48f);cubicTo(w*.78f,h*.48f,w*.76f,h*.22f,w*.61f,h*.22f);lineTo(w*.31f,h*.22f)}
+                                drawPath(tube,Color(0xFFD4B16F),style=Stroke(5.dp.toPx(),cap=StrokeCap.Round))
+                                drawArc(Color(0xFFE1C58C),270f,180f,false,Offset(w*.68f,h*.25f),androidx.compose.ui.geometry.Size(w*.24f,h*.45f),style=Stroke(5.dp.toPx()))
+                                for(i in 0..2){val x=w*(.34f+i*.10f);drawLine(trim,Offset(x,h*.23f),Offset(x,h*.44f),2.dp.toPx());drawCircle(Color(0xFFE5D6B8),5.dp.toPx(),Offset(x,h*.22f))}
+                            }
+                            "saxophone" -> {
+                                val sax=Path().apply{moveTo(w*.34f,h*.08f);cubicTo(w*.30f,h*.38f,w*.62f,h*.38f,w*.58f,h*.62f);cubicTo(w*.55f,h*.78f,w*.72f,h*.75f,w*.78f,h*.88f)}
+                                drawPath(sax,Color(0xFFD4AE68),style=Stroke(9.dp.toPx(),cap=StrokeCap.Round))
+                                drawArc(trim,180f,180f,false,Offset(w*.68f,h*.76f),androidx.compose.ui.geometry.Size(w*.22f,h*.20f),style=Stroke(3.dp.toPx()))
+                                for(i in 0..5)drawCircle(Color(0xFFE9D8B5),3.dp.toPx(),Offset(w*(.34f+i*.045f),h*(.28f+i*.055f)))
+                            }
+                            "clarinet" -> {
+                                drawRoundRect(Color(0xFF171817),Offset(w*.42f,h*.05f),androidx.compose.ui.geometry.Size(w*.16f,h*.84f),androidx.compose.ui.geometry.CornerRadius(7.dp.toPx()))
+                                drawRoundRect(trim,Offset(w*.42f,h*.05f),androidx.compose.ui.geometry.Size(w*.16f,h*.84f),androidx.compose.ui.geometry.CornerRadius(7.dp.toPx()),style=Stroke(1.dp.toPx()))
+                                for(i in 0..7){val y=h*(.16f+i*.085f);drawCircle(Color(0xFFD9D5C7),4.dp.toPx(),Offset(w*.40f,y));drawLine(trim,Offset(w*.49f,y),Offset(w*.65f,y),1.3.dp.toPx())}
+                            }
+                            "ney" -> {
+                                drawRoundRect(Brush.verticalGradient(listOf(Color(0xFFC08A52),Color(0xFF704326),Color(0xFF3A2416))),Offset(w*.43f,h*.04f),androidx.compose.ui.geometry.Size(w*.14f,h*.86f),androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()))
+                                for(i in 0..6){val y=h*(.18f+i*.10f);drawCircle(Color(0xFF21160F),4.dp.toPx(),Offset(w*.50f,y));drawCircle(trim.copy(alpha=.7f),4.dp.toPx(),Offset(w*.50f,y),style=Stroke(.8.dp.toPx()))}
+                            }
+                            else -> {
+                                drawRoundRect(Brush.verticalGradient(listOf(Color(0xFFE6E1D3),Color(0xFF92938F),Color(0xFF4C4D4A))),Offset(w*.08f,h*.39f),androidx.compose.ui.geometry.Size(w*.82f,h*.19f),androidx.compose.ui.geometry.CornerRadius(12.dp.toPx()))
+                                for(i in 0..7){val x=w*(.2f+i*.085f);drawCircle(Color(0xFF171819),3.8.dp.toPx(),Offset(x,h*.48f));drawCircle(trim,5.dp.toPx(),Offset(x,h*.48f),style=Stroke(1.dp.toPx()));drawLine(trim,Offset(x,h*.42f),Offset(x,h*.32f),1.dp.toPx())}
+                            }
+                        }
                     }
                     "marimba","kalimba" -> {
-                        drawRoundRect(Color(0xFF352216),Offset(w*.10f,h*.18f),androidx.compose.ui.geometry.Size(w*.80f,h*.68f),androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
-                        for(i in 0..10) { val x=w*(.14f+i*.067f);val bh=h*(.30f+(i%4)*.035f);drawRoundRect(Brush.verticalGradient(listOf(Color(0xFFE5C58F),p.body)),Offset(x,h*.78f-bh),androidx.compose.ui.geometry.Size(w*.052f,bh),androidx.compose.ui.geometry.CornerRadius(3.dp.toPx())) }
+                        if(item.id=="marimba") {
+                            drawRoundRect(Color(0xFF352216),Offset(w*.08f,h*.22f),androidx.compose.ui.geometry.Size(w*.84f,h*.62f),androidx.compose.ui.geometry.CornerRadius(7.dp.toPx()))
+                            for(i in 0..10){val x=w*(.12f+i*.071f);val bh=h*(.28f+(i%4)*.035f);drawRoundRect(Brush.verticalGradient(listOf(Color(0xFFE5C58F),p.body)),Offset(x,h*.74f-bh),androidx.compose.ui.geometry.Size(w*.055f,bh),androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()));drawLine(trim,Offset(x+w*.027f,h*.77f),Offset(x+w*.027f,h*.94f),1.dp.toPx())}
+                        } else {
+                            val body=Path().apply{moveTo(w*.20f,h*.72f);quadraticTo(w*.12f,h*.35f,w*.32f,h*.22f);lineTo(w*.68f,h*.22f);quadraticTo(w*.88f,h*.35f,w*.80f,h*.72f);quadraticTo(w*.50f,h*.96f,w*.20f,h*.72f)}
+                            drawPath(body,Brush.verticalGradient(listOf(Color(0xFFB77B45),Color(0xFF4B2A17))));drawPath(body,trim,style=Stroke(1.4.dp.toPx()))
+                            for(i in 0..10){val x=w*(.28f+i*.044f);val top=h*(.12f+(i%2)*.06f);drawRoundRect(Color(0xFFC8C8BE),Offset(x,top),androidx.compose.ui.geometry.Size(w*.018f,h*.55f),androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))}
+                            drawRoundRect(Color(0xFF25170F),Offset(w*.42f,h*.67f),androidx.compose.ui.geometry.Size(w*.16f,h*.04f),androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
+                        }
                     }
                     else -> {
                         drawRoundRect(Brush.verticalGradient(listOf(Color(0xFF4A463F),Color(0xFF171717))),Offset(w*.07f,h*.16f),androidx.compose.ui.geometry.Size(w*.86f,h*.70f),androidx.compose.ui.geometry.CornerRadius(9.dp.toPx()))
