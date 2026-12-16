@@ -637,8 +637,8 @@ private fun RealStringBoard(item:LuoInstrument,active:Int,onNote:(Int)->Unit) {
                     var lastString = -1
                     var lastNote = -1
                     fun noteAt(point:Offset):Pair<Int,Int> {
-                        val stringIndex=(point.y / (size.height / tuning.size).coerceAtLeast(1f)).toInt().coerceIn(0,tuning.lastIndex)
-                        val fret=(point.x / size.width.coerceAtLeast(1f) * (frets+1)).toInt().coerceIn(0,frets)
+                        val stringIndex=(point.y / (size.height / tuning.size).coerceAtLeast(1)).toInt().coerceIn(0,tuning.lastIndex)
+                        val fret=(point.x / size.width.coerceAtLeast(1) * (frets+1)).toInt().coerceIn(0,frets)
                         return stringIndex to (tuning.asReversed()[stringIndex]+fret)
                     }
                     detectDragGestures(
@@ -1133,7 +1133,7 @@ private class LuoInstrumentAudio(private val context: Context) {
             readyVariants.minByOrNull { variant ->
                 val midpoint = (variant.lowVelocity + variant.highVelocity) / 2
                 kotlin.math.abs(midpoint - safeVelocity)
-            }?.let(::listOf).orEmpty()
+            }?.let { listOf(it) }.orEmpty()
         }
         if (selectedLayer.isEmpty()) return
         val index = roundRobinIndexes[safe] ?: 0
