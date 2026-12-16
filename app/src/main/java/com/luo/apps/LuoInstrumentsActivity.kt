@@ -796,7 +796,24 @@ private class LuoInstrumentAudio(private val context: Context) {
                 } else null
                 val id = if (assetPath != null) {
                     loadedAssets[assetPath] ?: runCatching {
-                        context.assets.openFd(assetPath).use { descriptor -> next.load(descriptor, 1) }
+                        if (assetPath.endsWith(".wav", ignoreCase = true)) {
+                            val cachedSample = cache.resolve(
+                                "factory-${BuildConfig.VERSION_CODE}-${assetPath.replace('/', '_')}"
+                            )
+                            if (!cachedSample.isFile || cachedSample.length() == 0L) {
+                                val temporary = cache.resolve(cachedSample.name + ".tmp")
+                                context.assets.open(assetPath).use { input ->
+                                    temporary.outputStream().use { output -> input.copyTo(output) }
+                                }
+                                if (!temporary.renameTo(cachedSample)) {
+                                    temporary.copyTo(cachedSample, overwrite = true)
+                                    temporary.delete()
+                                }
+                            }
+                            next.load(cachedSample.absolutePath, 1)
+                        } else {
+                            context.assets.openFd(assetPath).use { descriptor -> next.load(descriptor, 1) }
+                        }
                     }.getOrNull()?.takeIf { it != 0 }?.also { loadedAssets[assetPath] = it }
                 } else null
                 id?.let { SoundVariant(it, sampleBank?.playbackRate(note, region) ?: 1f) }
