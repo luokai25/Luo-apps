@@ -1,4 +1,55 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.net.URL
+import java.util.zip.ZipInputStream
+
+val luoInstrumentAssets = layout.buildDirectory.dir("generated/luoInstrumentAssets")
+val downloadLuoInstrumentFactorySamples by tasks.registering {
+    outputs.dir(luoInstrumentAssets)
+    doLast {
+        val output = luoInstrumentAssets.get().asFile
+        output.deleteRecursively()
+        val packs = listOf(
+            Triple("meta-piano", "https://github.com/facebookincubator/Meta-open-sound/releases/download/meta-piano-v1.0.0/meta-open-sound-meta-piano-ogg.zip", "systems/instruments/meta-piano"),
+            Triple("meta-nylon-guitar", "https://github.com/facebookincubator/Meta-open-sound/releases/download/meta-nylon-guitar-v1.0.0/meta-open-sound-meta-nylon-guitar-ogg.zip", "systems/instruments/meta-nylon-guitar"),
+            Triple("meta-steel-guitar", "https://github.com/facebookincubator/Meta-open-sound/releases/download/meta-steel-guitar-v1.0.0/meta-open-sound-meta-steel-guitar-ogg.zip", "systems/instruments/meta-steel-guitar")
+        )
+        packs.forEach { (packId, archiveUrl, sourcePath) ->
+            val packDir = output.resolve("luo-instruments/$packId")
+            val oggDir = packDir.resolve("ogg")
+            oggDir.mkdirs()
+            val archive = temporaryDir.resolve("$packId.zip")
+            URL(archiveUrl).openStream().use { input ->
+                archive.outputStream().use { target -> input.copyTo(target) }
+            }
+            var extracted = 0
+            ZipInputStream(archive.inputStream().buffered()).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    if (!entry.isDirectory && entry.name.substringAfterLast('/').endsWith(".ogg", ignoreCase = true)) {
+                        val name = entry.name.substringAfterLast('/')
+                        require(name.matches(Regex("[A-Za-z0-9_.-]+"))) { "Unsafe sample filename in $packId: $name" }
+                        oggDir.resolve(name).outputStream().buffered().use { zip.copyTo(it) }
+                        extracted++
+                    }
+                    zip.closeEntry()
+                }
+            }
+            check(extracted > 0) { "No OGG samples were found in the $packId factory archive." }
+            val rawBase = "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/$sourcePath"
+            URL("$rawBase/$packId.sfz").openStream().bufferedReader().use { reader ->
+                packDir.resolve("map.sfz").writeText(reader.readText())
+            }
+            URL("$rawBase/LICENSE").openStream().bufferedReader().use { reader ->
+                packDir.resolve("LICENSE.txt").writeText(reader.readText())
+            }
+            packDir.resolve("SOURCE.txt").writeText(
+                "Meta Open Sound / $packId\nSource: https://github.com/facebookincubator/Meta-open-sound\n" +
+                    "Release archive: $archiveUrl\nFactory samples are bundled with Luo Instruments.\n"
+            )
+            check(oggDir.listFiles()?.isNotEmpty() == true) { "Factory pack $packId is empty." }
+        }
+    }
+}
 
 plugins {
     id("com.android.application")
@@ -62,6 +113,8 @@ android {
         buildConfigField("String", "LUO_SEARCH_API_BASE_URL", "\"$escapedSearchApiBaseUrl\"")
     }
     sourceSets.getByName("main").jniLibs.srcDir(luoMailNativeOutput)
+    sourceSets.getByName("main").assets.srcDir(luoInstrumentAssets)
+    androidResources { noCompress += "ogg" }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -87,7 +140,10 @@ kotlin {
     }
 }
 
-tasks.named("preBuild").configure { dependsOn(buildLuoMailNative) }
+tasks.named("preBuild").configure {
+    dependsOn(buildLuoMailNative)
+    dependsOn(downloadLuoInstrumentFactorySamples)
+}
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
