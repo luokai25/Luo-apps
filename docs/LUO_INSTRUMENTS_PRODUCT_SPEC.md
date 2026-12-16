@@ -32,7 +32,7 @@ The playback layer uses Android SoundPool for low-latency note triggering. Five 
 - Acoustic Guitar — Meta Open Sound Meta Nylon Guitar.
 - Electric Guitar — Meta Open Sound Meta Steel Guitar.
 - Marimba — curated Versilian Community Sample Library (VCSL) samples, with ten recorded root-key zones and three velocity layers.
-- Darbuka — curated VCSL samples, with five separate percussion pads and two velocity layers.
+- Darbuka — curated VCSL samples, with five separate percussion pads, two velocity layers and two round-robin takes per hit.
 
 The three Meta Open Sound OGG archives are mandatory build inputs. The two curated VCSL packs add approximately 33.3 MB of WAV samples; only the selected Marimba and Darbuka files are downloaded from a pinned VCSL commit, not the multi-gigabyte VCSL archive. The build verifies each selected VCSL file against its Git blob SHA-1 before bundling it. OGG and WAV assets are kept uncompressed in the APK so Android can load them through AssetFileDescriptor.
 
