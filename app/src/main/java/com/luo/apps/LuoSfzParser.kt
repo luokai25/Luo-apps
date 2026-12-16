@@ -44,6 +44,7 @@ internal object LuoSfzParser {
 
     fun parse(source: String): List<LuoSfzRegion> {
         val global = linkedMapOf<String, String>()
+        var master = linkedMapOf<String, String>()
         var group = linkedMapOf<String, String>()
         var region: MutableMap<String, String>? = null
         var activeSection = "global"
@@ -81,9 +82,15 @@ internal object LuoSfzParser {
                             finishRegion()
                             region = LinkedHashMap<String, String>().apply {
                                 putAll(global)
+                                putAll(master)
                                 putAll(group)
                             }
                             activeSection = "region"
+                        }
+                        "master" -> {
+                            finishRegion()
+                            master = linkedMapOf()
+                            activeSection = "master"
                         }
                         "group" -> {
                             finishRegion()
@@ -106,6 +113,7 @@ internal object LuoSfzParser {
                     val value = token.substring(separator + 1).trim('"', '\'')
                     when (activeSection) {
                         "region" -> region?.set(key, value)
+                        "master" -> master[key] = value
                         "group" -> group[key] = value
                         "global" -> global[key] = value
                     }
