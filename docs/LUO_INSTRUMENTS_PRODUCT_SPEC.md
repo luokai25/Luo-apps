@@ -53,6 +53,34 @@ The engine must never perform synthesis or file I/O on the UI thread. Factory sa
 - Current capture assigns a short fixed note duration and fixed velocity to each tap; live note-hold, pressure-sensitive velocity and a multitrack timeline are future work.
 - All touch targets must remain usable on compact Android phones and landscape layouts.
 
+
+## Instrument-room visual redesign
+
+The instrument workspace is being rebuilt around dedicated instrument rooms rather than a generic music-app dashboard. The selected instrument owns the screen: the catalogue rail is compact, search is optional, and performance controls remain secondary until explicitly opened.
+
+Visual identity is material-led and instrument-specific, not inherited from Luo Apps' general blue accent:
+- Grand piano, upright piano and harpsichord use polished ebony, ivory keytops and restrained brass trim.
+- Acoustic strings use natural wood, dark fingerboards, visible strings, frets or bridges, and instrument-specific proportions.
+- Violin-family instruments use warm carved wood, a long fingerboard, bridge and bow-oriented interaction.
+- Winds use metal or wood tube finishes and finger-hole/key layouts.
+- Darbuka and tabla use skin, shell and rim details with distinct named playing zones.
+- Marimba and kalimba use wooden bars or metal tines on resonant bodies.
+- Synthesizer and drum machine use a hardware control-panel language with waveform display, knobs and step controls.
+
+The first implementation adds bespoke Compose/Canvas instrument artwork and distinct playable surfaces for strings, winds, percussion, mallets and synth. These are an initial vector-rendered pass, not photographic 3D models; they must be visually reviewed on-device and iterated until proportions, material cues and playing behavior read clearly as the real instrument. Do not claim photorealism or physical-model accuracy until validated.
+
+## Redesign acceptance criteria
+
+- Every catalogue instrument must have its own correct silhouette, material palette, proportions and interaction model; sharing an audio engine is fine, sharing one generic instrument surface is not.
+- Piano keys must retain real white/black-key geometry and multi-touch response.
+- Guitar, bass, oud and sitar surfaces must show separate strings, fret positions and the selected instrument's tuning. Bowed strings must not be presented as fretted guitars.
+- Winds must use coherent instrument-specific key/fingering layouts; the current generic hole-count mapping is a prototype and must be replaced with tested fingering maps before being described as accurate.
+- Darbuka must clearly distinguish Doum, Tek, Ka and Slap playing zones; tabla must distinguish Dayan and Bayan techniques; drum kit pieces must be spatially recognizable.
+- Marimba bars and kalimba tines must have distinct geometry and note mapping.
+- Synthesizer controls must visibly communicate oscillator, filter, envelope and modulation roles.
+- Keep the instrument artwork and play surface dominant; keep search, recording, export and sound-shaping controls compact and contextual.
+- Preserve sample assets and sample playback quality during UI work. Package-size optimization must use lossless compression, deduplication or asset packaging improvements; do not downsample or lossy-re-encode factory recordings merely to reduce APK size.
+
 ## Accessibility and performance
 
 - Every instrument and control must have a meaningful content description or label.
