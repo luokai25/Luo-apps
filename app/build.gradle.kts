@@ -268,7 +268,10 @@ android {
     }
     sourceSets.getByName("main").jniLibs.srcDir(luoMailNativeOutput)
     sourceSets.getByName("main").assets.srcDir(luoInstrumentAssets)
-    androidResources { noCompress += "ogg" }
+    androidResources {
+        noCompress.remove("wav")
+        noCompress += "ogg"
+    }
     buildFeatures {
         compose = true
         buildConfig = true
