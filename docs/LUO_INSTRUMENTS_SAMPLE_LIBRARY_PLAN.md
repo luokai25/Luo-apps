@@ -15,7 +15,7 @@ Keep each imported pack's original license text, source URL, pinned release or c
 - The project provides SFZ maps and OGG preview archives as well as 24-bit / 48 kHz WAV release archives.
 - Factory inclusion: the three OGG release archives are mandatory bundled factory libraries, not optional downloads. Their archives total approximately 90.1 MB before APK packaging.
 - Instrument mapping: Meta Piano → Grand Piano; Meta Nylon Guitar → Acoustic Guitar; Meta Steel Guitar → Electric Guitar.
-- The build downloads the three pinned OGG release archives, extracts their OGG samples, fetches the SFZ map and LICENSE file for each pack, and fails if a pack has no OGG files. The OGG files are bundled as uncompressed Android assets for direct SoundPool loading.
+- The build downloads the three pinned OGG release archives, extracts their OGG samples, fetches the SFZ map and LICENSE file for each pack, and fails if a pack has no OGG files. The OGG files are bundled as uncompressed Android assets for direct SoundPool loading. The selected VCSL WAV assets are compressed by APK packaging and extracted to app-private cache files before SoundPool loading.
 - The current playback path selects a region using the SFZ key and a fixed performance velocity, then applies root-key pitch mapping through SoundPool's supported playback-rate range. SFZ velocity crossfades and other advanced opcodes are not yet implemented.
 - The current build checks that each archive contains sample files; Meta archive/sample SHA-256 verification remains a supply-chain hardening task.
 
@@ -49,9 +49,9 @@ The repository's Oculus Audio Pack is CC BY 4.0, not CC0. It is not included in 
 
 - LuoSfzParser reads global, group and region key/velocity mappings, ignores unsupported opcodes rather than executing them, and resolves sample paths only when they remain inside the selected pack directory.
 - LuoSfzSampleBank selects a matching key/velocity region and calculates root-key pitch mapping.
-- LuoInstrumentAudio loads five factory packs through Android assets and SoundPool. It shares a decoded sample ID when multiple notes use the same asset, and uses synthesized PCM fallback voices for all other catalogue entries.
+- LuoInstrumentAudio loads five factory packs through Android assets and SoundPool. OGG samples load from AssetFileDescriptor; compressed WAV samples are copied to app-private cache before loading. It shares a decoded sample ID when multiple notes use the same asset, alternates the two Darbuka round-robin takes, and uses synthesized PCM fallback voices for all other catalogue entries.
 - Reverb, chorus and tone shaping currently affect synthesized fallback voices only, not recorded sample playback.
 - The metronome uses its own short synthesized click sample.
 - MIDI tap capture/export is present, but uses fixed note duration and velocity rather than pressure-sensitive live performance data.
 
-The next engineering steps are second-round-robin playback for the Darbuka, velocity-aware performance input, SFZ crossfade support, sample playback DSP, more curated VCSL instruments, and physical-device latency/memory validation.
+The next engineering steps are velocity-aware performance input, SFZ velocity crossfade support, DSP for recorded sample playback, more curated VCSL instruments, and physical-device latency/memory validation.
