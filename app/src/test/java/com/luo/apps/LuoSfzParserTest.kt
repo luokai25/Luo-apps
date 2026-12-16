@@ -34,6 +34,18 @@ class LuoSfzParserTest {
     }
 
     @Test
+    fun parsesExactKeyRegionsAndDefaultSampleDirectory() {
+        val regions = LuoSfzParser.parse("""
+            <global> default_path=ogg/
+            <region> key=40 sample=LowE.ogg
+        """.trimIndent())
+        assertEquals(40, regions.single().lowKey)
+        assertEquals(40, regions.single().highKey)
+        assertEquals(40, regions.single().rootKey)
+        assertEquals("ogg/", regions.single().defaultPath)
+    }
+
+    @Test
     fun sampleBankSelectsVelocityLayersAndMapsPitch() {
         val bank = LuoSfzSampleBank(
             listOf(
