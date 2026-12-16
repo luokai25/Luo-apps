@@ -45,6 +45,13 @@ class LuoInstrumentsCatalogTest {
     }
 
     @Test
+    fun guitarBoardRowsRouteToTheCorrectPhysicalStringChannels() {
+        assertEquals(listOf(7, 6, 5, 4, 3, 2), (0..5).map(::guitarSfzChannelForStringRow))
+        assertEquals(2, guitarSfzChannelForStringRow(-1))
+        assertEquals(7, guitarSfzChannelForStringRow(6))
+    }
+
+    @Test
     fun guitarFretPitchesRiseByOneSemitonePerFret() {
         val openStrings = listOf(40, 45, 50, 55, 59, 64)
         openStrings.forEach { open ->
