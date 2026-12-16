@@ -1168,11 +1168,16 @@ private class LuoInstrumentAudio(private val context: Context) {
         val pack = activeFactoryPack ?: return
         requestedGuitarChannel = safeChannel
         channelLoader.execute {
-            synchronized(this) {
-                if (pool !== expectedPool || requestedGuitarChannel != safeChannel) return@synchronized
-                unloadCurrentGuitarSamples(expectedPool)
-                currentGuitarChannel = safeChannel
+            val shouldLoad = synchronized(this) {
+                if (pool !== expectedPool || requestedGuitarChannel != safeChannel) {
+                    false
+                } else {
+                    unloadCurrentGuitarSamples(expectedPool)
+                    currentGuitarChannel = safeChannel
+                    true
+                }
             }
+            if (!shouldLoad) return@execute
             loadGuitarChannel(expectedPool, bank, pack, safeChannel)
             synchronized(this) {
                 if (pool === expectedPool && currentGuitarChannel == safeChannel &&
