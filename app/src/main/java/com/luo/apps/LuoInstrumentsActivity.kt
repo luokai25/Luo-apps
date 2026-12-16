@@ -587,9 +587,32 @@ private fun RealStringBoard(item:LuoInstrument,active:Int,onNote:(Int)->Unit) {
     val tuning=remember(item.id){instrumentStringNotes(item)}
     val frets=if(item.id in setOf("violin","viola","cello"))5 else 7
     Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
-        Text(if(item.tone==InstrumentTone.BOW)"FINGERBOARD · BOWED STRINGS" else "FRETBOARD · PLUCK / STRUM",color=Color(0xFFD0B27B),fontSize=8.sp,letterSpacing=1.1.sp)
+        Text(if(item.id=="bass-guitar")"BASS · LOW STRING GROOVE" else if(item.id=="sitar")"SITAR · FRETS & RESONANT STRINGS" else "GUITAR · FRETTED STRING BOARD",
+            color=Color(0xFFD0B27B),fontSize=8.sp,letterSpacing=1.1.sp)
         Surface(color=Color(0xFF29190F),shape=RoundedCornerShape(10.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF9B7047))) {
-            Column(Modifier.fillMaxWidth().padding(6.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+            Column(Modifier.fillMaxWidth().padding(6.dp)
+                .pointerInput(tuning,frets) {
+                    var lastString = -1
+                    var lastNote = -1
+                    fun noteAt(point:Offset):Pair<Int,Int> {
+                        val stringIndex=(point.y / (size.height / tuning.size).coerceAtLeast(1f)).toInt().coerceIn(0,tuning.lastIndex)
+                        val fret=(point.x / size.width.coerceAtLeast(1) * (frets+1)).toInt().coerceIn(0,frets)
+                        return stringIndex to (tuning.asReversed()[stringIndex]+fret)
+                    }
+                    detectDragGestures(
+                        onDragStart={point ->
+                            val hit=noteAt(point);lastString=hit.first;lastNote=hit.second;onNote(hit.second)
+                        },
+                        onDrag={change,_ ->
+                            val hit=noteAt(change.position)
+                            if(hit.first!=lastString || hit.second!=lastNote) {
+                                lastString=hit.first;lastNote=hit.second;onNote(hit.second)
+                            }
+                        },
+                        onDragEnd={lastString=-1;lastNote=-1},
+                        onDragCancel={lastString=-1;lastNote=-1}
+                    )
+                },verticalArrangement=Arrangement.spacedBy(3.dp)) {
                 tuning.asReversed().forEachIndexed { index,open ->
                     Row(Modifier.fillMaxWidth().height(27.dp),verticalAlignment=Alignment.CenterVertically) {
                         Text((index+1).toString(),color=Color(0xFFD5B98A),fontSize=7.sp,modifier=Modifier.width(13.dp))
