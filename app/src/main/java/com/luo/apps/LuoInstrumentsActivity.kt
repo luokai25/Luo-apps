@@ -111,8 +111,6 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
     var metronome by remember { mutableStateOf(false) }
     var bpm by remember { mutableIntStateOf(96) }
     var controls by remember { mutableStateOf(false) }
-    var searchOpen by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
     var loaded by remember { mutableStateOf(false) }
     var active by remember { mutableIntStateOf(-1) }
     var generation by remember { mutableIntStateOf(0) }
@@ -179,7 +177,6 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
         }
         heldNoteStarts.clear()
     }
-    val visible = remember(query) { luoInstruments.filter { query.isBlank() || it.name.contains(query,true) || it.family.label.contains(query,true) } }
 
     Column(Modifier.fillMaxSize().background(Color(0xFF090909)).windowInsetsPadding(WindowInsets.safeDrawing).verticalScroll(rememberScrollState()).padding(horizontal=13.dp, vertical=7.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
@@ -188,22 +185,13 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
                 Text("LUO INSTRUMENTS",color=Color(0xFFB9A477),fontSize=9.sp,fontWeight=FontWeight.Bold,letterSpacing=2.sp)
                 Text(selected.name,color=Color(0xFFF0E8DA),fontSize=18.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
             }
-            Surface(onClick={searchOpen=!searchOpen},color=Color(0xFF211F1B),shape=CircleShape,border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF65543A))) {
-                Box(Modifier.size(36.dp),contentAlignment=Alignment.Center) { Icon(Icons.Rounded.Search,"Search",tint=Color(0xFFD9C49B)) }
-            }
-            Spacer(Modifier.width(6.dp))
             Surface(onClick={controls=!controls},color=if(controls) Color(0xFF5A4228) else Color(0xFF211F1B),shape=CircleShape,border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF65543A))) {
                 Box(Modifier.size(36.dp),contentAlignment=Alignment.Center) { Icon(Icons.Rounded.Tune,"Controls",tint=Color(0xFFE4D5B9)) }
             }
         }
-        if(searchOpen) {
-            Spacer(Modifier.height(6.dp))
-            OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),placeholder={Text("Find an instrument",color=Color(0xFF9A8D78))},singleLine=true,shape=RoundedCornerShape(10.dp),
-                colors=OutlinedTextFieldDefaults.colors(focusedBorderColor=palette.trim,unfocusedBorderColor=Color(0xFF514637),focusedTextColor=Color(0xFFF0E8DA),unfocusedTextColor=Color(0xFFF0E8DA)))
-        }
         Spacer(Modifier.height(8.dp))
         LazyRow(horizontalArrangement=Arrangement.spacedBy(7.dp),contentPadding=PaddingValues(end=4.dp),modifier=Modifier.height(59.dp)) {
-            items(visible,key={it.id}) { item -> InstrumentRoomSelector(item,selected.id==item.id) { selected=item } }
+            items(luoInstruments,key={it.id}) { item -> InstrumentRoomSelector(item,selected.id==item.id) { selected=item } }
         }
         Spacer(Modifier.height(8.dp))
         InstrumentHero(selected,loaded,active,palette)
@@ -596,9 +584,9 @@ private fun RealHarpBoard(active:Int,onNote:(Int)->Unit) {
 @Composable
 private fun RealStringBoard(item:LuoInstrument,active:Int,onNote:(Int)->Unit) {
     val tuning=remember(item.id){instrumentStringNotes(item)}
-    val frets=if(item.id in setOf("violin","viola","cello"))5 else 7
+    val frets=12
     Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
-        Text(if(item.id=="bass-guitar")"BASS · LOW STRING GROOVE" else if(item.id=="sitar")"SITAR · FRETS & RESONANT STRINGS" else "GUITAR · FRETTED STRING BOARD",
+        Text(if(item.id=="bass-guitar")"BASS · LOW STRING GROOVE" else if(item.id=="sitar")"SITAR · FRETS & RESONANT STRINGS" else "ACOUSTIC GUITAR · 12-FRET BOARD",
             color=Color(0xFFD0B27B),fontSize=8.sp,letterSpacing=1.1.sp)
         Surface(color=Color(0xFF29190F),shape=RoundedCornerShape(10.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF9B7047))) {
             Column(Modifier.fillMaxWidth().padding(6.dp)
@@ -970,8 +958,8 @@ private fun PianoKeyboard(octave:Int,activeNote:Int,onNoteDown:(Int,Float)->Unit
     }
 }
 
-private fun instrumentStringNotes(item:LuoInstrument):List<Int> = when(item.id) {
-    "acoustic-guitar","electric-guitar" -> listOf(40,45,50,55,59,64)
+internal fun instrumentStringNotes(item:LuoInstrument):List<Int> = when(item.id) {
+    "acoustic-guitar" -> listOf(40,45,50,55,59,64)
     "bass-guitar" -> listOf(28,33,38,43,47,52)
     "violin" -> listOf(55,62,69,76)
     "viola" -> listOf(48,55,62,69)
