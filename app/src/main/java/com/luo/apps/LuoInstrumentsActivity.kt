@@ -164,7 +164,7 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
     }
     val visible = remember(query) { luoInstruments.filter { query.isBlank() || it.name.contains(query,true) || it.family.label.contains(query,true) } }
 
-    Column(Modifier.fillMaxSize().background(Color(0xFF090909)).windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal=13.dp, vertical=7.dp)) {
+    Column(Modifier.fillMaxSize().background(Color(0xFF090909)).windowInsetsPadding(WindowInsets.safeDrawing).verticalScroll(rememberScrollState()).padding(horizontal=13.dp, vertical=7.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
             IconButton(onClick=onClose,modifier=Modifier.size(40.dp)) { Icon(Icons.Rounded.ArrowBack,"Back",tint=Color(0xFFE8DDC9)) }
             Column(Modifier.weight(1f)) {
@@ -363,9 +363,9 @@ private fun RealStringBoard(item:LuoInstrument,active:Int,onNote:(Int)->Unit) {
         Text(if(item.tone==InstrumentTone.BOW)"FINGERBOARD · BOWED STRINGS" else "FRETBOARD · PLUCK / STRUM",color=Color(0xFFD0B27B),fontSize=8.sp,letterSpacing=1.1.sp)
         Surface(color=Color(0xFF29190F),shape=RoundedCornerShape(10.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF9B7047))) {
             Column(Modifier.fillMaxWidth().padding(6.dp),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                tuning.forEachIndexed { index,open ->
+                tuning.asReversed().forEachIndexed { index,open ->
                     Row(Modifier.fillMaxWidth().height(27.dp),verticalAlignment=Alignment.CenterVertically) {
-                        Text((tuning.size-index).toString(),color=Color(0xFFD5B98A),fontSize=7.sp,modifier=Modifier.width(13.dp))
+                        Text((index+1).toString(),color=Color(0xFFD5B98A),fontSize=7.sp,modifier=Modifier.width(13.dp))
                         for(fret in 0..frets) {
                             val note=open+fret
                             Box(Modifier.weight(1f).fillMaxHeight().padding(horizontal=1.dp).clip(RoundedCornerShape(2.dp))
