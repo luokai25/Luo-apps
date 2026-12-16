@@ -58,13 +58,16 @@ class LuoSfzParserTest {
     }
 
     @Test
-    fun sampleBankHonorsSfZChannelRoutingAndDefaultsToChannelOne() {
+    fun sampleBankHonorsExplicitStringChannelsAndDefaultsToChannelOne() {
         val regions = listOf(
             LuoSfzRegion("channel-two.ogg", 40, 60, 40, 1, 127, "ogg/", 2, 2),
             LuoSfzRegion("channel-one.ogg", 40, 60, 40, 1, 127, "ogg/", 1, 1)
         )
         val bank = LuoSfzSampleBank(regions)
         assertEquals("channel-one.ogg", bank.regionFor(48, 96)?.sample)
+        assertEquals("channel-two.ogg", bank.regionFor(48, 96, 2)?.sample)
+        assertEquals(listOf("channel-two.ogg"), bank.regionsForChannel(48, 2).map { it.sample })
+        assertEquals(emptyList<LuoSfzRegion>(), bank.regionsForChannel(48, 3))
     }
 
     @Test
