@@ -66,11 +66,8 @@ private val InstrumentMuted = Color(0xFF8D9AAC)
 private val InstrumentBlue = Color(0xFF82BFFF)
 
 internal enum class InstrumentFamily(val label: String, val tint: Color) {
-    KEYS("Keys", Color(0xFF8CBFFF)),
-    STRINGS("Strings", Color(0xFFD6A6FF)),
-    WINDS("Winds", Color(0xFF82D9C5)),
-    PERCUSSION("Percussion", Color(0xFFFFB978)),
-    ELECTRONIC("Electronic", Color(0xFF8EDCF5))
+    KEYS("Piano", Color(0xFF8CBFFF)),
+    STRINGS("Guitar", Color(0xFFD6A6FF))
 }
 
 internal enum class InstrumentTone { PIANO, PLUCK, BOW, FLUTE, REED, BRASS, DRUM, SYNTH }
@@ -88,30 +85,7 @@ internal data class LuoInstrument(
 
 internal val luoInstruments = listOf(
     LuoInstrument("grand-piano", "Grand Piano", InstrumentFamily.KEYS, "Expressive concert piano with a bright attack and warm decay.", InstrumentTone.PIANO, "A0 – C8", Color(0xFF9CC8FF), "PIANO"),
-    LuoInstrument("upright-piano", "Upright Piano", InstrumentFamily.KEYS, "Intimate, rounded piano character for close arrangements.", InstrumentTone.PIANO, "A0 – C8", Color(0xFF8CB7E8), "UPRIGHT"),
-    LuoInstrument("electric-piano", "Electric Piano", InstrumentFamily.KEYS, "Soft bell-like electric keys with a mellow sustain.", InstrumentTone.SYNTH, "E1 – G7", Color(0xFF91C9FF), "E-PIANO"),
-    LuoInstrument("harpsichord", "Harpsichord", InstrumentFamily.KEYS, "Crisp plucked keyboard tone with a short, clear release.", InstrumentTone.PLUCK, "C2 – C7", Color(0xFFC3A8FF), "HARPSI"),
-    LuoInstrument("acoustic-guitar", "Acoustic Guitar", InstrumentFamily.STRINGS, "Resonant steel-string character with a natural pluck.", InstrumentTone.PLUCK, "E2 – E6", Color(0xFFE6B58B), "ACOUSTIC"),
-    LuoInstrument("electric-guitar", "Electric Guitar", InstrumentFamily.STRINGS, "Singing amplified tone with a controllable sustain.", InstrumentTone.SYNTH, "E2 – E6", Color(0xFFB9A4FF), "ELECTRIC"),
-    LuoInstrument("bass-guitar", "Bass Guitar", InstrumentFamily.STRINGS, "Deep, focused low end for rhythm and groove.", InstrumentTone.PLUCK, "E1 – G4", Color(0xFFB6A2E8), "BASS"),
-    LuoInstrument("violin", "Violin", InstrumentFamily.STRINGS, "Bright bowed voice with a smooth, sustained core.", InstrumentTone.BOW, "G3 – A7", Color(0xFFE2A2B0), "VIOLIN"),
-    LuoInstrument("viola", "Viola", InstrumentFamily.STRINGS, "Warm, mellow bowed strings in the middle register.", InstrumentTone.BOW, "C3 – E6", Color(0xFFD9A4B7), "VIOLA"),
-    LuoInstrument("cello", "Cello", InstrumentFamily.STRINGS, "Rich lower strings with a rounded orchestral body.", InstrumentTone.BOW, "C2 – A5", Color(0xFFC990A5), "CELLO"),
-    LuoInstrument("harp", "Concert Harp", InstrumentFamily.STRINGS, "Shimmering plucked strings with a long natural tail.", InstrumentTone.PLUCK, "C1 – G7", Color(0xFFE3C18D), "HARP"),
-    LuoInstrument("oud", "Oud", InstrumentFamily.STRINGS, "Expressive, woody plucked tone from the Middle East.", InstrumentTone.PLUCK, "C2 – C6", Color(0xFFD8A36F), "OUD"),
-    LuoInstrument("sitar", "Sitar", InstrumentFamily.STRINGS, "Bright, buzzing plucked tone with a resonant character.", InstrumentTone.PLUCK, "C2 – C6", Color(0xFFE1B77C), "SITAR"),
-    LuoInstrument("flute", "Concert Flute", InstrumentFamily.WINDS, "Pure, airy breath tone with a gentle attack.", InstrumentTone.FLUTE, "C4 – C7", Color(0xFF91DCCB), "FLUTE"),
-    LuoInstrument("ney", "Ney", InstrumentFamily.WINDS, "Breathy reed-flute character with a soft, intimate edge.", InstrumentTone.FLUTE, "C4 – C7", Color(0xFF9AD8C3), "NEY"),
-    LuoInstrument("clarinet", "Clarinet", InstrumentFamily.WINDS, "Focused woody reed tone with a rounded low register.", InstrumentTone.REED, "E3 – G6", Color(0xFF9CC9A8), "CLARINET"),
-    LuoInstrument("saxophone", "Saxophone", InstrumentFamily.WINDS, "Expressive reed voice with a warm, brassy edge.", InstrumentTone.REED, "Bb2 – F6", Color(0xFFE2C17F), "SAX"),
-    LuoInstrument("trumpet", "Trumpet", InstrumentFamily.WINDS, "Clear brass projection with a brilliant upper register.", InstrumentTone.BRASS, "F#3 – D6", Color(0xFFE8B36E), "TRUMPET"),
-    LuoInstrument("drum-kit", "Drum Kit", InstrumentFamily.PERCUSSION, "A compact kit for kick, snare, hats and tom patterns.", InstrumentTone.DRUM, "Percussive", Color(0xFFE7A36E), "DRUMS"),
-    LuoInstrument("tabla", "Tabla", InstrumentFamily.PERCUSSION, "Articulated hand-drum tones inspired by North Indian tabla.", InstrumentTone.DRUM, "Percussive", Color(0xFFE5B17D), "TABLA"),
-    LuoInstrument("darbuka", "Darbuka", InstrumentFamily.PERCUSSION, "Punchy doum and tek hand-drum sounds.", InstrumentTone.DRUM, "Percussive", Color(0xFFE8A878), "DARBUKA"),
-    LuoInstrument("marimba", "Marimba", InstrumentFamily.PERCUSSION, "Warm wooden mallet tone with a rounded resonance.", InstrumentTone.PLUCK, "C2 – C7", Color(0xFFC9B17D), "MARIMBA"),
-    LuoInstrument("kalimba", "Kalimba", InstrumentFamily.PERCUSSION, "Gentle, sparkling thumb-piano notes.", InstrumentTone.PLUCK, "C4 – C6", Color(0xFFB7D6A0), "KALIMBA"),
-    LuoInstrument("synthesizer", "Synthesizer", InstrumentFamily.ELECTRONIC, "A flexible electronic voice for modern sound design.", InstrumentTone.SYNTH, "C0 – C8", Color(0xFF86D9F5), "SYNTH"),
-    LuoInstrument("drum-machine", "Drum Machine", InstrumentFamily.ELECTRONIC, "Electronic kick, clap, hat and percussion patterns.", InstrumentTone.DRUM, "Percussive", Color(0xFF89D4EE), "MACHINE")
+    LuoInstrument("acoustic-guitar", "Acoustic Guitar", InstrumentFamily.STRINGS, "Resonant steel-string character with a natural pluck.", InstrumentTone.PLUCK, "E2 – E6", Color(0xFFE6B58B), "GUITAR")
 )
 
 class LuoInstrumentsActivity : ComponentActivity() {
@@ -235,7 +209,7 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
         InstrumentHero(selected,loaded,active,palette)
         Spacer(Modifier.height(10.dp))
         when {
-            selected.id in setOf("grand-piano","upright-piano","electric-piano","harpsichord") -> {
+            selected.id == "grand-piano" -> {
                 PianoKeyboard(octave,active,::pressPianoKey,::releasePianoKey)
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     Text("OCTAVE",color=Color(0xFF9B8E78),fontSize=9.sp,letterSpacing=1.2.sp,modifier=Modifier.weight(1f))
@@ -244,13 +218,7 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
                     TextButton(onClick={octave=(octave+1).coerceAtMost(6)}) { Text("+",color=palette.trim) }
                 }
             }
-            selected.id == "harp" -> RealHarpBoard(active,::play)
-            selected.id in setOf("violin","viola","cello","oud") -> RealFretlessBoard(selected,active,::play)
-            selected.id in setOf("acoustic-guitar","electric-guitar","bass-guitar","sitar") -> RealStringBoard(selected,active,::play)
-            selected.family==InstrumentFamily.WINDS -> RealWindBoard(selected,active,::play)
-            selected.id in setOf("darbuka","tabla","drum-kit","drum-machine") -> RealPercussionBoard(selected,active,::play)
-            selected.id in setOf("marimba","kalimba") -> RealMalletBoard(selected,active,::play)
-            else -> RealSynthBoard(active,::play)
+            else -> RealStringBoard(selected,active,::play)
         }
         Spacer(Modifier.height(5.dp))
         Row(verticalAlignment=Alignment.CenterVertically) {
@@ -347,7 +315,7 @@ private fun InstrumentHero(item:LuoInstrument,loaded:Boolean,active:Int,p:Instru
             Canvas(Modifier.fillMaxWidth().height(104.dp)) {
                 val w=size.width;val h=size.height;val trim=p.trim
                 when(item.id) {
-                    "grand-piano","upright-piano","electric-piano","harpsichord" -> {
+                    "grand-piano" -> {
                         when(item.id) {
                             "upright-piano" -> {
                                 drawRoundRect(Brush.verticalGradient(listOf(Color(0xFF3D3933),Color(0xFF090909))),Offset(w*.22f,h*.10f),androidx.compose.ui.geometry.Size(w*.56f,h*.70f),androidx.compose.ui.geometry.CornerRadius(5.dp.toPx()))
@@ -384,7 +352,7 @@ private fun InstrumentHero(item:LuoInstrument,loaded:Boolean,active:Int,p:Instru
                             }
                         }
                     }
-                    "acoustic-guitar","electric-guitar","bass-guitar","oud","sitar","harp" -> {
+                    "acoustic-guitar" -> {
                         when(item.id) {
                             "harp" -> {
                                 val frame=Path().apply{moveTo(w*.18f,h*.90f);lineTo(w*.24f,h*.12f);quadraticTo(w*.55f,h*.02f,w*.82f,h*.14f);lineTo(w*.76f,h*.90f);close()}
@@ -1055,9 +1023,6 @@ private class LuoInstrumentAudio(private val context: Context) {
         val factoryPack = when (instrument.id) {
             "grand-piano" -> "meta-piano"
             "acoustic-guitar" -> "meta-nylon-guitar"
-            "electric-guitar" -> "meta-steel-guitar"
-            "marimba" -> "vcsl-marimba"
-            "darbuka" -> "vcsl-darbuka"
             else -> null
         }
         val sampleBank = factoryPack?.let { packId ->
@@ -1191,7 +1156,6 @@ private class LuoInstrumentAudio(private val context: Context) {
             "electric-piano" -> doubleArrayOf(1.0, 0.28, 0.62, 0.24, 0.08)
             "harpsichord" -> doubleArrayOf(1.0, 0.82, 0.58, 0.34, 0.18)
             "acoustic-guitar" -> doubleArrayOf(1.0, 0.62, 0.31, 0.16, 0.08)
-            "electric-guitar" -> doubleArrayOf(1.0, 0.9, 0.72, 0.48, 0.32)
             "bass-guitar" -> doubleArrayOf(1.0, 0.36, 0.12, 0.04)
             "violin" -> doubleArrayOf(0.9, 0.72, 0.52, 0.36, 0.24, 0.14)
             "cello" -> doubleArrayOf(1.0, 0.55, 0.32, 0.2, 0.12)
@@ -1200,9 +1164,7 @@ private class LuoInstrumentAudio(private val context: Context) {
             "ney" -> doubleArrayOf(1.0, 0.09, 0.025, 0.008)
             "saxophone" -> doubleArrayOf(1.0, 0.68, 0.48, 0.3, 0.2)
             "trumpet" -> doubleArrayOf(0.85, 0.82, 0.7, 0.54, 0.4, 0.26)
-            "tabla", "darbuka", "drum-kit", "drum-machine" -> doubleArrayOf(1.0, 0.3, 0.12, 0.05)
             "kalimba" -> doubleArrayOf(1.0, 0.2, 0.56, 0.18, 0.04)
-            "marimba" -> doubleArrayOf(1.0, 0.42, 0.2, 0.08)
             else -> when (tone) {
             InstrumentTone.PIANO -> doubleArrayOf(1.0, 0.48, 0.22, 0.11, 0.055)
             InstrumentTone.PLUCK -> doubleArrayOf(1.0, 0.72, 0.42, 0.25, 0.12, 0.06)
