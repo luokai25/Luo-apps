@@ -34,6 +34,19 @@ class LuoSfzParserTest {
     }
 
     @Test
+    fun readsControlDefaultPathAndResolvesBundledAssetSafely() {
+        val regions = LuoSfzParser.parse("""
+            <control> default_path=ogg/
+            <group> lovel=1 hivel=127
+            <region> key=60 sample=Piano_C4.ogg
+        """.trimIndent())
+        val region = regions.single()
+        assertEquals("ogg/Piano_C4.ogg", LuoSfzParser.resolveAssetPath(region.sample, region.defaultPath))
+        assertNull(LuoSfzParser.resolveAssetPath("../escape.ogg", "ogg/"))
+        assertNull(LuoSfzParser.resolveAssetPath("/absolute.ogg", "ogg/"))
+    }
+
+    @Test
     fun parsesExactKeyRegionsAndDefaultSampleDirectory() {
         val regions = LuoSfzParser.parse("""
             <global> default_path=ogg/
