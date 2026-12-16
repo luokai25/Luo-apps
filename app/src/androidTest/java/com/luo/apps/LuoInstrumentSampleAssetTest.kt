@@ -10,6 +10,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.zip.GZIPInputStream
 import java.util.concurrent.ConcurrentHashMap
 
 @RunWith(AndroidJUnit4::class)
@@ -35,13 +36,13 @@ class LuoInstrumentSampleAssetTest {
                 "luo-instruments/$packId/$relativePath"
             }.distinct()
             samplePaths.forEach { assetPath ->
-                if (assetPath.endsWith(".wav", ignoreCase = true)) {
-                    context.assets.open(assetPath).use { input ->
+                if (assetPath.endsWith(".wavz", ignoreCase = true)) {
+                    GZIPInputStream(context.assets.open(assetPath).buffered()).use { input ->
                         val header = ByteArray(12)
                         var offset = 0
                         while (offset < header.size) {
                             val count = input.read(header, offset, header.size - offset)
-                            assertTrue("Packaged WAV is truncated: $assetPath", count > 0)
+                            assertTrue("Packaged compressed WAV is truncated: $assetPath", count > 0)
                             offset += count
                         }
                         assertEquals("RIFF", String(header, 0, 4, Charsets.US_ASCII))
@@ -95,11 +96,10 @@ class LuoInstrumentSampleAssetTest {
                 val relativePath = LuoSfzParser.resolveAssetPath(region.sample, region.defaultPath)
                     ?: throw AssertionError("Unsafe or unresolved sample path in $packId")
                 val assetPath = "luo-instruments/$packId/$relativePath"
-                if (assetPath.endsWith(".wav", ignoreCase = true)) {
-                    // AAPT strips .gz and exposes the decompressed WAV through AssetManager.
-                    val cachedSample = context.cacheDir.resolve("luo-test-${packId}-${relativePath.replace('/', '_')}")
-                    context.assets.open(assetPath).use { input ->
-                        cachedSample.outputStream().use { output -> input.copyTo(output) }
+                if (assetPath.endsWith(".wavz", ignoreCase = true)) {
+                    val cachedSample = context.cacheDir.resolve("luo-test-${packId}-${relativePath.replace('/', '_')}.wav")
+                    GZIPInputStream(context.assets.open(assetPath).buffered()).use { input ->
+                        cachedSample.outputStream().buffered().use { output -> input.copyTo(output) }
                     }
                     pool.load(cachedSample.absolutePath, 1)
                 } else {
