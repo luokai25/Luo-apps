@@ -34,11 +34,11 @@ The playback layer uses Android SoundPool for low-latency note triggering. Five 
 - Marimba — curated Versilian Community Sample Library (VCSL) samples, with ten recorded root-key zones and three velocity layers.
 - Darbuka — curated VCSL samples, with five separate percussion pads, two velocity layers and two round-robin takes per hit.
 
-The three Meta Open Sound OGG archives are mandatory build inputs. The two curated VCSL packs add approximately 33.3 MB of WAV samples; only the selected Marimba and Darbuka files are downloaded from a pinned VCSL commit, not the multi-gigabyte VCSL archive. The build verifies each selected VCSL file against its Git blob SHA-1 before bundling it. OGG and WAV assets are kept uncompressed in the APK so Android can load them through AssetFileDescriptor.
+The three Meta Open Sound OGG archives are mandatory build inputs. The two curated VCSL packs add 34,538,938 bytes of WAV samples; only the selected Marimba and Darbuka files are downloaded from a pinned VCSL commit, not the multi-gigabyte VCSL archive. The build verifies each selected VCSL file against its Git blob SHA-1 before bundling it. OGG assets remain uncompressed for direct AssetFileDescriptor loading. WAV assets are compressed in the APK to reduce package size, then copied to app-private cache files before SoundPool loads them.
 
-SFZ zones are selected from key and velocity metadata. Root-key pitch mapping is applied within SoundPool's supported playback-rate range. Repeated notes that map to the same recorded sample share one decoded SoundPool sample ID, avoiding duplicate memory loads. The metronome uses a dedicated short click sample rather than a pitched note from the selected instrument.
+SFZ zones are selected from key and velocity metadata at a fixed performance velocity of 96. Root-key pitch mapping is applied within SoundPool's supported playback-rate range. The Darbuka alternates between its two matching round-robin takes for each hit; its currently selected velocity layer is fixed. Repeated notes that map to the same recorded sample share one decoded SoundPool sample ID, avoiding duplicate memory loads. The metronome uses a dedicated short click sample rather than a pitched note from the selected instrument.
 
-The other catalogue instruments currently use locally synthesized PCM fallback voices with instrument-specific harmonic profiles and amplitude envelopes. The current app selects one sample layer at a fixed performance velocity; expressive touch velocity, SFZ crossfade/round-robin behavior, and full SFZ opcode support are not implemented yet. Reverb, chorus and tone shaping are applied to synthesized fallback voices; recorded factory samples currently bypass those DSP effects. This distinction is intentional and must remain clear in product claims.
+The other catalogue instruments currently use locally synthesized PCM fallback voices with instrument-specific harmonic profiles and amplitude envelopes. Expressive touch velocity, velocity-layer switching, SFZ crossfade and full SFZ opcode support are not implemented yet; round-robin playback is currently limited to the two Darbuka takes. Reverb, chorus and tone shaping are applied to synthesized fallback voices; recorded factory samples currently bypass those DSP effects. This distinction is intentional and must remain clear in product claims.
 
 The engine must never perform synthesis or file I/O on the UI thread. Factory samples remain available offline after installation. The synthesized fallback remains available for instruments without a recorded factory pack and for notes outside a pack's mapped range.
 
@@ -58,14 +58,14 @@ The engine must never perform synthesis or file I/O on the UI thread. Factory sa
 - Every instrument and control must have a meaningful content description or label.
 - Respect system font scaling and safe drawing insets.
 - Release SoundPool resources when the activity leaves composition.
-- Cache shared sample files by asset path so multiple mapped notes do not duplicate decoded audio in memory.
+- Cache shared sample files by asset path so multiple mapped notes do not duplicate decoded audio in memory; compressed WAV source assets are extracted to app-private cache before SoundPool loading.
 - Bound sample generation and cache growth; avoid generating samples on the main thread.
 - Validate touch latency, overlapping notes, audio focus, interruptions, process recreation and memory use on low- and high-end devices.
 
 ## Release gates
 
 1. Android CI compile and unit tests pass.
-2. Verify all five recorded factory sample banks are present in the APK and play offline.
+2. Verify every SFZ-mapped sample path in all five factory banks exists in the APK, then decode a representative sample from each bank through SoundPool.
 3. Verify synthesized fallback voices for every remaining catalogue entry.
 4. Test multi-touch/polyphony, pitch mapping, audio interruptions, back navigation and resource release.
 5. Test on physical Android API 26–35 devices, including compact screens and the target phone.
