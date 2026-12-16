@@ -94,6 +94,44 @@ class LuoSfzParserTest {
     }
 
     @Test
+    fun parsesCuratedMarimbaRootZonesAndVelocityLayers() {
+        val bank = LuoSfzSampleBank(LuoSfzParser.parse("""
+            <control> default_path=wav/
+            <group> lovel=1 hivel=42
+            <region> lokey=57 hikey=63 pitch_keycenter=60 sample=Marimba_C4_soft.wav
+            <group> lovel=43 hivel=85
+            <region> lokey=57 hikey=63 pitch_keycenter=60 sample=Marimba_C4_med.wav
+            <group> lovel=86 hivel=127
+            <region> lokey=57 hikey=63 pitch_keycenter=60 sample=Marimba_C4_loud.wav
+        """.trimIndent()))
+        assertEquals("Marimba_C4_med.wav", bank.regionFor(61, 80)?.sample)
+        assertEquals("Marimba_C4_loud.wav", bank.regionFor(61, 96)?.sample)
+        assertEquals(60, bank.regionFor(61, 96)?.rootKey)
+        assertEquals("wav/Marimba_C4_loud.wav", LuoSfzParser.resolveAssetPath(bank.regionFor(61, 96)!!.sample, "wav/"))
+    }
+
+    @Test
+    fun parsesFiveDarbukaPadsAndTwoVelocityLayers() {
+        val bank = LuoSfzSampleBank(LuoSfzParser.parse("""
+            <control> default_path=wav/
+            <group> lovel=1 hivel=63
+            <region> key=48 sample=Darbuka_1_vl1.wav
+            <region> key=51 sample=Darbuka_2_vl1.wav
+            <region> key=54 sample=Darbuka_3_vl1.wav
+            <region> key=57 sample=Darbuka_4_vl1.wav
+            <region> key=60 sample=Darbuka_5_vl1.wav
+            <group> lovel=64 hivel=127
+            <region> key=48 sample=Darbuka_1_vl2.wav
+            <region> key=51 sample=Darbuka_2_vl2.wav
+            <region> key=54 sample=Darbuka_3_vl2.wav
+            <region> key=57 sample=Darbuka_4_vl2.wav
+            <region> key=60 sample=Darbuka_5_vl2.wav
+        """.trimIndent()))
+        assertEquals("Darbuka_3_vl2.wav", bank.regionFor(54, 96)?.sample)
+        assertEquals("Darbuka_5_vl1.wav", bank.regionFor(60, 40)?.sample)
+    }
+
+    @Test
     fun sampleResolverRejectsTraversalAndAcceptsPackFiles() {
         val root = Files.createTempDirectory("luo-sfz").toFile()
         val samples = root.resolve("Samples").apply { mkdirs() }
