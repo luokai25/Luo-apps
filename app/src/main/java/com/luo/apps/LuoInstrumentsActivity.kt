@@ -138,6 +138,7 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
     var showControls by remember { mutableStateOf(false) }
     var loaded by remember { mutableStateOf(false) }
     var activeNote by remember { mutableIntStateOf(-1) }
+    var activeNoteGeneration by remember { mutableIntStateOf(0) }
     var isRecording by remember { mutableStateOf(false) }
     var recordingStartedAt by remember { mutableLongStateOf(0L) }
     val recordedNotes = remember { mutableStateListOf<LuoMidiNote>() }
@@ -154,7 +155,7 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
     }
     LaunchedEffect(metronome, bpm, selected.id, masterVolume) {
         while (metronome) {
-            audio.play(96, masterVolume)
+            audio.playMetronome(masterVolume)
             kotlinx.coroutines.delay(60_000L / bpm.coerceIn(40, 220))
         }
     }
@@ -166,9 +167,10 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
             recordedNotes.add(LuoMidiNote(note.coerceIn(0, 127), elapsed, 240L))
         }
         activeNote = note
+        val generation = ++activeNoteGeneration
         scope.launch {
             kotlinx.coroutines.delay(160)
-            if (activeNote == note) activeNote = -1
+            if (activeNoteGeneration == generation) activeNote = -1
         }
     }
 
@@ -697,30 +699,35 @@ private fun MalletPlaySurface(item: LuoInstrument, activeNote: Int, onNote: (Int
 private fun DrumPadGrid(item: LuoInstrument, onHit: (Int) -> Unit) {
     val pads = when (item.id) {
         "tabla" -> listOf("NA", "TIN", "GE", "KE")
-        "darbuka" -> listOf("DOUM", "TEK", "KA", "SLAP")
+        "darbuka" -> listOf("HIT 1", "HIT 2", "HIT 3", "HIT 4", "HIT 5")
         "drum-machine" -> listOf("KICK", "CLAP", "CLOSED HAT", "OPEN HAT")
         else -> listOf("KICK", "SNARE", "HI-HAT", "TOM")
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("TAP TO PLAY", color = InstrumentMuted, fontSize = 9.sp, letterSpacing = 1.5.sp)
-        for (row in 0..1) {
+        val rowCount = (pads.size + 1) / 2
+        for (row in 0 until rowCount) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (col in 0..1) {
                     val index = row * 2 + col
-                    Surface(
-                        onClick = { onHit(48 + index * 3) },
-                        modifier = Modifier.weight(1f).height(82.dp),
-                        color = InstrumentPanel,
-                        shape = RoundedCornerShape(18.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, item.accent.copy(alpha = 0.38f))
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Canvas(Modifier.fillMaxSize()) {
-                                drawCircle(item.accent.copy(alpha = 0.08f), size.minDimension * 0.44f)
-                                drawCircle(item.accent.copy(alpha = 0.42f), size.minDimension * 0.27f, style = Stroke(1.2.dp.toPx()))
+                    if (index < pads.size) {
+                        Surface(
+                            onClick = { onHit(48 + index * 3) },
+                            modifier = Modifier.weight(1f).height(82.dp),
+                            color = InstrumentPanel,
+                            shape = RoundedCornerShape(18.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, item.accent.copy(alpha = 0.38f))
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Canvas(Modifier.fillMaxSize()) {
+                                    drawCircle(item.accent.copy(alpha = 0.08f), size.minDimension * 0.44f)
+                                    drawCircle(item.accent.copy(alpha = 0.42f), size.minDimension * 0.27f, style = Stroke(1.2.dp.toPx()))
+                                }
+                                Text(pads[index], color = InstrumentText, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                             }
-                            Text(pads[index], color = InstrumentText, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                         }
+                    } else {
+                        Spacer(Modifier.weight(1f).height(82.dp))
                     }
                 }
             }
@@ -733,8 +740,12 @@ private class LuoInstrumentAudio(private val context: Context) {
     private var pool: SoundPool? = null
     private val soundIds = mutableMapOf<Int, Int>()
     private val playbackRates = mutableMapOf<Int, Float>()
-    private val ready = mutableSetOf<Int>()
+    private val sampleOwners = mutableMapOf<Int, MutableSet<Int>>()
+    private val readySamples = mutableSetOf<Int>()
     private val completedSamples = mutableSetOf<Int>()
+    private val loadedAssets = mutableMapOf<String, Int>()
+    private var metronomeSoundId = 0
+    private var metronomeReady = false
 
     @Synchronized
     fun prepare(instrument: LuoInstrument, reverb: Float, chorus: Float, brightness: Float) {
@@ -747,8 +758,11 @@ private class LuoInstrumentAudio(private val context: Context) {
         next.setOnLoadCompleteListener { _, sampleId, status ->
             synchronized(this) {
                 if (pool === next && status == 0) {
-                    val note = soundIds.entries.firstOrNull { it.value == sampleId }?.key
-                    if (note != null) ready.add(note) else completedSamples.add(sampleId)
+                    when {
+                        sampleOwners.containsKey(sampleId) -> readySamples.add(sampleId)
+                        sampleId == metronomeSoundId && metronomeSoundId != 0 -> metronomeReady = true
+                        else -> completedSamples.add(sampleId)
+                    }
                 }
             }
         }
@@ -756,6 +770,8 @@ private class LuoInstrumentAudio(private val context: Context) {
             "grand-piano" -> "meta-piano"
             "acoustic-guitar" -> "meta-nylon-guitar"
             "electric-guitar" -> "meta-steel-guitar"
+            "marimba" -> "vcsl-marimba"
+            "darbuka" -> "vcsl-darbuka"
             else -> null
         }
         val sampleBank = factoryPack?.let { packId ->
@@ -772,9 +788,9 @@ private class LuoInstrumentAudio(private val context: Context) {
                 "luo-instruments/$factoryPack/$relativeSample"
             } else null
             val sampledId = if (assetPath != null) {
-                runCatching {
+                loadedAssets[assetPath] ?: runCatching {
                     context.assets.openFd(assetPath).use { descriptor -> next.load(descriptor, 1) }
-                }.getOrNull()?.takeIf { it != 0 }
+                }.getOrNull()?.takeIf { it != 0 }?.also { loadedAssets[assetPath] = it }
             } else null
             val id = if (sampledId != null) {
                 playbackRates[note] = region?.let { sampleBank?.playbackRate(note, it) } ?: 1f
@@ -783,21 +799,28 @@ private class LuoInstrumentAudio(private val context: Context) {
                 playbackRates[note] = 1f
                 val file = cache.resolve("${instrument.id}-$note.wav")
                 writeWave(file, synthesize(note, instrument, reverb, chorus, brightness))
-                next.load(file.absolutePath, 1)
+                loadedAssets[file.absolutePath] ?: next.load(file.absolutePath, 1).also {
+                    if (it != 0) loadedAssets[file.absolutePath] = it
+                }
             }
             soundIds[note] = id
-            if (completedSamples.remove(id)) ready.add(note)
+            sampleOwners.getOrPut(id) { mutableSetOf() }.add(note)
+            if (completedSamples.remove(id)) readySamples.add(id)
         }
+        val clickFile = cache.resolve("metronome-click.wav")
+        if (!clickFile.exists()) writeWave(clickFile, synthesizeMetronomeClick())
+        metronomeSoundId = next.load(clickFile.absolutePath, 1)
+        if (completedSamples.remove(metronomeSoundId)) metronomeReady = true
     }
 
     @Synchronized
-    fun readyCount(): Int = ready.size
+    fun readyCount(): Int = soundIds.count { (_, id) -> id in readySamples }
 
     @Synchronized
     fun play(note: Int, volume: Float) {
         val safe = note.coerceIn(21, 108)
         val id = soundIds[safe] ?: return
-        if (safe in ready) pool?.play(
+        if (id in readySamples) pool?.play(
             id,
             volume.coerceIn(0f, 1f),
             volume.coerceIn(0f, 1f),
@@ -808,6 +831,14 @@ private class LuoInstrumentAudio(private val context: Context) {
     }
 
     @Synchronized
+    fun playMetronome(volume: Float) {
+        if (metronomeReady && metronomeSoundId != 0) {
+            val level = volume.coerceIn(0f, 1f)
+            pool?.play(metronomeSoundId, level, level, 2, 0, 1f)
+        }
+    }
+
+    @Synchronized
     fun release() = releasePool()
 
     private fun releasePool() {
@@ -815,8 +846,23 @@ private class LuoInstrumentAudio(private val context: Context) {
         pool = null
         soundIds.clear()
         playbackRates.clear()
-        ready.clear()
+        sampleOwners.clear()
+        readySamples.clear()
         completedSamples.clear()
+        loadedAssets.clear()
+        metronomeSoundId = 0
+        metronomeReady = false
+    }
+
+    private fun synthesizeMetronomeClick(): ShortArray {
+        val rate = 22050
+        val count = (rate * 0.055).toInt()
+        return ShortArray(count) { index ->
+            val time = index.toDouble() / rate
+            val envelope = kotlin.math.exp(-time * 88.0)
+            val click = sin(2.0 * PI * 2100.0 * time) * 0.72 + sin(2.0 * PI * 3200.0 * time) * 0.28
+            (click * envelope * 0.72 * Short.MAX_VALUE).toInt().toShort()
+        }
     }
 
     private fun synthesize(midi: Int, instrument: LuoInstrument, reverb: Float, chorus: Float, brightness: Float): ShortArray {
