@@ -17,6 +17,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -161,12 +162,42 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
             kotlinx.coroutines.delay(remaining.coerceAtLeast(1L))
         }
     }
+    val heldNoteStarts = remember { mutableMapOf<Int, Long>() }
     fun play(note: Int) {
         audio.play(note, volume)
         if (recording) notes.add(LuoMidiNote(note.coerceIn(0,127), (SystemClock.elapsedRealtime()-startedAt).coerceAtLeast(0L), 240L))
         active = note
         val token = ++generation
         scope.launch { kotlinx.coroutines.delay(180); if (generation == token) active = -1 }
+    }
+    fun pressPianoKey(note: Int) {
+        audio.play(note, volume)
+        if (recording) heldNoteStarts[note] = SystemClock.elapsedRealtime()
+        active = note
+        ++generation
+    }
+    fun releasePianoKey(note: Int) {
+        val pressedAt = heldNoteStarts.remove(note)
+        if (pressedAt != null) {
+            val now = SystemClock.elapsedRealtime()
+            notes.add(LuoMidiNote(
+                note.coerceIn(0,127),
+                (pressedAt - startedAt).coerceAtLeast(0L),
+                (now - pressedAt).coerceAtLeast(1L)
+            ))
+        }
+        if (active == note) active = -1
+    }
+    fun finishHeldPianoNotes() {
+        val now = SystemClock.elapsedRealtime()
+        heldNoteStarts.toMap().forEach { (note, pressedAt) ->
+            notes.add(LuoMidiNote(
+                note.coerceIn(0,127),
+                (pressedAt - startedAt).coerceAtLeast(0L),
+                (now - pressedAt).coerceAtLeast(1L)
+            ))
+        }
+        heldNoteStarts.clear()
     }
     val visible = remember(query) { luoInstruments.filter { query.isBlank() || it.name.contains(query,true) || it.family.label.contains(query,true) } }
 
@@ -199,7 +230,7 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
         Spacer(Modifier.height(10.dp))
         when {
             selected.id in setOf("grand-piano","upright-piano","electric-piano","harpsichord") -> {
-                PianoKeyboard(octave,active,::play)
+                PianoKeyboard(octave,active,::pressPianoKey,::releasePianoKey)
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     Text("OCTAVE",color=Color(0xFF9B8E78),fontSize=9.sp,letterSpacing=1.2.sp,modifier=Modifier.weight(1f))
                     TextButton(onClick={octave=(octave-1).coerceAtLeast(1)}) { Text("−",color=palette.trim) }
@@ -222,7 +253,7 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
                 Text(if(loaded) "Instrument samples ready · "+selected.range else "Preparing instrument samples…",color=Color(0xFFBDB19E),fontSize=9.sp)
             }
             TextButton(onClick={
-                if(recording) recording=false else { notes.clear(); startedAt=SystemClock.elapsedRealtime(); recording=true }
+                if(recording) { finishHeldPianoNotes(); recording=false } else { heldNoteStarts.clear(); notes.clear(); startedAt=SystemClock.elapsedRealtime(); recording=true }
             }) { Text(if(recording) "STOP" else "● REC",color=Color(0xFFD8B77C),fontSize=9.sp) }
             TextButton(enabled=notes.isNotEmpty()&&!recording,onClick={
                 runCatching {
@@ -913,7 +944,7 @@ private fun RealSynthBoard(active:Int,onNote:(Int)->Unit) {
 }
 
 @Composable
-private fun PianoKeyboard(octave:Int,activeNote:Int,onNote:(Int)->Unit) {
+private fun PianoKeyboard(octave:Int,activeNote:Int,onNoteDown:(Int)->Unit,onNoteUp:(Int)->Unit) {
     val whiteNotes=listOf(0,2,4,5,7,9,11,12,14,16,17,19,21,23)
     val blackNotes=listOf(1,3,6,8,10,13,15,18,20,22)
     BoxWithConstraints(Modifier.fillMaxWidth().height(158.dp).clip(RoundedCornerShape(9.dp))
@@ -924,7 +955,13 @@ private fun PianoKeyboard(octave:Int,activeNote:Int,onNote:(Int)->Unit) {
                 val note=(octave+1)*12+semitone
                 Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(bottomStart=4.dp,bottomEnd=4.dp))
                     .background(if(activeNote==note)Color(0xFFD5B77D) else Color(0xFFECE5D8))
-                    .clickable{onNote(note)},contentAlignment=Alignment.BottomCenter) {
+                    .pointerInput(note) {
+                        detectTapGestures(onPress = {
+                            onNoteDown(note)
+                            tryAwaitRelease()
+                            onNoteUp(note)
+                        })
+                    },contentAlignment=Alignment.BottomCenter) {
                     Text(if(semitone%12==0)"C" else "",color=Color(0xFF51483B),fontSize=8.sp,modifier=Modifier.padding(bottom=6.dp))
                 }
             }
@@ -936,7 +973,13 @@ private fun PianoKeyboard(octave:Int,activeNote:Int,onNote:(Int)->Unit) {
                 .width(keyWidth*.62f).height(maxHeight*.62f).clip(RoundedCornerShape(bottomStart=4.dp,bottomEnd=4.dp))
                 .background(if(activeNote==note)Color(0xFFC59A5C) else Color(0xFF171616))
                 .border(1.dp,Color(0xFF79694F),RoundedCornerShape(bottomStart=4.dp,bottomEnd=4.dp))
-                .clickable{onNote(note)})
+                .pointerInput(note) {
+                    detectTapGestures(onPress = {
+                        onNoteDown(note)
+                        tryAwaitRelease()
+                        onNoteUp(note)
+                    })
+                })
         }
     }
 }
