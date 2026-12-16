@@ -41,4 +41,6 @@ Keep each imported pack's original license text, source URL, release tag, SHA-25
 
 ## Current implementation boundary
 
+A first SFZ parser foundation is now present in the app source. It reads global, group and region key/velocity mappings, ignores unsupported opcodes rather than executing them, and resolves sample paths only when they remain inside the selected pack directory. It is covered by unit tests. This is not yet a pack downloader or an active sample playback engine.
+
 The built-in voices remain locally synthesized. The current app now has offline reverb, chorus and tone shaping plus note-tap MIDI export. The CC0 libraries above are researched candidates, not yet imported or playable in Luo Instruments. The next engineering step is a secure SFZ/sample-pack loader and optional pack installer, followed by curated piano and guitar packs.
