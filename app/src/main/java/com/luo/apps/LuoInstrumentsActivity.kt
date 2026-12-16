@@ -174,7 +174,7 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
     fun pressPianoKey(note: Int, rawPressure: Float) {
         val pressure = rawPressure.takeIf { it.isFinite() && it > 0f }?.coerceIn(0.15f, 1f) ?: 0.72f
         val velocity = (40f + pressure * 87f).toInt().coerceIn(1, 127)
-        audio.play(note, volume * (0.42f + pressure * 0.58f))
+        audio.play(note, volume * (0.42f + pressure * 0.58f), velocity)
         if (recording) heldNoteStarts[note] = SystemClock.elapsedRealtime() to velocity
         active = note
         ++generation
@@ -638,7 +638,7 @@ private fun RealStringBoard(item:LuoInstrument,active:Int,onNote:(Int)->Unit) {
                     var lastNote = -1
                     fun noteAt(point:Offset):Pair<Int,Int> {
                         val stringIndex=(point.y / (size.height / tuning.size).coerceAtLeast(1f)).toInt().coerceIn(0,tuning.lastIndex)
-                        val fret=(point.x / size.width.coerceAtLeast(1) * (frets+1)).toInt().coerceIn(0,frets)
+                        val fret=(point.x / size.width.coerceAtLeast(1f) * (frets+1)).toInt().coerceIn(0,frets)
                         return stringIndex to (tuning.asReversed()[stringIndex]+fret)
                     }
                     detectDragGestures(
@@ -944,7 +944,7 @@ private fun RealSynthBoard(active:Int,onNote:(Int)->Unit) {
                 }
             }
         }
-        PianoKeyboard(4,active,onNote)
+        PianoKeyboard(4,active,{ note, _ -> onNote(note) },{ _ -> })
     }
 }
 
@@ -1019,7 +1019,7 @@ private fun instrumentNoteName(midi:Int):String {
 }
 
 private class LuoInstrumentAudio(private val context: Context) {
-    private data class SoundVariant(val id: Int, val rate: Float)
+    private data class SoundVariant(val id: Int, val rate: Float, val lowVelocity: Int = 1, val highVelocity: Int = 127)
 
     private val cache = context.cacheDir.resolve("luo-instruments").apply { mkdirs() }
     private var pool: SoundPool? = null
@@ -1067,11 +1067,7 @@ private class LuoInstrumentAudio(private val context: Context) {
             }.getOrNull()
         }
         for (note in 21..108) {
-            val regions = if (instrument.id == "darbuka") {
-                sampleBank?.regionsFor(note, 96).orEmpty()
-            } else {
-                listOfNotNull(sampleBank?.regionFor(note, 96))
-            }
+            val regions = sampleBank?.regionsFor(note).orEmpty()
             val sampledVariants = regions.mapNotNull { region ->
                 val relativeSample = LuoSfzParser.resolveAssetPath(region.sample, region.defaultPath)
                 val assetPath = if (factoryPack != null && relativeSample != null) {
@@ -1099,7 +1095,7 @@ private class LuoInstrumentAudio(private val context: Context) {
                         }
                     }.getOrNull()?.takeIf { it != 0 }?.also { loadedAssets[assetPath] = it }
                 } else null
-                id?.let { SoundVariant(it, sampleBank?.playbackRate(note, region) ?: 1f) }
+                id?.let { SoundVariant(it, sampleBank?.playbackRate(note, region) ?: 1f, region.lowVelocity.coerceAtLeast(1), region.highVelocity) }
             }
             val variants = if (sampledVariants.isNotEmpty()) {
                 sampledVariants
@@ -1109,7 +1105,7 @@ private class LuoInstrumentAudio(private val context: Context) {
                 val id = loadedAssets[file.absolutePath] ?: next.load(file.absolutePath, 1).also {
                     if (it != 0) loadedAssets[file.absolutePath] = it
                 }
-                listOf(SoundVariant(id, 1f))
+                listOf(SoundVariant(id, 1f, 1, 127))
             }
             soundIds[note] = variants
             variants.forEach { variant ->
@@ -1127,12 +1123,21 @@ private class LuoInstrumentAudio(private val context: Context) {
     fun readyCount(): Int = soundIds.count { (_, variants) -> variants.any { it.id in readySamples } }
 
     @Synchronized
-    fun play(note: Int, volume: Float) {
+    fun play(note: Int, volume: Float, velocity: Int = 96) {
         val safe = note.coerceIn(21, 108)
         val readyVariants = soundIds[safe].orEmpty().filter { it.id in readySamples }
         if (readyVariants.isEmpty()) return
+        val safeVelocity = velocity.coerceIn(1, 127)
+        val matchingLayer = readyVariants.filter { safeVelocity in it.lowVelocity..it.highVelocity }
+        val selectedLayer = if (matchingLayer.isNotEmpty()) matchingLayer else {
+            readyVariants.minByOrNull { variant ->
+                val midpoint = (variant.lowVelocity + variant.highVelocity) / 2
+                kotlin.math.abs(midpoint - safeVelocity)
+            }?.let(::listOf).orEmpty()
+        }
+        if (selectedLayer.isEmpty()) return
         val index = roundRobinIndexes[safe] ?: 0
-        val variant = readyVariants[index % readyVariants.size]
+        val variant = selectedLayer[index % selectedLayer.size]
         roundRobinIndexes[safe] = index + 1
         val level = volume.coerceIn(0f, 1f)
         pool?.play(variant.id, level, level, 1, 0, variant.rate)
