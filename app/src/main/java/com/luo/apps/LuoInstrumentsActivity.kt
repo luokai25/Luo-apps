@@ -5,6 +5,7 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.SoundPool
 import java.util.zip.GZIPInputStream
+import java.util.concurrent.Executors
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
@@ -85,7 +86,7 @@ internal data class LuoInstrument(
 
 internal val luoInstruments = listOf(
     LuoInstrument("grand-piano", "Grand Piano", InstrumentFamily.KEYS, "Expressive concert piano with a bright attack and warm decay.", InstrumentTone.PIANO, "A0 – C8", Color(0xFF9CC8FF), "PIANO"),
-    LuoInstrument("acoustic-guitar", "Acoustic Guitar", InstrumentFamily.STRINGS, "Resonant steel-string character with a natural pluck.", InstrumentTone.PLUCK, "E2 – E6", Color(0xFFE6B58B), "GUITAR")
+    LuoInstrument("acoustic-guitar", "Acoustic Guitar", InstrumentFamily.STRINGS, "Resonant nylon-string character with a natural pluck.", InstrumentTone.PLUCK, "E2 – E5", Color(0xFFE6B58B), "GUITAR")
 )
 
 class LuoInstrumentsActivity : ComponentActivity() {
@@ -124,7 +125,7 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
     LaunchedEffect(selected.id, appliedReverb, appliedChorus, appliedBrightness) {
         loaded = false
         withContext(Dispatchers.IO) { audio.prepare(selected, appliedReverb, appliedChorus, appliedBrightness) }
-        kotlinx.coroutines.withTimeoutOrNull(8000L) { while (audio.readyCount() < 88) kotlinx.coroutines.delay(40) }
+        kotlinx.coroutines.withTimeoutOrNull(8000L) { while (audio.readyCount() == 0) kotlinx.coroutines.delay(40) }
         loaded = audio.readyCount() > 0
     }
     LaunchedEffect(metronome, bpm, selected.id, volume) {
@@ -137,8 +138,8 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
         }
     }
     val heldNoteStarts = remember { mutableMapOf<Int, Pair<Long, Int>>() }
-    fun play(note: Int) {
-        audio.play(note, volume)
+    fun play(note: Int, channel: Int = 1) {
+        audio.play(note, volume, channel = channel)
         if (recording) notes.add(LuoMidiNote(note.coerceIn(0,127), (SystemClock.elapsedRealtime()-startedAt).coerceAtLeast(0L), 240L))
         active = note
         val token = ++generation
@@ -582,7 +583,7 @@ private fun RealHarpBoard(active:Int,onNote:(Int)->Unit) {
 }
 
 @Composable
-private fun RealStringBoard(item:LuoInstrument,active:Int,onNote:(Int)->Unit) {
+private fun RealStringBoard(item:LuoInstrument,active:Int,onNote:(Int,Int)->Unit) {
     val tuning=remember(item.id){instrumentStringNotes(item)}
     val frets=12
     Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
@@ -600,12 +601,12 @@ private fun RealStringBoard(item:LuoInstrument,active:Int,onNote:(Int)->Unit) {
                     }
                     detectDragGestures(
                         onDragStart={point ->
-                            val hit=noteAt(point);lastString=hit.first;lastNote=hit.second;onNote(hit.second)
+                            val hit=noteAt(point);lastString=hit.first;lastNote=hit.second;onNote(hit.second,guitarSfzChannelForStringRow(hit.first))
                         },
                         onDrag={change,_ ->
                             val hit=noteAt(change.position)
                             if(hit.first!=lastString || hit.second!=lastNote) {
-                                lastString=hit.first;lastNote=hit.second;onNote(hit.second)
+                                lastString=hit.first;lastNote=hit.second;onNote(hit.second,guitarSfzChannelForStringRow(hit.first))
                             }
                         },
                         onDragEnd={lastString=-1;lastNote=-1},
@@ -618,7 +619,7 @@ private fun RealStringBoard(item:LuoInstrument,active:Int,onNote:(Int)->Unit) {
                         for(fret in 0..frets) {
                             val note=guitarFretPitch(open,fret)
                             Box(Modifier.weight(1f).fillMaxHeight().padding(horizontal=1.dp).clip(RoundedCornerShape(2.dp))
-                                .background(if(active==note)Color(0xFFBD8E53) else Color(0xFF4B2D1B)).clickable{onNote(note)},contentAlignment=Alignment.Center) {
+                                .background(if(active==note)Color(0xFFBD8E53) else Color(0xFF4B2D1B)).clickable{onNote(note,guitarSfzChannelForStringRow(index))},contentAlignment=Alignment.Center) {
                                 Canvas(Modifier.fillMaxSize()) {
                                     drawLine(Color(0xFFD9C39C).copy(alpha=.7f),Offset(size.width*.5f,0f),Offset(size.width*.5f,size.height),if(fret==0)1.dp.toPx() else .6.dp.toPx())
                                     drawLine(Color(0xFFE6D7BE),Offset(0f,size.height*.5f),Offset(size.width,size.height*.5f),if(index==0)1.5.dp.toPx() else 1.dp.toPx())
@@ -964,6 +965,8 @@ internal fun pianoKeyPitch(octave:Int,semitone:Int):Int = 21 + octave.coerceIn(0
 
 internal fun guitarFretPitch(openStringMidi:Int,fret:Int):Int = openStringMidi + fret.coerceIn(0,12)
 
+internal fun guitarSfzChannelForStringRow(rowIndex: Int): Int = (7 - rowIndex).coerceIn(2, 7)
+
 internal fun instrumentStringNotes(item:LuoInstrument):List<Int> = when(item.id) {
     "acoustic-guitar" -> listOf(40,45,50,55,59,64)
     "bass-guitar" -> listOf(28,33,38,43,47,52)
@@ -987,6 +990,14 @@ private class LuoInstrumentAudio(private val context: Context) {
     private val cache = context.cacheDir.resolve("luo-instruments").apply { mkdirs() }
     private var pool: SoundPool? = null
     private val soundIds = mutableMapOf<Int, List<SoundVariant>>()
+    private val channelLoader = Executors.newSingleThreadExecutor()
+    private var activeInstrumentId: String? = null
+    private var activeSampleBank: LuoSfzSampleBank? = null
+    private var activeFactoryPack: String? = null
+    private var currentGuitarChannel = 0
+    private var requestedGuitarChannel = 0
+    private data class PendingPluck(val note: Int, val volume: Float, val velocity: Int, val channel: Int)
+    private var pendingPluck: PendingPluck? = null
     private val roundRobinIndexes = mutableMapOf<Int, Int>()
     private val sampleOwners = mutableMapOf<Int, MutableSet<Int>>()
     private val readySamples = mutableSetOf<Int>()
@@ -1007,7 +1018,10 @@ private class LuoInstrumentAudio(private val context: Context) {
             synchronized(this) {
                 if (pool === next && status == 0) {
                     when {
-                        sampleOwners.containsKey(sampleId) -> readySamples.add(sampleId)
+                        sampleOwners.containsKey(sampleId) -> {
+                            readySamples.add(sampleId)
+                            playPendingGuitarNoteIfReady()
+                        }
                         sampleId == metronomeSoundId && metronomeSoundId != 0 -> metronomeReady = true
                         else -> completedSamples.add(sampleId)
                     }
@@ -1026,54 +1040,63 @@ private class LuoInstrumentAudio(private val context: Context) {
                 }
             }.getOrNull()
         }
-        for (note in 21..108) {
-            val regions = sampleBank?.regionsFor(note).orEmpty()
-            val sampledVariants = regions.mapNotNull { region ->
-                val relativeSample = LuoSfzParser.resolveAssetPath(region.sample, region.defaultPath)
-                val assetPath = if (factoryPack != null && relativeSample != null) {
-                    "luo-instruments/$factoryPack/$relativeSample"
-                } else null
-                val id = if (assetPath != null) {
-                    loadedAssets[assetPath] ?: runCatching {
-                        if (assetPath.endsWith(".wavz", ignoreCase = true)) {
-                            // .wavz is a gzip-compressed WAV payload; inflate losslessly before SoundPool decoding.
-                            val cachedSample = cache.resolve(
-                                "factory-${BuildConfig.VERSION_CODE}-${assetPath.replace('/', '_')}.wav"
-                            )
-                            if (!cachedSample.isFile || cachedSample.length() == 0L) {
-                                val temporary = cache.resolve(cachedSample.name + ".tmp")
-                                context.assets.open(assetPath).use { input ->
-                                    GZIPInputStream(input.buffered()).use { decoded ->
-                                        temporary.outputStream().buffered().use { output -> decoded.copyTo(output) }
+        activeInstrumentId = instrument.id
+        activeSampleBank = sampleBank
+        activeFactoryPack = factoryPack
+        if (instrument.id == "acoustic-guitar" && sampleBank != null && factoryPack != null) {
+            currentGuitarChannel = 7
+            requestedGuitarChannel = 7
+            loadGuitarChannel(next, sampleBank, factoryPack, 7)
+            requestedGuitarChannel = 0
+        } else {
+            for (note in 21..108) {
+                val regions = sampleBank?.regionsFor(note).orEmpty()
+                val sampledVariants = regions.mapNotNull { region ->
+                    val relativeSample = LuoSfzParser.resolveAssetPath(region.sample, region.defaultPath)
+                    val assetPath = if (factoryPack != null && relativeSample != null) {
+                        "luo-instruments/$factoryPack/$relativeSample"
+                    } else null
+                    val id = if (assetPath != null) {
+                        loadedAssets[assetPath] ?: runCatching {
+                            if (assetPath.endsWith(".wavz", ignoreCase = true)) {
+                                val cachedSample = cache.resolve(
+                                    "factory-${BuildConfig.VERSION_CODE}-${assetPath.replace('/', '_')}.wav"
+                                )
+                                if (!cachedSample.isFile || cachedSample.length() == 0L) {
+                                    val temporary = cache.resolve(cachedSample.name + ".tmp")
+                                    context.assets.open(assetPath).use { input ->
+                                        GZIPInputStream(input.buffered()).use { decoded ->
+                                            temporary.outputStream().buffered().use { output -> decoded.copyTo(output) }
+                                        }
+                                    }
+                                    if (!temporary.renameTo(cachedSample)) {
+                                        temporary.copyTo(cachedSample, overwrite = true)
+                                        temporary.delete()
                                     }
                                 }
-                                if (!temporary.renameTo(cachedSample)) {
-                                    temporary.copyTo(cachedSample, overwrite = true)
-                                    temporary.delete()
-                                }
+                                next.load(cachedSample.absolutePath, 1)
+                            } else {
+                                context.assets.openFd(assetPath).use { descriptor -> next.load(descriptor, 1) }
                             }
-                            next.load(cachedSample.absolutePath, 1)
-                        } else {
-                            context.assets.openFd(assetPath).use { descriptor -> next.load(descriptor, 1) }
-                        }
-                    }.getOrNull()?.takeIf { it != 0 }?.also { loadedAssets[assetPath] = it }
-                } else null
-                id?.let { SoundVariant(it, sampleBank?.playbackRate(note, region) ?: 1f, region.lowVelocity.coerceAtLeast(1), region.highVelocity) }
-            }
-            val variants = if (sampledVariants.isNotEmpty()) {
-                sampledVariants
-            } else {
-                val file = cache.resolve("${instrument.id}-$note.wav")
-                writeWave(file, synthesize(note, instrument, reverb, chorus, brightness))
-                val id = loadedAssets[file.absolutePath] ?: next.load(file.absolutePath, 1).also {
-                    if (it != 0) loadedAssets[file.absolutePath] = it
+                        }.getOrNull()?.takeIf { it != 0 }?.also { loadedAssets[assetPath] = it }
+                    } else null
+                    id?.let { SoundVariant(it, sampleBank?.playbackRate(note, region) ?: 1f, region.lowVelocity.coerceAtLeast(1), region.highVelocity) }
                 }
-                listOf(SoundVariant(id, 1f, 1, 127))
-            }
-            soundIds[note] = variants
-            variants.forEach { variant ->
-                sampleOwners.getOrPut(variant.id) { mutableSetOf() }.add(note)
-                if (completedSamples.remove(variant.id)) readySamples.add(variant.id)
+                val variants = if (sampledVariants.isNotEmpty()) {
+                    sampledVariants
+                } else {
+                    val file = cache.resolve("${instrument.id}-$note.wav")
+                    writeWave(file, synthesize(note, instrument, reverb, chorus, brightness))
+                    val id = loadedAssets[file.absolutePath] ?: next.load(file.absolutePath, 1).also {
+                        if (it != 0) loadedAssets[file.absolutePath] = it
+                    }
+                    listOf(SoundVariant(id, 1f, 1, 127))
+                }
+                soundIds[note] = variants
+                variants.forEach { variant ->
+                    sampleOwners.getOrPut(variant.id) { mutableSetOf() }.add(note)
+                    if (completedSamples.remove(variant.id)) readySamples.add(variant.id)
+                }
             }
         }
         val clickFile = cache.resolve("metronome-click.wav")
@@ -1086,24 +1109,157 @@ private class LuoInstrumentAudio(private val context: Context) {
     fun readyCount(): Int = soundIds.count { (_, variants) -> variants.any { it.id in readySamples } }
 
     @Synchronized
-    fun play(note: Int, volume: Float, velocity: Int = 96) {
+    fun play(note: Int, volume: Float, velocity: Int = 96, channel: Int = 1) {
         val safe = note.coerceIn(21, 108)
-        val readyVariants = soundIds[safe].orEmpty().filter { it.id in readySamples }
-        if (readyVariants.isEmpty()) return
         val safeVelocity = velocity.coerceIn(1, 127)
-        val matchingLayer = readyVariants.filter { safeVelocity in it.lowVelocity..it.highVelocity }
+        if (activeInstrumentId == "acoustic-guitar") {
+            val safeChannel = channel.coerceIn(2, 7)
+            val variants = soundIds[safe].orEmpty()
+            val ready = variants.any { it.id in readySamples }
+            if (currentGuitarChannel != safeChannel || requestedGuitarChannel == safeChannel || !ready) {
+                pendingPluck = PendingPluck(safe, volume, safeVelocity, safeChannel)
+                if (currentGuitarChannel != safeChannel && requestedGuitarChannel != safeChannel) {
+                    requestGuitarChannel(safeChannel)
+                }
+                return
+            }
+            playReadyVariants(safe, volume, safeVelocity, variants)
+            return
+        }
+        playReadyVariants(safe, volume, safeVelocity, soundIds[safe].orEmpty())
+    }
+
+    private fun playReadyVariants(note: Int, volume: Float, velocity: Int, variants: List<SoundVariant>) {
+        val readyVariants = variants.filter { it.id in readySamples }
+        if (readyVariants.isEmpty()) return
+        val matchingLayer = readyVariants.filter { velocity in it.lowVelocity..it.highVelocity }
         val selectedLayer = if (matchingLayer.isNotEmpty()) matchingLayer else {
             readyVariants.minByOrNull { variant ->
                 val midpoint = (variant.lowVelocity + variant.highVelocity) / 2
-                kotlin.math.abs(midpoint - safeVelocity)
+                kotlin.math.abs(midpoint - velocity)
             }?.let { listOf(it) }.orEmpty()
         }
         if (selectedLayer.isEmpty()) return
-        val index = roundRobinIndexes[safe] ?: 0
+        val index = roundRobinIndexes[note] ?: 0
         val variant = selectedLayer[index % selectedLayer.size]
-        roundRobinIndexes[safe] = index + 1
+        roundRobinIndexes[note] = index + 1
         val level = volume.coerceIn(0f, 1f)
         pool?.play(variant.id, level, level, 1, 0, variant.rate)
+    }
+
+    @Synchronized
+    private fun playPendingGuitarNoteIfReady() {
+        val pending = pendingPluck ?: return
+        if (activeInstrumentId != "acoustic-guitar" || pending.channel != currentGuitarChannel ||
+            requestedGuitarChannel != 0) return
+        val variants = soundIds[pending.note].orEmpty()
+        if (variants.none { it.id in readySamples }) return
+        pendingPluck = null
+        playReadyVariants(pending.note, pending.volume, pending.velocity, variants)
+    }
+
+    @Synchronized
+    private fun requestGuitarChannel(channel: Int) {
+        val safeChannel = channel.coerceIn(2, 7)
+        if (requestedGuitarChannel == safeChannel) return
+        if (currentGuitarChannel == safeChannel && soundIds.isNotEmpty()) return
+        val expectedPool = pool ?: return
+        val bank = activeSampleBank ?: return
+        val pack = activeFactoryPack ?: return
+        requestedGuitarChannel = safeChannel
+        channelLoader.execute {
+            synchronized(this) {
+                if (pool !== expectedPool || requestedGuitarChannel != safeChannel) return@synchronized
+                unloadCurrentGuitarSamples(expectedPool)
+                currentGuitarChannel = safeChannel
+            }
+            loadGuitarChannel(expectedPool, bank, pack, safeChannel)
+            synchronized(this) {
+                if (pool === expectedPool && currentGuitarChannel == safeChannel &&
+                    requestedGuitarChannel == safeChannel) {
+                    requestedGuitarChannel = 0
+                    playPendingGuitarNoteIfReady()
+                }
+            }
+        }
+    }
+
+    private fun loadGuitarChannel(
+        next: SoundPool,
+        bank: LuoSfzSampleBank,
+        pack: String,
+        channel: Int
+    ) {
+        for (note in 21..108) {
+            val variants = mutableListOf<SoundVariant>()
+            for (region in bank.regionsForChannel(note, channel)) {
+                val relativeSample = LuoSfzParser.resolveAssetPath(region.sample, region.defaultPath) ?: continue
+                val assetPath = "luo-instruments/$pack/$relativeSample"
+                val existing = synchronized(this) { loadedAssets[assetPath] }
+                val id = existing ?: runCatching {
+                    if (assetPath.endsWith(".wavz", ignoreCase = true)) {
+                        val cachedSample = cache.resolve(
+                            "factory-${BuildConfig.VERSION_CODE}-${assetPath.replace('/', '_')}.wav"
+                        )
+                        if (!cachedSample.isFile || cachedSample.length() == 0L) {
+                            val temporary = cache.resolve(cachedSample.name + ".tmp")
+                            context.assets.open(assetPath).use { input ->
+                                GZIPInputStream(input.buffered()).use { decoded ->
+                                    temporary.outputStream().buffered().use { output -> decoded.copyTo(output) }
+                                }
+                            }
+                            if (!temporary.renameTo(cachedSample)) {
+                                temporary.copyTo(cachedSample, overwrite = true)
+                                temporary.delete()
+                            }
+                        }
+                        next.load(cachedSample.absolutePath, 1)
+                    } else {
+                        context.assets.openFd(assetPath).use { descriptor -> next.load(descriptor, 1) }
+                    }
+                }.getOrNull()?.takeIf { it != 0 }
+                if (id != null) {
+                    var accepted = false
+                    synchronized(this) {
+                        if (pool === next && currentGuitarChannel == channel &&
+                            requestedGuitarChannel == channel) {
+                            loadedAssets[assetPath] = id
+                            sampleOwners.getOrPut(id) { mutableSetOf() }.add(note)
+                            if (completedSamples.remove(id)) readySamples.add(id)
+                            accepted = true
+                        }
+                    }
+                    if (accepted) {
+                        variants += SoundVariant(
+                            id,
+                            bank.playbackRate(note, region),
+                            region.lowVelocity.coerceAtLeast(1),
+                            region.highVelocity
+                        )
+                    } else if (existing == null) {
+                        next.unload(id)
+                        return
+                    }
+                }
+            }
+            synchronized(this) {
+                if (pool !== next || currentGuitarChannel != channel ||
+                    requestedGuitarChannel != channel) return
+                if (variants.isNotEmpty()) soundIds[note] = variants
+            }
+        }
+    }
+
+    @Synchronized
+    private fun unloadCurrentGuitarSamples(next: SoundPool) {
+        val ids = sampleOwners.keys.toSet()
+        ids.forEach { next.unload(it) }
+        loadedAssets.entries.removeAll { it.value in ids }
+        soundIds.clear()
+        roundRobinIndexes.clear()
+        sampleOwners.clear()
+        readySamples.removeAll(ids)
+        completedSamples.clear()
     }
 
     @Synchronized
@@ -1115,7 +1271,10 @@ private class LuoInstrumentAudio(private val context: Context) {
     }
 
     @Synchronized
-    fun release() = releasePool()
+    fun release() {
+        releasePool()
+        channelLoader.shutdownNow()
+    }
 
     private fun releasePool() {
         pool?.release()
@@ -1126,6 +1285,12 @@ private class LuoInstrumentAudio(private val context: Context) {
         readySamples.clear()
         completedSamples.clear()
         loadedAssets.clear()
+        activeInstrumentId = null
+        activeSampleBank = null
+        activeFactoryPack = null
+        currentGuitarChannel = 0
+        requestedGuitarChannel = 0
+        pendingPluck = null
         metronomeSoundId = 0
         metronomeReady = false
     }
