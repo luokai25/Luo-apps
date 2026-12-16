@@ -17,7 +17,7 @@ Keep each imported pack's original license text, source URL, release tag, SHA-25
   - Meta Piano: 48,182,366 bytes.
   - Meta Nylon Guitar: 16,483,193 bytes.
   - Meta Steel Guitar: 25,440,465 bytes.
-- Initial candidate use: optional, user-installed piano and guitar sound packs. Keep them out of the base APK so the app download remains small.
+- Factory inclusion: Meta Piano, Meta Nylon Guitar and Meta Steel Guitar are mandatory bundled factory libraries, not optional downloads. Their OGG archives total approximately 90.5 MB before APK packaging. Every Android build downloads the pinned release archives, verifies that each contains OGG samples, extracts the note samples and bundles them in the APK. The piano backs Grand Piano; nylon guitar backs Acoustic Guitar; steel guitar backs Electric Guitar.
 - The repository's Oculus Audio Pack is CC BY 4.0, not CC0. It must not be treated as attribution-free; do not include it in the first factory pack.
 
 ### Versilian Community Sample Library (VCSL)
