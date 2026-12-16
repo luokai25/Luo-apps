@@ -39,8 +39,10 @@ class LuoInstrumentsCatalogTest {
         val openStrings = listOf(40, 45, 50, 55, 59, 64)
         openStrings.forEach { open ->
             for (fret in 0..12) {
-                assertEquals(open + fret, open + fret)
+                assertEquals(open + fret, guitarFretPitch(open, fret))
             }
+            assertEquals(open, guitarFretPitch(open, -1))
+            assertEquals(open + 12, guitarFretPitch(open, 13))
         }
     }
 }
