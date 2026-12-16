@@ -493,7 +493,18 @@ private fun RealFretlessBoard(item:LuoInstrument,active:Int,onNote:(Int)->Unit) 
             border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF9B7047))) {
             Column(Modifier.fillMaxWidth().padding(7.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                 tuning.asReversed().forEachIndexed { row,open ->
-                    Row(Modifier.fillMaxWidth().height(29.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().height(29.dp)
+                        .pointerInput(open) {
+                            var lastPitch = -1
+                            fun pitchAt(x:Float):Int = open + ((x / size.width.coerceAtLeast(1) * 6f).toInt().coerceIn(0,5))
+                            detectDragGestures(
+                                onDragStart = { point -> lastPitch=pitchAt(point.x); onNote(lastPitch) },
+                                onDrag = { change, _ ->
+                                    val nextPitch=pitchAt(change.position.x)
+                                    if(nextPitch!=lastPitch){lastPitch=nextPitch;onNote(nextPitch)}
+                                }
+                            )
+                        },verticalAlignment=Alignment.CenterVertically) {
                         Text((row+1).toString(),color=Color(0xFFD5B98A),fontSize=7.sp,modifier=Modifier.width(14.dp))
                         for(position in 0..5) {
                             val note=open+position
