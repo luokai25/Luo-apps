@@ -1075,13 +1075,13 @@ private class LuoInstrumentAudio(private val context: Context) {
                 } else null
                 val id = if (assetPath != null) {
                     loadedAssets[assetPath] ?: runCatching {
-                        if (assetPath.endsWith(".wav", ignoreCase = true)) {
+                        if (assetPath.endsWith(".wav.gz", ignoreCase = true)) {
                             val cachedSample = cache.resolve(
-                                "factory-${BuildConfig.VERSION_CODE}-${assetPath.replace('/', '_')}"
+                                "factory-${BuildConfig.VERSION_CODE}-${assetPath.replace('/', '_').removeSuffix(".gz")}"
                             )
                             if (!cachedSample.isFile || cachedSample.length() == 0L) {
                                 val temporary = cache.resolve(cachedSample.name + ".tmp")
-                                context.assets.open(assetPath).use { input ->
+                                GZIPInputStream(context.assets.open(assetPath)).use { input ->
                                     temporary.outputStream().use { output -> input.copyTo(output) }
                                 }
                                 if (!temporary.renameTo(cachedSample)) {
