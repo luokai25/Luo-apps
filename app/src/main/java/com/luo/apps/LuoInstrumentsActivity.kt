@@ -736,10 +736,12 @@ private fun DrumPadGrid(item: LuoInstrument, onHit: (Int) -> Unit) {
 }
 
 private class LuoInstrumentAudio(private val context: Context) {
+    private data class SoundVariant(val id: Int, val rate: Float)
+
     private val cache = context.cacheDir.resolve("luo-instruments").apply { mkdirs() }
     private var pool: SoundPool? = null
-    private val soundIds = mutableMapOf<Int, Int>()
-    private val playbackRates = mutableMapOf<Int, Float>()
+    private val soundIds = mutableMapOf<Int, List<SoundVariant>>()
+    private val roundRobinIndexes = mutableMapOf<Int, Int>()
     private val sampleOwners = mutableMapOf<Int, MutableSet<Int>>()
     private val readySamples = mutableSetOf<Int>()
     private val completedSamples = mutableSetOf<Int>()
@@ -782,30 +784,38 @@ private class LuoInstrumentAudio(private val context: Context) {
             }.getOrNull()
         }
         for (note in 21..108) {
-            val region = sampleBank?.regionFor(note, 96)
-            val relativeSample = region?.let { LuoSfzParser.resolveAssetPath(it.sample, it.defaultPath) }
-            val assetPath = if (factoryPack != null && relativeSample != null) {
-                "luo-instruments/$factoryPack/$relativeSample"
-            } else null
-            val sampledId = if (assetPath != null) {
-                loadedAssets[assetPath] ?: runCatching {
-                    context.assets.openFd(assetPath).use { descriptor -> next.load(descriptor, 1) }
-                }.getOrNull()?.takeIf { it != 0 }?.also { loadedAssets[assetPath] = it }
-            } else null
-            val id = if (sampledId != null) {
-                playbackRates[note] = region?.let { sampleBank?.playbackRate(note, it) } ?: 1f
-                sampledId
+            val regions = if (instrument.id == "darbuka") {
+                sampleBank?.regionsFor(note, 96).orEmpty()
             } else {
-                playbackRates[note] = 1f
+                listOfNotNull(sampleBank?.regionFor(note, 96))
+            }
+            val sampledVariants = regions.mapNotNull { region ->
+                val relativeSample = LuoSfzParser.resolveAssetPath(region.sample, region.defaultPath)
+                val assetPath = if (factoryPack != null && relativeSample != null) {
+                    "luo-instruments/$factoryPack/$relativeSample"
+                } else null
+                val id = if (assetPath != null) {
+                    loadedAssets[assetPath] ?: runCatching {
+                        context.assets.openFd(assetPath).use { descriptor -> next.load(descriptor, 1) }
+                    }.getOrNull()?.takeIf { it != 0 }?.also { loadedAssets[assetPath] = it }
+                } else null
+                id?.let { SoundVariant(it, sampleBank?.playbackRate(note, region) ?: 1f) }
+            }
+            val variants = if (sampledVariants.isNotEmpty()) {
+                sampledVariants
+            } else {
                 val file = cache.resolve("${instrument.id}-$note.wav")
                 writeWave(file, synthesize(note, instrument, reverb, chorus, brightness))
-                loadedAssets[file.absolutePath] ?: next.load(file.absolutePath, 1).also {
+                val id = loadedAssets[file.absolutePath] ?: next.load(file.absolutePath, 1).also {
                     if (it != 0) loadedAssets[file.absolutePath] = it
                 }
+                listOf(SoundVariant(id, 1f))
             }
-            soundIds[note] = id
-            sampleOwners.getOrPut(id) { mutableSetOf() }.add(note)
-            if (completedSamples.remove(id)) readySamples.add(id)
+            soundIds[note] = variants
+            variants.forEach { variant ->
+                sampleOwners.getOrPut(variant.id) { mutableSetOf() }.add(note)
+                if (completedSamples.remove(variant.id)) readySamples.add(variant.id)
+            }
         }
         val clickFile = cache.resolve("metronome-click.wav")
         if (!clickFile.exists()) writeWave(clickFile, synthesizeMetronomeClick())
@@ -814,20 +824,18 @@ private class LuoInstrumentAudio(private val context: Context) {
     }
 
     @Synchronized
-    fun readyCount(): Int = soundIds.count { (_, id) -> id in readySamples }
+    fun readyCount(): Int = soundIds.count { (_, variants) -> variants.any { it.id in readySamples } }
 
     @Synchronized
     fun play(note: Int, volume: Float) {
         val safe = note.coerceIn(21, 108)
-        val id = soundIds[safe] ?: return
-        if (id in readySamples) pool?.play(
-            id,
-            volume.coerceIn(0f, 1f),
-            volume.coerceIn(0f, 1f),
-            1,
-            0,
-            playbackRates[safe] ?: 1f
-        )
+        val readyVariants = soundIds[safe].orEmpty().filter { it.id in readySamples }
+        if (readyVariants.isEmpty()) return
+        val index = roundRobinIndexes[safe] ?: 0
+        val variant = readyVariants[index % readyVariants.size]
+        roundRobinIndexes[safe] = index + 1
+        val level = volume.coerceIn(0f, 1f)
+        pool?.play(variant.id, level, level, 1, 0, variant.rate)
     }
 
     @Synchronized
@@ -845,7 +853,7 @@ private class LuoInstrumentAudio(private val context: Context) {
         pool?.release()
         pool = null
         soundIds.clear()
-        playbackRates.clear()
+        roundRobinIndexes.clear()
         sampleOwners.clear()
         readySamples.clear()
         completedSamples.clear()
