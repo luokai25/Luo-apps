@@ -596,7 +596,7 @@ private fun RealStringBoard(item:LuoInstrument,active:Int,onNote:(Int)->Unit) {
                     fun noteAt(point:Offset):Pair<Int,Int> {
                         val stringIndex=(point.y / (size.height / tuning.size).coerceAtLeast(1)).toInt().coerceIn(0,tuning.lastIndex)
                         val fret=(point.x / size.width.coerceAtLeast(1) * (frets+1)).toInt().coerceIn(0,frets)
-                        return stringIndex to (tuning.asReversed()[stringIndex]+fret)
+                        return stringIndex to (guitarFretPitch(tuning.asReversed()[stringIndex],fret))
                     }
                     detectDragGestures(
                         onDragStart={point ->
@@ -616,7 +616,7 @@ private fun RealStringBoard(item:LuoInstrument,active:Int,onNote:(Int)->Unit) {
                     Row(Modifier.fillMaxWidth().height(27.dp),verticalAlignment=Alignment.CenterVertically) {
                         Text((index+1).toString(),color=Color(0xFFD5B98A),fontSize=7.sp,modifier=Modifier.width(13.dp))
                         for(fret in 0..frets) {
-                            val note=open+fret
+                            val note=guitarFretPitch(open,fret)
                             Box(Modifier.weight(1f).fillMaxHeight().padding(horizontal=1.dp).clip(RoundedCornerShape(2.dp))
                                 .background(if(active==note)Color(0xFFBD8E53) else Color(0xFF4B2D1B)).clickable{onNote(note)},contentAlignment=Alignment.Center) {
                                 Canvas(Modifier.fillMaxSize()) {
@@ -957,6 +957,8 @@ private fun PianoKeyboard(octave:Int,activeNote:Int,onNoteDown:(Int,Float)->Unit
         }
     }
 }
+
+internal fun guitarFretPitch(openStringMidi:Int,fret:Int):Int = openStringMidi + fret.coerceIn(0,12)
 
 internal fun instrumentStringNotes(item:LuoInstrument):List<Int> = when(item.id) {
     "acoustic-guitar" -> listOf(40,45,50,55,59,64)
