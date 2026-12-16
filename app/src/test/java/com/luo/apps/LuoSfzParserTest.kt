@@ -1,0 +1,51 @@
+package com.luo.apps
+
+import java.nio.file.Files
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
+import org.junit.Test
+
+class LuoSfzParserTest {
+    @Test
+    fun parsesMultipleRegionsAndVelocityRanges() {
+        val sfz = """
+            <group> lovel=1 hivel=90
+            <region> sample=Samples/Piano_C4.ogg lokey=60 hikey=63 pitch_keycenter=60
+            <region> sample=Samples/Piano_E4.ogg lokey=64 hikey=67 pitch_keycenter=64 lovel=91 hivel=127
+        """.trimIndent()
+        val regions = LuoSfzParser.parse(sfz)
+        assertEquals(2, regions.size)
+        assertEquals(60, regions[0].rootKey)
+        assertEquals(1, regions[0].lowVelocity)
+        assertEquals(90, regions[0].highVelocity)
+        assertEquals(91, regions[1].lowVelocity)
+    }
+
+    @Test
+    fun ignoresInvalidOrIncompleteRegions() {
+        val regions = LuoSfzParser.parse("""
+            <region> lokey=60 hikey=64
+            <region> sample=bad.ogg lokey=90 hikey=20
+            <region> sample=good.ogg lokey=40 hikey=70 pitch_keycenter=55
+        """.trimIndent())
+        assertEquals(1, regions.size)
+        assertEquals("good.ogg", regions.single().sample)
+    }
+
+    @Test
+    fun sampleResolverRejectsTraversalAndAcceptsPackFiles() {
+        val root = Files.createTempDirectory("luo-sfz").toFile()
+        val samples = root.resolve("Samples").apply { mkdirs() }
+        val sample = samples.resolve("C4.ogg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val outside = root.parentFile.resolve("outside.ogg").apply { writeBytes(byteArrayOf(4)) }
+        try {
+            assertEquals(sample.canonicalFile, LuoSfzParser.resolveSample(root, "Samples/C4.ogg"))
+            assertNull(LuoSfzParser.resolveSample(root, "../outside.ogg"))
+            assertNull(LuoSfzParser.resolveSample(root, outside.absolutePath))
+        } finally {
+            root.deleteRecursively()
+            outside.delete()
+        }
+    }
+}
