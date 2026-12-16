@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.SoundPool
+import java.util.zip.GZIPInputStream
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
@@ -1075,16 +1076,17 @@ private class LuoInstrumentAudio(private val context: Context) {
                 } else null
                 val id = if (assetPath != null) {
                     loadedAssets[assetPath] ?: runCatching {
-                        if (assetPath.endsWith(".wav", ignoreCase = true)) {
-                            // AAPT unwraps .gz assets at package time and removes the suffix.
-                            // AssetManager.open() returns the original WAV stream under the .wav name.
+                        if (assetPath.endsWith(".wavz", ignoreCase = true)) {
+                            // .wavz is a gzip-compressed WAV payload; inflate losslessly before SoundPool decoding.
                             val cachedSample = cache.resolve(
-                                "factory-${BuildConfig.VERSION_CODE}-${assetPath.replace('/', '_')}"
+                                "factory-${BuildConfig.VERSION_CODE}-${assetPath.replace('/', '_')}.wav"
                             )
                             if (!cachedSample.isFile || cachedSample.length() == 0L) {
                                 val temporary = cache.resolve(cachedSample.name + ".tmp")
                                 context.assets.open(assetPath).use { input ->
-                                    temporary.outputStream().use { output -> input.copyTo(output) }
+                                    GZIPInputStream(input.buffered()).use { decoded ->
+                                        temporary.outputStream().buffered().use { output -> decoded.copyTo(output) }
+                                    }
                                 }
                                 if (!temporary.renameTo(cachedSample)) {
                                     temporary.copyTo(cachedSample, overwrite = true)
