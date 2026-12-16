@@ -207,10 +207,31 @@ val downloadLuoInstrumentFactorySamples by tasks.registering {
             check(compressed.isFile && compressed.length() > 0L) { "Failed to compress factory sample: ${source.name}" }
             check(source.delete()) { "Failed to remove uncompressed factory sample: ${source.name}" }
         }
-        output.walkTopDown().filter { it.isFile && it.extension.equals("sfz", ignoreCase = true) }.forEach { map ->
-            map.writeText(map.readText().replace(".wav", ".wav.gz"))
+        val compressedWavSamples = output.walkTopDown()
+            .filter { it.isFile && it.name.endsWith(".wav.gz", ignoreCase = true) }
+            .toList()
+        check(compressedWavSamples.size == wavSamples.size) {
+            "WAV compression count mismatch: expected ${wavSamples.size}, found ${compressedWavSamples.size}."
         }
-        println("Compressed ${wavSamples.size} lossless WAV samples into gzip assets.")
+        output.walkTopDown().filter { it.isFile && it.extension.equals("sfz", ignoreCase = true) }.forEach { map ->
+            val rewritten = map.readText().replace(".wav", ".wav.gz")
+            map.writeText(rewritten)
+            var defaultPath = ""
+            rewritten.lineSequence().forEach { line ->
+                val clean = line.substringBefore("//").trim()
+                Regex("""default_path\\s*=\\s*([^\\s]+)""").find(clean)?.let {
+                    defaultPath = it.groupValues[1]
+                }
+                Regex("""sample\\s*=\\s*([^\\s]+)""").find(clean)?.let { match ->
+                    val sample = match.groupValues[1]
+                    val resolved = java.io.File(map.parentFile, defaultPath).resolve(sample).canonicalFile
+                    check(resolved.toPath().startsWith(map.parentFile.canonicalFile.toPath()) && resolved.isFile) {
+                        "SFZ sample reference is missing after compression: ${map.relativeTo(output)} -> $sample"
+                    }
+                }
+            }
+        }
+        println("Compressed and verified ${compressedWavSamples.size} lossless WAV samples into gzip assets.")
     }
 }
 
@@ -242,7 +263,7 @@ val buildLuoMailNative by tasks.registering(Exec::class) {
 
 downloadLuoInstrumentFactorySamples.configure {
     // Bump when generated asset transformation changes; Gradle otherwise reuses stale raw WAV outputs.
-    inputs.property("sampleAssetCompressionVersion", "gzip-v1")
+    inputs.property("sampleAssetCompressionVersion", "gzip-v2-verified")
     inputs.property("vcslCommit", vcslCommit)
     inputs.property("vcslSampleManifest", (vcslMarimbaSamples + vcslDarbukaSamples).joinToString("|") { "${it.first}:${it.second}" })
 }
