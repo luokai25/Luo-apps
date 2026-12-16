@@ -55,7 +55,6 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.zip.GZIPInputStream
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -1076,13 +1075,15 @@ private class LuoInstrumentAudio(private val context: Context) {
                 } else null
                 val id = if (assetPath != null) {
                     loadedAssets[assetPath] ?: runCatching {
-                        if (assetPath.endsWith(".wav.gz", ignoreCase = true)) {
+                        if (assetPath.endsWith(".wav", ignoreCase = true)) {
+                            // AAPT unwraps .gz assets at package time and removes the suffix.
+                            // AssetManager.open() returns the original WAV stream under the .wav name.
                             val cachedSample = cache.resolve(
-                                "factory-${BuildConfig.VERSION_CODE}-${assetPath.replace('/', '_').removeSuffix(".gz")}"
+                                "factory-${BuildConfig.VERSION_CODE}-${assetPath.replace('/', '_')}"
                             )
                             if (!cachedSample.isFile || cachedSample.length() == 0L) {
                                 val temporary = cache.resolve(cachedSample.name + ".tmp")
-                                GZIPInputStream(context.assets.open(assetPath)).use { input ->
+                                context.assets.open(assetPath).use { input ->
                                     temporary.outputStream().use { output -> input.copyTo(output) }
                                 }
                                 if (!temporary.renameTo(cachedSample)) {
