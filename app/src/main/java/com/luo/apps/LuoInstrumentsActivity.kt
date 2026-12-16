@@ -201,8 +201,8 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
                 PianoKeyboard(octave,active,::pressPianoKey,::releasePianoKey)
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     Text("OCTAVE",color=Color(0xFF9B8E78),fontSize=9.sp,letterSpacing=1.2.sp,modifier=Modifier.weight(1f))
-                    TextButton(onClick={octave=(octave-1).coerceAtLeast(1)}) { Text("−",color=palette.trim) }
-                    Text("C"+octave,color=Color(0xFFE9DDC9),fontSize=11.sp)
+                    TextButton(onClick={octave=(octave-1).coerceAtLeast(0)}) { Text("−",color=palette.trim) }
+                    Text(instrumentNoteName(pianoKeyPitch(octave,0)),color=Color(0xFFE9DDC9),fontSize=11.sp)
                     TextButton(onClick={octave=(octave+1).coerceAtMost(6)}) { Text("+",color=palette.trim) }
                 }
             }
@@ -907,14 +907,16 @@ private fun RealSynthBoard(active:Int,onNote:(Int)->Unit) {
 
 @Composable
 private fun PianoKeyboard(octave:Int,activeNote:Int,onNoteDown:(Int,Float)->Unit,onNoteUp:(Int)->Unit) {
-    val whiteNotes=listOf(0,2,4,5,7,9,11,12,14,16,17,19,21,23)
-    val blackNotes=listOf(1,3,6,8,10,13,15,18,20,22)
+    val whiteNotes=listOf(0,2,3,5,7,8,10,12,14,15,17,19,20,22)
+        .filter { pianoKeyPitch(octave,it) <= 108 }
+    val blackNotes=listOf(1,4,6,9,11,13,16,18,21,23)
+        .filter { pianoKeyPitch(octave,it) <= 108 }
     BoxWithConstraints(Modifier.fillMaxWidth().height(158.dp).clip(RoundedCornerShape(9.dp))
         .background(Color(0xFF201B16)).border(2.dp,Color(0xFF9E8052),RoundedCornerShape(9.dp)).padding(4.dp)) {
         val keyWidth=(maxWidth-13.dp)/whiteNotes.size
         Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(1.dp)) {
             whiteNotes.forEach { semitone ->
-                val note=(octave+1)*12+semitone
+                val note=pianoKeyPitch(octave,semitone)
                 Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(bottomStart=4.dp,bottomEnd=4.dp))
                     .background(if(activeNote==note)Color(0xFFD5B77D) else Color(0xFFECE5D8))
                     .pointerInput(note) {
@@ -930,13 +932,13 @@ private fun PianoKeyboard(octave:Int,activeNote:Int,onNoteDown:(Int,Float)->Unit
                             onNoteUp(note)
                         }
                     },contentAlignment=Alignment.BottomCenter) {
-                    Text(if(semitone%12==0)"C" else "",color=Color(0xFF51483B),fontSize=8.sp,modifier=Modifier.padding(bottom=6.dp))
+                    Text(if(semitone%12==3)"C" else "",color=Color(0xFF51483B),fontSize=8.sp,modifier=Modifier.padding(bottom=6.dp))
                 }
             }
         }
         blackNotes.forEach { semitone ->
-            val note=(octave+1)*12+semitone
-            val whiteIndex=when(semitone){1->0;3->1;6->3;8->4;10->5;13->7;15->8;18->10;20->11;else->12}
+            val note=pianoKeyPitch(octave,semitone)
+            val whiteIndex=when(semitone){1->0;4->2;6->3;9->5;11->6;13->7;16->9;18->10;21->12;else->13}
             Box(Modifier.align(Alignment.TopStart).offset(x=keyWidth*(whiteIndex+.68f))
                 .width(keyWidth*.62f).height(maxHeight*.62f).clip(RoundedCornerShape(bottomStart=4.dp,bottomEnd=4.dp))
                 .background(if(activeNote==note)Color(0xFFC59A5C) else Color(0xFF171616))
@@ -957,6 +959,8 @@ private fun PianoKeyboard(octave:Int,activeNote:Int,onNoteDown:(Int,Float)->Unit
         }
     }
 }
+
+internal fun pianoKeyPitch(octave:Int,semitone:Int):Int = 21 + octave.coerceIn(0,6) * 12 + semitone.coerceIn(0,23)
 
 internal fun guitarFretPitch(openStringMidi:Int,fret:Int):Int = openStringMidi + fret.coerceIn(0,12)
 
