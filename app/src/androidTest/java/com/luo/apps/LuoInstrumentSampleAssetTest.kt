@@ -15,6 +15,36 @@ import java.util.concurrent.ConcurrentHashMap
 @RunWith(AndroidJUnit4::class)
 class LuoInstrumentSampleAssetTest {
     @Test
+    fun everyMappedSampleAssetExistsInTheInstalledApplication() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val packs = listOf(
+            "meta-piano",
+            "meta-nylon-guitar",
+            "meta-steel-guitar",
+            "vcsl-marimba",
+            "vcsl-darbuka"
+        )
+        var checkedSamples = 0
+        packs.forEach { packId ->
+            val regions = context.assets.open("luo-instruments/$packId/map.sfz")
+                .bufferedReader().use { LuoSfzParser.parse(it.readText()) }
+            assertTrue("No SFZ regions were parsed for $packId.", regions.isNotEmpty())
+            val samplePaths = regions.map { region ->
+                val relativePath = LuoSfzParser.resolveAssetPath(region.sample, region.defaultPath)
+                    ?: throw AssertionError("Unsafe or unresolved sample path in $packId: ${region.sample}")
+                "luo-instruments/$packId/$relativePath"
+            }.distinct()
+            samplePaths.forEach { assetPath ->
+                context.assets.open(assetPath).use { input ->
+                    assertTrue("Mapped sample is empty: $assetPath", input.read() >= 0)
+                }
+                checkedSamples++
+            }
+        }
+        assertTrue("No factory sample assets were checked.", checkedSamples > 0)
+    }
+
+    @Test
     fun everyBundledFactoryPackResolvesAndDecodesInSoundPool() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val packs = listOf(
@@ -51,7 +81,15 @@ class LuoInstrumentSampleAssetTest {
                 val relativePath = LuoSfzParser.resolveAssetPath(region.sample, region.defaultPath)
                     ?: throw AssertionError("Unsafe or unresolved sample path in $packId")
                 val assetPath = "luo-instruments/$packId/$relativePath"
-                context.assets.openFd(assetPath).use { descriptor -> pool.load(descriptor, 1) }
+                if (assetPath.endsWith(".wav", ignoreCase = true)) {
+                    val cachedSample = context.cacheDir.resolve("luo-test-${packId}-${relativePath.replace('/', '_')}")
+                    context.assets.open(assetPath).use { input ->
+                        cachedSample.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    pool.load(cachedSample.absolutePath, 1)
+                } else {
+                    context.assets.openFd(assetPath).use { descriptor -> pool.load(descriptor, 1) }
+                }
             }
 
             assertTrue("A factory sample returned an invalid SoundPool ID.", sampleIds.all { it != 0 })
