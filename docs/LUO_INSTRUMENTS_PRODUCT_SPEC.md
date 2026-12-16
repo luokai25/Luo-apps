@@ -45,9 +45,10 @@ The engine must never perform synthesis or file I/O on the UI thread. Factory sa
 ## Interaction model
 
 - Piano/electronic: two-octave keyboard with octave shift.
-- Strings: tuning-aware pluck/bow lanes with note labels that match guitar, bass, violin, viola, cello, harp, oud and sitar.
-- Winds: fingering pads with instrument-specific playable registers.
-- Percussion: four drum pads for most kits; the sampled darbuka has five pads. Marimba and kalimba use dedicated mallet-bar/tine surfaces.
+- Fretted strings: instrument-tuned fretboard positions for acoustic/electric guitar, bass and sitar.
+- Fretless strings: continuous string lanes for violin, viola, cello and oud; concert harp has a separate vertical string-plucking surface.
+- Winds: instrument-body and fingering-hole prototype plus note-range strip; fingering maps remain a correctness task and are not yet claimed as authentic.
+- Percussion: dedicated darbuka Doum/Tek/Ka/Slap zones, separate tabla bol surfaces, and spatially grouped drum-kit/drum-machine pads. Marimba bars and kalimba tines use distinct mallet surfaces.
 - Studio controls: master volume, dedicated metronome enable and tempo adjustment, plus offline reverb, chorus and tone shaping with an explicit Apply action for synthesized voices.
 - Performance capture: record played note taps with relative timing, then export a Standard MIDI File (SMF format 0) through Android's secure share sheet.
 - Current capture assigns a short fixed note duration and fixed velocity to each tap; live note-hold, pressure-sensitive velocity and a multitrack timeline are future work.
