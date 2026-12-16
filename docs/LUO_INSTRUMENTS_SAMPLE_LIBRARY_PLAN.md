@@ -28,8 +28,8 @@ The repository's Oculus Audio Pack is CC BY 4.0, not CC0. It is not included in 
 - The full VCSL library is multi-gigabyte (4+ GB); Luo Apps does not bundle the whole archive.
 - The build pins VCSL commit c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e and downloads only the following curated files:
   - Marimba: 30 WAV files, ten recorded root pitches and three velocity recordings; 32,026,662 bytes.
-  - Darbuka: ten WAV files, five distinct hit pads and two velocity recordings; 1,241,416 bytes. The first round-robin take is bundled; the second take is reserved for a later round-robin playback upgrade.
-- Combined curated VCSL payload: 33,268,078 bytes (about 31.7 MiB).
+  - Darbuka: twenty WAV files, five hit pads, two velocity recordings and two round-robin takes; 2,512,276 bytes. Both round-robin takes are bundled and alternated by the SoundPool playback layer.
+- Combined curated VCSL payload: 34,538,938 bytes (about 32.9 MiB).
 - The Gradle task verifies each downloaded file against its Git blob SHA-1 before it is accepted, and stores the VCSL CC0 license text and pinned source commit beside each pack.
 - The Marimba velocity boundaries (soft 1–42, medium 43–85, loud 86–127) and Darbuka boundaries (layer 1: 1–63, layer 2: 64–127) are Luo's local mapping choices for the named source recordings, not claims about an upstream SFZ patch.
 
