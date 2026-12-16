@@ -201,7 +201,9 @@ private fun LuoInstrumentsScreen(onClose: () -> Unit) {
                     TextButton(onClick={octave=(octave+1).coerceAtMost(6)}) { Text("+",color=palette.trim) }
                 }
             }
-            selected.id in setOf("acoustic-guitar","electric-guitar","bass-guitar","oud","sitar","violin","viola","cello","harp") -> RealStringBoard(selected,active,::play)
+            selected.id == "harp" -> RealHarpBoard(active,::play)
+            selected.id in setOf("violin","viola","cello","oud") -> RealFretlessBoard(selected,active,::play)
+            selected.id in setOf("acoustic-guitar","electric-guitar","bass-guitar","sitar") -> RealStringBoard(selected,active,::play)
             selected.family==InstrumentFamily.WINDS -> RealWindBoard(selected,active,::play)
             selected.id in setOf("darbuka","tabla","drum-kit","drum-machine") -> RealPercussionBoard(selected,active,::play)
             selected.id in setOf("marimba","kalimba") -> RealMalletBoard(selected,active,::play)
@@ -350,6 +352,62 @@ private fun InstrumentHero(item:LuoInstrument,loaded:Boolean,active:Int,p:Instru
                     }
                 }
                 if(active>=0) drawCircle(trim.copy(alpha=glow),h*.45f,Offset(w*.5f,h*.52f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun RealFretlessBoard(item:LuoInstrument,active:Int,onNote:(Int)->Unit) {
+    val tuning=remember(item.id){instrumentStringNotes(item)}
+    Column(verticalArrangement=Arrangement.spacedBy(5.dp)) {
+        Text(if(item.id=="oud")"OUD · FRETLESS NECK" else "FRETLESS FINGERBOARD · BOWED STRINGS",
+            color=Color(0xFFD0B27B),fontSize=8.sp,letterSpacing=1.sp)
+        Surface(color=Color(0xFF28180F),shape=RoundedCornerShape(10.dp),
+            border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF9B7047))) {
+            Column(Modifier.fillMaxWidth().padding(7.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                tuning.asReversed().forEachIndexed { row,open ->
+                    Row(Modifier.fillMaxWidth().height(29.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Text((row+1).toString(),color=Color(0xFFD5B98A),fontSize=7.sp,modifier=Modifier.width(14.dp))
+                        for(position in 0..5) {
+                            val note=open+position
+                            Box(Modifier.weight(1f).fillMaxHeight().clickable{onNote(note)},contentAlignment=Alignment.Center) {
+                                Canvas(Modifier.fillMaxSize()) {
+                                    drawLine(Color(0xFFE5D6BA).copy(alpha=.85f),Offset(0f,size.height*.5f),Offset(size.width,size.height*.5f),if(row==0)1.5.dp.toPx() else 1.dp.toPx())
+                                    if(active==note)drawCircle(Color(0xFFD9B276),5.dp.toPx(),Offset(size.width*.5f,size.height*.5f))
+                                }
+                                if(position==0)Text(instrumentNoteName(note),color=Color(0xFFE6D5B7),fontSize=6.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Text("Continuous strings on a smooth, fretless surface. Touch a position to play its pitch.",color=Color(0xFF9B8A72),fontSize=8.sp)
+    }
+}
+
+@Composable
+private fun RealHarpBoard(active:Int,onNote:(Int)->Unit) {
+    val pitches=listOf(48,50,52,53,55,57,59,60,62,64,65,67)
+    Column(verticalArrangement=Arrangement.spacedBy(5.dp)) {
+        Text("CONCERT HARP · INDIVIDUAL STRINGS",color=Color(0xFFD8BC87),fontSize=8.sp,letterSpacing=1.sp)
+        Surface(color=Color(0xFF302014),shape=RoundedCornerShape(10.dp),
+            border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFFB38A56))) {
+            Row(Modifier.fillMaxWidth().height(116.dp).padding(7.dp),
+                horizontalArrangement=Arrangement.spacedBy(2.dp),verticalAlignment=Alignment.Bottom) {
+                pitches.forEachIndexed { i,note ->
+                    Box(Modifier.weight(1f).fillMaxHeight(),contentAlignment=Alignment.BottomCenter) {
+                        Canvas(Modifier.fillMaxSize().clickable{onNote(note)}) {
+                            val x=size.width*.5f
+                            val top=size.height*(.18f+(i%5)*.065f)
+                            drawLine(if(active==note)Color(0xFFFFD28C) else Color(0xFFD9C49B),
+                                Offset(x,top),Offset(x,size.height*.92f),if(active==note)2.2.dp.toPx() else 1.dp.toPx())
+                            drawCircle(Color(0xFFB98D58),2.dp.toPx(),Offset(x,size.height*.92f))
+                        }
+                        Text(instrumentNoteName(note).takeWhile{it.isLetter()||it=='♯'},color=Color(0xFFDCCBAE),fontSize=6.sp,modifier=Modifier.padding(bottom=2.dp))
+                    }
+                }
             }
         }
     }
