@@ -215,19 +215,26 @@ val downloadLuoInstrumentFactorySamples by tasks.registering {
             "WAV compression count mismatch: expected ${wavSamples.size}, found ${compressedWavSamples.size}."
         }
         output.walkTopDown().filter { it.isFile && it.extension.equals("sfz", ignoreCase = true) }.forEach { map ->
-            val rewritten = map.readText().replace(".wav", ".wav.gz")
-            map.writeText(rewritten)
+            // AAPT strips the .gz suffix when packaging gzip assets. Keep SFZ paths as .wav;
+            // Android's AssetManager exposes the packaged asset under that original name.
+            val mapText = map.readText()
+            check(!mapText.contains(".wav.gz", ignoreCase = true)) {
+                "SFZ maps must use .wav paths because AAPT removes the .gz suffix: ${map.relativeTo(output)}"
+            }
             var defaultPath = ""
-            rewritten.lineSequence().forEach { line ->
+            mapText.lineSequence().forEach { line ->
                 val clean = line.substringBefore("//").trim()
                 Regex("""default_path\s*=\s*([^\s]+)""").find(clean)?.let {
                     defaultPath = it.groupValues[1]
                 }
                 Regex("""sample\s*=\s*([^\s]+)""").find(clean)?.let { match ->
                     val sample = match.groupValues[1]
-                    val resolved = File(map.parentFile, defaultPath).resolve(sample).canonicalFile
-                    check(resolved.toPath().startsWith(map.parentFile.canonicalFile.toPath()) && resolved.isFile) {
-                        "SFZ sample reference is missing after compression: ${map.relativeTo(output)} -> $sample"
+                    val mappedFile = File(map.parentFile, defaultPath).resolve(sample).canonicalFile
+                    val packagedSource = if (sample.endsWith(".wav", ignoreCase = true)) {
+                        File(mappedFile.path + ".gz")
+                    } else mappedFile
+                    check(packagedSource.toPath().startsWith(map.parentFile.canonicalFile.toPath()) && packagedSource.isFile) {
+                        "SFZ sample source is missing after compression: ${map.relativeTo(output)} -> $sample"
                     }
                 }
             }
