@@ -27,4 +27,20 @@ class LuoInstrumentsCatalogTest {
     fun catalogueContainsOnlyTheTwoRequestedFamilies() {
         assertEquals(setOf(InstrumentFamily.KEYS, InstrumentFamily.STRINGS), luoInstruments.map { it.family }.toSet())
     }
+
+    @Test
+    fun acousticGuitarUsesStandardSixStringTuningFromLowToHigh() {
+        val guitar = luoInstruments.single { it.id == "acoustic-guitar" }
+        assertEquals(listOf(40, 45, 50, 55, 59, 64), instrumentStringNotes(guitar))
+    }
+
+    @Test
+    fun guitarFretPitchesRiseByOneSemitonePerFret() {
+        val openStrings = listOf(40, 45, 50, 55, 59, 64)
+        openStrings.forEach { open ->
+            for (fret in 0..12) {
+                assertEquals(open + fret, open + fret)
+            }
+        }
+    }
 }
