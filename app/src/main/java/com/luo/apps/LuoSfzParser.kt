@@ -76,7 +76,7 @@ internal object LuoSfzParser {
                             group = linkedMapOf()
                             activeSection = "group"
                         }
-                        "global" -> {
+                        "global", "control" -> {
                             finishRegion()
                             activeSection = "global"
                         }
@@ -100,6 +100,13 @@ internal object LuoSfzParser {
         }
         finishRegion()
         return regions
+    }
+
+    fun resolveAssetPath(relativeSample: String, defaultPath: String = ""): String? {
+        if (relativeSample.isBlank() || File(relativeSample).isAbsolute || File(defaultPath).isAbsolute) return null
+        val combined = File(defaultPath, relativeSample).normalize().path.replace(File.separatorChar, '/')
+        if (combined == ".." || combined.startsWith("../") || combined.contains("/../")) return null
+        return combined.removePrefix("./")
     }
 
     fun resolveSample(packRoot: File, relativeSample: String, defaultPath: String = ""): File? {
