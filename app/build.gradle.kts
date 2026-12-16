@@ -118,11 +118,6 @@ val buildLuoMailNative by tasks.registering(Exec::class) {
     outputs.dir(luoMailNativeOutput)
 }
 
-downloadLuoInstrumentFactorySamples.configure {
-    // Bump when generated asset transformation changes; Gradle otherwise reuses stale raw WAV outputs.
-    inputs.property("sampleAssetCompressionVersion", "gzip-v5-piano-guitar-only")
-}
-
 val appVersionName = System.getenv("LUO_VERSION_NAME") ?: System.getenv("GITHUB_REF_NAME")?.removePrefix("v") ?: "1.0.0"
 val versionParts = appVersionName.split(".", "-", "+").take(3).map { it.toIntOrNull() ?: 0 }
 val appVersionCode = (versionParts.getOrElse(0) { 0 } * 1_000_000) + (versionParts.getOrElse(1) { 0 } * 1_000) + versionParts.getOrElse(2) { 0 }
@@ -159,11 +154,6 @@ android {
         buildConfigField("String", "LUO_SEARCH_API_BASE_URL", "\"$escapedSearchApiBaseUrl\"")
     }
     sourceSets.getByName("main").jniLibs.srcDir(luoMailNativeOutput)
-    sourceSets.getByName("main").assets.srcDir(luoInstrumentAssets)
-    androidResources {
-        noCompress.clear()
-        noCompress += "ogg"
-    }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -191,7 +181,6 @@ kotlin {
 
 tasks.named("preBuild").configure {
     dependsOn(buildLuoMailNative)
-    dependsOn(downloadLuoInstrumentFactorySamples)
 }
 
 dependencies {
