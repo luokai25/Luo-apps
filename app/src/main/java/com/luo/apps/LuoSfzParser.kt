@@ -9,14 +9,16 @@ internal data class LuoSfzRegion(
     val rootKey: Int,
     val lowVelocity: Int,
     val highVelocity: Int,
-    val defaultPath: String = ""
+    val defaultPath: String = "",
+    val lowChannel: Int = 1,
+    val highChannel: Int = 16
 )
 
 internal class LuoSfzSampleBank(private val regions: List<LuoSfzRegion>) {
     fun regionFor(note: Int, velocity: Int): LuoSfzRegion? {
         if (note !in 0..127 || velocity !in 1..127) return null
         return regions.asSequence()
-            .filter { note in it.lowKey..it.highKey && velocity in it.lowVelocity..it.highVelocity }
+            .filter { note in it.lowKey..it.highKey && velocity in it.lowVelocity..it.highVelocity && 1 in it.lowChannel..it.highChannel }
             .minByOrNull { it.highVelocity - it.lowVelocity }
     }
 
@@ -46,12 +48,15 @@ internal object LuoSfzParser {
             val highKey = values["hikey"]?.toIntOrNull() ?: exactKey ?: 127
             val rootKey = values["pitch_keycenter"]?.toIntOrNull() ?: exactKey ?: 60
             val defaultPath = values["default_path"].orEmpty()
+            val lowChannel = values["lochan"]?.toIntOrNull() ?: 1
+            val highChannel = values["hichan"]?.toIntOrNull() ?: 16
             val lowVelocity = values["lovel"]?.toIntOrNull() ?: 0
             val highVelocity = values["hivel"]?.toIntOrNull() ?: 127
             if (sample.isNotBlank() && lowKey in 0..127 && highKey in lowKey..127 &&
-                rootKey in 0..127 && lowVelocity in 0..127 && highVelocity in lowVelocity..127
+                rootKey in 0..127 && lowVelocity in 0..127 && highVelocity in lowVelocity..127 &&
+                lowChannel in 1..16 && highChannel in lowChannel..16
             ) {
-                regions += LuoSfzRegion(sample, lowKey, highKey, rootKey, lowVelocity, highVelocity, defaultPath)
+                regions += LuoSfzRegion(sample, lowKey, highKey, rootKey, lowVelocity, highVelocity, defaultPath, lowChannel, highChannel)
             }
             region = null
         }
@@ -76,7 +81,7 @@ internal object LuoSfzParser {
                             group = linkedMapOf()
                             activeSection = "group"
                         }
-                        "global", "control" -> {
+                        "global", "control", "master" -> {
                             finishRegion()
                             activeSection = "global"
                         }
