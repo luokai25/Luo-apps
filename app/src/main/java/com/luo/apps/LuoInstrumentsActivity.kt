@@ -390,12 +390,44 @@ private fun InstrumentHero(item:LuoInstrument,loaded:Boolean,active:Int,p:Instru
                         }
                     }
                     "violin","viola","cello" -> {
-                        val body=Path().apply { moveTo(w*.5f,h*.02f);cubicTo(w*.2f,h*.12f,w*.31f,h*.34f,w*.41f,h*.42f);cubicTo(w*.18f,h*.62f,w*.28f,h*.94f,w*.5f,h*.82f);cubicTo(w*.72f,h*.94f,w*.82f,h*.62f,w*.59f,h*.42f);cubicTo(w*.69f,h*.34f,w*.8f,h*.12f,w*.5f,h*.02f) }
-                        drawPath(body,Brush.verticalGradient(listOf(p.body,Color(0xFF3B2114))));drawPath(body,trim,style=Stroke(1.3.dp.toPx()))
-                        drawRoundRect(Color(0xFF251A14),Offset(w*.46f,h*.02f),androidx.compose.ui.geometry.Size(w*.08f,h*.53f),androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
-                        for(i in 0..3) drawLine(Color(0xFFE8D9BD),Offset(w*(.47f+i*.018f),h*.02f),Offset(w*(.47f+i*.018f),h*.81f),.8.dp.toPx())
-                        drawRoundRect(trim,Offset(w*.39f,h*.49f),androidx.compose.ui.geometry.Size(w*.22f,h*.025f),androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
-                        drawLine(trim,Offset(w*.19f,h*.35f),Offset(w*.81f,h*.35f),2.dp.toPx())
+                        // Shared violin-family construction, with body proportions scaled per instrument.
+                        val bodyWidth=when(item.id){"violin"->.34f;"viola"->.43f;else->.61f}
+                        val bodyTop=when(item.id){"violin"->.12f;"viola"->.08f;else->.025f}
+                        val bodyBottom=when(item.id){"violin"->.86f;"viola"->.91f;else->.99f}
+                        val left=.5f-bodyWidth*.5f
+                        val right=.5f+bodyWidth*.5f
+                        val shoulder=bodyTop+(bodyBottom-bodyTop)*.34f
+                        val waist=bodyTop+(bodyBottom-bodyTop)*.59f
+                        val body=Path().apply {
+                            moveTo(w*.5f,h*bodyTop)
+                            cubicTo(w*(.5f-bodyWidth*.72f),h*(bodyTop+.02f),w*(left+.01f),h*(shoulder-.03f),w*(left+bodyWidth*.19f),h*waist)
+                            cubicTo(w*(left-.02f),h*(waist+.10f),w*(left+bodyWidth*.08f),h*bodyBottom,w*.5f,h*bodyBottom)
+                            cubicTo(w*(right-bodyWidth*.08f),h*bodyBottom,w*(right+.02f),h*(waist+.10f),w*(right-bodyWidth*.19f),h*waist)
+                            cubicTo(w*(right-.01f),h*(shoulder-.03f),w*(.5f+bodyWidth*.72f),h*(bodyTop+.02f),w*.5f,h*bodyTop)
+                            close()
+                        }
+                        drawPath(body,Brush.verticalGradient(listOf(p.body,Color(0xFF3B2114))))
+                        drawPath(body,trim,style=Stroke(1.3.dp.toPx()))
+                        val neckWidth=if(item.id=="cello").075f else .065f
+                        drawRoundRect(Color(0xFF251A14),Offset(w*(.5f-neckWidth*.5f),h*.015f),
+                            androidx.compose.ui.geometry.Size(w*neckWidth,h*(bodyTop+.27f)),androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+                        for(i in 0..3) {
+                            val x=w*(.5f-neckWidth*.34f+i*neckWidth*.22f)
+                            drawLine(Color(0xFFE8D9BD),Offset(x,h*.015f),Offset(x,h*(bodyBottom-.06f)),.8.dp.toPx())
+                        }
+                        val bridgeY=waist+.10f
+                        drawRoundRect(trim,Offset(w*(.5f-bodyWidth*.34f),h*bridgeY),
+                            androidx.compose.ui.geometry.Size(w*bodyWidth*.68f,h*.025f),androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+                        // F-holes and tailpiece distinguish the carved acoustic body.
+                        for(side in listOf(-1f,1f)) {
+                            val x=w*(.5f+side*bodyWidth*.23f)
+                            drawLine(Color(0xFF24160F),Offset(x,h*(waist-.12f)),Offset(x+side*w*.008f,h*(waist+.035f)),2.dp.toPx(),cap=StrokeCap.Round)
+                            drawCircle(Color(0xFF24160F),1.7.dp.toPx(),Offset(x,h*(waist-.12f)))
+                        }
+                        drawRoundRect(Color(0xFF2A1A10),Offset(w*.47f,h*(bodyBottom-.12f)),
+                            androidx.compose.ui.geometry.Size(w*.06f,h*.10f),androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+                        drawLine(trim,Offset(w*(.5f-bodyWidth*.66f),h*(bodyTop+.20f)),
+                            Offset(w*(.5f+bodyWidth*.66f),h*(bodyTop+.20f)),1.3.dp.toPx())
                     }
                     "darbuka","tabla","drum-kit" -> {
                         if(item.id=="drum-kit") {
