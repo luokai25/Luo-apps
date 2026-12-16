@@ -84,6 +84,16 @@ class LuoSfzParserTest {
     }
 
     @Test
+    fun playbackRateMapsRootPitchAndStaysWithinSoundPoolLimits() {
+        val bank = LuoSfzSampleBank(listOf(LuoSfzRegion("root.ogg", 36, 84, 60, 1, 127)))
+        val region = bank.regionFor(60, 96)!!
+        assertEquals(1f, bank.playbackRate(60, region), 0.001f)
+        assertEquals(2f, bank.playbackRate(72, region), 0.001f)
+        assertEquals(0.5f, bank.playbackRate(48, region), 0.001f)
+        assertEquals(2f, bank.playbackRate(84, region), 0.001f)
+    }
+
+    @Test
     fun sampleResolverRejectsTraversalAndAcceptsPackFiles() {
         val root = Files.createTempDirectory("luo-sfz").toFile()
         val samples = root.resolve("Samples").apply { mkdirs() }
