@@ -119,7 +119,6 @@ private enum class LuoApp(val title: String, val icon: ImageVector) {
     Gallery("Luo Gallery", Icons.Rounded.PhotoLibrary),
     Camera("Luo Camera", Icons.Rounded.CameraAlt),
     Music("Luo Music", Icons.Rounded.GraphicEq),
-    Instruments("Luo Instruments", Icons.Rounded.MusicNote),
     Notes("Luo Notes", Icons.Rounded.StickyNote2),
     Settings("Luo Settings", Icons.Rounded.Tune),
     Files("Luo Files", Icons.Rounded.FolderOpen),
@@ -179,7 +178,6 @@ class MainActivity : ComponentActivity() {
             LuoApp.Gallery -> GalleryActivity::class.java
             LuoApp.Camera -> CameraActivity::class.java
             LuoApp.Music -> MusicActivity::class.java
-            LuoApp.Instruments -> LuoInstrumentsActivity::class.java
             LuoApp.Notes -> NotesActivity::class.java
             LuoApp.Settings -> SettingsActivity::class.java
             LuoApp.Files -> FilesActivity::class.java
