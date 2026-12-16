@@ -34,6 +34,16 @@ class LuoSfzParserTest {
     }
 
     @Test
+    fun sampleBankHonorsSfZChannelRoutingAndDefaultsToChannelOne() {
+        val regions = listOf(
+            LuoSfzRegion("channel-two.ogg", 40, 60, 40, 1, 127, "ogg/", 2, 2),
+            LuoSfzRegion("channel-one.ogg", 40, 60, 40, 1, 127, "ogg/", 1, 1)
+        )
+        val bank = LuoSfzSampleBank(regions)
+        assertEquals("channel-one.ogg", bank.regionFor(48, 96)?.sample)
+    }
+
+    @Test
     fun readsControlDefaultPathAndResolvesBundledAssetSafely() {
         val regions = LuoSfzParser.parse("""
             <control> default_path=ogg/
