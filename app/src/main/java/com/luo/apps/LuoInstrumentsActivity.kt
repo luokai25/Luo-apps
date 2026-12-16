@@ -502,6 +502,52 @@ private fun RealSynthBoard(active:Int,onNote:(Int)->Unit) {
     }
 }
 
+@Composable
+private fun PianoKeyboard(octave:Int,activeNote:Int,onNote:(Int)->Unit) {
+    val whiteNotes=listOf(0,2,4,5,7,9,11,12,14,16,17,19,21,23)
+    val blackNotes=listOf(1,3,6,8,10,13,15,18,20,22)
+    BoxWithConstraints(Modifier.fillMaxWidth().height(158.dp).clip(RoundedCornerShape(9.dp))
+        .background(Color(0xFF201B16)).border(2.dp,Color(0xFF9E8052),RoundedCornerShape(9.dp)).padding(4.dp)) {
+        val keyWidth=(maxWidth-13.dp)/whiteNotes.size
+        Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(1.dp)) {
+            whiteNotes.forEach { semitone ->
+                val note=(octave+1)*12+semitone
+                Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(bottomStart=4.dp,bottomEnd=4.dp))
+                    .background(if(activeNote==note)Color(0xFFD5B77D) else Color(0xFFECE5D8))
+                    .clickable{onNote(note)},contentAlignment=Alignment.BottomCenter) {
+                    Text(if(semitone%12==0)"C" else "",color=Color(0xFF51483B),fontSize=8.sp,modifier=Modifier.padding(bottom=6.dp))
+                }
+            }
+        }
+        blackNotes.forEach { semitone ->
+            val note=(octave+1)*12+semitone
+            val whiteIndex=when(semitone){1->0;3->1;6->3;8->4;10->5;13->7;15->8;18->10;20->11;else->12}
+            Box(Modifier.align(Alignment.TopStart).offset(x=keyWidth*(whiteIndex+.68f))
+                .width(keyWidth*.62f).height(maxHeight*.62f).clip(RoundedCornerShape(bottomStart=4.dp,bottomEnd=4.dp))
+                .background(if(activeNote==note)Color(0xFFC59A5C) else Color(0xFF171616))
+                .border(1.dp,Color(0xFF79694F),RoundedCornerShape(bottomStart=4.dp,bottomEnd=4.dp))
+                .clickable{onNote(note)})
+        }
+    }
+}
+
+private fun instrumentStringNotes(item:LuoInstrument):List<Int> = when(item.id) {
+    "acoustic-guitar","electric-guitar" -> listOf(40,45,50,55,59,64)
+    "bass-guitar" -> listOf(28,33,38,43,47,52)
+    "violin" -> listOf(55,62,69,76)
+    "viola" -> listOf(48,55,62,69)
+    "cello" -> listOf(36,43,50,57)
+    "harp" -> listOf(48,52,55,60,64,67)
+    "oud" -> listOf(45,50,55,60,64,69)
+    "sitar" -> listOf(38,45,50,55,59,62)
+    else -> listOf(52,54,56,58,60,62)
+}
+
+private fun instrumentNoteName(midi:Int):String {
+    val names=listOf("C","C♯","D","D♯","E","F","F♯","G","G♯","A","A♯","B")
+    return names[Math.floorMod(midi,12)]+(midi/12-1)
+}
+
 private class LuoInstrumentAudio(private val context: Context) {
     private data class SoundVariant(val id: Int, val rate: Float)
 
