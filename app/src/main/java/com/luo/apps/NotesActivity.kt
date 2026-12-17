@@ -93,7 +93,6 @@ private data class NoteRevision(
 )
 
 private class NotesStore(context: Context) : SQLiteOpenHelper(context, "luo_notes.db", null, 3) {
-    private val widgetContext = context.applicationContext
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """CREATE TABLE notes (
@@ -179,7 +178,6 @@ private class NotesStore(context: Context) : SQLiteOpenHelper(context, "luo_note
             put("revision_anchor_at", revisionAnchor)
         }
         writableDatabase.insertWithOnConflict("notes", null, values, SQLiteDatabase.CONFLICT_REPLACE)
-        LuoNotesWidgetProvider.refresh(widgetContext)
     }
 
     private fun insertRevision(noteId: String, title: String, body: String, tags: String, folder: String, tint: Int, kind: String, createdAt: Long) {
@@ -416,6 +414,11 @@ class NotesActivity : ComponentActivity() {
                 LuoNotesScreen(onClose = { finish() })
             }
         }
+    }
+
+    override fun onPause() {
+        LuoNotesWidgetProvider.refresh(this)
+        super.onPause()
     }
 }
 
