@@ -201,13 +201,13 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                                 status = "Reading page ${index + 1} of ${snapshot.size}…"
                             }
                         }
-                        buildLuoMarkdown(pageTexts)
+                        buildLuoMarkdown(pageTexts) to failedPageNumbers.toList()
                     } finally {
                         recognizer.close()
                     }
                 }
             }
-            result.onSuccess { extracted ->
+            result.onSuccess { (extracted, failedPageNumbers) ->
                 markdown = extracted.trim()
                 status = if (failedPageNumbers.isEmpty()) {
                     "Finished. Review and edit the extracted text before exporting."
