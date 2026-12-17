@@ -72,6 +72,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import coil.compose.AsyncImage
 
@@ -447,12 +448,33 @@ private fun decodeLuoScannerBitmap(context: Context, uri: Uri): Bitmap {
 private fun prepareLuoTesseractData(context: Context): String {
     val root = File(context.filesDir, "luo-md-tesseract")
     val tessdata = File(root, "tessdata").apply { mkdirs() }
-    listOf("ara.traineddata", "eng.traineddata").forEach { model ->
-        val destination = File(tessdata, model)
-        if (!destination.exists() || destination.length() == 0L) {
-            context.assets.open("tessdata/$model").use { input ->
-                destination.outputStream().use { output -> input.copyTo(output) }
+    val arabicModel = File(tessdata, "ara.traineddata")
+    if (!arabicModel.exists() || arabicModel.length() == 0L) {
+        context.assets.open("tessdata/ara.traineddata").use { input ->
+            arabicModel.outputStream().use { output -> input.copyTo(output) }
+        }
+    }
+
+    // Keep the 4 MB English model in small Git blobs; reassemble it once in app-private storage.
+    val englishModel = File(tessdata, "eng.traineddata")
+    if (!englishModel.exists() || englishModel.length() != 4_113_088L) {
+        val temporary = File(tessdata, "eng.traineddata.tmp")
+        runCatching {
+            FileOutputStream(temporary).use { output ->
+                (1..9).forEach { part ->
+                    val assetName = "tessdata/eng.traineddata.part${part.toString().padStart(2, '0')}"
+                    context.assets.open(assetName).use { input -> input.copyTo(output) }
+                }
+                output.fd.sync()
             }
+            if (temporary.length() != 4_113_088L) {
+                throw IOException("English OCR model assembly failed validation.")
+            }
+            temporary.copyTo(englishModel, overwrite = true)
+            temporary.delete()
+        }.onFailure {
+            temporary.delete()
+            throw it
         }
     }
     return root.absolutePath
