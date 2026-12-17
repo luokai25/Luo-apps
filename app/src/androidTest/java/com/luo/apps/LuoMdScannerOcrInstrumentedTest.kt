@@ -3,62 +3,73 @@ package com.luo.apps
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
+import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.googlecode.tesseract.android.TessBaseAPI
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class LuoMdScannerOcrInstrumentedTest {
     @Test
-    fun bundledModelsLoadAndRecognizeArabicAndEnglishText() {
+    fun bundledModelsRecognizeArabicAndEnglishFromCameraLikeJpeg() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val dataPath = prepareLuoTesseractData(context)
         assertTrue("Tesseract datapath must end with a separator", dataPath.endsWith("/"))
-        val tessdata = java.io.File(dataPath, "tessdata")
-        assertTrue("Arabic model is missing or truncated", java.io.File(tessdata, "ara.traineddata").length() == 1_432_056L)
-        assertTrue("English model is missing or truncated", java.io.File(tessdata, "eng.traineddata").length() == 4_113_088L)
+        val tessdata = File(dataPath, "tessdata")
+        assertTrue("Arabic model is missing or truncated", File(tessdata, "ara.traineddata").length() == 1_432_056L)
+        assertTrue("English model is missing or truncated", File(tessdata, "eng.traineddata").length() == 4_113_088L)
 
         val tess = TessBaseAPI()
         assertTrue("Bundled ara+eng OCR models must initialize", tess.init(dataPath, "ara+eng"))
+        val source = renderTextPage()
+        val matrix = Matrix().apply { postRotate(1.4f) }
+        val cameraLike = Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
+        val imageFile = File.createTempFile("luo-ocr-camera-", ".jpg", context.cacheDir)
         try {
-            tess.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK)
-            val english = renderText("LUO OCR TEST 12345", TextDirectionHeuristics.LTR)
-            try {
-                tess.setImage(english)
-                val recognized = tess.getUTF8Text().orEmpty()
-                assertTrue("English OCR returned no expected text: $recognized", recognized.contains("LUO", true))
-                assertTrue("English OCR missed digits: $recognized", recognized.contains("12345"))
-            } finally { english.recycle() }
-
-            val arabic = renderText("هذا اختبار للتعرف على النص العربي", TextDirectionHeuristics.RTL)
-            try {
-                tess.setImage(arabic)
-                val recognized = tess.getUTF8Text().orEmpty()
-                assertTrue("Arabic OCR returned no Arabic characters: $recognized", recognized.any { it in '\u0600'..'\u06FF' })
-            } finally { arabic.recycle() }
-        } finally { tess.recycle() }
+            imageFile.outputStream().use { output ->
+                assertTrue("Could not encode camera-like JPEG", cameraLike.compress(Bitmap.CompressFormat.JPEG, 78, output))
+            }
+            val recognized = recognizeLuoTesseractPage(context, tess, Uri.fromFile(imageFile))
+            assertTrue("English OCR missed expected phrase: $recognized", recognized.contains("LUO OCR TEST", true))
+            assertTrue("English OCR missed page digits: $recognized", recognized.contains("12345"))
+            assertTrue("Arabic OCR returned no Arabic characters: $recognized", recognized.any { it in '\u0600'..'\u06FF' })
+        } finally {
+            imageFile.delete()
+            cameraLike.recycle()
+            source.recycle()
+            tess.recycle()
+        }
     }
 
-    private fun renderText(text: String, direction: android.text.TextDirectionHeuristic): Bitmap {
-        val paint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; textSize = 72f }
+    private fun renderTextPage(): Bitmap {
         val width = 1800
-        val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+        val paint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; textSize = 68f }
+        val lines = listOf(
+            "LUO OCR TEST — PAGE 12345",
+            "هذا اختبار للتعرف على النص العربي",
+            "يجب استخراج النص من الصور وتحويله إلى ملف Markdown",
+            "English text must remain readable after photo capture."
+        )
+        val text = lines.joinToString("\n\n")
+        val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, width - 160)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-            .setTextDirection(direction)
+            .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_LTR)
             .setIncludePad(true)
             .build()
-        return Bitmap.createBitmap(width, layout.height + 64, Bitmap.Config.ARGB_8888).also { bitmap ->
+        return Bitmap.createBitmap(width, layout.height + 160, Bitmap.Config.ARGB_8888).also { bitmap ->
             val canvas = Canvas(bitmap)
-            canvas.drawColor(Color.WHITE)
+            canvas.drawColor(Color.rgb(247, 246, 241))
             canvas.save()
-            canvas.translate(32f, 32f)
+            canvas.translate(80f, 80f)
             layout.draw(canvas)
             canvas.restore()
         }

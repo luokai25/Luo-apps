@@ -445,7 +445,7 @@ private fun decodeLuoScannerBitmap(context: Context, uri: Uri): Bitmap {
     return corrected
 }
 
-private fun recognizeLuoTesseractPage(context: Context, tess: TessBaseAPI, uri: Uri): String {
+internal fun recognizeLuoTesseractPage(context: Context, tess: TessBaseAPI, uri: Uri): String {
     val original = decodeLuoScannerBitmap(context, uri)
     var normalized: Bitmap? = null
     try {
