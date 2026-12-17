@@ -50,6 +50,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +67,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import coil.compose.AsyncImage
 
 private val MdBg = Color(0xFF080A0F)
 private val MdPanel = Color(0xFF171D27)
@@ -286,6 +289,13 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                             Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            AsyncImage(
+                                model = pages[index],
+                                contentDescription = "Preview of page ${index + 1}",
+                                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(8.dp)),
+                                contentScale = ContentScale.Crop
+                            )
+                            Spacer(Modifier.size(10.dp))
                             Text("Page ${index + 1}", color = MdText, fontSize = 12.sp, modifier = Modifier.weight(1f))
                             Icon(
                                 Icons.Rounded.ArrowUpward,
