@@ -118,12 +118,19 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
 
+    fun invalidateOcrResults() {
+        markdown = ""
+        pageResults.clear()
+        failedPages.clear()
+        failureDetails = emptyMap()
+    }
+
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia()
     ) { selected ->
         val accepted = selected.distinct().take((MD_SCANNER_MAX_PAGES - pages.size).coerceAtLeast(0))
         pages.addAll(accepted)
-        if (accepted.isNotEmpty()) markdown = ""
+        if (accepted.isNotEmpty()) invalidateOcrResults()
         status = if (selected.size > accepted.size) {
             "Added ${accepted.size} pages. The 300-page limit was reached."
         } else {
@@ -135,7 +142,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
         val uri = pendingCameraUri
         if (saved && uri != null && pages.size < MD_SCANNER_MAX_PAGES) {
             pages.add(uri)
-            markdown = ""
+            invalidateOcrResults()
             status = "Captured page ${pages.size}."
         } else {
             pendingCameraFile?.delete()
@@ -219,8 +226,10 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                         try {
                             targets.forEachIndexed { position, pageNumber ->
                                 val extracted = runCatching { recognizeTesseractPage(context, tess, pageSnapshot[pageNumber - 1]) }
-                                if (extracted.isSuccess) results[pageNumber - 1] = extracted.getOrNull()
-                                else errors[pageNumber] = extracted.exceptionOrNull()?.let(::describeOcrError) ?: "Unknown OCR error"
+                                val text = extracted.getOrNull().orEmpty()
+                                if (extracted.isSuccess && text.isNotBlank()) results[pageNumber - 1] = text
+                                else errors[pageNumber] = extracted.exceptionOrNull()?.let(::describeOcrError)
+                                    ?: "No readable text detected. Improve focus, lighting or contrast, then retry."
                                 withContext(Dispatchers.Main) {
                                     progress = position + 1
                                     status = "Reading page $pageNumber (${position + 1}/${targets.size}) with Arabic + English OCR…"
@@ -236,8 +245,10 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                                     try { Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0))).text.trim() }
                                     finally { bitmap.recycle() }
                                 }
-                                if (extracted.isSuccess) results[pageNumber - 1] = extracted.getOrNull()
-                                else errors[pageNumber] = extracted.exceptionOrNull()?.let(::describeOcrError) ?: "Unknown OCR error"
+                                val text = extracted.getOrNull().orEmpty()
+                                if (extracted.isSuccess && text.isNotBlank()) results[pageNumber - 1] = text
+                                else errors[pageNumber] = extracted.exceptionOrNull()?.let(::describeOcrError)
+                                    ?: "No readable text detected. Improve focus, lighting or contrast, then retry."
                                 withContext(Dispatchers.Main) {
                                     progress = position + 1
                                     status = "Reading page $pageNumber (${position + 1}/${targets.size})…"
@@ -368,7 +379,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                                 modifier = Modifier.size(18.dp).clickable(enabled = index > 0 && !isProcessing) {
                                     val item = pages.removeAt(index)
                                     pages.add(index - 1, item)
-                                    markdown = ""
+                                    invalidateOcrResults()
                                 }
                             )
                             Spacer(Modifier.size(12.dp))
@@ -379,7 +390,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                                 modifier = Modifier.size(18.dp).clickable(enabled = index < pages.lastIndex && !isProcessing) {
                                     val item = pages.removeAt(index)
                                     pages.add(index + 1, item)
-                                    markdown = ""
+                                    invalidateOcrResults()
                                 }
                             )
                             Spacer(Modifier.size(12.dp))
@@ -389,7 +400,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                                 tint = MdMuted,
                                 modifier = Modifier.size(18.dp).clickable(enabled = !isProcessing) {
                                     pages.removeAt(index)
-                                    markdown = ""
+                                    invalidateOcrResults()
                                 }
                             )
                         }
@@ -440,7 +451,7 @@ private fun recognizeTesseractPage(context: Context, tess: TessBaseAPI, uri: Uri
             }
             gray.setPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
             tess.setImage(gray)
-            return tess.getUTF8Text()?.trim().orEmpty()
+            return tess.getUTF8Text()?.trim().orEmpty().ifBlank { throw IOException("No readable text found after image enhancement.") }
         } finally { gray.recycle() }
     } finally { bitmap.recycle() }
 }
