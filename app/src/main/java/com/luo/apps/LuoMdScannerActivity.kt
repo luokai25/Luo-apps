@@ -109,6 +109,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
     ) { selected ->
         val accepted = selected.distinct().take((MD_SCANNER_MAX_PAGES - pages.size).coerceAtLeast(0))
         pages.addAll(accepted)
+        if (accepted.isNotEmpty()) markdown = ""
         status = if (selected.size > accepted.size) {
             "Added ${accepted.size} pages. The 300-page limit was reached."
         } else {
@@ -120,10 +121,11 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
         val uri = pendingCameraUri
         if (saved && uri != null && pages.size < MD_SCANNER_MAX_PAGES) {
             pages.add(uri)
+            markdown = ""
             status = "Captured page ${pages.size}."
-        } else if (!saved) {
+        } else {
             pendingCameraFile?.delete()
-            status = "Capture cancelled."
+            status = if (saved) "The document reached its 300-page limit." else "Capture cancelled."
         }
         pendingCameraUri = null
         pendingCameraFile = null
@@ -285,6 +287,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                                 modifier = Modifier.size(18.dp).clickable(enabled = index > 0 && !isProcessing) {
                                     val item = pages.removeAt(index)
                                     pages.add(index - 1, item)
+                                    markdown = ""
                                 }
                             )
                             Spacer(Modifier.size(12.dp))
@@ -295,6 +298,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                                 modifier = Modifier.size(18.dp).clickable(enabled = index < pages.lastIndex && !isProcessing) {
                                     val item = pages.removeAt(index)
                                     pages.add(index + 1, item)
+                                    markdown = ""
                                 }
                             )
                             Spacer(Modifier.size(12.dp))
@@ -304,6 +308,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                                 tint = MdMuted,
                                 modifier = Modifier.size(18.dp).clickable(enabled = !isProcessing) {
                                     pages.removeAt(index)
+                                    markdown = ""
                                 }
                             )
                         }
