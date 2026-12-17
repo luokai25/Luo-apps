@@ -170,7 +170,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
             return
         }
         runCatching {
-            val directory = File(context.cacheDir, "md-scanner").apply { mkdirs() }
+            val directory = File(context.cacheDir, "md-scanner-capture").apply { mkdirs() }
             val file = File.createTempFile("luo-md-page-", ".jpg", directory)
             pendingCameraFile = file
             FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
