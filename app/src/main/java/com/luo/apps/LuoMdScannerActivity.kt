@@ -176,7 +176,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
         } else {
             scope.launch {
                 val stored = withContext(Dispatchers.IO) {
-                    accepted.mapNotNull { uri -> runCatching { persistLuoScannerPage(context, uri) }.getOrNull() }
+                    accepted.map { uri -> runCatching { persistLuoScannerPage(context, uri) }.getOrElse { uri } }
                 }
                 pages.addAll(stored)
                 markdown = ""
@@ -466,7 +466,11 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = markdown,
-            onValueChange = { markdown = it },
+            onValueChange = { edited ->
+                markdown = edited
+                context.getSharedPreferences(MD_SCANNER_PREFS, Context.MODE_PRIVATE).edit()
+                    .putString(MD_SCANNER_MARKDOWN_KEY, edited).apply()
+            },
             modifier = Modifier.fillMaxWidth().height(330.dp),
             enabled = !isProcessing,
             placeholder = { Text("Your extracted text will appear here, separated by page headings.", color = MdMuted) },
