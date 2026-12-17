@@ -6,6 +6,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,27 +28,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.TextSnippet
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,8 +80,11 @@ class LuoMdScannerActivity : ComponentActivity() {
         window.navigationBarColor = AndroidColor.rgb(8, 10, 15)
         setContent {
             MaterialTheme(colorScheme = androidx.compose.material3.darkColorScheme(
-                background = MdBg, surface = MdPanel, primary = MdBlue,
-                onBackground = MdText, onSurface = MdText
+                background = MdBg,
+                surface = MdPanel,
+                primary = MdBlue,
+                onBackground = MdText,
+                onSurface = MdText
             )) {
                 LuoMdScannerScreen(onClose = ::finish)
             }
@@ -104,12 +107,13 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(MD_SCANNER_MAX_PAGES)
     ) { selected ->
-        val remaining = MD_SCANNER_MAX_PAGES - pages.size
-        val accepted = selected.distinct().take(remaining)
+        val accepted = selected.distinct().take((MD_SCANNER_MAX_PAGES - pages.size).coerceAtLeast(0))
         pages.addAll(accepted)
         status = if (selected.size > accepted.size) {
             "Added ${accepted.size} pages. The 300-page limit was reached."
-        } else "Added ${accepted.size} page(s)."
+        } else {
+            "Added ${accepted.size} page(s)."
+        }
     }
 
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
@@ -117,26 +121,32 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
         if (saved && uri != null && pages.size < MD_SCANNER_MAX_PAGES) {
             pages.add(uri)
             status = "Captured page ${pages.size}."
-        } else if (!saved && uri != null) {
+        } else if (!saved) {
             pendingCameraFile?.delete()
             status = "Capture cancelled."
         }
         pendingCameraUri = null
+        pendingCameraFile = null
     }
 
     val saveMarkdown = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/markdown")
     ) { destination ->
         if (destination != null) {
+            val document = markdown
             scope.launch {
                 val saved = withContext(Dispatchers.IO) {
                     runCatching {
                         context.contentResolver.openOutputStream(destination, "wt")?.bufferedWriter()?.use {
-                            it.write(markdown)
+                            it.write(document)
                         } ?: throw IOException("Could not open the selected destination.")
                     }
                 }
-                status = if (saved.isSuccess) "Markdown file saved." else "Save failed: ${saved.exceptionOrNull()?.message ?: "unknown error"}"
+                status = if (saved.isSuccess) {
+                    "Markdown file saved."
+                } else {
+                    "Save failed: ${saved.exceptionOrNull()?.message ?: "unknown error"}"
+                }
             }
         }
     }
@@ -149,11 +159,14 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
         runCatching {
             val directory = File(context.cacheDir, "md-scanner").apply { mkdirs() }
             val file = File.createTempFile("luo-md-page-", ".jpg", directory)
-            pendingCameraFile = file\n            FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
+            pendingCameraFile = file
+            FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
         }.onSuccess { uri ->
             pendingCameraUri = uri
             camera.launch(uri)
         }.onFailure {
+            pendingCameraFile?.delete()
+            pendingCameraFile = null
             status = "Could not start the camera: ${it.message ?: "unknown error"}"
         }
     }
@@ -166,44 +179,54 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
         status = "Preparing on-device text recognition…"
         val snapshot = pages.toList()
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-                try {
-                    buildString {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                    try {
+                        val sections = mutableListOf<String>()
                         snapshot.forEachIndexed { index, uri ->
                             val extracted = runCatching {
                                 val image = InputImage.fromFilePath(context, uri)
                                 Tasks.await(recognizer.process(image)).text.trim()
                             }.getOrElse { "" }
-                            append("## Page ${index + 1}\n\n")
-                            append(if (extracted.isBlank()) "_No readable text detected on this page._" else extracted)
-                            append("\n\n")
+                            sections += "## Page ${index + 1}\n\n" +
+                                if (extracted.isBlank()) "_No readable text detected on this page._" else extracted
+                            withContext(Dispatchers.Main) {
+                                progress = index + 1
+                                status = "Reading page ${index + 1} of ${snapshot.size}…"
+                            }
                         }
+                        sections.joinToString("\n\n")
+                    } finally {
+                        recognizer.close()
                     }
-                } finally {
-                    recognizer.close()
                 }
             }
-            markdown = result.trim()
-            isProcessing = false
-            progress = snapshot.size
-            status = "Finished. Review and edit the extracted text before exporting."
-        }
-        scope.launch {
-            while (isProcessing) {
-                kotlinx.coroutines.delay(250)
-                // Progress is updated by the OCR worker through the status-independent counter below.
+            result.onSuccess { extracted ->
+                markdown = extracted.trim()
+                status = "Finished. Review and edit the extracted text before exporting."
+            }.onFailure { error ->
+                status = "Text extraction failed: ${error.message ?: "unknown error"}"
             }
+            isProcessing = false
         }
     }
 
     Column(
-        Modifier.fillMaxSize().background(MdBg).verticalScroll(rememberScrollState())
+        Modifier.fillMaxSize()
+            .background(MdBg)
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 18.dp, vertical = 14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Surface(Modifier.size(42.dp).clickable(onClick = onClose), CircleShape, color = Color(0x22FFFFFF)) {
-                Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.ArrowBack, "Back", tint = MdText) }
+            Surface(
+                Modifier.size(42.dp).clickable(onClick = onClose),
+                CircleShape,
+                color = Color(0x22FFFFFF)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.ArrowBack, "Back", tint = MdText)
+                }
             }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text("LUO MD SCANNER", color = MdText, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
@@ -221,7 +244,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MdAction(Icons.Rounded.CameraAlt, "Capture", Modifier.weight(1f), enabled = !isProcessing, onClick = ::capturePage)
                     MdAction(Icons.Rounded.Image, "Import", Modifier.weight(1f), enabled = !isProcessing, onClick = {
-                        picker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     })
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -241,6 +264,54 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
 
         Spacer(Modifier.height(14.dp))
         Text(status, color = MdMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp))
+        if (pages.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Text("PAGE ORDER", color = MdMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
+            LazyColumn(
+                Modifier.fillMaxWidth().height(174.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                itemsIndexed(pages) { index, _ ->
+                    Surface(color = MdPanel, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Page ${index + 1}", color = MdText, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            Icon(
+                                Icons.Rounded.ArrowUpward,
+                                "Move page up",
+                                tint = if (index > 0) MdBlue else MdMuted.copy(alpha = 0.3f),
+                                modifier = Modifier.size(18.dp).clickable(enabled = index > 0 && !isProcessing) {
+                                    val item = pages.removeAt(index)
+                                    pages.add(index - 1, item)
+                                }
+                            )
+                            Spacer(Modifier.size(12.dp))
+                            Icon(
+                                Icons.Rounded.ArrowDownward,
+                                "Move page down",
+                                tint = if (index < pages.lastIndex) MdBlue else MdMuted.copy(alpha = 0.3f),
+                                modifier = Modifier.size(18.dp).clickable(enabled = index < pages.lastIndex && !isProcessing) {
+                                    val item = pages.removeAt(index)
+                                    pages.add(index + 1, item)
+                                }
+                            )
+                            Spacer(Modifier.size(12.dp))
+                            Icon(
+                                Icons.Rounded.Close,
+                                "Remove page",
+                                tint = MdMuted,
+                                modifier = Modifier.size(18.dp).clickable(enabled = !isProcessing) {
+                                    pages.removeAt(index)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         Spacer(Modifier.height(14.dp))
         Text("EDITABLE MARKDOWN", color = MdMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
         Spacer(Modifier.height(8.dp))
@@ -254,7 +325,12 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
             textStyle = MaterialTheme.typography.bodyMedium.copy(color = MdText, lineHeight = 22.sp)
         )
         Spacer(Modifier.height(12.dp))
-        Text("OCR currently recognizes English and other Latin-script text offline. Arabic and additional scripts need a dedicated OCR engine and will be added as a separate validated milestone.", color = MdMuted, fontSize = 11.sp, lineHeight = 16.sp)
+        Text(
+            "OCR currently recognizes English and other Latin-script text offline. Arabic and additional scripts need a dedicated OCR engine and will be added as a separate validated milestone.",
+            color = MdMuted,
+            fontSize = 11.sp,
+            lineHeight = 16.sp
+        )
         Spacer(Modifier.height(20.dp))
     }
 }
