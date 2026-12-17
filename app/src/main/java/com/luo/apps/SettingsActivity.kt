@@ -129,7 +129,8 @@ class SettingsActivity : ComponentActivity() {
                     onUpdate = ::downloadAndInstall,
                     onResumeInstall = ::continueInstall,
                     canResumeInstall = pendingUpdateAvailable,
-                    onDismissUpdate = { updateInfo = null }
+                    onDismissUpdate = { updateInfo = null },
+                    onRequestWidget = ::requestLuoWidget
                 )
             }
         }
@@ -322,7 +323,8 @@ private fun LuoSettingsScreen(
     onCheck: () -> Unit,
     onUpdate: (ReleaseInfo) -> Unit,
     onResumeInstall: () -> Unit,
-    onDismissUpdate: () -> Unit
+    onDismissUpdate: () -> Unit,
+    onRequestWidget: (Class<*>, String) -> Unit
 ) {
     var showPinDialog by remember { mutableStateOf(false) }
     var showWidgetsGuide by remember { mutableStateOf(false) }
@@ -463,10 +465,10 @@ private fun LuoSettingsScreen(
                     Text("Put useful Luo controls directly on your Android home screen. Widgets work locally and do not add a new app to your launcher.", color = SettingsMuted, fontSize = 13.sp)
                     Text("AVAILABLE WIDGETS", color = SettingsSilver, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
                     Text("Choose a widget and tap Add. Your launcher will show its confirmation prompt.", color = SettingsMuted, fontSize = 12.sp)
-                    LuoWidgetAddRow("Luo Music", "Track and playback controls") { requestLuoWidget(LuoMusicWidgetProvider::class.java, "Luo Music") }
-                    LuoWidgetAddRow("Luo Planner", "Next task and open-task count") { requestLuoWidget(LuoPlannerWidgetProvider::class.java, "Luo Planner") }
-                    LuoWidgetAddRow("Luo Notes", "Latest pinned or recent note") { requestLuoWidget(LuoNotesWidgetProvider::class.java, "Luo Notes") }
-                    LuoWidgetAddRow("Quick Actions", "Camera and Recorder shortcuts") { requestLuoWidget(LuoQuickActionsWidgetProvider::class.java, "Quick Actions") }
+                    LuoWidgetAddRow("Luo Music", "Track and playback controls") { onRequestWidget(LuoMusicWidgetProvider::class.java, "Luo Music") }
+                    LuoWidgetAddRow("Luo Planner", "Next task and open-task count") { onRequestWidget(LuoPlannerWidgetProvider::class.java, "Luo Planner") }
+                    LuoWidgetAddRow("Luo Notes", "Latest pinned or recent note") { onRequestWidget(LuoNotesWidgetProvider::class.java, "Luo Notes") }
+                    LuoWidgetAddRow("Quick Actions", "Camera and Recorder shortcuts") { onRequestWidget(LuoQuickActionsWidgetProvider::class.java, "Quick Actions") }
                     Text("You can also resize and rearrange widgets from your home screen.", color = SettingsMuted, fontSize = 11.sp)
                 }
             },
