@@ -185,20 +185,19 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                 withContext(Dispatchers.IO) {
                     val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
                     try {
-                        val sections = mutableListOf<String>()
+                        val pageTexts = mutableListOf<String>()
                         snapshot.forEachIndexed { index, uri ->
                             val extracted = runCatching {
                                 val image = InputImage.fromFilePath(context, uri)
                                 Tasks.await(recognizer.process(image)).text.trim()
                             }.getOrElse { "" }
-                            sections += "## Page ${index + 1}\n\n" +
-                                if (extracted.isBlank()) "_No readable text detected on this page._" else extracted
+                            pageTexts += extracted
                             withContext(Dispatchers.Main) {
                                 progress = index + 1
                                 status = "Reading page ${index + 1} of ${snapshot.size}…"
                             }
                         }
-                        sections.joinToString("\n\n")
+                        buildLuoMarkdown(pageTexts)
                     } finally {
                         recognizer.close()
                     }
