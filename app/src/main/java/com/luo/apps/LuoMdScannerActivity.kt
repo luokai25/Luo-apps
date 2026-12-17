@@ -112,6 +112,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
     var isProcessing by remember { mutableStateOf(false) }
     var useArabicOcr by remember { mutableStateOf(true) }
     var progress by remember { mutableStateOf(0) }
+    var processingTotal by remember { mutableStateOf(0) }
     val pageResults = remember { mutableStateListOf<String?>() }
     val failedPages = remember { mutableStateListOf<Int>() }
     var failureDetails by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
@@ -201,6 +202,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
         if (targets.isEmpty()) { status = "There are no failed pages to retry."; return }
         isProcessing = true
         progress = 0
+        processingTotal = targets.size
         if (!retryOnly) {
             markdown = ""
             pageResults.clear()
@@ -270,6 +272,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                     else "${pageSnapshot.size - errors.size} pages processed. ${errors.size} page(s) need retry: ${errors.keys.sorted().joinToString()}."
             }.onFailure { error -> status = "OCR setup failed: ${describeOcrError(error)}" }
             isProcessing = false
+            processingTotal = 0
         }
     }
 
@@ -337,7 +340,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                 if (isProcessing) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MdBlue)
-                        Text("Reading $progress / ${pages.size} pages on this device…", color = MdBlue, fontSize = 12.sp)
+                        Text("Reading $progress / $processingTotal pages on this device…", color = MdBlue, fontSize = 12.sp)
                     }
                 }
             }
