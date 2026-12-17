@@ -4,7 +4,7 @@
 
 The user approved Luo Home, Luo 3D, Luo Code, Luo Academy and Luo Maps as standalone apps, plus Luo Calculator as a standalone app and Luo Video Editing only as a feature inside Luo Gallery. Luo Calculator and Luo Code are now integrated; the remaining approved items are planned. The scope, product contracts, safety boundaries and delivery order are documented in `APP_EXPANSION_BATCH_01.md`. Luo Home, Luo 3D, Luo Academy, Luo Maps and Gallery video editing remain planned, not implemented or device-verified.
 
-All development work stays on the `main` branch. Luo Apps contains seventeen native Android app experiences on `main`; the new Luo MD Scanner is being implemented on `feature/luo-md-scanner` and is not yet merged or release-verified.
+The production development branch remains `main`; temporary feature branches are used for review before integration. Luo Apps contains seventeen native Android app experiences on `main`; the new Luo MD Scanner is being implemented on `feature/luo-md-scanner` and is not yet merged or release-verified.
 
 ## Luo Motion Launcher
 
