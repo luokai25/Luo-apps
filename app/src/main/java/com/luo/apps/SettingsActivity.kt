@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -292,6 +293,7 @@ private fun LuoSettingsScreen(
     onDismissUpdate: () -> Unit
 ) {
     var showPinDialog by remember { mutableStateOf(false) }
+    var showWidgetsGuide by remember { mutableStateOf(false) }
     var pinInput by remember { mutableStateOf("") }
     var pinConfirm by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf("") }
@@ -316,6 +318,24 @@ private fun LuoSettingsScreen(
             Spacer(Modifier.height(12.dp))
             SettingsInfoCard(Icons.Rounded.Security, "Your privacy", "Your local media stays on your device", "Luo Apps only reads media after you grant access.")
             Spacer(Modifier.height(12.dp))
+            Surface(
+                Modifier.fillMaxWidth().clickable { showWidgetsGuide = true },
+                shape = RoundedCornerShape(22.dp),
+                color = Color(0x2BFFFFFF),
+                border = BorderStroke(1.dp, Color(0x24FFFFFF))
+            ) {
+                Row(Modifier.padding(17.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Widgets, null, tint = SettingsSilver, modifier = Modifier.size(25.dp))
+                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                        Text("Luo Widgets", color = SettingsSilver, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Bring your Luo apps to your phone's home screen", color = SettingsMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp))
+                        Text("Music · Planner · Notes · Quick actions", color = SettingsMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
+                    }
+                    Icon(Icons.Rounded.ArrowBack, null, tint = SettingsMuted, modifier = Modifier.size(17.dp))
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+
             SettingsInfoCard(Icons.Rounded.Security, "App permissions", "Review what Luo Apps can access", permissionSummary)
             Spacer(Modifier.height(12.dp))
             Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = Color(0x2BFFFFFF), border = BorderStroke(1.dp, Color(0x24FFFFFF))) {
@@ -399,6 +419,26 @@ private fun LuoSettingsScreen(
                 }) { Text("Save password") }
             },
             dismissButton = { TextButton(onClick = { showPinDialog = false }) { Text("Cancel") } }
+        )
+    }
+    if (showWidgetsGuide) {
+        AlertDialog(
+            onDismissRequest = { showWidgetsGuide = false },
+            containerColor = Color(0xFF171D27),
+            title = { Text("Luo Widgets", color = SettingsSilver) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Put useful Luo controls directly on your Android home screen. Widgets work locally and do not add a new app to your launcher.", color = SettingsMuted, fontSize = 13.sp)
+                    Text("AVAILABLE WIDGETS", color = SettingsSilver, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+                    Text("• Luo Music — track details and playback controls", color = SettingsSilver, fontSize = 12.sp)
+                    Text("• Luo Planner — next task and open-task count", color = SettingsSilver, fontSize = 12.sp)
+                    Text("• Luo Notes — your latest pinned or recent note", color = SettingsSilver, fontSize = 12.sp)
+                    Text("• Luo Quick Actions — launch Camera or Recorder", color = SettingsSilver, fontSize = 12.sp)
+                    Text("TO ADD ONE", color = SettingsSilver, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+                    Text("Touch and hold an empty area on your home screen → Widgets → Luo Apps → choose a widget → place and resize it.", color = SettingsMuted, fontSize = 12.sp)
+                }
+            },
+            confirmButton = { TextButton(onClick = { showWidgetsGuide = false }) { Text("Got it", color = SettingsSilver) } }
         )
     }
     if (update != null) {
