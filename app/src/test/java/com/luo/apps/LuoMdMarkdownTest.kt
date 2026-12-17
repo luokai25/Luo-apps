@@ -27,4 +27,13 @@ class LuoMdMarkdownTest {
         assertEquals(300, Regex("## Page ").findAll(markdown).count())
         assertTrue(markdown.contains("## Page 300\n\nText 300"))
     }
+
+    @Test
+    fun marksPagesWhoseOcrFailedInsteadOfSilentlyDroppingThem() {
+        assertEquals(
+            "## Page 1\\n\\nFirst page\\n\\n## Page 2\\n\\n_OCR failed on this page. Re-scan or retry this page._",
+            buildLuoMarkdown(listOf("First page", null))
+        )
+    }
+
 }
