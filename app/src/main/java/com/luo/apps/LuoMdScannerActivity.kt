@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +32,9 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.TextSnippet
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -94,6 +99,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
     var isProcessing by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf(0) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
 
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(MD_SCANNER_MAX_PAGES)
@@ -112,7 +118,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
             pages.add(uri)
             status = "Captured page ${pages.size}."
         } else if (!saved && uri != null) {
-            runCatching { File(uri.path.orEmpty()).delete() }
+            pendingCameraFile?.delete()
             status = "Capture cancelled."
         }
         pendingCameraUri = null
@@ -143,7 +149,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
         runCatching {
             val directory = File(context.cacheDir, "md-scanner").apply { mkdirs() }
             val file = File.createTempFile("luo-md-page-", ".jpg", directory)
-            FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
+            pendingCameraFile = file\n            FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
         }.onSuccess { uri ->
             pendingCameraUri = uri
             camera.launch(uri)
@@ -227,7 +233,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                 if (isProcessing) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MdBlue)
-                        Text("Reading ${pages.size} pages on this device…", color = MdBlue, fontSize = 12.sp)
+                        Text("Reading $progress / ${pages.size} pages on this device…", color = MdBlue, fontSize = 12.sp)
                     }
                 }
             }
