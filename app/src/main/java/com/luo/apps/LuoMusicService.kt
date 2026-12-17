@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -68,6 +69,23 @@ class LuoMusicService : MediaSessionService() {
             setHandleAudioBecomingNoisy(true)
         }
         player = exoPlayer
+        exoPlayer.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                getSharedPreferences("luo_music", MODE_PRIVATE).edit()
+                    .putBoolean("widget_is_playing", isPlaying)
+                    .apply()
+                LuoMusicWidgetProvider.refresh(this@LuoMusicService)
+            }
+
+            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                val metadata = mediaItem?.mediaMetadata
+                getSharedPreferences("luo_music", MODE_PRIVATE).edit()
+                    .putString("last_track_title", metadata?.title?.toString().orEmpty())
+                    .putString("last_track_artist", metadata?.artist?.toString().orEmpty())
+                    .apply()
+                LuoMusicWidgetProvider.refresh(this@LuoMusicService)
+            }
+        })
         mediaSession = MediaSession.Builder(this, exoPlayer).build()
     }
 
