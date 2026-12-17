@@ -4,7 +4,7 @@
 
 The user approved Luo Home, Luo 3D, Luo Code, Luo Academy and Luo Maps as standalone apps, plus Luo Calculator as a standalone app and Luo Video Editing only as a feature inside Luo Gallery. Luo Calculator and Luo Code are now integrated; the remaining approved items are planned. The scope, product contracts, safety boundaries and delivery order are documented in `APP_EXPANSION_BATCH_01.md`. Luo Home, Luo 3D, Luo Academy, Luo Maps and Gallery video editing remain planned, not implemented or device-verified.
 
-All development work stays on the `main` branch. Luo Apps currently contains seventeen native Android app experiences inside one icon-only launcher.
+The production development branch remains `main`; temporary feature branches are used for review before integration. Luo Apps contains seventeen native Android app experiences on `main`; Luo MD Scanner is the proposed eighteenth app on `feature/luo-md-scanner` and remains unmerged pending CI and device validation.
 
 ## Luo Motion Launcher
 
@@ -14,7 +14,7 @@ All development work stays on the `main` branch. Luo Apps currently contains sev
 - Pinch to zoom the app field.
 - Icons respond with depth, scale, ambient motion, spring feedback and haptics.
 - Safe drawing insets keep the field clear of system bars and display cutouts.
-- Seventeen app icons: Gallery, Camera, Music, Notes, Files, Planner, Settings, Recorder, Network, AI, Vault, Browser, Mail, Paint, Share, Calculator and Code.
+- Seventeen icons on `main`: Gallery, Camera, Music, Notes, Files, Planner, Settings, Recorder, Network, AI, Vault, Browser, Mail, Paint, Share, Calculator and Code. Luo MD Scanner is the proposed eighteenth icon on the feature branch with Arabic + English Tesseract OCR and fast English ML Kit OCR.
 
 
 

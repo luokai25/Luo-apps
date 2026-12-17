@@ -158,7 +158,6 @@ class AppLockActivity : FragmentActivity() {
             "GalleryActivity" -> GalleryActivity::class.java
             "CameraActivity" -> CameraActivity::class.java
             "MusicActivity" -> MusicActivity::class.java
-            "LuoInstrumentsActivity" -> LuoInstrumentsActivity::class.java
             "NotesActivity" -> NotesActivity::class.java
             "FilesActivity" -> FilesActivity::class.java
             "PlannerActivity" -> PlannerActivity::class.java
@@ -174,6 +173,7 @@ class AppLockActivity : FragmentActivity() {
             "LuoPaintActivity" -> LuoPaintActivity::class.java
             "LuoCalculatorActivity" -> LuoCalculatorActivity::class.java
             "LuoCodeActivity" -> LuoCodeActivity::class.java
+            "LuoMdScannerActivity" -> LuoMdScannerActivity::class.java
             "LuoAppModuleActivity" -> LuoAppModuleActivity::class.java
             else -> null
         }
