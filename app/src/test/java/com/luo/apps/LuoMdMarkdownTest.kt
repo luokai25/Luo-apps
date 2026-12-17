@@ -31,9 +31,8 @@ class LuoMdMarkdownTest {
     @Test
     fun marksPagesWhoseOcrFailedInsteadOfSilentlyDroppingThem() {
         assertEquals(
-            "## Page 1\\n\\nFirst page\\n\\n## Page 2\\n\\n_OCR failed on this page. Re-scan or retry this page._",
+            "## Page 1\n\nFirst page\n\n## Page 2\n\n_OCR failed on this page. Re-scan or retry this page._",
             buildLuoMarkdown(listOf("First page", null))
         )
     }
-
 }
