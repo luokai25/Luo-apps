@@ -165,7 +165,7 @@ class LuoWidgetActionReceiver : android.content.BroadcastReceiver() {
             try {
                 val controller = future.get()
                 when (action) {
-                    ACTION_TOGGLE -> if (controller.isPlaying) controller.pause() else controller.play()
+                    ACTION_TOGGLE -> if (controller.currentMediaItem == null) context.startActivity(Intent(context, MusicActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) else if (controller.isPlaying) controller.pause() else controller.play()
                     ACTION_NEXT -> controller.seekToNextMediaItem()
                     ACTION_PREVIOUS -> controller.seekToPreviousMediaItem()
                 }
