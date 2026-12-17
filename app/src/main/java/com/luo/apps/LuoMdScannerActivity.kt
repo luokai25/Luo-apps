@@ -489,7 +489,7 @@ private fun decodeLuoScannerBitmap(context: Context, uri: Uri): Bitmap {
     return corrected
 }
 
-private fun prepareLuoTesseractData(context: Context): String {
+internal fun prepareLuoTesseractData(context: Context): String {
     val root = File(context.filesDir, "luo-md-tesseract")
     val tessdata = File(root, "tessdata").apply { mkdirs() }
     val arabicModel = File(tessdata, "ara.traineddata")
@@ -523,7 +523,9 @@ private fun prepareLuoTesseractData(context: Context): String {
             throw it
         }
     }
-    return root.absolutePath
+    // Tesseract4Android requires the parent data path to end with "/". Without
+    // this separator it strips the app-private directory name and cannot find tessdata.
+    return root.absolutePath.trimEnd(File.separatorChar) + File.separator
 }
 
 @Composable
