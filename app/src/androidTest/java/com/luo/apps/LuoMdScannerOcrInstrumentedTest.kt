@@ -9,6 +9,7 @@ import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.net.Uri
+import androidx.core.content.FileProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.googlecode.tesseract.android.TessBaseAPI
@@ -33,12 +34,14 @@ class LuoMdScannerOcrInstrumentedTest {
         val source = renderTextPage()
         val matrix = Matrix().apply { postRotate(1.4f) }
         val cameraLike = Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
-        val imageFile = File.createTempFile("luo-ocr-camera-", ".jpg", context.cacheDir)
+        val captureDir = File(context.cacheDir, "md-scanner").apply { mkdirs() }
+        val imageFile = File.createTempFile("luo-ocr-camera-", ".jpg", captureDir)
+        val contentUri = FileProvider.getUriForFile(context, "${context.packageName}.provider", imageFile)
         try {
             imageFile.outputStream().use { output ->
                 assertTrue("Could not encode camera-like JPEG", cameraLike.compress(Bitmap.CompressFormat.JPEG, 78, output))
             }
-            val recognized = recognizeLuoTesseractPage(context, tess, Uri.fromFile(imageFile))
+            val recognized = recognizeLuoTesseractPage(context, tess, contentUri)
             assertTrue("English OCR missed expected phrase: $recognized", recognized.contains("LUO OCR TEST", true))
             assertTrue("English OCR missed page digits: $recognized", recognized.contains("12345"))
             assertTrue("Arabic OCR returned no Arabic characters: $recognized", recognized.any { it in '\u0600'..'\u06FF' })
