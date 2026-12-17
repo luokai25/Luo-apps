@@ -185,12 +185,16 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                 withContext(Dispatchers.IO) {
                     val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
                     try {
-                        val pageTexts = mutableListOf<String>()
+                        val pageTexts = mutableListOf<String?>()
+                        val failedPageNumbers = mutableListOf<Int>()
                         snapshot.forEachIndexed { index, uri ->
                             val extracted = runCatching {
                                 val image = InputImage.fromFilePath(context, uri)
                                 Tasks.await(recognizer.process(image)).text.trim()
-                            }.getOrElse { "" }
+                            }.getOrElse {
+                                failedPageNumbers += index + 1
+                                null
+                            }
                             pageTexts += extracted
                             withContext(Dispatchers.Main) {
                                 progress = index + 1
@@ -205,7 +209,11 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
             }
             result.onSuccess { extracted ->
                 markdown = extracted.trim()
-                status = "Finished. Review and edit the extracted text before exporting."
+                status = if (failedPageNumbers.isEmpty()) {
+                    "Finished. Review and edit the extracted text before exporting."
+                } else {
+                    "Finished with OCR errors on page(s): ${failedPageNumbers.joinToString()}. Those pages are marked in the Markdown."
+                }
             }.onFailure { error ->
                 status = "Text extraction failed: ${error.message ?: "unknown error"}"
             }
