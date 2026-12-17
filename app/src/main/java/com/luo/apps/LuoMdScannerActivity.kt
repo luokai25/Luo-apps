@@ -1,6 +1,10 @@
 package com.luo.apps
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color as AndroidColor
+import android.graphics.Matrix
+import android.content.Context
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -58,10 +62,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import androidx.exifinterface.media.ExifInterface
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.googlecode.tesseract.android.TessBaseAPI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -103,6 +109,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
     var markdown by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("Capture pages or import up to 300 images.") }
     var isProcessing by remember { mutableStateOf(false) }
+    var useArabicOcr by remember { mutableStateOf(true) }
     var progress by remember { mutableStateOf(0) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
@@ -181,33 +188,71 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
         isProcessing = true
         progress = 0
         markdown = ""
-        status = "Preparing on-device text recognition…"
+        status = if (useArabicOcr) "Preparing offline Arabic + English recognition…" else "Preparing fast English recognition…"
         val snapshot = pages.toList()
+        val selectedArabicOcr = useArabicOcr
         scope.launch {
             val result = runCatching {
                 withContext(Dispatchers.IO) {
-                    val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-                    try {
-                        val pageTexts = mutableListOf<String?>()
-                        val failedPageNumbers = mutableListOf<Int>()
-                        snapshot.forEachIndexed { index, uri ->
-                            val extracted = runCatching {
-                                val image = InputImage.fromFilePath(context, uri)
-                                Tasks.await(recognizer.process(image)).text.trim()
-                            }.getOrElse {
-                                failedPageNumbers += index + 1
-                                null
-                            }
-                            pageTexts += extracted
-                            withContext(Dispatchers.Main) {
-                                progress = index + 1
-                                status = "Reading page ${index + 1} of ${snapshot.size}…"
-                            }
+                    val pageTexts = mutableListOf<String?>()
+                    val failedPageNumbers = mutableListOf<Int>()
+                    if (selectedArabicOcr) {
+                        val dataPath = prepareLuoTesseractData(context)
+                        val tess = TessBaseAPI()
+                        if (!tess.init(dataPath, "ara+eng")) {
+                            tess.recycle()
+                            throw IOException("Arabic + English OCR models could not be initialized.")
                         }
-                        buildLuoMarkdown(pageTexts) to failedPageNumbers.toList()
-                    } finally {
-                        recognizer.close()
+                        try {
+                            snapshot.forEachIndexed { index, uri ->
+                                val extracted = runCatching {
+                                    val bitmap = decodeLuoScannerBitmap(context, uri)
+                                    try {
+                                        tess.setImage(bitmap)
+                                        tess.getUTF8Text()?.trim().orEmpty()
+                                    } finally {
+                                        bitmap.recycle()
+                                    }
+                                }.getOrElse {
+                                    failedPageNumbers += index + 1
+                                    null
+                                }
+                                pageTexts += extracted
+                                withContext(Dispatchers.Main) {
+                                    progress = index + 1
+                                    status = "Reading page ${index + 1} of ${snapshot.size} with Arabic + English OCR…"
+                                }
+                            }
+                        } finally {
+                            tess.recycle()
+                        }
+                    } else {
+                        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                        try {
+                            snapshot.forEachIndexed { index, uri ->
+                                val extracted = runCatching {
+                                    val bitmap = decodeLuoScannerBitmap(context, uri)
+                                    try {
+                                        val image = InputImage.fromBitmap(bitmap, 0)
+                                        Tasks.await(recognizer.process(image)).text.trim()
+                                    } finally {
+                                        bitmap.recycle()
+                                    }
+                                }.getOrElse {
+                                    failedPageNumbers += index + 1
+                                    null
+                                }
+                                pageTexts += extracted
+                                withContext(Dispatchers.Main) {
+                                    progress = index + 1
+                                    status = "Reading page ${index + 1} of ${snapshot.size}…"
+                                }
+                            }
+                        } finally {
+                            recognizer.close()
+                        }
                     }
+                    buildLuoMarkdown(pageTexts) to failedPageNumbers.toList()
                 }
             }
             result.onSuccess { (extracted, failedPageNumbers) ->
@@ -258,6 +303,23 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                     MdAction(Icons.Rounded.Image, "Import", Modifier.weight(1f), enabled = !isProcessing, onClick = {
                         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     })
+                }
+                Text("OCR LANGUAGE", color = MdMuted, fontSize = 10.sp, letterSpacing = 1.2.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        modifier = Modifier.weight(1f).clickable(enabled = !isProcessing) { useArabicOcr = true },
+                        color = if (useArabicOcr) Color(0xFF29476A) else Color(0xFF202630),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("عربي + English", color = MdText, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 11.dp))
+                    }
+                    Surface(
+                        modifier = Modifier.weight(1f).clickable(enabled = !isProcessing) { useArabicOcr = false },
+                        color = if (!useArabicOcr) Color(0xFF29476A) else Color(0xFF202630),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("English · Fast", color = MdText, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 11.dp))
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MdAction(Icons.Rounded.TextSnippet, "Extract text", Modifier.weight(1f), enabled = pages.isNotEmpty() && !isProcessing, onClick = ::recognizePages)
@@ -348,13 +410,52 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
         )
         Spacer(Modifier.height(12.dp))
         Text(
-            "OCR currently recognizes English and other Latin-script text offline. Arabic and additional scripts need a dedicated OCR engine and will be added as a separate validated milestone.",
+            "Arabic + English uses bundled offline OCR models. English Fast uses ML Kit. Recognition is processed one page at a time to limit memory use.",
             color = MdMuted,
             fontSize = 11.sp,
             lineHeight = 16.sp
         )
         Spacer(Modifier.height(20.dp))
     }
+}
+
+private fun decodeLuoScannerBitmap(context: Context, uri: Uri): Bitmap {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { input ->
+        BitmapFactory.decodeStream(input, null, bounds)
+    } ?: throw IOException("Could not open page image.")
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IOException("Unsupported or damaged image.")
+
+    var sampleSize = 1
+    val longestSide = maxOf(bounds.outWidth, bounds.outHeight)
+    while (longestSide / sampleSize > 2560) sampleSize *= 2
+    val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+    val decoded = context.contentResolver.openInputStream(uri)?.use { input ->
+        BitmapFactory.decodeStream(input, null, options)
+    } ?: throw IOException("Could not decode page image.")
+
+    val rotation = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { input -> ExifInterface(input).rotationDegrees } ?: 0
+    }.getOrDefault(0)
+    if (rotation == 0) return decoded
+    val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
+    val corrected = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+    if (corrected !== decoded) decoded.recycle()
+    return corrected
+}
+
+private fun prepareLuoTesseractData(context: Context): String {
+    val root = File(context.filesDir, "luo-md-tesseract")
+    val tessdata = File(root, "tessdata").apply { mkdirs() }
+    listOf("ara.traineddata", "eng.traineddata").forEach { model ->
+        val destination = File(tessdata, model)
+        if (!destination.exists() || destination.length() == 0L) {
+            context.assets.open("tessdata/$model").use { input ->
+                destination.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+    }
+    return root.absolutePath
 }
 
 @Composable
