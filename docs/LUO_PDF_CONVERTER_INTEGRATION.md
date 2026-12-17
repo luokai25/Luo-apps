@@ -14,7 +14,7 @@ Luo Apps already contains a native scanner and a meaningful native PDF/files sub
 
 The existing implementation is native Compose/CameraX/Android APIs. It does **not** embed the supplied legacy WebView host. However, it is not yet feature-equivalent to the full supplied Luo PDF source or the full Luo Converter catalog.
 
-## Supplied Luo PDF capabilities
+## Luo MD Scanner — separate Markdown workflow\n\nLuo MD Scanner is a new dedicated batch OCR application, separate from the existing PDF-oriented Document Scan workflow. Its first implementation captures/imports up to 300 page images, preserves a reorderable page sequence, runs bundled on-device Latin-script OCR sequentially, and exports editable Markdown with page headings. The first milestone is deliberately explicit about script coverage: Arabic OCR and additional writing systems require a separately selected, licensed, bundled offline engine and deterministic test fixtures. It must not silently claim Arabic support based on the Latin recognizer. Large batches must remain sequential and bounded; future work should add durable session recovery, per-page retry, OCR language selection and quality diagnostics.\n\n## Supplied Luo PDF capabilities
 
 The supplied project is an offline scanner hosted in a WebView, with native Android storage and PDF-writing bridges. Luo Apps has already ported part of its detection/capture workflow into native Kotlin/Compose; the remaining work is feature parity and algorithm validation, not a first-time scanner import.
 
