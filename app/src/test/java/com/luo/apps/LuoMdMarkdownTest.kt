@@ -22,6 +22,12 @@ class LuoMdMarkdownTest {
     }
 
     @Test
+    fun preservesArabicAndMixedDirectionTextExactly() {
+        val arabic = "مرحبا بالعالم - Hello world"
+        assertEquals("## Page 1\n\n$arabic", buildLuoMarkdown(listOf(arabic)))
+    }
+
+    @Test
     fun supportsTheFullThreeHundredPageBatch() {
         val markdown = buildLuoMarkdown(List(300) { "Text ${it + 1}" })
         assertEquals(300, Regex("## Page ").findAll(markdown).count())
