@@ -112,15 +112,26 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
     var isProcessing by remember { mutableStateOf(false) }
     var useArabicOcr by remember { mutableStateOf(true) }
     var progress by remember { mutableStateOf(0) }
+    var processingTotal by remember { mutableStateOf(0) }
+    val pageResults = remember { mutableStateListOf<String?>() }
+    val failedPages = remember { mutableStateListOf<Int>() }
+    var failureDetails by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+
+    fun invalidateOcrResults() {
+        markdown = ""
+        pageResults.clear()
+        failedPages.clear()
+        failureDetails = emptyMap()
+    }
 
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia()
     ) { selected ->
         val accepted = selected.distinct().take((MD_SCANNER_MAX_PAGES - pages.size).coerceAtLeast(0))
         pages.addAll(accepted)
-        if (accepted.isNotEmpty()) markdown = ""
+        if (accepted.isNotEmpty()) invalidateOcrResults()
         status = if (selected.size > accepted.size) {
             "Added ${accepted.size} pages. The 300-page limit was reached."
         } else {
@@ -132,7 +143,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
         val uri = pendingCameraUri
         if (saved && uri != null && pages.size < MD_SCANNER_MAX_PAGES) {
             pages.add(uri)
-            markdown = ""
+            invalidateOcrResults()
             status = "Captured page ${pages.size}."
         } else {
             pendingCameraFile?.delete()
@@ -184,89 +195,84 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
         }
     }
 
-    fun recognizePages() {
+    fun recognizePages(retryOnly: Boolean = false) {
         if (pages.isEmpty() || isProcessing) return
+        val pageSnapshot = pages.toList()
+        val targets = if (retryOnly) failedPages.toList() else pageSnapshot.indices.map { it + 1 }
+        if (targets.isEmpty()) { status = "There are no failed pages to retry."; return }
         isProcessing = true
         progress = 0
-        markdown = ""
+        processingTotal = targets.size
+        if (!retryOnly) {
+            markdown = ""
+            pageResults.clear()
+            repeat(pageSnapshot.size) { pageResults.add(null) }
+            failedPages.clear()
+            failureDetails = emptyMap()
+        }
         status = if (useArabicOcr) "Preparing offline Arabic + English recognition…" else "Preparing fast English recognition…"
-        val snapshot = pages.toList()
         val selectedArabicOcr = useArabicOcr
+        val existingResults = pageResults.toList()
         scope.launch {
             val result = runCatching {
                 withContext(Dispatchers.IO) {
-                    val pageTexts = mutableListOf<String?>()
-                    val failedPageNumbers = mutableListOf<Int>()
+                    val results = existingResults.toMutableList().apply { while (size < pageSnapshot.size) add(null) }
+                    val errors = linkedMapOf<Int, String>()
                     if (selectedArabicOcr) {
                         val dataPath = prepareLuoTesseractData(context)
                         val tess = TessBaseAPI()
                         if (!tess.init(dataPath, "ara+eng")) {
                             tess.recycle()
-                            throw IOException("Arabic + English OCR models could not be initialized.")
+                            throw IOException("The Arabic/English OCR engine could not load its language data. Check the bundled models.")
                         }
                         try {
-                            snapshot.forEachIndexed { index, uri ->
-                                val extracted = runCatching {
-                                    val bitmap = decodeLuoScannerBitmap(context, uri)
-                                    try {
-                                        tess.setImage(bitmap)
-                                        tess.getUTF8Text()?.trim().orEmpty()
-                                    } finally {
-                                        bitmap.recycle()
-                                    }
-                                }.getOrElse {
-                                    failedPageNumbers += index + 1
-                                    null
-                                }
-                                pageTexts += extracted
+                            targets.forEachIndexed { position, pageNumber ->
+                                val extracted = runCatching { recognizeTesseractPage(context, tess, pageSnapshot[pageNumber - 1]) }
+                                val text = extracted.getOrNull().orEmpty()
+                                if (extracted.isSuccess && text.isNotBlank()) results[pageNumber - 1] = text
+                                else errors[pageNumber] = extracted.exceptionOrNull()?.let(::describeOcrError)
+                                    ?: "No readable text detected. Improve focus, lighting or contrast, then retry."
                                 withContext(Dispatchers.Main) {
-                                    progress = index + 1
-                                    status = "Reading page ${index + 1} of ${snapshot.size} with Arabic + English OCR…"
+                                    progress = position + 1
+                                    status = "Reading page $pageNumber (${position + 1}/${targets.size}) with Arabic + English OCR…"
                                 }
                             }
-                        } finally {
-                            tess.recycle()
-                        }
+                        } finally { tess.recycle() }
                     } else {
                         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
                         try {
-                            snapshot.forEachIndexed { index, uri ->
+                            targets.forEachIndexed { position, pageNumber ->
                                 val extracted = runCatching {
-                                    val bitmap = decodeLuoScannerBitmap(context, uri)
-                                    try {
-                                        val image = InputImage.fromBitmap(bitmap, 0)
-                                        Tasks.await(recognizer.process(image)).text.trim()
-                                    } finally {
-                                        bitmap.recycle()
-                                    }
-                                }.getOrElse {
-                                    failedPageNumbers += index + 1
-                                    null
+                                    val bitmap = decodeLuoScannerBitmap(context, pageSnapshot[pageNumber - 1])
+                                    try { Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0))).text.trim() }
+                                    finally { bitmap.recycle() }
                                 }
-                                pageTexts += extracted
+                                val text = extracted.getOrNull().orEmpty()
+                                if (extracted.isSuccess && text.isNotBlank()) results[pageNumber - 1] = text
+                                else errors[pageNumber] = extracted.exceptionOrNull()?.let(::describeOcrError)
+                                    ?: "No readable text detected. Improve focus, lighting or contrast, then retry."
                                 withContext(Dispatchers.Main) {
-                                    progress = index + 1
-                                    status = "Reading page ${index + 1} of ${snapshot.size}…"
+                                    progress = position + 1
+                                    status = "Reading page $pageNumber (${position + 1}/${targets.size})…"
                                 }
                             }
-                        } finally {
-                            recognizer.close()
-                        }
+                        } finally { recognizer.close() }
                     }
-                    buildLuoMarkdown(pageTexts) to failedPageNumbers.toList()
+                    Triple(buildLuoMarkdown(results), results, errors)
                 }
             }
-            result.onSuccess { (extracted, failedPageNumbers) ->
-                markdown = extracted.trim()
-                status = if (failedPageNumbers.isEmpty()) {
-                    "Finished. Review and edit the extracted text before exporting."
-                } else {
-                    "Finished with OCR errors on page(s): ${failedPageNumbers.joinToString()}. Those pages are marked in the Markdown."
-                }
-            }.onFailure { error ->
-                status = "Text extraction failed: ${error.message ?: "unknown error"}"
-            }
+            result.onSuccess { (document, results, errors) ->
+                pageResults.clear()
+                pageResults.addAll(results)
+                failedPages.clear()
+                failedPages.addAll(errors.keys.sorted())
+                failureDetails = errors
+                markdown = document.trim()
+                status = if (errors.isEmpty()) "All ${pageSnapshot.size} pages processed. Review the text before exporting."
+                    else "${pageSnapshot.size - errors.size} pages processed. ${errors.size} page(s) need retry: ${errors.keys.sorted().joinToString()}."
+            }.onFailure { error -> status = "OCR setup failed: ${describeOcrError(error)}" }
             isProcessing = false
+            processingTotal = 0
         }
     }
 
@@ -323,15 +329,18 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MdAction(Icons.Rounded.TextSnippet, "Extract text", Modifier.weight(1f), enabled = pages.isNotEmpty() && !isProcessing, onClick = ::recognizePages)
+                    MdAction(Icons.Rounded.TextSnippet, "Extract text", Modifier.weight(1f), enabled = pages.isNotEmpty() && !isProcessing, onClick = { recognizePages(false) })
                     MdAction(Icons.Rounded.SaveAlt, "Export .md", Modifier.weight(1f), enabled = markdown.isNotBlank() && !isProcessing, onClick = {
                         saveMarkdown.launch("Luo-Scan-${System.currentTimeMillis()}.md")
                     })
                 }
+                if (failedPages.isNotEmpty() && !isProcessing) {
+                    MdAction(Icons.Rounded.TextSnippet, "Retry ${failedPages.size} failed page(s)", Modifier.fillMaxWidth(), enabled = true, onClick = { recognizePages(true) })
+                }
                 if (isProcessing) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MdBlue)
-                        Text("Reading $progress / ${pages.size} pages on this device…", color = MdBlue, fontSize = 12.sp)
+                        Text("Reading $progress / $processingTotal pages on this device…", color = MdBlue, fontSize = 12.sp)
                     }
                 }
             }
@@ -339,6 +348,12 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
 
         Spacer(Modifier.height(14.dp))
         Text(status, color = MdMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp))
+        if (failureDetails.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            failureDetails.toSortedMap().forEach { (page, reason) ->
+                Text("Page $page: $reason", color = Color(0xFFFFB4AB), fontSize = 11.sp, modifier = Modifier.padding(horizontal = 4.dp))
+            }
+        }
         if (pages.isNotEmpty()) {
             Spacer(Modifier.height(12.dp))
             Text("PAGE ORDER", color = MdMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
@@ -367,7 +382,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                                 modifier = Modifier.size(18.dp).clickable(enabled = index > 0 && !isProcessing) {
                                     val item = pages.removeAt(index)
                                     pages.add(index - 1, item)
-                                    markdown = ""
+                                    invalidateOcrResults()
                                 }
                             )
                             Spacer(Modifier.size(12.dp))
@@ -378,7 +393,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                                 modifier = Modifier.size(18.dp).clickable(enabled = index < pages.lastIndex && !isProcessing) {
                                     val item = pages.removeAt(index)
                                     pages.add(index + 1, item)
-                                    markdown = ""
+                                    invalidateOcrResults()
                                 }
                             )
                             Spacer(Modifier.size(12.dp))
@@ -388,7 +403,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                                 tint = MdMuted,
                                 modifier = Modifier.size(18.dp).clickable(enabled = !isProcessing) {
                                     pages.removeAt(index)
-                                    markdown = ""
+                                    invalidateOcrResults()
                                 }
                             )
                         }
@@ -420,6 +435,67 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
     }
 }
 
+private fun recognizeTesseractPage(context: Context, tess: TessBaseAPI, uri: Uri): String {
+    val source = decodeLuoScannerBitmap(context, uri)
+    var enhanced: Bitmap? = null
+    try {
+        if (source.width < 80 || source.height < 80) {
+            throw IOException("Image is too small for reliable text recognition.")
+        }
+
+        // Try multiple page layouts on the original scan. Textbooks and documents
+        // are not always a single uniform block (columns, headers, footnotes).
+        val candidates = mutableListOf<Pair<String, Int>>()
+        val pageModes = intArrayOf(
+            TessBaseAPI.PageSegMode.PSM_AUTO,
+            TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK,
+            TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT
+        )
+
+        fun recognizeVariant(bitmap: Bitmap) {
+            pageModes.forEach { mode ->
+                tess.setPageSegMode(mode)
+                tess.setImage(bitmap)
+                val text = tess.getUTF8Text().orEmpty().trim()
+                if (text.isNotBlank()) {
+                    val confidence = runCatching { tess.meanConfidence() }.getOrDefault(0).coerceIn(0, 100)
+                    val usefulCharacters = text.count { it.isLetterOrDigit() || it in '\u0600'..'\u06FF' }
+                    candidates += text to (confidence * 1000 + usefulCharacters.coerceAtMost(999))
+                }
+            }
+        }
+
+        recognizeVariant(source)
+
+        // Always perform a second pass on grayscale + contrast-normalized pixels,
+        // not only when the first OCR pass is completely empty.
+        enhanced = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+        val pixels = IntArray(source.width * source.height)
+        source.getPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
+        for (i in pixels.indices) {
+            val color = pixels[i]
+            val luminance = ((AndroidColor.red(color) * 299) +
+                (AndroidColor.green(color) * 587) +
+                (AndroidColor.blue(color) * 114)) / 1000
+            val adjusted = (((luminance - 128) * 1.45f) + 128).toInt().coerceIn(0, 255)
+            pixels[i] = AndroidColor.rgb(adjusted, adjusted, adjusted)
+        }
+        enhanced.setPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
+        recognizeVariant(enhanced)
+
+        return candidates.maxByOrNull { it.second }?.first
+            ?: throw IOException("OCR could not detect readable text in this image.")
+    } finally {
+        enhanced?.recycle()
+        source.recycle()
+    }
+}
+
+private fun describeOcrError(error: Throwable): String {
+    val root = generateSequence(error) { it.cause }.last()
+    return (root.message ?: root.javaClass.simpleName).take(180)
+}
+
 private fun decodeLuoScannerBitmap(context: Context, uri: Uri): Bitmap {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     context.contentResolver.openInputStream(uri)?.use { input ->
@@ -445,15 +521,17 @@ private fun decodeLuoScannerBitmap(context: Context, uri: Uri): Bitmap {
     return corrected
 }
 
-private fun prepareLuoTesseractData(context: Context): String {
+internal fun prepareLuoTesseractData(context: Context): String {
     val root = File(context.filesDir, "luo-md-tesseract")
     val tessdata = File(root, "tessdata").apply { mkdirs() }
     val arabicModel = File(tessdata, "ara.traineddata")
-    if (!arabicModel.exists() || arabicModel.length() == 0L) {
+    if (!arabicModel.exists() || arabicModel.length() < 100_000L) {
         context.assets.open("tessdata/ara.traineddata").use { input ->
             arabicModel.outputStream().use { output -> input.copyTo(output) }
         }
     }
+
+    if (!arabicModel.exists() || arabicModel.length() < 100_000L) throw IOException("Arabic OCR model is missing or incomplete.")
 
     // Keep the 4 MB English model in small Git blobs; reassemble it once in app-private storage.
     val englishModel = File(tessdata, "eng.traineddata")
@@ -477,7 +555,9 @@ private fun prepareLuoTesseractData(context: Context): String {
             throw it
         }
     }
-    return root.absolutePath
+    // Tesseract4Android requires the parent data path to end with "/". Without
+    // this separator it strips the app-private directory name and cannot find tessdata.
+    return root.absolutePath.trimEnd(File.separatorChar) + File.separator
 }
 
 @Composable
