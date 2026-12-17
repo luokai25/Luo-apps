@@ -436,27 +436,59 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
 }
 
 private fun recognizeTesseractPage(context: Context, tess: TessBaseAPI, uri: Uri): String {
-    val bitmap = decodeLuoScannerBitmap(context, uri)
+    val source = decodeLuoScannerBitmap(context, uri)
+    var enhanced: Bitmap? = null
     try {
-        if (bitmap.width < 80 || bitmap.height < 80) throw IOException("Image is too small for reliable text recognition (${bitmap.width}×${bitmap.height}).")
-        tess.setImage(bitmap)
-        val firstPass = tess.getUTF8Text()?.trim().orEmpty()
-        if (firstPass.isNotBlank()) return firstPass
-        val gray = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
-        try {
-            val pixels = IntArray(bitmap.width * bitmap.height)
-            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-            for (i in pixels.indices) {
-                val color = pixels[i]
-                val luminance = ((AndroidColor.red(color) * 299) + (AndroidColor.green(color) * 587) + (AndroidColor.blue(color) * 114)) / 1000
-                val adjusted = (((luminance - 128) * 1.35f) + 128).toInt().coerceIn(0, 255)
-                pixels[i] = AndroidColor.rgb(adjusted, adjusted, adjusted)
+        if (source.width < 80 || source.height < 80) {
+            throw IOException("Image is too small for reliable text recognition.")
+        }
+
+        // Try multiple page layouts on the original scan. Textbooks and documents
+        // are not always a single uniform block (columns, headers, footnotes).
+        val candidates = mutableListOf<Pair<String, Int>>()
+        val pageModes = intArrayOf(
+            TessBaseAPI.PageSegMode.PSM_AUTO,
+            TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK,
+            TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT
+        )
+
+        fun recognizeVariant(bitmap: Bitmap) {
+            pageModes.forEach { mode ->
+                tess.setPageSegMode(mode)
+                tess.setImage(bitmap)
+                val text = tess.getUTF8Text().orEmpty().trim()
+                if (text.isNotBlank()) {
+                    val confidence = runCatching { tess.meanConfidence() }.getOrDefault(0).coerceIn(0, 100)
+                    val usefulCharacters = text.count { it.isLetterOrDigit() || it in '\u0600'..'\u06FF' }
+                    candidates += text to (confidence * 1000 + usefulCharacters.coerceAtMost(999))
+                }
             }
-            gray.setPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-            tess.setImage(gray)
-            return tess.getUTF8Text()?.trim().orEmpty().ifBlank { throw IOException("No readable text found after image enhancement.") }
-        } finally { gray.recycle() }
-    } finally { bitmap.recycle() }
+        }
+
+        recognizeVariant(source)
+
+        // Always perform a second pass on grayscale + contrast-normalized pixels,
+        // not only when the first OCR pass is completely empty.
+        enhanced = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+        val pixels = IntArray(source.width * source.height)
+        source.getPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
+        for (i in pixels.indices) {
+            val color = pixels[i]
+            val luminance = ((AndroidColor.red(color) * 299) +
+                (AndroidColor.green(color) * 587) +
+                (AndroidColor.blue(color) * 114)) / 1000
+            val adjusted = (((luminance - 128) * 1.45f) + 128).toInt().coerceIn(0, 255)
+            pixels[i] = AndroidColor.rgb(adjusted, adjusted, adjusted)
+        }
+        enhanced.setPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
+        recognizeVariant(enhanced)
+
+        return candidates.maxByOrNull { it.second }?.first
+            ?: throw IOException("OCR could not detect readable text in this image.")
+    } finally {
+        enhanced?.recycle()
+        source.recycle()
+    }
 }
 
 private fun describeOcrError(error: Throwable): String {
