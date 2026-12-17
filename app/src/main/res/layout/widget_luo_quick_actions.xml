@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal"
+    android:gravity="center" android:padding="8dp" android:background="@drawable/luo_widget_background">
+    <TextView android:id="@+id/widget_quick_camera" android:layout_width="0dp" android:layout_height="match_parent"
+        android:layout_weight="1" android:gravity="center" android:text="◉\nCAMERA" android:textColor="#F1F4FA"
+        android:textSize="13sp" android:textStyle="bold" />
+    <View android:layout_width="1dp" android:layout_height="36dp" android:background="#557F91A9" />
+    <TextView android:id="@+id/widget_quick_recorder" android:layout_width="0dp" android:layout_height="match_parent"
+        android:layout_weight="1" android:gravity="center" android:text="●\nRECORDER" android:textColor="#F1F4FA"
+        android:textSize="13sp" android:textStyle="bold" />
+</LinearLayout>
