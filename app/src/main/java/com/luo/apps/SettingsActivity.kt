@@ -45,6 +45,19 @@ private val SettingsBg = Color(0xFF090B10)
 private val SettingsSilver = Color(0xFFE9EDF4)
 private val SettingsMuted = Color(0xFFA3ADBA)
 
+@Composable
+private fun LuoWidgetAddRow(label: String, description: String, onAdd: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(label, color = SettingsSilver, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(description, color = SettingsMuted, fontSize = 10.sp)
+        }
+        TextButton(onClick = onAdd) {
+            Text("Add", color = SettingsSilver)
+        }
+    }
+}
+
 class SettingsActivity : ComponentActivity() {
     private val executor = Executors.newSingleThreadExecutor()
     private var updateInfo by mutableStateOf<ReleaseInfo?>(null)
@@ -450,22 +463,10 @@ private fun LuoSettingsScreen(
                     Text("Put useful Luo controls directly on your Android home screen. Widgets work locally and do not add a new app to your launcher.", color = SettingsMuted, fontSize = 13.sp)
                     Text("AVAILABLE WIDGETS", color = SettingsSilver, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
                     Text("Choose a widget and tap Add. Your launcher will show its confirmation prompt.", color = SettingsMuted, fontSize = 12.sp)
-                    @androidx.compose.runtime.Composable
-                    fun WidgetAddRow(label: String, description: String, provider: Class<*>) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(label, color = SettingsSilver, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                Text(description, color = SettingsMuted, fontSize = 10.sp)
-                            }
-                            TextButton(onClick = { requestLuoWidget(provider, label) }) {
-                                Text("Add", color = SettingsSilver)
-                            }
-                        }
-                    }
-                    WidgetAddRow("Luo Music", "Track and playback controls", LuoMusicWidgetProvider::class.java)
-                    WidgetAddRow("Luo Planner", "Next task and open-task count", LuoPlannerWidgetProvider::class.java)
-                    WidgetAddRow("Luo Notes", "Latest pinned or recent note", LuoNotesWidgetProvider::class.java)
-                    WidgetAddRow("Quick Actions", "Camera and Recorder shortcuts", LuoQuickActionsWidgetProvider::class.java)
+                    LuoWidgetAddRow("Luo Music", "Track and playback controls") { requestLuoWidget(LuoMusicWidgetProvider::class.java, "Luo Music") }
+                    LuoWidgetAddRow("Luo Planner", "Next task and open-task count") { requestLuoWidget(LuoPlannerWidgetProvider::class.java, "Luo Planner") }
+                    LuoWidgetAddRow("Luo Notes", "Latest pinned or recent note") { requestLuoWidget(LuoNotesWidgetProvider::class.java, "Luo Notes") }
+                    LuoWidgetAddRow("Quick Actions", "Camera and Recorder shortcuts") { requestLuoWidget(LuoQuickActionsWidgetProvider::class.java, "Quick Actions") }
                     Text("You can also resize and rearrange widgets from your home screen.", color = SettingsMuted, fontSize = 11.sp)
                 }
             },
