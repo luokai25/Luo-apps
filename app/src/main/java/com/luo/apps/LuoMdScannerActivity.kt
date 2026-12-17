@@ -105,7 +105,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
 
     val picker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia(MD_SCANNER_MAX_PAGES)
+        ActivityResultContracts.PickMultipleVisualMedia()
     ) { selected ->
         val accepted = selected.distinct().take((MD_SCANNER_MAX_PAGES - pages.size).coerceAtLeast(0))
         pages.addAll(accepted)
@@ -241,7 +241,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("ONE DOCUMENT. UP TO 300 PAGES.", color = MdMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
                 Text("${pages.size} / $MD_SCANNER_MAX_PAGES", color = MdText, fontSize = 34.sp, fontWeight = FontWeight.Light)
-                Text("Capture pages in order or import existing photos. Your originals stay untouched.", color = MdMuted, fontSize = 12.sp)
+                Text("Capture pages in order or import photos in batches until you reach 300. Your originals stay untouched.", color = MdMuted, fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MdAction(Icons.Rounded.CameraAlt, "Capture", Modifier.weight(1f), enabled = !isProcessing, onClick = ::capturePage)
                     MdAction(Icons.Rounded.Image, "Import", Modifier.weight(1f), enabled = !isProcessing, onClick = {
