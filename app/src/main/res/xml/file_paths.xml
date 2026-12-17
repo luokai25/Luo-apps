@@ -5,6 +5,7 @@
     <cache-path name="legacyUpdates" path="updates/" />
     <cache-path name="cameraCache" path="camera/" />
     <cache-path name="mdScannerCapture" path="md-scanner/" />
+    <cache-path name="mdScannerCaptureTest" path="md-scanner-capture/" />
     <cache-path name="vaultShare" path="vault-share/" />
     <external-files-path name="cameraLegacy" path="Pictures/Luo Apps/" />
     <external-files-path name="browserDownloads" path="Download/" />
