@@ -118,6 +118,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     // ZXing Core: QR encoding/decoding primitives, Apache-2.0.
     implementation("com.google.zxing:core:3.5.4")
+    // Bundled on-device Latin-script OCR for Luo MD Scanner.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
     // Pure-Java JavaScript interpreter for restricted in-app code execution (no Java bridge).
     implementation("org.mozilla:rhino:1.7.15")
     testImplementation("junit:junit:4.13.2")
