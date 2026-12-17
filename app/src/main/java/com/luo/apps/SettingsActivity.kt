@@ -1,6 +1,9 @@
 package com.luo.apps
 
 import android.content.Intent
+import android.content.ComponentName
+import android.appwidget.AppWidgetManager
+import android.widget.Toast
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -71,6 +74,22 @@ class SettingsActivity : ComponentActivity() {
         } else {
             pendingUpdateAvailable = !apkPath.isNullOrBlank() && File(apkPath).isFile
             status = "Installation wasn't completed. Your update is saved; resume installation when ready."
+        }
+    }
+
+    private fun requestLuoWidget(provider: Class<*>, label: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            Toast.makeText(this, "Home-screen widget pinning needs Android 8.0 or later.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val manager = AppWidgetManager.getInstance(this)
+        if (!manager.isRequestPinAppWidgetSupported) {
+            Toast.makeText(this, "Your launcher does not support direct widget pinning. Add it from the home-screen Widgets menu.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val accepted = manager.requestPinAppWidget(ComponentName(this, provider), null, null)
+        if (!accepted) {
+            Toast.makeText(this, "Open your home-screen Widgets menu to add $label.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -430,12 +449,24 @@ private fun LuoSettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Put useful Luo controls directly on your Android home screen. Widgets work locally and do not add a new app to your launcher.", color = SettingsMuted, fontSize = 13.sp)
                     Text("AVAILABLE WIDGETS", color = SettingsSilver, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
-                    Text("• Luo Music — track details and playback controls", color = SettingsSilver, fontSize = 12.sp)
-                    Text("• Luo Planner — next task and open-task count", color = SettingsSilver, fontSize = 12.sp)
-                    Text("• Luo Notes — your latest pinned or recent note", color = SettingsSilver, fontSize = 12.sp)
-                    Text("• Luo Quick Actions — launch Camera or Recorder", color = SettingsSilver, fontSize = 12.sp)
-                    Text("TO ADD ONE", color = SettingsSilver, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
-                    Text("Touch and hold an empty area on your home screen → Widgets → Luo Apps → choose a widget → place and resize it.", color = SettingsMuted, fontSize = 12.sp)
+                    Text("Choose a widget and tap Add. Your launcher will show its confirmation prompt.", color = SettingsMuted, fontSize = 12.sp)
+                    @androidx.compose.runtime.Composable
+                    fun WidgetAddRow(label: String, description: String, provider: Class<*>) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(label, color = SettingsSilver, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text(description, color = SettingsMuted, fontSize = 10.sp)
+                            }
+                            TextButton(onClick = { requestLuoWidget(provider, label) }) {
+                                Text("Add", color = SettingsSilver)
+                            }
+                        }
+                    }
+                    WidgetAddRow("Luo Music", "Track and playback controls", LuoMusicWidgetProvider::class.java)
+                    WidgetAddRow("Luo Planner", "Next task and open-task count", LuoPlannerWidgetProvider::class.java)
+                    WidgetAddRow("Luo Notes", "Latest pinned or recent note", LuoNotesWidgetProvider::class.java)
+                    WidgetAddRow("Quick Actions", "Camera and Recorder shortcuts", LuoQuickActionsWidgetProvider::class.java)
+                    Text("You can also resize and rearrange widgets from your home screen.", color = SettingsMuted, fontSize = 11.sp)
                 }
             },
             confirmButton = { TextButton(onClick = { showWidgetsGuide = false }) { Text("Got it", color = SettingsSilver) } }
