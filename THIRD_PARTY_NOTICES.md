@@ -11,3 +11,20 @@ Luo Files uses com.dineshdev:pdfbox-android:2.0.27.1, a security-hardened Androi
 - Luo Apps uses the library locally for PDF page merging, extraction, rotation and selectable-text extraction. User files are processed on-device; the app does not upload PDF contents to a service.
 
 The library's license and upstream notices remain applicable. This notice supplements, and does not replace, the upstream LICENSE and NOTICE files.
+
+
+## Tesseract4Android
+
+Luo MD Scanner uses `cz.adaptech.tesseract4android:tesseract4android:4.9.0`, an Android binding for Tesseract OCR 5.5.1 and Leptonica 1.85.0.
+
+- Project: https://github.com/adaptech-cz/Tesseract4Android
+- License: Apache License 2.0 (see upstream project for bundled dependency notices).
+- Artifact: https://jitpack.io/
+
+## Tesseract fast language data
+
+Luo MD Scanner bundles `ara.traineddata` and `eng.traineddata` from the official Tesseract `tessdata_fast` project.
+
+- Project: https://github.com/tesseract-ocr/tessdata_fast
+- License: Apache License 2.0.
+- Model files are copied into the app's private files directory on first Arabic + English OCR use and remain on-device.
