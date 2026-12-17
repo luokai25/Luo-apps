@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_notes_open" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="16dp" android:background="@drawable/luo_widget_background">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="LUO NOTES"
+        android:textColor="#9EBDEB" android:textSize="9sp" android:letterSpacing="0.16" android:textStyle="bold" />
+    <TextView android:id="@+id/widget_notes_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="11dp" android:text="Your notes, at a glance" android:textColor="#F1F4FA"
+        android:textSize="16sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
+    <TextView android:id="@+id/widget_notes_body" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="7dp" android:text="Tap to write something down." android:textColor="#B7C0CD"
+        android:textSize="12sp" android:maxLines="4" android:ellipsize="end" />
+</LinearLayout>
