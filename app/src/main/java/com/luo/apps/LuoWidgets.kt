@@ -169,6 +169,12 @@ class LuoWidgetActionReceiver : android.content.BroadcastReceiver() {
                     ACTION_NEXT -> controller.seekToNextMediaItem()
                     ACTION_PREVIOUS -> controller.seekToPreviousMediaItem()
                 }
+                val metadata = controller.currentMediaItem?.mediaMetadata
+                context.getSharedPreferences("luo_music", Context.MODE_PRIVATE).edit()
+                    .putBoolean("widget_is_playing", controller.isPlaying)
+                    .putString("last_track_title", metadata?.title?.toString().orEmpty())
+                    .putString("last_track_artist", metadata?.artist?.toString().orEmpty())
+                    .apply()
                 LuoMusicWidgetProvider.refresh(context)
                 MediaController.releaseFuture(future)
             } catch (_: Exception) {
