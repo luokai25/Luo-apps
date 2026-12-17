@@ -47,6 +47,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +75,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import org.json.JSONArray
 import coil.compose.AsyncImage
 
 private val MdBg = Color(0xFF080A0F)
@@ -102,6 +104,49 @@ class LuoMdScannerActivity : ComponentActivity() {
     }
 }
 
+private const val MD_SCANNER_PREFS = "luo_md_scanner_session"
+private const val MD_SCANNER_PAGES_KEY = "pages"
+private const val MD_SCANNER_MARKDOWN_KEY = "markdown"
+
+private fun persistLuoScannerPage(context: Context, source: Uri): Uri {
+    val directory = File(context.filesDir, "md-scanner-documents").apply {
+        if (!exists() && !mkdirs()) throw IOException("Could not create the document storage folder.")
+    }
+    val extension = when (context.contentResolver.getType(source)?.lowercase()) {
+        "image/png" -> "png"
+        "image/webp" -> "webp"
+        "image/heic", "image/heif" -> "heic"
+        else -> "jpg"
+    }
+    val destination = File.createTempFile("luo-page-", ".$extension", directory)
+    try {
+        val input = context.contentResolver.openInputStream(source) ?: throw IOException("Selected image is inaccessible.")
+        input.use { stream -> FileOutputStream(destination).use { output -> stream.copyTo(output); output.fd.sync() } }
+        if (destination.length() <= 0L) throw IOException("Selected image is empty.")
+        return FileProvider.getUriForFile(context, "${'$'}{context.packageName}.provider", destination)
+    } catch (error: Throwable) {
+        destination.delete()
+        throw error
+    }
+}
+
+private fun saveLuoScannerSession(context: Context, pages: List<Uri>, markdown: String) {
+    val encoded = JSONArray().apply { pages.forEach { put(it.toString()) } }.toString()
+    context.getSharedPreferences(MD_SCANNER_PREFS, Context.MODE_PRIVATE).edit()
+        .putString(MD_SCANNER_PAGES_KEY, encoded).putString(MD_SCANNER_MARKDOWN_KEY, markdown).apply()
+}
+
+private fun loadLuoScannerSession(context: Context): Pair<List<Uri>, String> {
+    val prefs = context.getSharedPreferences(MD_SCANNER_PREFS, Context.MODE_PRIVATE)
+    val pages = runCatching {
+        val array = JSONArray(prefs.getString(MD_SCANNER_PAGES_KEY, "[]") ?: "[]")
+        (0 until array.length()).mapNotNull { i -> runCatching { Uri.parse(array.getString(i)) }.getOrNull() }
+            .filter { uri -> runCatching { context.contentResolver.openInputStream(uri)?.use { true } ?: false }.getOrDefault(false) }
+            .take(MD_SCANNER_MAX_PAGES)
+    }.getOrDefault(emptyList())
+    return pages to (prefs.getString(MD_SCANNER_MARKDOWN_KEY, "") ?: "")
+}
+
 @Composable
 private fun LuoMdScannerScreen(onClose: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -115,16 +160,29 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
 
+    LaunchedEffect(Unit) {
+        val restored = withContext(Dispatchers.IO) { loadLuoScannerSession(context) }
+        pages.addAll(restored.first)
+        markdown = restored.second
+        if (pages.isNotEmpty()) status = "Restored ${'$'}{pages.size} saved page(s)."
+    }
+
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia()
     ) { selected ->
         val accepted = selected.distinct().take((MD_SCANNER_MAX_PAGES - pages.size).coerceAtLeast(0))
-        pages.addAll(accepted)
-        if (accepted.isNotEmpty()) markdown = ""
-        status = if (selected.size > accepted.size) {
-            "Added ${accepted.size} pages. The 300-page limit was reached."
+        if (accepted.isEmpty()) {
+            status = if (selected.isNotEmpty()) "This document already has 300 pages." else "No images selected."
         } else {
-            "Added ${accepted.size} page(s)."
+            scope.launch {
+                val stored = withContext(Dispatchers.IO) {
+                    accepted.mapNotNull { uri -> runCatching { persistLuoScannerPage(context, uri) }.getOrNull() }
+                }
+                pages.addAll(stored)
+                markdown = ""
+                saveLuoScannerSession(context, pages, markdown)
+                status = "Added ${'$'}{stored.size} page(s)."
+            }
         }
     }
 
@@ -133,7 +191,8 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
         if (saved && uri != null && pages.size < MD_SCANNER_MAX_PAGES) {
             pages.add(uri)
             markdown = ""
-            status = "Captured page ${pages.size}."
+            saveLuoScannerSession(context, pages, markdown)
+            status = "Captured page ${pages.size}. Saved on this device."
         } else {
             pendingCameraFile?.delete()
             status = if (saved) "The document reached its 300-page limit." else "Capture cancelled."
@@ -170,7 +229,9 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
             return
         }
         runCatching {
-            val directory = File(context.cacheDir, "md-scanner-capture").apply { mkdirs() }
+            val directory = File(context.filesDir, "md-scanner-documents").apply {
+                if (!exists() && !mkdirs()) throw IOException("Could not create the document storage folder.")
+            }
             val file = File.createTempFile("luo-md-page-", ".jpg", directory)
             pendingCameraFile = file
             FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
@@ -188,7 +249,6 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
         if (pages.isEmpty() || isProcessing) return
         isProcessing = true
         progress = 0
-        markdown = ""
         status = if (useArabicOcr) "Preparing offline Arabic + English recognition…" else "Preparing fast English recognition…"
         val snapshot = pages.toList()
         val selectedArabicOcr = useArabicOcr
@@ -258,6 +318,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
             }
             result.onSuccess { (extracted, failedPageNumbers) ->
                 markdown = extracted.trim()
+                saveLuoScannerSession(context, pages, markdown)
                 status = if (failedPageNumbers.isEmpty()) {
                     "Finished. Review and edit the extracted text before exporting."
                 } else {
@@ -368,6 +429,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                                     val item = pages.removeAt(index)
                                     pages.add(index - 1, item)
                                     markdown = ""
+                                    saveLuoScannerSession(context, pages, markdown)
                                 }
                             )
                             Spacer(Modifier.size(12.dp))
@@ -379,6 +441,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                                     val item = pages.removeAt(index)
                                     pages.add(index + 1, item)
                                     markdown = ""
+                                    saveLuoScannerSession(context, pages, markdown)
                                 }
                             )
                             Spacer(Modifier.size(12.dp))
@@ -389,6 +452,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                                 modifier = Modifier.size(18.dp).clickable(enabled = !isProcessing) {
                                     pages.removeAt(index)
                                     markdown = ""
+                                    saveLuoScannerSession(context, pages, markdown)
                                 }
                             )
                         }
