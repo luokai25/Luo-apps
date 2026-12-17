@@ -415,11 +415,17 @@ class NotesActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onPause() {
+        LuoNotesWidgetProvider.refresh(this)
+        super.onPause()
+    }
 }
 
 @Composable
 private fun LuoNotesScreen(onClose: () -> Unit) {
     val context = LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(Unit) { LuoNotesWidgetProvider.refresh(context) }
     val store = remember { NotesStore(context.applicationContext) }
     val scope = rememberCoroutineScope()
     var notes by remember { mutableStateOf<List<LuoNote>>(emptyList()) }

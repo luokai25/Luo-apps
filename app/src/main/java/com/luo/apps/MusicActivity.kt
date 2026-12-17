@@ -159,7 +159,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                         persistPlaybackPosition(0)
                     }
                 }
-                override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+                override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying; musicPrefs.edit().putBoolean("widget_is_playing", isPlaying).apply(); LuoMusicWidgetProvider.refresh(context) }
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                     val uri = mediaItem?.mediaId
                     val track = latestTracks.firstOrNull { it.uri.toString() == uri }
@@ -167,7 +167,8 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                     if (track != null) {
                         currentTrack = track
                         savedTrackUri = track.uri.toString()
-                        musicPrefs.edit().putString("last_track_uri", savedTrackUri).apply()
+                        musicPrefs.edit().putString("last_track_uri", savedTrackUri).putString("last_track_title", track.title).putString("last_track_artist", track.artist).apply()
+                        LuoMusicWidgetProvider.refresh(context)
                         duration = controller.duration.coerceAtLeast(0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                         position = controller.currentPosition.coerceAtLeast(0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                     }
@@ -221,7 +222,8 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
             savedTrackUri = track.uri.toString()
             savedPositionMs = resumeAtMs.coerceAtLeast(0)
             lastPersistedPositionMs = savedPositionMs
-            musicPrefs.edit().putString("last_track_uri", savedTrackUri).putInt("last_position_ms", savedPositionMs).apply()
+            musicPrefs.edit().putString("last_track_uri", savedTrackUri).putString("last_track_title", track.title).putString("last_track_artist", track.artist).putInt("last_position_ms", savedPositionMs).apply()
+            LuoMusicWidgetProvider.refresh(context)
             playing = false
             prepared = false
             loading = true

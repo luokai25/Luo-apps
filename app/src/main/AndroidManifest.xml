@@ -92,5 +92,22 @@
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.provider" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
         </provider>
+        <receiver android:name=".LuoMusicWidgetProvider" android:exported="true" android:label="Luo Music">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_luo_music_info" />
+        </receiver>
+        <receiver android:name=".LuoPlannerWidgetProvider" android:exported="true" android:label="Luo Planner">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_luo_planner_info" />
+        </receiver>
+        <receiver android:name=".LuoNotesWidgetProvider" android:exported="true" android:label="Luo Notes">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_luo_notes_info" />
+        </receiver>
+        <receiver android:name=".LuoQuickActionsWidgetProvider" android:exported="true" android:label="Luo Quick Actions">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_luo_quick_actions_info" />
+        </receiver>
+        <receiver android:name=".LuoWidgetActionReceiver" android:exported="false" />
     </application>
 </manifest>
