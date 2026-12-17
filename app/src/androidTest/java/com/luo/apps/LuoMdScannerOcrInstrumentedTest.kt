@@ -34,7 +34,7 @@ class LuoMdScannerOcrInstrumentedTest {
         val source = renderTextPage()
         val matrix = Matrix().apply { postRotate(1.4f) }
         val cameraLike = Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
-        val captureDir = File(context.cacheDir, "md-scanner").apply { mkdirs() }
+        val captureDir = File(context.cacheDir, "md-scanner-capture").apply { mkdirs() }
         val imageFile = File.createTempFile("luo-ocr-camera-", ".jpg", captureDir)
         val contentUri = FileProvider.getUriForFile(context, "${context.packageName}.provider", imageFile)
         try {
