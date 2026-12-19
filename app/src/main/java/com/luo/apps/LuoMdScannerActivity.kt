@@ -9,6 +9,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Bundle
 import android.os.Build
+import android.util.AtomicFile
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -72,6 +73,8 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.googlecode.tesseract.android.TessBaseAPI
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -110,7 +113,7 @@ private const val MD_SCANNER_PREFS = "luo_md_scanner_session"
 private const val MD_SCANNER_PAGES_KEY = "pages"
 private const val MD_SCANNER_MARKDOWN_KEY = "markdown"
 
-private fun persistLuoScannerPage(context: Context, source: Uri): Uri {
+internal fun persistLuoScannerPage(context: Context, source: Uri): Uri {
     val directory = File(context.filesDir, "md-scanner-documents").apply {
         if (!exists() && !mkdirs()) throw IOException("Could not create the document storage folder.")
     }
@@ -125,20 +128,78 @@ private fun persistLuoScannerPage(context: Context, source: Uri): Uri {
         val input = context.contentResolver.openInputStream(source) ?: throw IOException("Selected image is inaccessible.")
         input.use { stream -> FileOutputStream(destination).use { output -> stream.copyTo(output); output.fd.sync() } }
         if (destination.length() <= 0L) throw IOException("Selected image is empty.")
-        return FileProvider.getUriForFile(context, "${'$'}{context.packageName}.provider", destination)
+        return FileProvider.getUriForFile(context, "${context.packageName}.provider", destination)
     } catch (error: Throwable) {
         destination.delete()
         throw error
     }
 }
 
-private fun saveLuoScannerSession(context: Context, pages: List<Uri>, markdown: String) {
-    val encoded = JSONArray().apply { pages.forEach { put(it.toString()) } }.toString()
-    context.getSharedPreferences(MD_SCANNER_PREFS, Context.MODE_PRIVATE).edit()
-        .putString(MD_SCANNER_PAGES_KEY, encoded).putString(MD_SCANNER_MARKDOWN_KEY, markdown).apply()
+private fun mdScannerStorageDirectory(context: Context): File =
+    File(context.filesDir, "md-scanner-documents").apply { if (!exists()) mkdirs() }
+
+private fun writeLuoScannerAtomicFile(file: File, text: String) {
+    val atomic = AtomicFile(file)
+    var output: FileOutputStream? = null
+    try {
+        output = atomic.startWrite()
+        output.write(text.toByteArray(Charsets.UTF_8))
+        output.fd.sync()
+        atomic.finishWrite(output)
+    } catch (error: Throwable) {
+        output?.let { atomic.failWrite(it) }
+        throw error
+    }
 }
 
-private fun loadLuoScannerSession(context: Context): Pair<List<Uri>, String> {
+internal fun saveLuoScannerMarkdown(context: Context, markdown: String) {
+    val directory = mdScannerStorageDirectory(context)
+    if (markdown.isEmpty()) File(directory, "ocr-page-checkpoints").deleteRecursively()
+    writeLuoScannerAtomicFile(File(directory, "session.md"), markdown)
+}
+
+internal fun saveLuoScannerPageCheckpoint(context: Context, pageNumber: Int, text: String?) {
+    val directory = File(mdScannerStorageDirectory(context), "ocr-page-checkpoints").apply { if (!exists()) mkdirs() }
+    val prefix = "page-${pageNumber.toString().padStart(3, '0')}"
+    val textFile = File(directory, "$prefix.txt")
+    val failedFile = File(directory, "$prefix.failed")
+    if (text == null) {
+        textFile.delete()
+        writeLuoScannerAtomicFile(failedFile, "failed")
+    } else {
+        failedFile.delete()
+        writeLuoScannerAtomicFile(textFile, text)
+    }
+}
+
+private fun loadLuoScannerPageCheckpoints(context: Context, pageCount: Int): String {
+    val directory = File(mdScannerStorageDirectory(context), "ocr-page-checkpoints")
+    if (!directory.exists()) return ""
+    val lastPage = (1..pageCount).lastOrNull { page ->
+        val prefix = "page-${page.toString().padStart(3, '0')}"
+        File(directory, "$prefix.txt").exists() || File(directory, "$prefix.failed").exists()
+    } ?: return ""
+    val pageTexts = (1..lastPage).map { page ->
+        val prefix = "page-${page.toString().padStart(3, '0')}"
+        val textFile = File(directory, "$prefix.txt")
+        val failedFile = File(directory, "$prefix.failed")
+        when {
+            failedFile.exists() -> null
+            textFile.exists() -> runCatching { textFile.readText(Charsets.UTF_8) }.getOrNull()
+            else -> null
+        }
+    }
+    return buildLuoMarkdown(pageTexts)
+}
+
+internal fun saveLuoScannerSession(context: Context, pages: List<Uri>, markdown: String) {
+    val encoded = JSONArray().apply { pages.forEach { put(it.toString()) } }.toString()
+    context.getSharedPreferences(MD_SCANNER_PREFS, Context.MODE_PRIVATE).edit()
+        .putString(MD_SCANNER_PAGES_KEY, encoded).remove(MD_SCANNER_MARKDOWN_KEY).apply()
+    saveLuoScannerMarkdown(context, markdown)
+}
+
+internal fun loadLuoScannerSession(context: Context): Pair<List<Uri>, String> {
     val prefs = context.getSharedPreferences(MD_SCANNER_PREFS, Context.MODE_PRIVATE)
     val pages = runCatching {
         val array = JSONArray(prefs.getString(MD_SCANNER_PAGES_KEY, "[]") ?: "[]")
@@ -146,7 +207,18 @@ private fun loadLuoScannerSession(context: Context): Pair<List<Uri>, String> {
             .filter { uri -> runCatching { context.contentResolver.openInputStream(uri)?.use { true } ?: false }.getOrDefault(false) }
             .take(MD_SCANNER_MAX_PAGES)
     }.getOrDefault(emptyList())
-    return pages to (prefs.getString(MD_SCANNER_MARKDOWN_KEY, "") ?: "")
+    val sessionFile = File(mdScannerStorageDirectory(context), "session.md")
+    val savedMarkdown = runCatching { if (sessionFile.exists()) sessionFile.readText(Charsets.UTF_8) else "" }.getOrDefault("")
+    val checkpointMarkdown = if (savedMarkdown.isEmpty()) loadLuoScannerPageCheckpoints(context, pages.size) else ""
+    val legacyMarkdown = prefs.getString(MD_SCANNER_MARKDOWN_KEY, "") ?: ""
+    val markdown = when {
+        savedMarkdown.isNotEmpty() -> savedMarkdown
+        checkpointMarkdown.isNotEmpty() -> checkpointMarkdown
+        legacyMarkdown.isNotEmpty() -> legacyMarkdown.also { saveLuoScannerMarkdown(context, it) }
+        else -> ""
+    }
+    if (legacyMarkdown.isNotEmpty()) prefs.edit().remove(MD_SCANNER_MARKDOWN_KEY).apply()
+    return pages to markdown
 }
 
 @Composable
@@ -161,18 +233,27 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
     var progress by remember { mutableStateOf(0) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+    var markdownSaveJob by remember { mutableStateOf<Job?>(null) }
 
     LaunchedEffect(Unit) {
         val restored = withContext(Dispatchers.IO) { loadLuoScannerSession(context) }
         pages.addAll(restored.first)
         markdown = restored.second
-        if (pages.isNotEmpty()) status = "Restored ${'$'}{pages.size} saved page(s)."
+        if (pages.isNotEmpty()) {
+            status = if (restored.second.isNotBlank()) {
+                "Restored ${pages.size} saved page(s) and recovered OCR text."
+            } else {
+                "Restored ${pages.size} saved page(s)."
+            }
+        }
     }
 
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia()
     ) { selected ->
-        val accepted = selected.distinct().take((MD_SCANNER_MAX_PAGES - pages.size).coerceAtLeast(0))
+        val uniqueSelected = selected.distinct()
+        val accepted = uniqueSelected.take((MD_SCANNER_MAX_PAGES - pages.size).coerceAtLeast(0))
+        val skippedByLimit = (uniqueSelected.size - accepted.size).coerceAtLeast(0)
         if (accepted.isEmpty()) {
             status = if (selected.isNotEmpty()) "This document already has 300 pages." else "No images selected."
         } else {
@@ -183,12 +264,17 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                 val stored = results.mapNotNull { it.getOrNull() }
                 val failedCopies = results.count { it.isFailure }
                 pages.addAll(stored)
+                markdownSaveJob?.cancel()
                 markdown = ""
                 saveLuoScannerSession(context, pages, markdown)
-                status = if (failedCopies == 0) {
-                    "Added ${stored.size} page(s). Saved for recovery."
-                } else {
-                    "Added ${stored.size} page(s); $failedCopies could not be copied and were skipped. Please re-import those images."
+                status = when {
+                    failedCopies > 0 && skippedByLimit > 0 ->
+                        "Added ${stored.size} page(s); $failedCopies images could not be copied and $skippedByLimit exceeded the 300-page limit."
+                    failedCopies > 0 ->
+                        "Added ${stored.size} page(s); $failedCopies could not be copied and were skipped. Please re-import those images."
+                    skippedByLimit > 0 ->
+                        "Added ${stored.size} page(s). The 300-page limit skipped $skippedByLimit selected image(s)."
+                    else -> "Added ${stored.size} page(s). Saved for recovery."
                 }
             }
         }
@@ -198,6 +284,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
         val uri = pendingCameraUri
         if (saved && uri != null && pages.size < MD_SCANNER_MAX_PAGES) {
             pages.add(uri)
+            markdownSaveJob?.cancel()
             markdown = ""
             saveLuoScannerSession(context, pages, markdown)
             status = "Captured page ${pages.size}. Saved on this device."
@@ -255,6 +342,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
 
     fun recognizePages() {
         if (pages.isEmpty() || isProcessing) return
+        markdownSaveJob?.cancel()
         isProcessing = true
         progress = 0
         status = if (useArabicOcr) "Preparing offline Arabic + English recognition…" else "Preparing fast English recognition…"
@@ -263,6 +351,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
         scope.launch {
             val result = runCatching {
                 withContext(Dispatchers.IO) {
+                    saveLuoScannerSession(context, snapshot, "")
                     val pageTexts = mutableListOf<String?>()
                     val failedPageNumbers = mutableListOf<Int>()
                     if (selectedArabicOcr) {
@@ -284,11 +373,11 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                                     failedPageNumbers += index + 1
                                 }
                                 pageTexts += extracted
+                                saveLuoScannerPageCheckpoint(context, index + 1, extracted)
                                 val checkpoint = buildLuoMarkdown(pageTexts)
                                 withContext(Dispatchers.Main) {
                                     progress = index + 1
                                     markdown = checkpoint
-                                    saveLuoScannerSession(context, snapshot, checkpoint)
                                     status = "Reading page ${index + 1} of ${snapshot.size} with Arabic + English OCR…"
                                 }
                             }
@@ -315,11 +404,11 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                                     failedPageNumbers += index + 1
                                 }
                                 pageTexts += extracted
+                                saveLuoScannerPageCheckpoint(context, index + 1, extracted)
                                 val checkpoint = buildLuoMarkdown(pageTexts)
                                 withContext(Dispatchers.Main) {
                                     progress = index + 1
                                     markdown = checkpoint
-                                    saveLuoScannerSession(context, snapshot, checkpoint)
                                     status = "Reading page ${index + 1} of ${snapshot.size}…"
                                 }
                             }
@@ -330,16 +419,19 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                     buildLuoMarkdown(pageTexts) to failedPageNumbers.toList()
                 }
             }
-            result.onSuccess { (extracted, failedPageNumbers) ->
-                markdown = extracted.trim()
-                saveLuoScannerSession(context, pages, markdown)
+            if (result.isSuccess) {
+                val (extracted, failedPageNumbers) = result.getOrThrow()
+                val finalMarkdown = extracted.trim()
+                withContext(Dispatchers.IO) { saveLuoScannerSession(context, snapshot, finalMarkdown) }
+                markdown = finalMarkdown
                 status = if (failedPageNumbers.isEmpty()) {
                     "Finished. Review and edit the extracted text before exporting."
                 } else {
                     "Finished with OCR errors on page(s): ${failedPageNumbers.joinToString()}. Those pages are marked in the Markdown."
                 }
-            }.onFailure { error ->
-                status = "Text extraction failed: ${error.message ?: "unknown error"}"
+            } else {
+                val error = result.exceptionOrNull()
+                status = "Text extraction failed: ${error?.message ?: "unknown error"}. Completed page results were saved for recovery."
             }
             isProcessing = false
         }
@@ -442,6 +534,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                                 modifier = Modifier.size(18.dp).clickable(enabled = index > 0 && !isProcessing) {
                                     val item = pages.removeAt(index)
                                     pages.add(index - 1, item)
+                                    markdownSaveJob?.cancel()
                                     markdown = ""
                                     saveLuoScannerSession(context, pages, markdown)
                                 }
@@ -454,6 +547,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                                 modifier = Modifier.size(18.dp).clickable(enabled = index < pages.lastIndex && !isProcessing) {
                                     val item = pages.removeAt(index)
                                     pages.add(index + 1, item)
+                                    markdownSaveJob?.cancel()
                                     markdown = ""
                                     saveLuoScannerSession(context, pages, markdown)
                                 }
@@ -465,6 +559,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                                 tint = MdMuted,
                                 modifier = Modifier.size(18.dp).clickable(enabled = !isProcessing) {
                                     pages.removeAt(index)
+                                    markdownSaveJob?.cancel()
                                     markdown = ""
                                     saveLuoScannerSession(context, pages, markdown)
                                 }
@@ -482,8 +577,11 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
             value = markdown,
             onValueChange = { edited ->
                 markdown = edited
-                context.getSharedPreferences(MD_SCANNER_PREFS, Context.MODE_PRIVATE).edit()
-                    .putString(MD_SCANNER_MARKDOWN_KEY, edited).apply()
+                markdownSaveJob?.cancel()
+                markdownSaveJob = scope.launch {
+                    delay(350)
+                    withContext(Dispatchers.IO) { saveLuoScannerMarkdown(context, edited) }
+                }
             },
             modifier = Modifier.fillMaxWidth().height(330.dp),
             enabled = !isProcessing,
@@ -502,7 +600,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
     }
 }
 
-internal fun decodeLuoScannerBitmap(context: Context, uri: Uri): Bitmap {
+private fun decodeLuoScannerBitmap(context: Context, uri: Uri): Bitmap {
     fun decodeWithBitmapFactory(): Bitmap {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         val boundsStream = context.contentResolver.openInputStream(uri)
