@@ -600,7 +600,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
     }
 }
 
-private fun decodeLuoScannerBitmap(context: Context, uri: Uri): Bitmap {
+internal fun decodeLuoScannerBitmap(context: Context, uri: Uri): Bitmap {
     fun decodeWithBitmapFactory(): Bitmap {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         val boundsStream = context.contentResolver.openInputStream(uri)
