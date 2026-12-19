@@ -490,10 +490,15 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
 
 private fun decodeLuoScannerBitmap(context: Context, uri: Uri): Bitmap {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    context.contentResolver.openInputStream(uri)?.use { input ->
+    val boundsStream = context.contentResolver.openInputStream(uri)
+        ?: throw IOException("Could not open page image URI: $uri")
+    boundsStream.use { input ->
+        // decodeStream returns null by design in bounds-only mode; dimensions are the result.
         BitmapFactory.decodeStream(input, null, bounds)
-    } ?: throw IOException("Could not open page image.")
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IOException("Unsupported or damaged image.")
+    }
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+        throw IOException("Unsupported or damaged image (decoder returned ${'$'}{bounds.outWidth}x${'$'}{bounds.outHeight}).")
+    }
 
     var sampleSize = 1
     val longestSide = maxOf(bounds.outWidth, bounds.outHeight)
