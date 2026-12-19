@@ -215,7 +215,7 @@ class LuoMdScannerOcrInstrumentedTest {
                 assertEquals("Import batch size changed", amount, batch.size)
                 batch.forEachIndexed { index, uri ->
                     val copiedBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    assertTrue("Persisted URI $index of batch $amount could not be opened", !copiedBytes.isNullOrEmpty())
+                    assertTrue("Persisted URI $index of batch $amount could not be opened", copiedBytes != null && copiedBytes.isNotEmpty())
                 }
                 allUris.addAll(batch)
             }
