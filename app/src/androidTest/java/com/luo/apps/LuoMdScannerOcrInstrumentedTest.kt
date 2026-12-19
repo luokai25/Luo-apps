@@ -199,7 +199,7 @@ class LuoMdScannerOcrInstrumentedTest {
 
 
     @Test
-    fun importedPhotoCopyReturnsAReadablePersistentProviderUri() {
+    fun importedPhotoCopiesRemainReadableAcrossBatchSizesUpToThreeHundred() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val bitmap = renderTextPage()
         val sourceFile = createCaptureFile(context, "luo-import-source-", "jpg")
@@ -209,12 +209,20 @@ class LuoMdScannerOcrInstrumentedTest {
         try {
             sourceFile.outputStream().use { output -> assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 82, output)) }
             val sourceUri = FileProvider.getUriForFile(context, "${context.packageName}.provider", sourceFile)
-            val persistedUri = persistLuoScannerPage(context, sourceUri)
-            val copiedBytes = context.contentResolver.openInputStream(persistedUri)?.use { it.readBytes() }
-            assertTrue("Persisted picker URI could not be opened", !copiedBytes.isNullOrEmpty())
-            val decoded = decodeLuoScannerBitmap(context, persistedUri)
+            val allUris = mutableListOf<Uri>()
+            listOf(1, 2, 5, 10, 25, 50, 100, 300).forEach { amount ->
+                val batch = List(amount) { persistLuoScannerPage(context, sourceUri) }
+                assertEquals("Import batch size changed", amount, batch.size)
+                batch.forEachIndexed { index, uri ->
+                    val copiedBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    assertTrue("Persisted URI $index of batch $amount could not be opened", !copiedBytes.isNullOrEmpty())
+                }
+                allUris.addAll(batch)
+            }
+            assertEquals("All import batch sizes should be retained", 493, allUris.size)
+            val decoded = decodeLuoScannerBitmap(context, allUris.last())
             try {
-                assertTrue("Persisted picker URI did not decode", decoded.width > 0 && decoded.height > 0)
+                assertTrue("Last imported photo did not decode", decoded.width > 0 && decoded.height > 0)
             } finally {
                 decoded.recycle()
             }
