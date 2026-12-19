@@ -569,75 +569,99 @@ internal fun recognizeLuoTesseractPage(context: Context, tess: TessBaseAPI, uri:
 
         var bestText = ""
         var bestScore = Int.MIN_VALUE
-        val modes = intArrayOf(
-            TessBaseAPI.PageSegMode.PSM_AUTO,
-            TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK,
-            TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT
-        )
+        var bestConfidence = 0
+        var bestUsefulCharacters = 0
 
-        fun evaluate(bitmap: Bitmap) {
+        fun evaluate(bitmap: Bitmap, modes: IntArray) {
             modes.forEach { mode ->
                 tess.setPageSegMode(mode)
                 tess.setImage(bitmap)
                 val text = tess.getUTF8Text().orEmpty().trim()
                 if (text.isNotBlank()) {
-                    val usefulCharacters = text.count { it.isLetterOrDigit() || it in '\u0600'..'\u06FF' }
+                    val isUsefulCharacter: (Char) -> Boolean = { char ->
+                        char.isLetterOrDigit() || char in '\u0600'..'\u06FF'
+                    }
+                    val usefulCharacters = text.count(isUsefulCharacter)
+                    val meaningfulWords = text.split(Regex("\\s+")).count { word ->
+                        word.count(isUsefulCharacter) >= 2
+                    }
                     val confidence = runCatching { tess.meanConfidence() }.getOrDefault(0).coerceIn(0, 100)
-                    val score = confidence * 10_000 + usefulCharacters.coerceAtMost(9_999)
+
+                    // Reject small OCR fragments produced by scenery and textures.
+                    // Keep a single short sign only when the model is very certain.
+                    val enoughContent = usefulCharacters >= 8 ||
+                        (meaningfulWords == 1 && usefulCharacters >= 3 && confidence >= 90)
+                    if (!enoughContent) return@forEach
+
+                    // Favor page coverage, then confidence; don't let one clean word
+                    // outrank a much fuller page with slightly lower confidence.
+                    val score = usefulCharacters * 20 + meaningfulWords.coerceAtMost(500) * 40 + confidence * 30
                     if (score > bestScore) {
                         bestScore = score
                         bestText = text
+                        bestConfidence = confidence
+                        bestUsefulCharacters = usefulCharacters
                     }
                 }
             }
         }
 
-        // First pass: retain the camera image's original detail and colors.
-        evaluate(original)
+        // Fast path: one automatic pass handles most clean camera and gallery pages.
+        evaluate(original, intArrayOf(TessBaseAPI.PageSegMode.PSM_AUTO))
 
-        // Second pass: grayscale + percentile contrast normalization. This is run
-        // even when the first pass returns text, because low-confidence text can be incomplete.
-        normalized = Bitmap.createBitmap(original.width, original.height, Bitmap.Config.ARGB_8888)
-        val pixels = IntArray(original.width * original.height)
-        original.getPixels(pixels, 0, original.width, 0, 0, original.width, original.height)
-        val histogram = IntArray(256)
-        for (color in pixels) {
-            val luminance = (AndroidColor.red(color) * 299 + AndroidColor.green(color) * 587 + AndroidColor.blue(color) * 114) / 1000
-            histogram[luminance]++
+        // Expensive enhancement/segmentation passes are reserved for difficult pages.
+        // This keeps long 100-300 page documents practical while preserving recovery
+        // for dim, uneven, or unusually laid-out photos.
+        val needsEnhancedPass = bestText.isBlank() || bestConfidence < 78 || bestUsefulCharacters < 60
+        if (needsEnhancedPass) {
+            normalized = Bitmap.createBitmap(original.width, original.height, Bitmap.Config.ARGB_8888)
+            val pixels = IntArray(original.width * original.height)
+            original.getPixels(pixels, 0, original.width, 0, 0, original.width, original.height)
+            val histogram = IntArray(256)
+            for (color in pixels) {
+                val luminance = (AndroidColor.red(color) * 299 + AndroidColor.green(color) * 587 + AndroidColor.blue(color) * 114) / 1000
+                histogram[luminance]++
+            }
+            val total = pixels.size
+            val lowTarget = total / 100
+            val highTarget = total - total / 100
+            var cumulative = 0
+            var low = 0
+            var high = 255
+            for (value in 0..255) {
+                cumulative += histogram[value]
+                if (cumulative >= lowTarget) { low = value; break }
+            }
+            cumulative = 0
+            for (value in 0..255) {
+                cumulative += histogram[value]
+                if (cumulative >= highTarget) { high = value; break }
+            }
+            val range = (high - low).coerceAtLeast(1)
+            for (i in pixels.indices) {
+                val color = pixels[i]
+                val luminance = (AndroidColor.red(color) * 299 + AndroidColor.green(color) * 587 + AndroidColor.blue(color) * 114) / 1000
+                val adjusted = (((luminance - low) * 255f) / range).toInt().coerceIn(0, 255)
+                pixels[i] = AndroidColor.rgb(adjusted, adjusted, adjusted)
+            }
+            normalized.setPixels(pixels, 0, original.width, 0, 0, original.width, original.height)
+            evaluate(
+                normalized,
+                intArrayOf(
+                    TessBaseAPI.PageSegMode.PSM_AUTO,
+                    TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK,
+                    TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT
+                )
+            )
         }
-        val total = pixels.size
-        val lowTarget = total / 100
-        val highTarget = total - total / 100
-        var cumulative = 0
-        var low = 0
-        var high = 255
-        for (value in 0..255) {
-            cumulative += histogram[value]
-            if (cumulative >= lowTarget) { low = value; break }
-        }
-        cumulative = 0
-        for (value in 0..255) {
-            cumulative += histogram[value]
-            if (cumulative >= highTarget) { high = value; break }
-        }
-        val range = (high - low).coerceAtLeast(1)
-        for (i in pixels.indices) {
-            val color = pixels[i]
-            val luminance = (AndroidColor.red(color) * 299 + AndroidColor.green(color) * 587 + AndroidColor.blue(color) * 114) / 1000
-            val adjusted = (((luminance - low) * 255f) / range).toInt().coerceIn(0, 255)
-            pixels[i] = AndroidColor.rgb(adjusted, adjusted, adjusted)
-        }
-        normalized.setPixels(pixels, 0, original.width, 0, 0, original.width, original.height)
-        evaluate(normalized)
 
         if (bestText.isBlank()) {
             throw IOException("No readable text was detected after original and enhanced OCR passes.")
         }
         return bestText
     } finally {
-        // Tesseract4Android keeps a native copy of the last image until clear()
-        // or the next setImage(). Release it after every page to bound memory
-        // during long documents (up to 300 pages).
+        // Tesseract4Android holds the last image and recognition result in native
+        // memory. Clear after each page so long documents stay memory-bounded.
         runCatching { tess.clear() }
         normalized?.recycle()
         original.recycle()
