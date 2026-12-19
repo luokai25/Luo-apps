@@ -175,13 +175,19 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
             status = if (selected.isNotEmpty()) "This document already has 300 pages." else "No images selected."
         } else {
             scope.launch {
-                val stored = withContext(Dispatchers.IO) {
-                    accepted.map { uri -> runCatching { persistLuoScannerPage(context, uri) }.getOrElse { uri } }
+                val results = withContext(Dispatchers.IO) {
+                    accepted.map { uri -> runCatching { persistLuoScannerPage(context, uri) } }
                 }
+                val stored = results.mapNotNull { it.getOrNull() }
+                val failedCopies = results.count { it.isFailure }
                 pages.addAll(stored)
                 markdown = ""
                 saveLuoScannerSession(context, pages, markdown)
-                status = "Added ${'$'}{stored.size} page(s)."
+                status = if (failedCopies == 0) {
+                    "Added ${stored.size} page(s). Saved for recovery."
+                } else {
+                    "Added ${stored.size} page(s); $failedCopies could not be copied and were skipped. Please re-import those images."
+                }
             }
         }
     }
@@ -276,8 +282,11 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                                     failedPageNumbers += index + 1
                                 }
                                 pageTexts += extracted
+                                val checkpoint = buildLuoMarkdown(pageTexts)
                                 withContext(Dispatchers.Main) {
                                     progress = index + 1
+                                    markdown = checkpoint
+                                    saveLuoScannerSession(context, snapshot, checkpoint)
                                     status = "Reading page ${index + 1} of ${snapshot.size} with Arabic + English OCR…"
                                 }
                             }
@@ -304,8 +313,11 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                                     failedPageNumbers += index + 1
                                 }
                                 pageTexts += extracted
+                                val checkpoint = buildLuoMarkdown(pageTexts)
                                 withContext(Dispatchers.Main) {
                                     progress = index + 1
+                                    markdown = checkpoint
+                                    saveLuoScannerSession(context, snapshot, checkpoint)
                                     status = "Reading page ${index + 1} of ${snapshot.size}…"
                                 }
                             }
