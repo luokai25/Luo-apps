@@ -581,9 +581,24 @@ internal fun recognizeLuoTesseractPage(context: Context, tess: TessBaseAPI, uri:
                 tess.setImage(bitmap)
                 val text = tess.getUTF8Text().orEmpty().trim()
                 if (text.isNotBlank()) {
-                    val usefulCharacters = text.count { it.isLetterOrDigit() || it in '\u0600'..'\u06FF' }
+                    val isUsefulCharacter: (Char) -> Boolean = { char ->
+                        char.isLetterOrDigit() || char in '\u0600'..'\u06FF'
+                    }
+                    val usefulCharacters = text.count(isUsefulCharacter)
+                    val meaningfulWords = text.split(Regex("\\s+")).count { word ->
+                        word.count(isUsefulCharacter) >= 2
+                    }
                     val confidence = runCatching { tess.meanConfidence() }.getOrDefault(0).coerceIn(0, 100)
-                    val score = confidence * 10_000 + usefulCharacters.coerceAtMost(9_999)
+
+                    // Photos of scenery can produce a few plausible-looking glyphs.
+                    // Reject those fragments, but keep a short, high-confidence sign.
+                    val enoughContent = usefulCharacters >= 8 ||
+                        (meaningfulWords == 1 && usefulCharacters >= 3 && confidence >= 90)
+                    if (!enoughContent) return@forEach
+
+                    // Favor page coverage, then confidence. The old confidence-first
+                    // score routinely chose a tiny fragment over a much fuller page.
+                    val score = usefulCharacters * 20 + meaningfulWords.coerceAtMost(500) * 40 + confidence * 30
                     if (score > bestScore) {
                         bestScore = score
                         bestText = text
