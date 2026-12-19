@@ -17,6 +17,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.googlecode.tesseract.android.TessBaseAPI
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -190,6 +191,62 @@ class LuoMdScannerOcrInstrumentedTest {
                 assertTrue("Only $completed of $amount pages decoded", completed == amount)
             }
         } finally {
+            file.delete()
+            page.recycle()
+        }
+    }
+
+
+
+    @Test
+    fun importedPhotoCopyReturnsAReadablePersistentProviderUri() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val bitmap = renderTextPage()
+        val sourceFile = createCaptureFile(context, "luo-import-source-", "jpg")
+        val documentDirectory = File(context.filesDir, "md-scanner-documents").apply { mkdirs() }
+        val before = documentDirectory.listFiles()?.map { it.name }?.toSet().orEmpty()
+        val createdFiles = mutableListOf<File>()
+        try {
+            sourceFile.outputStream().use { output -> assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 82, output)) }
+            val sourceUri = FileProvider.getUriForFile(context, "${context.packageName}.provider", sourceFile)
+            val persistedUri = persistLuoScannerPage(context, sourceUri)
+            val copiedBytes = context.contentResolver.openInputStream(persistedUri)?.use { it.readBytes() }
+            assertTrue("Persisted picker URI could not be opened", !copiedBytes.isNullOrEmpty())
+            val decoded = decodeLuoScannerBitmap(context, persistedUri)
+            try {
+                assertTrue("Persisted picker URI did not decode", decoded.width > 0 && decoded.height > 0)
+            } finally {
+                decoded.recycle()
+            }
+            documentDirectory.listFiles()?.filter { it.name !in before }?.let(createdFiles::addAll)
+        } finally {
+            createdFiles.forEach { it.delete() }
+            sourceFile.delete()
+            bitmap.recycle()
+        }
+    }
+
+    @Test
+    fun partialPageCheckpointsRecoverInOrderAfterSessionReload() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val page = renderTextPage()
+        val file = createCaptureFile(context, "luo-recovery-", "jpg")
+        try {
+            file.outputStream().use { output -> assertTrue(page.compress(Bitmap.CompressFormat.JPEG, 80, output)) }
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
+            val pages = listOf(uri, uri, uri)
+            saveLuoScannerSession(context, pages, "")
+            saveLuoScannerPageCheckpoint(context, 1, "First recovered page")
+            saveLuoScannerPageCheckpoint(context, 2, null)
+            saveLuoScannerPageCheckpoint(context, 3, "Third recovered page")
+
+            val restored = loadLuoScannerSession(context)
+            assertEquals("All original page references should restore", 3, restored.first.size)
+            assertTrue("First page checkpoint was lost", restored.second.contains("## Page 1\n\nFirst recovered page"))
+            assertTrue("Failed page marker was lost", restored.second.contains("## Page 2\n\n_OCR failed on this page."))
+            assertTrue("Third page order was lost", restored.second.contains("## Page 3\n\nThird recovered page"))
+        } finally {
+            saveLuoScannerSession(context, emptyList(), "")
             file.delete()
             page.recycle()
         }
