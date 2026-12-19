@@ -4,9 +4,11 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color as AndroidColor
 import android.graphics.Matrix
+import android.graphics.ImageDecoder
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -501,24 +503,34 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
 }
 
 private fun decodeLuoScannerBitmap(context: Context, uri: Uri): Bitmap {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    val boundsStream = context.contentResolver.openInputStream(uri)
-        ?: throw IOException("Could not open page image URI: $uri")
-    boundsStream.use { input ->
-        // decodeStream returns null by design in bounds-only mode; dimensions are the result.
-        BitmapFactory.decodeStream(input, null, bounds)
+    // ImageDecoder handles modern gallery formats (including HEIF/HEIC where the
+    // device codec supports them) and samples before allocation to avoid OOMs.
+    val decoded = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val source = ImageDecoder.createSource(context.contentResolver, uri)
+        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            val longestSide = maxOf(info.size.width, info.size.height)
+            var sampleSize = 1
+            while (longestSide / sampleSize > 2200) sampleSize *= 2
+            decoder.setTargetSampleSize(sampleSize)
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.isMutableRequired = false
+        }
+    } else {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        val boundsStream = context.contentResolver.openInputStream(uri)
+            ?: throw IOException("Could not open page image URI: $uri")
+        boundsStream.use { input -> BitmapFactory.decodeStream(input, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            throw IOException("Unsupported or damaged image (decoder returned ${bounds.outWidth}x${bounds.outHeight}).")
+        }
+        var sampleSize = 1
+        val longestSide = maxOf(bounds.outWidth, bounds.outHeight)
+        while (longestSide / sampleSize > 2200) sampleSize *= 2
+        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            BitmapFactory.decodeStream(input, null, options)
+        } ?: throw IOException("Could not decode page image.")
     }
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-        throw IOException("Unsupported or damaged image (decoder returned ${'$'}{bounds.outWidth}x${'$'}{bounds.outHeight}).")
-    }
-
-    var sampleSize = 1
-    val longestSide = maxOf(bounds.outWidth, bounds.outHeight)
-    while (longestSide / sampleSize > 2200) sampleSize *= 2
-    val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-    val decoded = context.contentResolver.openInputStream(uri)?.use { input ->
-        BitmapFactory.decodeStream(input, null, options)
-    } ?: throw IOException("Could not decode page image.")
 
     val rotation = runCatching {
         context.contentResolver.openInputStream(uri)?.use { input -> ExifInterface(input).rotationDegrees } ?: 0
