@@ -503,19 +503,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
 }
 
 private fun decodeLuoScannerBitmap(context: Context, uri: Uri): Bitmap {
-    // ImageDecoder handles modern gallery formats (including HEIF/HEIC where the
-    // device codec supports them) and samples before allocation to avoid OOMs.
-    val decoded = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        val source = ImageDecoder.createSource(context.contentResolver, uri)
-        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-            val longestSide = maxOf(info.size.width, info.size.height)
-            var sampleSize = 1
-            while (longestSide / sampleSize > 2200) sampleSize *= 2
-            decoder.setTargetSampleSize(sampleSize)
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            decoder.isMutableRequired = false
-        }
-    } else {
+    fun decodeWithBitmapFactory(): Bitmap {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         val boundsStream = context.contentResolver.openInputStream(uri)
             ?: throw IOException("Could not open page image URI: $uri")
@@ -527,12 +515,41 @@ private fun decodeLuoScannerBitmap(context: Context, uri: Uri): Bitmap {
         val longestSide = maxOf(bounds.outWidth, bounds.outHeight)
         while (longestSide / sampleSize > 2200) sampleSize *= 2
         val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-        context.contentResolver.openInputStream(uri)?.use { input ->
+        return context.contentResolver.openInputStream(uri)?.use { input ->
             BitmapFactory.decodeStream(input, null, options)
         } ?: throw IOException("Could not decode page image.")
     }
 
-    val rotation = runCatching {
+    var exifAlreadyApplied = false
+    val decoded = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        try {
+            val source = ImageDecoder.createSource(context.contentResolver, uri)
+            ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                val longestSide = maxOf(info.size.width, info.size.height)
+                var sampleSize = 1
+                while (longestSide / sampleSize > 2200) sampleSize *= 2
+                decoder.setTargetSampleSize(sampleSize)
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.isMutableRequired = false
+            }.also { exifAlreadyApplied = true }
+        } catch (decodeError: Exception) {
+            // Some OEM codecs reject otherwise readable images. Retry through the
+            // legacy decoder rather than dropping the page; this path needs manual EXIF.
+            try {
+                decodeWithBitmapFactory()
+            } catch (fallbackError: Exception) {
+                throw IOException(
+                    "Could not decode page image with ImageDecoder or BitmapFactory: ${decodeError.message}",
+                    fallbackError
+                )
+            }
+        }
+    } else {
+        decodeWithBitmapFactory()
+    }
+
+    // ImageDecoder applies EXIF orientation itself. BitmapFactory does not.
+    val rotation = if (exifAlreadyApplied) 0 else runCatching {
         context.contentResolver.openInputStream(uri)?.use { input -> ExifInterface(input).rotationDegrees } ?: 0
     }.getOrDefault(0)
     if (rotation == 0) return decoded
