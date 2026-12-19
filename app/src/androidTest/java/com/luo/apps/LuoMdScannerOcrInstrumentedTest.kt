@@ -1,5 +1,6 @@
 package com.luo.apps
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -9,7 +10,9 @@ import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.net.Uri
+import android.util.Base64
 import androidx.core.content.FileProvider
+import androidx.exifinterface.media.ExifInterface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.googlecode.tesseract.android.TessBaseAPI
@@ -17,6 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.IOException
 
 @RunWith(AndroidJUnit4::class)
 class LuoMdScannerOcrInstrumentedTest {
@@ -51,6 +55,159 @@ class LuoMdScannerOcrInstrumentedTest {
             source.recycle()
             tess.recycle()
         }
+    }
+
+
+    @Test
+    fun decoderSupportsJpegPngWebpLargePhotosAndExifOrientation() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val source = Bitmap.createBitmap(3200, 2400, Bitmap.Config.ARGB_8888)
+        Canvas(source).apply {
+            drawColor(Color.WHITE)
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.BLACK
+                textSize = 120f
+            }
+            drawText("Luo camera photo", 100f, 220f, paint)
+        }
+        val formats = listOf(
+            Triple(Bitmap.CompressFormat.JPEG, "jpg", 82),
+            Triple(Bitmap.CompressFormat.PNG, "png", 100),
+            Triple(Bitmap.CompressFormat.WEBP, "webp", 82)
+        )
+        try {
+            formats.forEach { (format, extension, quality) ->
+                val file = createCaptureFile(context, "luo-format-", extension)
+                try {
+                    file.outputStream().use { output ->
+                        assertTrue("Could not encode $extension test image", source.compress(format, quality, output))
+                    }
+                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
+                    val decoded = decodeLuoScannerBitmap(context, uri)
+                    try {
+                        assertTrue("$extension decode returned invalid dimensions", decoded.width > 0 && decoded.height > 0)
+                        assertTrue("Large $extension photo was not downsampled", maxOf(decoded.width, decoded.height) <= 2200)
+                    } finally {
+                        decoded.recycle()
+                    }
+                } finally {
+                    file.delete()
+                }
+            }
+        } finally {
+            source.recycle()
+        }
+
+        val landscape = Bitmap.createBitmap(900, 500, Bitmap.Config.ARGB_8888)
+        val orientationFile = createCaptureFile(context, "luo-exif-", "jpg")
+        try {
+            orientationFile.outputStream().use { output ->
+                assertTrue(landscape.compress(Bitmap.CompressFormat.JPEG, 90, output))
+            }
+            ExifInterface(orientationFile).apply {
+                setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_ROTATE_90.toString())
+                saveAttributes()
+            }
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", orientationFile)
+            val decoded = decodeLuoScannerBitmap(context, uri)
+            try {
+                assertTrue("EXIF rotation must be applied exactly once", decoded.height > decoded.width)
+            } finally {
+                decoded.recycle()
+            }
+        } finally {
+            landscape.recycle()
+            orientationFile.delete()
+        }
+    }
+
+    @Test
+    fun publicWebPhotosRecognizeDocumentsAndRejectOrdinaryScenery() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val tess = TessBaseAPI()
+        val dataPath = prepareLuoTesseractData(context)
+        assertTrue("Bundled ara+eng models must initialize for web-photo tests", tess.init(dataPath, "ara+eng"))
+        val fixtures = listOf("pd_english", "mixed_layout", "photo_scene").map { name ->
+            writeWebFixture(context, name)
+        }
+        try {
+            val english = recognizeLuoTesseractPage(context, tess, fixtures[0].second)
+            assertTrue("Public-domain English page was not extracted: $english", english.contains("CHARLES BALL", true))
+
+            val mixed = recognizeLuoTesseractPage(context, tess, fixtures[1].second)
+            assertTrue("Complex web page layout was not extracted: $mixed", mixed.contains("spiral", true) || mixed.contains("Experts", true))
+
+            val noTextFailure = runCatching {
+                recognizeLuoTesseractPage(context, tess, fixtures[2].second)
+            }.exceptionOrNull()
+            assertTrue("A landscape photo without text must not become OCR gibberish: $noTextFailure", noTextFailure is IOException)
+        } finally {
+            fixtures.forEach { it.first.delete() }
+            tess.recycle()
+        }
+    }
+
+    @Test
+    fun ocrBatchProcessesOneTwoFiveAndTenPagesSequentially() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dataPath = prepareLuoTesseractData(context)
+        val tess = TessBaseAPI()
+        assertTrue(tess.init(dataPath, "ara+eng"))
+        val page = renderTextPage()
+        val file = createCaptureFile(context, "luo-batch-ocr-", "jpg")
+        try {
+            file.outputStream().use { output -> assertTrue(page.compress(Bitmap.CompressFormat.JPEG, 84, output)) }
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
+            listOf(1, 2, 5, 10).forEach { amount ->
+                val extracted = ArrayList<String>(amount)
+                repeat(amount) { extracted += recognizeLuoTesseractPage(context, tess, uri) }
+                assertTrue("OCR batch $amount did not return every page", extracted.size == amount)
+                assertTrue("OCR batch $amount lost expected text", extracted.all { it.contains("LUO OCR TEST", true) && it.contains("12345") })
+            }
+        } finally {
+            file.delete()
+            page.recycle()
+            tess.recycle()
+        }
+    }
+
+    @Test
+    fun sequentialPhotoDecodeHandlesBatchSizesUpToThreeHundredPages() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val page = renderTextPage()
+        val file = createCaptureFile(context, "luo-batch-decode-", "jpg")
+        try {
+            file.outputStream().use { output -> assertTrue(page.compress(Bitmap.CompressFormat.JPEG, 80, output)) }
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
+            listOf(1, 2, 5, 10, 25, 50, 100, 300).forEach { amount ->
+                var completed = 0
+                repeat(amount) {
+                    val decoded = decodeLuoScannerBitmap(context, uri)
+                    assertTrue("Decoded page $completed of $amount is empty", decoded.width > 0 && decoded.height > 0)
+                    decoded.recycle()
+                    completed++
+                }
+                assertTrue("Only $completed of $amount pages decoded", completed == amount)
+            }
+        } finally {
+            file.delete()
+            page.recycle()
+        }
+    }
+
+    private fun createCaptureFile(context: Context, prefix: String, extension: String): File {
+        val directory = File(context.cacheDir, "md-scanner-capture").apply { mkdirs() }
+        return File.createTempFile(prefix, ".$extension", directory)
+    }
+
+    private fun writeWebFixture(context: Context, name: String): Pair<File, Uri> {
+        val testContext = InstrumentationRegistry.getInstrumentation().context
+        val encoded = testContext.assets.open("luo-md-scanner/$name.jpg.b64").bufferedReader().use { it.readText() }
+        val bytes = Base64.decode(encoded, Base64.DEFAULT)
+        val file = createCaptureFile(context, "luo-web-$name-", "jpg")
+        file.writeBytes(bytes)
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
+        return file to uri
     }
 
     private fun renderTextPage(): Bitmap {
