@@ -345,7 +345,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
         markdownSaveJob?.cancel()
         isProcessing = true
         progress = 0
-        status = if (useArabicOcr) "Preparing offline Arabic + English recognition…" else "Preparing fast English recognition…"
+        status = if (useArabicOcr) "Preparing offline Arabic + English recognitionâ¦" else "Preparing fast English recognitionâ¦"
         val snapshot = pages.toList()
         val selectedArabicOcr = useArabicOcr
         scope.launch {
@@ -378,7 +378,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                                 withContext(Dispatchers.Main) {
                                     progress = index + 1
                                     markdown = checkpoint
-                                    status = "Reading page ${index + 1} of ${snapshot.size} with Arabic + English OCR…"
+                                    status = "Reading page ${index + 1} of ${snapshot.size} with Arabic + English OCRâ¦"
                                 }
                             }
                         } finally {
@@ -409,7 +409,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                                 withContext(Dispatchers.Main) {
                                     progress = index + 1
                                     markdown = checkpoint
-                                    status = "Reading page ${index + 1} of ${snapshot.size}…"
+                                    status = "Reading page ${index + 1} of ${snapshot.size}â¦"
                                 }
                             }
                         } finally {
@@ -479,14 +479,14 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                         color = if (useArabicOcr) Color(0xFF29476A) else Color(0xFF202630),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("عربي + English", color = MdText, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 11.dp))
+                        Text("Ø¹Ø±Ø¨Ù + English", color = MdText, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 11.dp))
                     }
                     Surface(
                         modifier = Modifier.weight(1f).clickable(enabled = !isProcessing) { useArabicOcr = false },
                         color = if (!useArabicOcr) Color(0xFF29476A) else Color(0xFF202630),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("English · Fast", color = MdText, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 11.dp))
+                        Text("English Â· Fast", color = MdText, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 11.dp))
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -498,7 +498,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                 if (isProcessing) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MdBlue)
-                        Text("Reading $progress / ${pages.size} pages on this device…", color = MdBlue, fontSize = 12.sp)
+                        Text("Reading $progress / ${pages.size} pages on this deviceâ¦", color = MdBlue, fontSize = 12.sp)
                     }
                 }
             }
@@ -685,10 +685,12 @@ internal fun recognizeLuoTesseractPage(context: Context, tess: TessBaseAPI, uri:
                     }
                     val confidence = runCatching { tess.meanConfidence() }.getOrDefault(0).coerceIn(0, 100)
 
-                    // Reject small OCR fragments produced by scenery and textures.
-                    // Keep a single short sign only when the model is very certain.
-                    val enoughContent = usefulCharacters >= 8 ||
-                        (meaningfulWords == 1 && usefulCharacters >= 3 && confidence >= 90)
+                    // Natural photos and textured surfaces often produce long OCR-like noise.
+                    // Require multiple meaningful words and a reasonable confidence for pages;
+                    // preserve a genuinely clear one-word sign only at exceptionally high confidence.
+                    val enoughContent =
+                        (meaningfulWords >= 2 && usefulCharacters >= 10 && confidence >= 60) ||
+                        (meaningfulWords == 1 && usefulCharacters >= 5 && confidence >= 96)
                     if (!enoughContent) return@forEach
 
                     // Favor page coverage, then confidence; don't let one clean word
