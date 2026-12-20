@@ -115,7 +115,11 @@ private const val MD_SCANNER_MARKDOWN_KEY = "markdown"
 
 internal fun deleteLuoScannerPage(context: Context, page: Uri) {
     // Only delete files owned by this app's FileProvider; never touch external picker URIs.
-    if (page.scheme != "content" || page.authority != "${context.packageName}.provider") return
+    if (
+        page.scheme != "content" ||
+        page.authority != "${context.packageName}.provider" ||
+        page.pathSegments.firstOrNull() != "mdScannerDocuments"
+    ) return
     runCatching { context.contentResolver.delete(page, null, null) }
 }
 

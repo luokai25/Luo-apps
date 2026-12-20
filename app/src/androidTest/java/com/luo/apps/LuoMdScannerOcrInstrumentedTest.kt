@@ -252,8 +252,18 @@ class LuoMdScannerOcrInstrumentedTest {
             }.getOrDefault(false)
             assertTrue("Removed scanner page must not leave a private image file behind", !stillReadable)
 
-            // A non-app content URI must never be passed to the provider delete operation.
+            // A non-app URI and another path exposed by this provider must remain untouched.
             deleteLuoScannerPage(context, Uri.parse("content://example.invalid/not-owned"))
+            val protectedFile = File(context.filesDir, "updates/scanner-delete-guard.txt")
+            protectedFile.parentFile?.mkdirs()
+            protectedFile.writeText("keep")
+            try {
+                val protectedUri = FileProvider.getUriForFile(context, "${context.packageName}.provider", protectedFile)
+                deleteLuoScannerPage(context, protectedUri)
+                assertTrue("Scanner deletion must not remove unrelated provider files", protectedFile.exists())
+            } finally {
+                protectedFile.delete()
+            }
         } finally {
             sourceFile.delete()
             source.recycle()
