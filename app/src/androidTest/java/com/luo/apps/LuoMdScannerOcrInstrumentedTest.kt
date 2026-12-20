@@ -296,6 +296,91 @@ class LuoMdScannerOcrInstrumentedTest {
         }
     }
 
+    @Test
+    fun distinctImportedImagesAcrossFormatsAndBatchSizesRemainReadable() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val cases = listOf(
+            Triple(Bitmap.CompressFormat.JPEG, "jpg", "ALPHA 4821"),
+            Triple(Bitmap.CompressFormat.PNG, "png", "BRAVO 5932"),
+            Triple(Bitmap.CompressFormat.WEBP, "webp", "CHARLIE 6043")
+        )
+        val sourceFiles = mutableListOf<File>()
+        val persistedUris = mutableListOf<Uri>()
+        val tess = TessBaseAPI()
+        try {
+            val dataPath = prepareLuoTesseractData(context)
+            assertTrue("Bundled ara+eng models must initialize for varied image inputs", tess.init(dataPath, "ara+eng"))
+
+            val importedSources = cases.map { (format, extension, expectedText) ->
+                val bitmap = renderDistinctInputPage(expectedText)
+                val source = createCaptureFile(context, "luo-varied-input-", extension)
+                sourceFiles += source
+                try {
+                    source.outputStream().use { output ->
+                        assertTrue("Could not encode $extension source image", bitmap.compress(format, 82, output))
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+                val sourceUri = FileProvider.getUriForFile(context, "${context.packageName}.provider", source)
+                val persisted = persistLuoScannerPage(context, sourceUri)
+                persistedUris += persisted
+                val mime = context.contentResolver.getType(persisted)
+                assertTrue("Imported $extension image lost its image MIME type: $mime", mime?.startsWith("image/") == true)
+                val decoded = decodeLuoScannerBitmap(context, persisted)
+                try {
+                    assertTrue("Imported $extension image decoded with invalid dimensions", decoded.width >= 80 && decoded.height >= 80)
+                } finally {
+                    decoded.recycle()
+                }
+                val recognized = recognizeLuoTesseractPage(context, tess, persisted)
+                assertTrue("OCR failed for distinct $extension input ($expectedText): $recognized", recognized.contains(expectedText.substringBefore(' '), true))
+                persisted
+            }
+
+            // Exercise batches made from different original photos, not one duplicated URI.
+            listOf(1, 2, 5, 10, 25, 50).forEach { amount ->
+                val batch = List(amount) { index ->
+                    persistLuoScannerPage(context, importedSources[index % importedSources.size]).also(persistedUris::add)
+                }
+                assertEquals("Import batch $amount changed its page count", amount, batch.size)
+                batch.forEachIndexed { index, uri ->
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    assertTrue("Imported page $index of mixed batch $amount is empty", bytes != null && bytes.isNotEmpty())
+                    val decoded = decodeLuoScannerBitmap(context, uri)
+                    try {
+                        assertTrue("Imported page $index of mixed batch $amount did not decode", decoded.width > 0 && decoded.height > 0)
+                    } finally {
+                        decoded.recycle()
+                    }
+                }
+            }
+            assertEquals("All three distinct source photos should be tested", 3, importedSources.size)
+            assertEquals("All mixed-format import batches should be retained", 96, persistedUris.size)
+        } finally {
+            persistedUris.forEach { uri -> runCatching { context.contentResolver.delete(uri, null, null) } }
+            sourceFiles.forEach(File::delete)
+            runCatching { tess.recycle() }
+        }
+    }
+
+    private fun renderDistinctInputPage(label: String): Bitmap {
+        val bitmap = Bitmap.createBitmap(1800, 1100, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.rgb(250, 249, 245))
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            textSize = 86f
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+        }
+        canvas.drawText("LUO SCANNER INPUT $label", 90f, 190f, paint)
+        paint.textSize = 54f
+        paint.typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+        canvas.drawText("A separate imported document photo for OCR regression testing.", 90f, 310f, paint)
+        canvas.drawText("Format, page identity, and batch ordering must remain stable.", 90f, 405f, paint)
+        return bitmap
+    }
+
     private fun createCaptureFile(context: Context, prefix: String, extension: String): File {
         val directory = File(context.cacheDir, "md-scanner-capture").apply { mkdirs() }
         return File.createTempFile(prefix, ".$extension", directory)
