@@ -472,6 +472,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
     }
 
     BackHandler(enabled = activeTab.webView?.canGoBack() == true) {
+        activeTab.searchGeneration++
         activeTab.webView?.goBack()
     }
 
@@ -617,12 +618,15 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 BrowserAction(Icons.Rounded.ArrowBack, "Back", activeTab.webView?.canGoBack() == true) {
+                    activeTab.searchGeneration++
                     activeTab.webView?.goBack()
                 }
                 BrowserAction(Icons.Rounded.ArrowForward, "Forward", activeTab.webView?.canGoForward() == true) {
+                    activeTab.searchGeneration++
                     activeTab.webView?.goForward()
                 }
                 BrowserAction(Icons.Rounded.Refresh, if (activeTab.isLoading) "Stop" else "Refresh", activeTab.webView != null) {
+                    activeTab.searchGeneration++
                     if (activeTab.isLoading) activeTab.webView?.stopLoading() else activeTab.webView?.reload()
                 }
                 Surface(
