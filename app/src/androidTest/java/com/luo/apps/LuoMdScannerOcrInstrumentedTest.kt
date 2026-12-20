@@ -268,6 +268,9 @@ class LuoMdScannerOcrInstrumentedTest {
     private fun writeWebFixture(context: Context, name: String): Pair<File, Uri> {
         val testContext = InstrumentationRegistry.getInstrumentation().context
         val encoded = testContext.assets.open("luo-md-scanner/$name.jpg.b64").bufferedReader().use { it.readText() }
+            .replace("\\n", "")
+            .replace("\\r", "")
+            .trim()
         val bytes = Base64.decode(encoded, Base64.DEFAULT)
         val file = createCaptureFile(context, "luo-web-$name-", "jpg")
         file.writeBytes(bytes)
