@@ -19,6 +19,38 @@ import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import java.io.File
 import java.io.FileOutputStream
 
+internal fun hasLuoPdfHeader(prefix: ByteArray): Boolean {
+    if (prefix.isEmpty()) return false
+    val signature = byteArrayOf(0x25, 0x50, 0x44, 0x46, 0x2D) // %PDF-
+    val limit = minOf(prefix.size, 1024)
+    if (limit < signature.size) return false
+    for (start in 0..(limit - signature.size)) {
+        var matches = true
+        for (offset in signature.indices) {
+            if (prefix[start + offset] != signature[offset]) {
+                matches = false
+                break
+            }
+        }
+        if (matches) return true
+    }
+    return false
+}
+
+private fun hasLuoPdfHeader(file: File): Boolean {
+    if (!file.isFile || file.length() < 5L) return false
+    return file.inputStream().use { input ->
+        val prefix = ByteArray(1024)
+        var count = 0
+        while (count < prefix.size) {
+            val read = input.read(prefix, count, prefix.size - count)
+            if (read <= 0) break
+            count += read
+        }
+        hasLuoPdfHeader(prefix.copyOf(count))
+    }
+}
+
 private const val LUO_PDF_MAX_INPUT_BYTES = 80L * 1024L * 1024L
 private const val LUO_PDF_MAX_TOTAL_BYTES = 200L * 1024L * 1024L
 private const val LUO_PDF_MAX_PAGES = 500
@@ -74,6 +106,7 @@ private fun copyPdfUriToTemp(context: Context, uri: Uri, target: File, remaining
         }
     } ?: error("Couldn't read the selected PDF.")
     require(total > 0L) { "The selected PDF is empty." }
+    require(hasLuoPdfHeader(target)) { "The selected file does not contain a valid PDF header." }
     return total
 }
 
@@ -90,6 +123,9 @@ private fun uniquePdfOutputName(folder: DocumentFile, base: String, extension: S
 private fun savePdfToolOutput(context: Context, folder: DocumentFile, temp: File, base: String, extension: String, mime: String): String {
     require(temp.isFile && temp.length() > 0L) { "PDF operation produced an empty output." }
     require(temp.length() <= LUO_PDF_MAX_TOTAL_BYTES) { "Output exceeds Luo Files' safe processing limit." }
+    if (extension.equals("pdf", true)) {
+        require(hasLuoPdfHeader(temp)) { "PDF operation produced an invalid PDF file." }
+    }
     val output = folder.createFile(mime, uniquePdfOutputName(folder, base, extension))
         ?: error("Couldn't create the output file in this folder.")
     return try {
