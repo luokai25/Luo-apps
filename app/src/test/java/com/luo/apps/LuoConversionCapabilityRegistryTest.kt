@@ -23,7 +23,7 @@ class LuoConversionCapabilityRegistryTest {
     }
 
     @Test fun handlesWindowsPathsAndFailsClosedForUnknownFormats() {
-        val image = LuoConversionCapabilityRegistry.plan("C:\Users\Kai\PHOTO.JPEG", "JPG")
+        val image = LuoConversionCapabilityRegistry.plan("""C:\Users\Kai\PHOTO.JPEG""", "JPG")
         assertTrue(image.supported)
         assertEquals("jpeg", image.sourceExtension)
         val unknown = LuoConversionCapabilityRegistry.plan("archive.zip", "png")
