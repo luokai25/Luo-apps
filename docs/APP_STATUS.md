@@ -2,9 +2,9 @@
 
 ## Approved expansion — active implementation
 
-The user approved Luo Home, Luo 3D, Luo Code, Luo Academy and Luo Maps as standalone apps, plus Luo Calculator as a standalone app and Luo Video Editing only as a feature inside Luo Gallery. Luo Calculator and Luo Code are now integrated; the remaining approved items are planned. The scope, product contracts, safety boundaries and delivery order are documented in `APP_EXPANSION_BATCH_01.md`. Luo Home, Luo 3D, Luo Academy, Luo Maps and Gallery video editing remain planned, not implemented or device-verified.
+The user approved Luo Home, Luo 3D, Luo Code, Luo Academy and Luo Maps as standalone apps, plus Luo Calculator as a standalone app and Luo Video Editing only as a feature inside Luo Gallery. Luo Calculator, Luo Code and Luo MD Scanner are now integrated; the remaining approved items are planned. The scope, product contracts, safety boundaries and delivery order are documented in `APP_EXPANSION_BATCH_01.md`. Luo Home, Luo 3D, Luo Academy, Luo Maps and Gallery video editing remain planned, not implemented or device-verified.
 
-The production development branch remains `main`; temporary feature branches are used for review before integration. Luo Apps contains seventeen native Android app experiences on `main`; Luo MD Scanner is the proposed eighteenth app on `feature/luo-md-scanner` and remains unmerged pending CI and device validation.
+The production development branch remains `main`; temporary feature branches are used for review before integration. Luo Apps contains eighteen native Android app experiences on `main`, including Luo MD Scanner. The scanner is merged, registered in the icon-only launcher, declared as a non-exported activity and included in AppLock routing. Its row-wise image-normalization memory optimization passed Android 12 and Android 15 instrumentation CI and the debug APK build on commit `c22c26d`; signed release publication is being verified separately.
 
 ## Luo Motion Launcher
 
@@ -14,7 +14,7 @@ The production development branch remains `main`; temporary feature branches are
 - Pinch to zoom the app field.
 - Icons respond with depth, scale, ambient motion, spring feedback and haptics.
 - Safe drawing insets keep the field clear of system bars and display cutouts.
-- Seventeen icons on `main`: Gallery, Camera, Music, Notes, Files, Planner, Settings, Recorder, Network, AI, Vault, Browser, Mail, Paint, Share, Calculator and Code. Luo MD Scanner is the proposed eighteenth icon on the feature branch with Arabic + English Tesseract OCR and fast English ML Kit OCR.
+- Eighteen icons on `main`: Gallery, Camera, Music, Notes, Files, Planner, Settings, Recorder, Network, AI, Vault, Browser, Mail, Paint, Share, Calculator, Code and MD Scanner.
 
 
 
@@ -129,6 +129,14 @@ The production development branch remains `main`; temporary feature branches are
 - Added deterministic JVM coverage for crisp edges, softened edges, blank pages, and invalid sharpness input. Android CI run #386 passed unit tests, emulator crypto instrumentation, debug APK build, and artifact upload; physical-device blur-threshold validation remains outstanding.
 - Remaining source parity work: before/after comparison, advanced illumination/white-balance cleanup, finger/edge removal, document classification, book-spread splitting with RTL/LTR order, OCR, annotations, and true curved-page dewarping.
 - Scanner detector accuracy still needs dedicated deterministic native test fixtures and physical-device validation.
+
+## Luo MD Scanner
+
+- **Integrated on `main` as the eighteenth launcher app.** The scanner activity is declared non-exported and included in the app-lock routing.
+- Captures pages with the camera or imports existing images in batches. A session supports up to 300 pages; imported pages are persisted in app-private storage, originals remain untouched, deleted pages clean up only their own persisted copies, and page-level OCR checkpoints support recovery after interruption.
+- OCR modes: bundled offline Tesseract Arabic + English, and fast English ML Kit recognition. Recognition runs sequentially one page at a time to limit peak memory. Extracted text can be reviewed/edited and exported as Markdown.
+- Image handling covers JPEG, PNG and WebP, large photos and EXIF orientation. Regression coverage includes public web photos, document/landscape images, ordinary scenery rejection, Arabic and English text, rotation, and distinct mixed-format batches of 1, 2, 5, 10, 25 and 50 images (96 persisted inputs in the mixed-batch test).
+- The latest image-normalization change processes pixels row-by-row rather than allocating a full-frame temporary pixel array. Android 12 and Android 15 instrumentation tests and the debug APK build passed for commit `c22c26d`. Physical-device validation remains separate from emulator CI.
 
 ## Luo Music
 

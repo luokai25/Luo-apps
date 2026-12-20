@@ -83,15 +83,13 @@ private val textExtensions = setOf("txt", "md", "csv", "tsv", "json", "xml", "ht
 private fun decodeLuoConversionBitmap(context: android.content.Context, uri: Uri, maxEdge: Int = 2600): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-    var sample = 1
-    while (maxOf(bounds.outWidth / sample, bounds.outHeight / sample) > maxEdge ||
-        (bounds.outWidth.toLong() / sample) * (bounds.outHeight.toLong() / sample) > 8_000_000L) {
-        if (sample >= 64) break
-        sample *= 2
-    }
+    val decodePlan = calculateLuoConversionBitmapDecodePlan(
+        bounds.outWidth,
+        bounds.outHeight,
+        maxEdge = maxEdge
+    ) ?: return null
     val options = BitmapFactory.Options().apply {
-        inSampleSize = sample
+        inSampleSize = decodePlan.sampleSize
         inPreferredConfig = Bitmap.Config.ARGB_8888
     }
     return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
@@ -109,12 +107,21 @@ private fun convertLuoImage(context: android.content.Context, source: DocumentFi
         var name = "$base.$suffix"; var index = 2
         while (destination.findFile(name) != null) { name = "$base ($index).$suffix"; index++ }
         val output = destination.createFile(mime, name) ?: return false
-        val saved = context.contentResolver.openOutputStream(output.uri, "w")?.use { bitmap.compress(codec, quality.coerceIn(55, 100), it) } ?: false
-        if (!saved) output.delete()
-        return saved
+        try {
+            val saved = context.contentResolver.openOutputStream(output.uri, "w")?.use {
+                bitmap.compress(codec, quality.coerceIn(55, 100), it)
+            } ?: false
+            if (!saved || !verifyLuoOutputSignature(context, output, suffix)) {
+                output.delete()
+                return false
+            }
+            return true
+        } catch (failure: Throwable) {
+            runCatching { output.delete() }
+            throw failure
+        }
     } finally { bitmap.recycle() }
 }
-
 
 private fun uniqueConvertedName(destination: DocumentFile, base: String, suffix: String): String {
     var name = "$base.$suffix"; var index = 2
@@ -123,14 +130,19 @@ private fun uniqueConvertedName(destination: DocumentFile, base: String, suffix:
 }
 
 
-private fun convertLuoImagesToPdf(context: android.content.Context, images: List<DocumentFile>, destination: DocumentFile): Boolean {
+private suspend fun convertLuoImagesToPdf(context: android.content.Context, images: List<DocumentFile>, destination: DocumentFile): Boolean {
     if (images.isEmpty()) return false
+    require(images.size <= 100) { "Image-to-PDF supports up to 100 pages per document." }
     val pdf = PdfDocument()
     var pageCount = 0
+    var totalPixels = 0L
     try {
         images.forEachIndexed { index, source ->
+            currentCoroutineContext().ensureActive()
             val bitmap = decodeLuoConversionBitmap(context, source.uri) ?: return false
             try {
+                totalPixels += bitmap.width.toLong() * bitmap.height.toLong()
+                require(totalPixels <= 48_000_000L) { "Selected images exceed Luo Converter's safe PDF pixel budget." }
                 val pageWidth = 595; val pageHeight = 842; val margin = 22f
                 val scale = minOf((pageWidth - margin * 2) / bitmap.width.toFloat(), (pageHeight - margin * 2) / bitmap.height.toFloat())
                 val width = bitmap.width * scale; val height = bitmap.height * scale
@@ -146,40 +158,70 @@ private fun convertLuoImagesToPdf(context: android.content.Context, images: List
         if (pageCount == 0) return false
         val stem = (images.first().name ?: "Images").substringBeforeLast('.', "Images").ifBlank { "Images" }
         val output = destination.createFile("application/pdf", uniqueConvertedName(destination, "$stem-collection", "pdf")) ?: return false
-        val saved = context.contentResolver.openOutputStream(output.uri, "w")?.use { pdf.writeTo(it); true } ?: false
-        if (!saved) output.delete()
-        return saved
+        try {
+            val saved = context.contentResolver.openOutputStream(output.uri, "w")?.use {
+                pdf.writeTo(it)
+                true
+            } ?: false
+            if (!saved || !verifyLuoOutputSignature(context, output, "pdf")) {
+                output.delete()
+                return false
+            }
+            return true
+        } catch (failure: Throwable) {
+            runCatching { output.delete() }
+            throw failure
+        }
     } finally { pdf.close() }
 }
 
-private fun convertLuoPdfToImages(context: android.content.Context, source: DocumentFile, destination: DocumentFile, format: String, quality: Int): Int {
+private suspend fun convertLuoPdfToImages(context: android.content.Context, source: DocumentFile, destination: DocumentFile, format: String, quality: Int): Int {
     val descriptor = context.contentResolver.openFileDescriptor(source.uri, "r") ?: return 0
     var renderer: PdfRenderer? = null
     var converted = 0
+    var totalPixels = 0L
+    val createdOutputs = mutableListOf<DocumentFile>()
     val stem = (source.name ?: "Document").substringBeforeLast('.', "Document").ifBlank { "Document" }
     try {
         val activeRenderer = PdfRenderer(descriptor)
         renderer = activeRenderer
+        require(activeRenderer.pageCount in 1..100) { "PDF image export supports 1–100 pages per file." }
         for (index in 0 until activeRenderer.pageCount) {
-            val page = renderer.openPage(index)
-            val scale = minOf(2.2f, 1800f / maxOf(page.width, page.height).toFloat())
-            val width = (page.width * scale).toInt().coerceAtLeast(1)
-            val height = (page.height * scale).toInt().coerceAtLeast(1)
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            currentCoroutineContext().ensureActive()
+            val page = activeRenderer.openPage(index)
             try {
-                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                val png = format.equals("png", true)
-                val webp = format.equals("webp", true)
-                val suffix = if (png) "png" else if (webp) "webp" else "jpg"
-                val mime = if (png) "image/png" else if (webp) "image/webp" else "image/jpeg"
-                val name = uniqueConvertedName(destination, "$stem-page-${index + 1}", suffix)
-                val output = destination.createFile(mime, name) ?: continue
-                val saved = context.contentResolver.openOutputStream(output.uri, "w")?.use {
-                    bitmap.compress(if (png) Bitmap.CompressFormat.PNG else if (webp) Bitmap.CompressFormat.WEBP else Bitmap.CompressFormat.JPEG, quality.coerceIn(55, 100), it)
-                } ?: false
-                if (saved) converted++ else output.delete()
-            } finally { bitmap.recycle(); page.close() }
+                require(page.width > 0 && page.height > 0) { "PDF contains an invalid page size." }
+                val scale = minOf(2.2f, 1800f / maxOf(page.width, page.height).toFloat())
+                val width = (page.width * scale).toInt().coerceAtLeast(1)
+                val height = (page.height * scale).toInt().coerceAtLeast(1)
+                totalPixels += width.toLong() * height.toLong()
+                require(totalPixels <= 48_000_000L) {
+                    "PDF exceeds Luo Converter's safe raster pixel budget. Split it into smaller page ranges first."
+                }
+                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                try {
+                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    val png = format.equals("png", true)
+                    val webp = format.equals("webp", true)
+                    val suffix = if (png) "png" else if (webp) "webp" else "jpg"
+                    val mime = if (png) "image/png" else if (webp) "image/webp" else "image/jpeg"
+                    val name = uniqueConvertedName(destination, "$stem-page-${index + 1}", suffix)
+                    val output = destination.createFile(mime, name) ?: error("Couldn't create exported page ${index + 1}.")
+                    createdOutputs += output
+                    val saved = context.contentResolver.openOutputStream(output.uri, "w")?.use {
+                        bitmap.compress(if (png) Bitmap.CompressFormat.PNG else if (webp) Bitmap.CompressFormat.WEBP else Bitmap.CompressFormat.JPEG, quality.coerceIn(55, 100), it)
+                    } ?: false
+                    require(saved) { "Couldn't save exported page ${index + 1}." }
+                    require(verifyLuoOutputSignature(context, output, suffix)) {
+                        "Exported page ${index + 1} failed its file-signature check."
+                    }
+                    converted++
+                } finally { bitmap.recycle() }
+            } finally { page.close() }
         }
+    } catch (failure: Throwable) {
+        createdOutputs.forEach { output -> runCatching { output.delete() } }
+        throw failure
     } finally { runCatching { renderer?.close() }; descriptor.close() }
     return converted
 }
@@ -188,14 +230,66 @@ private fun convertLuoVideoFrame(context: android.content.Context, source: Docum
     val retriever = MediaMetadataRetriever()
     try {
         retriever.setDataSource(context, source.uri)
-        val bitmap = retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-            ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return false
+
+        val sourceWidth = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+            ?.toIntOrNull() ?: error("Video dimensions are unavailable; this file cannot be safely decoded.")
+        val sourceHeight = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+            ?.toIntOrNull() ?: error("Video dimensions are unavailable; this file cannot be safely decoded.")
+        val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+            ?.toLongOrNull()
+
+        val supportsScaledDecode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1
+        val decodePlan = calculateLuoVideoFrameDecodePlan(
+            sourceWidth = sourceWidth,
+            sourceHeight = sourceHeight,
+            supportsScaledDecode = supportsScaledDecode
+        ) ?: error(
+            if (!supportsScaledDecode) {
+                "This video is too large to safely extract on Android 8.0. Use a smaller video or a newer Android version."
+            } else {
+                "This video's dimensions exceed Luo Converter's safe frame budget."
+            }
+        )
+
+        val timeUs = chooseLuoVideoFrameTimeUs(durationMs)
+        fun frameAt(time: Long): Bitmap? = if (decodePlan.useScaledDecoder) {
+            // API 27+ decodes directly to the bounded output size; never fall back to a full-size frame.
+            retriever.getScaledFrameAtTime(
+                time,
+                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                decodePlan.width,
+                decodePlan.height
+            )
+        } else {
+            retriever.getFrameAtTime(time, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+        }
+
+        val bitmap = frameAt(timeUs) ?: frameAt(0L) ?: return false
         try {
+            val actualPixels = bitmap.width.toLong() * bitmap.height.toLong()
+            require(
+                bitmap.width > 0 && bitmap.height > 0 &&
+                    maxOf(bitmap.width, bitmap.height) <= 1920 &&
+                    actualPixels <= 3_686_400L
+            ) {
+                "The video decoder returned a frame larger than Luo Converter's safe output limit."
+            }
+
             val stem = (source.name ?: "Video").substringBeforeLast('.', "Video").ifBlank { "Video" }
             val output = destination.createFile("image/jpeg", uniqueConvertedName(destination, "$stem-frame", "jpg")) ?: return false
-            val saved = context.contentResolver.openOutputStream(output.uri, "w")?.use { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) } ?: false
-            if (!saved) output.delete()
-            return saved
+            try {
+                val saved = context.contentResolver.openOutputStream(output.uri, "w")?.use {
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it)
+                } ?: false
+                if (!saved || !verifyLuoOutputSignature(context, output, "jpg")) {
+                    output.delete()
+                    return false
+                }
+                return true
+            } catch (failure: Throwable) {
+                runCatching { output.delete() }
+                throw failure
+            }
         } finally { bitmap.recycle() }
     } finally { runCatching { retriever.release() } }
 }
@@ -812,10 +906,17 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                     }
                 } else if (target.name?.substringAfterLast('.', "")?.equals("pdf", true) == true && pdfPreview != null) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        androidx.compose.foundation.Image(bitmap = pdfPreview!!.bitmap.asImageBitmap(), contentDescription = "PDF page " + (pdfPreview!!.page + 1), modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp), contentScale = ContentScale.Fit)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(enabled = pdfPreview!!.page > 0, onClick = {
-                                val nextPage = pdfPreview!!.page - 1
+                        LuoPdfPageImage(
+                            bitmap = pdfPreview!!.bitmap,
+                            pageKey = pdfPreview!!.page,
+                            contentDescription = "PDF page ${pdfPreview!!.page + 1}",
+                            maxHeight = 460.dp
+                        )
+                        LuoPdfPageControls(
+                            pageIndex = pdfPreview!!.page,
+                            pageCount = pdfPreview!!.pageCount,
+                            loading = previewLoading,
+                            onPageChange = { nextPage ->
                                 previewJob?.cancel()
                                 previewLoading = true
                                 previewJob = scope.launch {
@@ -823,19 +924,8 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                                     if (next != null) replacePdfPreview(next) else previewText = "Couldn't render this PDF page."
                                     previewLoading = false
                                 }
-                            }) { Text("Previous") }
-                            Text("Page ${pdfPreview!!.page + 1} / ${pdfPreview!!.pageCount}", color = FilesMuted, fontSize = 11.sp)
-                            TextButton(enabled = pdfPreview!!.page + 1 < pdfPreview!!.pageCount, onClick = {
-                                val nextPage = pdfPreview!!.page + 1
-                                previewJob?.cancel()
-                                previewLoading = true
-                                previewJob = scope.launch {
-                                    val next = withContext(Dispatchers.IO) { renderPdfPage(context, target, nextPage) }
-                                    if (next != null) replacePdfPreview(next) else previewText = "Couldn't render this PDF page."
-                                    previewLoading = false
-                                }
-                            }) { Text("Next") }
-                        }
+                            }
+                        )
                     }
                 } else if (previewLoading) {
                     Column { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Loading preview…", color = FilesMuted, modifier = Modifier.padding(top = 10.dp)) }
@@ -1014,7 +1104,12 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                     if (plan.imagesToPdf) Text("Selected images will become one multi-page PDF.", color = FilesMuted, fontSize = 11.sp)
                     if (plan.rasterizePdfs) Text("PDF pages will be exported as ${convertFormat.uppercase()} images.", color = FilesMuted, fontSize = 11.sp)
                     if (plan.extractVideoFrames) Text("A representative frame from each video will be exported as JPG.", color = FilesMuted, fontSize = 11.sp)
-                    if (plan.unsupportedCount > 0) Text("${plan.unsupportedCount} selected item(s) cannot be converted with this output choice and will be left unchanged.", color = Color(0xFFFFC477), fontSize = 11.sp)
+                    if (plan.unsupportedCount > 0) {
+                        Text("${plan.unsupportedCount} selected item(s) have no verified route for this output and will be left unchanged.", color = Color(0xFFFFC477), fontSize = 11.sp)
+                        plan.itemPlans.filterNot { it.supported }.take(3).forEach { item ->
+                            Text("• ${item.sourceName}: ${item.unsupportedReason}", color = FilesMuted, fontSize = 10.sp, maxLines = 2)
+                        }
+                    }
                     if (convertFormat != "png") {
                         Text("Quality · ${convertQuality.toInt()}%", color = FilesMuted)
                         Slider(value = convertQuality, onValueChange = { convertQuality = it }, valueRange = 55f..100f)
@@ -1022,7 +1117,10 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                     Text("Converted copies are saved beside the originals. Processing stays on this device.", color = FilesMuted, fontSize = 11.sp)
                 }
             },
-            confirmButton = { TextButton(onClick = {
+            confirmButton = {
+                val candidateRows = visible.filter { it.file.uri.toString() in selected && !it.folder }
+                val candidatePlan = buildLuoConversionPlan(candidateRows.map { it.name }, convertFormat)
+                TextButton(enabled = candidatePlan.itemPlans.any { it.supported }, onClick = {
                 convertDialog = false
                 val chosen = visible.filter { it.file.uri.toString() in selected && !it.folder }
                 val folder = currentFolder
@@ -1030,31 +1128,63 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                 if (folder != null && chosen.isNotEmpty()) work {
                     var created = 0
                     var failed = 0
-                    val selectedImages = chosen.filter { it.name.substringAfterLast('.', "").lowercase() in convertibleImageExtensions }
+                    val failureReasons = mutableListOf<String>()
+
+                    suspend fun recordConversion(label: String, operation: suspend () -> Int) {
+                        currentCoroutineContext().ensureActive()
+                        try {
+                            val outputs = operation()
+                            if (outputs > 0) created += outputs else {
+                                failed++
+                                if (failureReasons.size < 2) failureReasons += "$label: no output was produced"
+                            }
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            failed++
+                            if (failureReasons.size < 2) {
+                                failureReasons += "$label: ${error.localizedMessage ?: "conversion failed"}"
+                            }
+                        }
+                    }
+
+                    val selectedImages = chosen.filter {
+                        it.name.substringAfterLast('.', "").lowercase() in convertibleImageExtensions
+                    }
                     if (plan.imagesToPdf) {
-                        if (convertLuoImagesToPdf(context, selectedImages.map { it.file }, folder)) created++ else failed++
+                        recordConversion("Images to PDF") {
+                            if (convertLuoImagesToPdf(context, selectedImages.map { it.file }, folder)) 1 else 0
+                        }
                     } else if (plan.convertImages) {
                         selectedImages.forEach { row ->
-                            if (convertLuoImage(context, row.file, folder, convertFormat, convertQuality.toInt())) created++ else failed++
+                            recordConversion(row.name) {
+                                if (convertLuoImage(context, row.file, folder, convertFormat, convertQuality.toInt())) 1 else 0
+                            }
                         }
                     }
                     if (plan.rasterizePdfs) {
                         chosen.filter { it.name.substringAfterLast('.', "").equals("pdf", true) }.forEach { row ->
-                            val pages = convertLuoPdfToImages(context, row.file, folder, convertFormat, convertQuality.toInt())
-                            if (pages > 0) created += pages else failed++
+                            recordConversion(row.name) {
+                                convertLuoPdfToImages(context, row.file, folder, convertFormat, convertQuality.toInt())
+                            }
                         }
                     }
                     if (plan.extractVideoFrames) {
                         chosen.filter { it.name.substringAfterLast('.', "").lowercase() in videoExtensions }.forEach { row ->
-                            if (convertLuoVideoFrame(context, row.file, folder)) created++ else failed++
+                            recordConversion(row.name) {
+                                if (convertLuoVideoFrame(context, row.file, folder)) 1 else 0
+                            }
                         }
                     }
                     withContext(Dispatchers.Main) {
-                        val message = "Created $created output(s) · $failed failed · ${plan.unsupportedCount} skipped"
+                        val summary = "Created $created output(s) · $failed failed · ${plan.unsupportedCount} skipped"
+                        val details = failureReasons.joinToString(" | ")
+                        val message = if (details.isBlank()) summary else "$summary. $details"
                         Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                     }
                 }
-            }) { Text("Convert") } },
+            }) { Text("Convert") }
+            },
             dismissButton = { TextButton(onClick = { convertDialog = false }) { Text("Cancel") } }
         )
     }
@@ -1339,24 +1469,8 @@ private fun resolveCurrentFolder(context: android.content.Context, rootUri: Uri?
 
 private fun renderPdfPage(context: android.content.Context, file: DocumentFile, pageIndex: Int): PdfPreviewState? {
     return runCatching {
-        val descriptor = if (file.uri.scheme == "file") {
-            ParcelFileDescriptor.open(File(file.uri.path ?: error("Missing file path")), ParcelFileDescriptor.MODE_READ_ONLY)
-        } else {
-            context.contentResolver.openFileDescriptor(file.uri, "r") ?: error("Unable to open PDF")
-        }
-        descriptor.use { pfd ->
-            PdfRenderer(pfd).use { renderer ->
-                require(renderer.pageCount > 0) { "PDF has no pages" }
-                val index = pageIndex.coerceIn(0, renderer.pageCount - 1)
-                renderer.openPage(index).use { page ->
-                    val scale = minOf(1.6f, 1500f / maxOf(page.width, page.height).toFloat())
-                    val bitmap = Bitmap.createBitmap((page.width * scale).toInt().coerceAtLeast(1), (page.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-                    bitmap.eraseColor(android.graphics.Color.WHITE)
-                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    PdfPreviewState(bitmap, index, renderer.pageCount)
-                }
-            }
-        }
+        val page = renderLuoPdfPage(context, file.uri, pageIndex)
+        PdfPreviewState(page.bitmap, page.pageIndex, page.pageCount)
     }.getOrNull()
 }
 
@@ -1526,14 +1640,8 @@ private fun readOfficePreview(context: android.content.Context, file: DocumentFi
                     totalExpandedBytes += entryBytes.size
                     if (wanted) {
                         val xml = entryBytes.toString(Charsets.UTF_8)
-                        val regex = Regex("<(?:w:t|a:t|t|v)(?:\\s[^>]*)?>(.*?)</(?:w:t|a:t|t|v)>", setOf(RegexOption.DOT_MATCHES_ALL))
-                        regex.findAll(xml).forEach { match ->
-                            val value = match.groupValues[1].replace(Regex("<[^>]+>"), "")
-                                .replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
-                                .replace("&quot;", "\\\"").replace("&apos;", "'")
-                            if (value.isNotBlank()) result.append(value).append(if (extension == "xlsx") " | " else "\n")
-                        }
-                        result.append("\n")
+                        val extracted = extractLuoOfficeXmlText(xml, extension)
+                        if (extracted.isNotBlank()) result.append(extracted).append("\n")
                         matchedEntries++
                     }
                     zip.closeEntry()

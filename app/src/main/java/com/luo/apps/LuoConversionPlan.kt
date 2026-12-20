@@ -8,43 +8,35 @@ internal data class LuoConversionPlan(
     val imagesToPdf: Boolean,
     val convertImages: Boolean,
     val rasterizePdfs: Boolean,
-    val extractVideoFrames: Boolean
+    val extractVideoFrames: Boolean,
+    val itemPlans: List<LuoConversionItemPlan>
 )
 
-private val planImageExtensions = setOf("jpg", "jpeg", "png", "webp", "bmp")
-private val planVideoExtensions = setOf("mp4", "m4v", "3gp", "3g2", "webm", "mkv", "mov", "avi", "ts", "mts", "m2ts", "ogv")
-private val planOutputFormats = setOf("jpg", "png", "webp")
-
-/** Builds an explicit per-selection conversion plan; unsupported inputs are counted, never silently dropped. */
+/**
+ * Builds an explicit per-item plan from routes actually implemented in this build.
+ * Unsupported inputs are retained with a reason; they are never silently dropped.
+ */
 internal fun buildLuoConversionPlan(fileNames: List<String>, targetFormat: String): LuoConversionPlan {
-    val format = targetFormat.trim().lowercase()
-    var images = 0
-    var pdfs = 0
-    var videos = 0
-    var unsupported = 0
-    fileNames.forEach { name ->
-        when (name.substringAfterLast('.', "").lowercase()) {
-            in planImageExtensions -> images++
-            "pdf" -> pdfs++
-            in planVideoExtensions -> videos++
-            else -> unsupported++
-        }
-    }
-    val validOutput = format in planOutputFormats
-    val imagesToPdf = format == "pdf" && images > 0
-    val convertImages = validOutput && images > 0
-    val rasterizePdfs = validOutput && pdfs > 0
-    val extractFrames = videos > 0
-    if (format == "pdf") unsupported += pdfs
-    if (!validOutput && format != "pdf") unsupported += images + pdfs
+    val itemPlans = fileNames.map { LuoConversionCapabilityRegistry.plan(it, targetFormat) }
+    val images = itemPlans.count { it.sourceExtension in setOf("jpg", "jpeg", "png", "webp", "bmp") }
+    val pdfs = itemPlans.count { it.sourceExtension == "pdf" }
+    // Count selected video inputs independently from route availability so the UI
+    // never makes an unsupported video disappear from the selection summary.
+    val videos = itemPlans.count { LuoConversionCapabilityRegistry.isVideoInput(it.sourceExtension) }
+    val imagesToPdf = itemPlans.any { it.route?.operation == LuoConversionOperation.IMAGES_TO_PDF }
+    val convertImages = itemPlans.any { it.route?.operation == LuoConversionOperation.IMAGE_TO_IMAGE }
+    val rasterizePdfs = itemPlans.any { it.route?.operation == LuoConversionOperation.PDF_TO_IMAGES }
+    val extractFrames = itemPlans.any { it.route?.operation == LuoConversionOperation.VIDEO_FRAME_TO_JPG }
+
     return LuoConversionPlan(
         imageCount = images,
         pdfCount = pdfs,
         videoCount = videos,
-        unsupportedCount = unsupported,
+        unsupportedCount = itemPlans.count { !it.supported },
         imagesToPdf = imagesToPdf,
         convertImages = convertImages,
         rasterizePdfs = rasterizePdfs,
-        extractVideoFrames = extractFrames
+        extractVideoFrames = extractFrames,
+        itemPlans = itemPlans
     )
 }
