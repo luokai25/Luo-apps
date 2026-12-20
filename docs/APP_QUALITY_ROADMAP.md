@@ -1,5 +1,28 @@
 # Luo Apps — Product Quality & Feature Roadmap
 
+## Verified work and next engineering wave — 2026-12-20
+
+### Completed and CI-verified
+
+- Files/Notes conversion and preview hardening merged in PR #19. The post-merge main CI passed unit tests plus Android 12/API 31 and Android 15/API 35 instrumentation and built the debug APK. Signed release publication is tracked separately and must be verified by its APK and checksum assets.
+- Scanner multi-format and batch-size regression tests and row-wise image normalization are included in the latest published `v1.0.645` build.
+- The existing Paint photo-to-painting pipeline and 230-site Browser catalog were confirmed in source; do not rebuild these foundations unnecessarily.
+
+### Current PR #20 — Browser, Gallery and Network reliability
+
+- Adds local-first search over the existing 230-site catalog when the first-party API is not configured, with Arabic alias matching, source labels, bounded query input and stale-search cancellation on navigation/tab close.
+- Makes Gallery audio preview status track buffering, ready, playing and ended states.
+- Adds an Android instrumentation smoke test for repeated Network dashboard refreshes.
+- Updates the app status snapshot with verified implementation boundaries and security gates.
+
+### Next implementation order
+
+1. **Luo Mail:** add Android Keystore storage regression tests for encrypted draft/attachment round trips, ciphertext tampering, migration, filename safety and attachment-size verification. Keep network sending disabled until account trust, E2EE and transport are implemented and reviewed.
+2. **Luo Paint:** benchmark the current 2-million-pixel photo processor and design bounded tiled processing before raising export resolution. Preserve edge continuity across tile boundaries.
+3. **Luo Share:** complete TLS 1.3 exporter runtime conformance on supported Android API levels, then obtain independent security review before enabling a direct listener. No cloud relay.
+4. **Luo Engine:** keep crawler/indexer and search API work separate from the Android shell. A full-page index needs a deliberate, polite crawl budget, robots handling, deduplication and a hosted/static distribution plan.
+
+
 This roadmap is based on a source-level audit of the current Android modules. It is a working engineering plan, not a claim that every listed feature already exists. All work stays on `main`, is tested in CI, and is released only after signed APK publication is verified.
 
 ## Platform-wide quality gates

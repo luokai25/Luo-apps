@@ -1,5 +1,34 @@
 # Luo Apps — Application Status
 
+## Verified implementation snapshot — 2026-12-20
+
+This dated snapshot is the current reference for the areas below. Older milestone notes remain for history; where they say a feature is only planned, use this snapshot when newer code and tests are listed here.
+
+### Build and release evidence
+
+- Files/Notes update PR #19 is merged on `main` as `2b6de88`.
+- Post-merge Android CI run `50688683544` passed the unit suite, Android 12 API 31 instrumentation, Android 15 API 35 instrumentation, debug APK build and artifact upload.
+- The signed release workflow `50689570837` is building from that exact merge commit. The release is not considered published until GitHub Releases contains the versioned APK and its SHA-256 checksum. At the time of this snapshot, `v1.0.645` is still the latest published release.
+
+### Recently verified app capabilities
+
+- **Luo MD Scanner:** multi-format import/OCR regression coverage includes distinct JPEG, PNG and WEBP inputs and mixed batches up to 50 items. Row-wise image normalization reduces temporary pixel-buffer memory. The `v1.0.645` release includes this optimization; the release asset is the authoritative installable build.
+- **Luo Files:** conversion now plans mixed selections per file, rejects unsupported routes instead of silently copying/renaming, validates output signatures and uses bounded PDF rendering. DOCX/XLSX/PPTX preview parsing rejects unsafe XML constructs and limits extracted content.
+- **Luo Notes:** PDF preview has bounded bitmap sizing, page navigation, zoom/pan and safe lifecycle cleanup. Office document preview is read-only and bounded; it is not a full Office editor.
+- **Luo Gallery:** video editing is a Gallery feature, not a separate launcher app. The current Video Studio foundation includes multi-clip timeline editing, trim/reorder, an audio track, preview and export. Media-origin hints remain evidence-based; EXIF, folder/name and app signals are not proof that an image was AI-generated. PR #20 adds playback-state-driven audio preview status so the UI does not remain stale while music is playing.
+- **Luo Paint:** the current studio includes image import, eight local photo-to-painting styles (Oil, Watercolor, Sketch, Illustration, Anime, Pastel, Charcoal and Pixel Art), strength adjustment, original-image comparison, drawing layers, project save and PNG export. The photo processor currently enforces a 2-million-pixel input budget; high-resolution tiled processing remains a quality improvement, not an implemented capability.
+- **Luo Browser:** the Android browser has secure WebView navigation, downloads, tabs, bookmarks/history and a curated directory of 230 unique HTTPS sites. PR #20 adds a local-first search fallback over this directory when no first-party search API is configured, with Arabic aliases and honest source labels. Full-page Luo Search still requires a configured first-party search API; the Rust Luo Engine crawler/search services remain a separate engine build and are not yet an embedded on-device full-web index.
+- **Luo Network:** the dashboard samples connectivity, traffic and device-health metrics with guarded system-service access. PR #20 adds an Android instrumentation smoke test that keeps the dashboard open across repeated system-service refreshes to protect against the previously reported activity-close crash.
+- **Luo Mail:** local drafts and attachments are encrypted with Android Keystore-backed AES-GCM; the app has local device identity/trust primitives. Cross-user sending, discovery, store-and-forward and background delivery are not enabled. The Send control must remain disabled until the reviewed transport and account trust path are real.
+- **Luo Share:** QR invitation validation, endpoint checks, frame sequencing and staged-file primitives exist. There is no production transfer listener. Direct transfer remains gated on TLS 1.3 exporter runtime conformance and independent security review; no cloud file relay is part of the approved design.
+
+### Remaining integration and evidence gates
+
+- The supplied full Luo PDF/Converter source archive and build scripts were not readable from the current project attachment store, and no matching copy was found in the connected Dropbox/Drive searches. The native PDF/conversion features above are available, but full source-feature parity cannot be claimed until those source files are reattached or made accessible through a connected folder.
+- Continue app-by-app Android 12/15 instrumentation, physical-device interaction checks and low-memory/performance testing. A green build is not a substitute for physical-device validation.
+- Keep Luo Mail and Luo Share network actions disabled until their explicit cryptographic and transport gates pass. Do not replace these gates with an improvised protocol or an unreviewed relay.
+
+
 ## Approved expansion — active implementation
 
 The user approved Luo Home, Luo 3D, Luo Code, Luo Academy and Luo Maps as standalone apps, plus Luo Calculator as a standalone app and Luo Video Editing only as a feature inside Luo Gallery. Luo Calculator, Luo Code and Luo MD Scanner are now integrated; the remaining approved items are planned. The scope, product contracts, safety boundaries and delivery order are documented in `APP_EXPANSION_BATCH_01.md`. Luo Home, Luo 3D, Luo Academy, Luo Maps and Gallery video editing remain planned, not implemented or device-verified.

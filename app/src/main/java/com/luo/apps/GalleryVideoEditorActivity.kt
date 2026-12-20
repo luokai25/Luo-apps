@@ -327,10 +327,11 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
     DisposableEffect(audioPlayer) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
-                when (playbackState) {
-                    Player.STATE_BUFFERING -> audioTrackStatus = "Loading music preview…"
-                    Player.STATE_READY -> audioTrackStatus = "Music preview ready"
-                }
+                galleryAudioPreviewStatus(playbackState, audioPlayer.isPlaying)?.let { audioTrackStatus = it }
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                galleryAudioPreviewStatus(audioPlayer.playbackState, isPlaying)?.let { audioTrackStatus = it }
             }
 
             override fun onPlayerError(error: PlaybackException) {

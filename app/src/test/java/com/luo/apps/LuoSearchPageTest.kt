@@ -28,7 +28,7 @@ class LuoSearchPageTest {
         val html = LuoSearchPage.html("hello world", message = "Luo Search is not connected yet.")
         assertTrue(html.contains("Search is not ready"))
         assertTrue(html.contains("Luo Search is not connected yet."))
-        assertFalse(html.contains("No matching pages found"))
+        assertFalse(html.contains("No matching results"))
     }
 
     @Test fun escapesUntrustedQueryAndResultTextBeforeEmbeddingInHtml() {
@@ -48,10 +48,30 @@ class LuoSearchPageTest {
         assertTrue(html.contains("&#39;x&#39;"))
     }
 
+    @Test fun escapesLocalSourceLabelAndNotice() {
+        val result = LuoSearchResult(
+            id = "catalog-1",
+            url = "https://example.org/",
+            title = "Example site",
+            snippet = "Curated website",
+            score = 1.0
+        )
+        val html = LuoSearchPage.html(
+            "example",
+            listOf(result),
+            sourceLabel = "<directory>",
+            notice = "<script>unsafe()</script>"
+        )
+        assertTrue(html.contains("results from &lt;directory&gt;"))
+        assertTrue(html.contains("&lt;script&gt;unsafe()&lt;/script&gt;"))
+        assertFalse(html.contains("<script>unsafe()"))
+    }
+
     @Test fun rendersLoadingAndEmptyStates() {
         val loading = LuoSearchPage.html("crawler", loading = true)
         val empty = LuoSearchPage.html("crawler")
-        assertTrue(loading.contains("Searching Luo's index"))
-        assertTrue(empty.contains("No matching pages found"))
+        assertTrue(loading.contains("Searching Luo's sites"))
+        assertTrue(empty.contains("No matching results"))
     }
 }
+

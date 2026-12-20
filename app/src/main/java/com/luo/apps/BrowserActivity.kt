@@ -364,10 +364,16 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                     tab.webView = it
                     activity.registerBrowserWebView(it)
                 }
-                fun renderSearchPage(results: List<LuoSearchResult> = emptyList(), loading: Boolean = false, message: String? = null) {
+                fun renderSearchPage(
+                    results: List<LuoSearchResult> = emptyList(),
+                    loading: Boolean = false,
+                    message: String? = null,
+                    sourceLabel: String = "Luo's index",
+                    notice: String? = null
+                ) {
                     view.loadDataWithBaseURL(
                         "https://luo.local/",
-                        LuoSearchPage.html(intent.query, results, loading, message),
+                        LuoSearchPage.html(intent.query, results, loading, message, sourceLabel, notice),
                         "text/html",
                         "UTF-8",
                         null
@@ -375,25 +381,55 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                 }
                 renderSearchPage(loading = true)
                 activity.lifecycleScope.launch {
+                    val localResults = withContext(Dispatchers.Default) {
+                        searchBrowserWebsiteCatalog(intent.query)
+                    }
+                    if (tab.searchGeneration != generation) return@launch
+                    val localSource = "Luo's curated site directory"
+                    val localNotice = "Luo Search is using its built-in ${browserWebsiteCatalogSize()}-site directory. Full-page web indexing is not connected yet."
+                    if (BuildConfig.LUO_SEARCH_API_BASE_URL.isBlank()) {
+                        tab.isLoading = false
+                        tab.progress = 100
+                        renderSearchPage(results = localResults, sourceLabel = localSource, notice = localNotice)
+                        return@launch
+                    }
+                    renderSearchPage(
+                        results = localResults,
+                        sourceLabel = localSource,
+                        notice = "Searching the built-in directory while checking Luo's full-page index."
+                    )
                     try {
-                        val results = withContext(Dispatchers.IO) {
+                        val remoteResults = withContext(Dispatchers.IO) {
                             LuoSearchClient.search(BuildConfig.LUO_SEARCH_API_BASE_URL, intent.query)
                         }
                         if (tab.searchGeneration != generation) return@launch
                         tab.isLoading = false
                         tab.progress = 100
-                        renderSearchPage(results = results)
+                        if (remoteResults.isNotEmpty()) {
+                            renderSearchPage(results = remoteResults, sourceLabel = "Luo's full-page index")
+                        } else {
+                            renderSearchPage(
+                                results = localResults,
+                                sourceLabel = localSource,
+                                notice = if (localResults.isNotEmpty()) "No full-page matches were returned. Showing local directory matches." else "The full-page index returned no matches; the local directory also has no match for this query."
+                            )
+                        }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
-                    } catch (error: Exception) {
+                    } catch (_: Exception) {
                         if (tab.searchGeneration != generation) return@launch
                         tab.isLoading = false
                         tab.progress = 100
-                        renderSearchPage(message = error.message ?: "Luo Search could not complete this request.")
+                        renderSearchPage(
+                            results = localResults,
+                            sourceLabel = localSource,
+                            notice = if (localResults.isNotEmpty()) "Luo's full-page index is unavailable. Showing local directory matches." else "Luo's full-page index is unavailable and no local directory match was found."
+                        )
                     }
                 }
             }
             is NavigationIntent.Reject -> {
+                tab.searchGeneration++
                 tab.error = intent.reason
                 notice = intent.reason
             }
@@ -413,6 +449,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
     }
 
     fun closeTab(tab: BrowserTab) {
+        tab.searchGeneration++ // prevent a completed search from writing into a destroyed WebView
         tab.webView?.let { view ->
             activity.unregisterBrowserWebView(view)
             view.stopLoading()
