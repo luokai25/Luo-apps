@@ -27,15 +27,11 @@ internal fun extractLuoOfficeXmlText(xml: String, extension: String): String {
         setFeature("http://xml.org/sax/features/external-general-entities", false)
         setFeature("http://xml.org/sax/features/external-parameter-entities", false)
         runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
-        runCatching { setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "") }
-        runCatching { setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "") }
     }
     val reader = factory.newSAXParser().xmlReader.apply {
         setFeature("http://xml.org/sax/features/external-general-entities", false)
         setFeature("http://xml.org/sax/features/external-parameter-entities", false)
         runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
-        runCatching { setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "") }
-        runCatching { setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "") }
     }
     val output = StringBuilder()
     var captureDepth = 0
