@@ -268,9 +268,10 @@ class LuoMdScannerOcrInstrumentedTest {
     private fun writeWebFixture(context: Context, name: String): Pair<File, Uri> {
         val testContext = InstrumentationRegistry.getInstrumentation().context
         val encoded = testContext.assets.open("luo-md-scanner/$name.jpg.b64").bufferedReader().use { it.readText() }
+            .removePrefix("LUO_BASE64_V1\\n")
             .replace("\\n", "")
             .replace("\\r", "")
-            .trim()
+            .filterNot { it.isWhitespace() }
         val bytes = Base64.decode(encoded, Base64.DEFAULT)
         val file = createCaptureFile(context, "luo-web-$name-", "jpg")
         file.writeBytes(bytes)
@@ -282,9 +283,9 @@ class LuoMdScannerOcrInstrumentedTest {
         val width = 1800
         val paint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; textSize = 68f }
         val lines = listOf(
-            "LUO OCR TEST — PAGE 12345",
-            "هذا اختبار للتعرف على النص العربي",
-            "يجب استخراج النص من الصور وتحويله إلى ملف Markdown",
+            "LUO OCR TEST â PAGE 12345",
+            "ÙØ°Ø§ Ø§Ø®ØªØ¨Ø§Ø± ÙÙØªØ¹Ø±Ù Ø¹ÙÙ Ø§ÙÙØµ Ø§ÙØ¹Ø±Ø¨Ù",
+            "ÙØ¬Ø¨ Ø§Ø³ØªØ®Ø±Ø§Ø¬ Ø§ÙÙØµ ÙÙ Ø§ÙØµÙØ± ÙØªØ­ÙÙÙÙ Ø¥ÙÙ ÙÙÙ Markdown",
             "English text must remain readable after photo capture."
         )
         val text = lines.joinToString("\n\n")
