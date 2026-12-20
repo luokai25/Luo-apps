@@ -204,32 +204,29 @@ class LuoMdScannerOcrInstrumentedTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val bitmap = renderTextPage()
         val sourceFile = createCaptureFile(context, "luo-import-source-", "jpg")
-        val documentDirectory = File(context.filesDir, "md-scanner-documents").apply { mkdirs() }
-        val before = documentDirectory.listFiles()?.map { it.name }?.toSet().orEmpty()
-        val createdFiles = mutableListOf<File>()
+        val allUris = mutableListOf<Uri>()
         try {
             sourceFile.outputStream().use { output -> assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 82, output)) }
             val sourceUri = FileProvider.getUriForFile(context, "${context.packageName}.provider", sourceFile)
-            val allUris = mutableListOf<Uri>()
             listOf(1, 2, 5, 10, 25, 50, 100, 300).forEach { amount ->
-                val batch = List(amount) { persistLuoScannerPage(context, sourceUri) }
+                val batch = mutableListOf<Uri>()
+                repeat(amount) { batch += persistLuoScannerPage(context, sourceUri) }
+                allUris.addAll(batch)
                 assertEquals("Import batch size changed", amount, batch.size)
                 batch.forEachIndexed { index, uri ->
                     val copiedBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     assertTrue("Persisted URI $index of batch $amount could not be opened", copiedBytes != null && copiedBytes.isNotEmpty())
                 }
-                allUris.addAll(batch)
+                val representative = decodeLuoScannerBitmap(context, batch.last())
+                try {
+                    assertTrue("Last photo in import batch $amount did not decode", representative.width > 0 && representative.height > 0)
+                } finally {
+                    representative.recycle()
+                }
             }
             assertEquals("All import batch sizes should be retained", 493, allUris.size)
-            val decoded = decodeLuoScannerBitmap(context, allUris.last())
-            try {
-                assertTrue("Last imported photo did not decode", decoded.width > 0 && decoded.height > 0)
-            } finally {
-                decoded.recycle()
-            }
-            documentDirectory.listFiles()?.filter { it.name !in before }?.let(createdFiles::addAll)
         } finally {
-            createdFiles.forEach { it.delete() }
+            allUris.forEach { uri -> runCatching { context.contentResolver.delete(uri, null, null) } }
             sourceFile.delete()
             bitmap.recycle()
         }
