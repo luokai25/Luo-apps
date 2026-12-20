@@ -59,7 +59,18 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Run Android device crypto instrumentation tests
+      - name: Run Android 12 API 31 scanner and crypto instrumentation tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 31
+          arch: x86_64
+          target: default
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: gradle connectedDebugAndroidTest
+
+      - name: Run Android 15 API 35 scanner and crypto instrumentation tests
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
