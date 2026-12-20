@@ -113,6 +113,12 @@ private const val MD_SCANNER_PREFS = "luo_md_scanner_session"
 private const val MD_SCANNER_PAGES_KEY = "pages"
 private const val MD_SCANNER_MARKDOWN_KEY = "markdown"
 
+internal fun deleteLuoScannerPage(context: Context, page: Uri) {
+    // Only delete files owned by this app's FileProvider; never touch external picker URIs.
+    if (page.scheme != "content" || page.authority != "${context.packageName}.provider") return
+    runCatching { context.contentResolver.delete(page, null, null) }
+}
+
 internal fun persistLuoScannerPage(context: Context, source: Uri): Uri {
     val directory = File(context.filesDir, "md-scanner-documents").apply {
         if (!exists() && !mkdirs()) throw IOException("Could not create the document storage folder.")
@@ -558,7 +564,8 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                                 "Remove page",
                                 tint = MdMuted,
                                 modifier = Modifier.size(18.dp).clickable(enabled = !isProcessing) {
-                                    pages.removeAt(index)
+                                    val removedPage = pages.removeAt(index)
+                                    deleteLuoScannerPage(context, removedPage)
                                     markdownSaveJob?.cancel()
                                     markdown = ""
                                     saveLuoScannerSession(context, pages, markdown)

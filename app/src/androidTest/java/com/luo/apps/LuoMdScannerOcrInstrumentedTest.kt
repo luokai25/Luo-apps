@@ -233,6 +233,34 @@ class LuoMdScannerOcrInstrumentedTest {
     }
 
     @Test
+    fun deletingRemovedPageDeletesOnlyItsPrivatePersistedCopy() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val source = renderTextPage()
+        val sourceFile = createCaptureFile(context, "luo-delete-source-", "jpg")
+        try {
+            sourceFile.outputStream().use { output ->
+                assertTrue(source.compress(Bitmap.CompressFormat.JPEG, 82, output))
+            }
+            val sourceUri = FileProvider.getUriForFile(context, "${context.packageName}.provider", sourceFile)
+            val persistedUri = persistLuoScannerPage(context, sourceUri)
+            assertTrue("Persisted page should be readable before deletion",
+                context.contentResolver.openInputStream(persistedUri)?.use { it.read() >= 0 } == true)
+
+            deleteLuoScannerPage(context, persistedUri)
+            val stillReadable = runCatching {
+                context.contentResolver.openInputStream(persistedUri)?.use { it.read() >= 0 } ?: false
+            }.getOrDefault(false)
+            assertTrue("Removed scanner page must not leave a private image file behind", !stillReadable)
+
+            // A non-app content URI must never be passed to the provider delete operation.
+            deleteLuoScannerPage(context, Uri.parse("content://example.invalid/not-owned"))
+        } finally {
+            sourceFile.delete()
+            source.recycle()
+        }
+    }
+
+    @Test
     fun partialPageCheckpointsRecoverInOrderAfterSessionReload() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val page = renderTextPage()
