@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.TextSnippet
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -479,7 +480,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
             scope.launch {
                 val saved = withContext(Dispatchers.IO) {
                     runCatching {
-                        val bytes = LuoScannerExporter.export(context, format, title, document, count)
+                        val bytes = LuoScannerExporter.export(format, title, document, count)
                         context.contentResolver.openOutputStream(destination, "wt")?.use { it.write(bytes) }
                             ?: throw IOException("Could not open the selected destination.")
                     }
