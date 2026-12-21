@@ -8,6 +8,15 @@ internal fun recorderElapsedMillis(
     pauseStartedAtElapsedMs: Long? = null
 ): Long {
     if (startedAtElapsedMs <= 0L || nowElapsedMs < startedAtElapsedMs) return 0L
+    val elapsed = nowElapsedMs - startedAtElapsedMs
     val currentPause = pauseStartedAtElapsedMs?.let { (nowElapsedMs - it).coerceAtLeast(0L) } ?: 0L
-    return (nowElapsedMs - startedAtElapsedMs - totalPausedMs.coerceAtLeast(0L) - currentPause).coerceAtLeast(0L)
+    val completedPause = totalPausedMs.coerceAtLeast(0L)
+    // Saturate the excluded duration before subtraction to avoid Long underflow
+    // when corrupt or stale pause state contains extreme values.
+    val excluded = if (Long.MAX_VALUE - completedPause < currentPause) {
+        Long.MAX_VALUE
+    } else {
+        completedPause + currentPause
+    }
+    return (elapsed - excluded).coerceAtLeast(0L)
 }

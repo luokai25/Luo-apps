@@ -20,4 +20,9 @@ class RecorderClockTest {
         assertEquals(0L, recorderElapsedMillis(0L, 1_000L, 0L))
         assertEquals(0L, recorderElapsedMillis(2_000L, 1_000L, 0L))
     }
+
+    @Test fun extremePauseStateCannotOverflowElapsedCalculation() {
+        assertEquals(0L, recorderElapsedMillis(1L, 2L, Long.MAX_VALUE, 1L))
+        assertEquals(0L, recorderElapsedMillis(1L, 2L, Long.MAX_VALUE, Long.MIN_VALUE))
+    }
 }

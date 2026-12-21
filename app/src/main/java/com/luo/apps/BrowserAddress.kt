@@ -26,7 +26,9 @@ internal fun parseBrowserAddress(raw: String): BrowserAddressResult {
     val schemeMatch = Regex("^([A-Za-z][A-Za-z0-9+.-]*):").find(value)
     val prefix = schemeMatch?.groupValues?.get(1).orEmpty()
     val suffix = schemeMatch?.let { value.substring(it.range.last + 1) }.orEmpty()
-    val isHostPort = suffix.firstOrNull()?.isDigit() == true &&
+    // A colon followed by a numeric port is part of a host authority, not a URI scheme.
+    // Keep this narrow so arbitrary schemes (javascript:, file:, data:, etc.) stay rejected.
+    val isHostPort = suffix.matches(Regex("^:\\d+(?:[/?#].*)?$")) &&
         (prefix.contains(".") || prefix.equals("localhost", true))
     val scheme = if (isHostPort) null else schemeMatch?.groupValues?.get(1)
     if (scheme != null && !scheme.equals("http", true) && !scheme.equals("https", true)) {

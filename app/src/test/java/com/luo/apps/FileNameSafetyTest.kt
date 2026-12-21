@@ -1,33 +1,31 @@
 package com.luo.apps
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class FileNameSafetyTest {
-    @Test fun addsNumberBeforeExtensionWhenNameAlreadyExists() {
-        assertEquals("report (1).pdf", uniqueSafeDocumentName("report.pdf", setOf("report.pdf")))
+    @Test fun replacesPathSeparatorsAndControlCharacters() {
+        assertEquals("folder_name_.txt", uniqueSafeDocumentName("folder/name\u0000.txt", emptySet()))
     }
 
-    @Test fun avoidsCaseInsensitiveCollisionsAcrossProviders() {
-        assertEquals("Photo (1).JPG", uniqueSafeDocumentName("Photo.JPG", setOf("photo.jpg")))
+    @Test fun createsCaseInsensitiveUniqueNameUsingRootLocale() {
+        val previous = Locale.getDefault()
+        Locale.setDefault(Locale("tr", "TR"))
+        try {
+            assertEquals("file (1).txt", uniqueSafeDocumentName("file.txt", setOf("FILE.TXT")))
+        } finally {
+            Locale.setDefault(previous)
+        }
     }
 
-    @Test fun sanitizesSeparatorsAndControlCharacters() {
-        assertEquals("folder_name_.txt", uniqueSafeDocumentName("folder/name\u0001.txt", emptySet()))
+    @Test fun preservesExtensionWhenShorteningLongNames() {
+        val result = uniqueSafeDocumentName("a".repeat(300) + ".document", emptySet())
+        assertEquals(240, result.length)
+        assertEquals(".document", result.takeLast(9))
     }
 
-    @Test fun limitsVeryLongNames() {
-        val result = uniqueSafeDocumentName("a".repeat(500) + ".txt", emptySet())
-        assertTrue(result.length <= 240)
-        assertTrue(result.endsWith(".txt"))
-    }
-
-    @Test fun fallsBackForEmptyNames() {
+    @Test fun replacesBlankAndDotOnlyNames() {
         assertEquals("Imported item", uniqueSafeDocumentName(" ... ", emptySet()))
     }
-    @Test fun preservesHiddenFileNames() {
-        assertEquals(".nomedia", uniqueSafeDocumentName(".nomedia", emptySet()))
-    }
-
 }

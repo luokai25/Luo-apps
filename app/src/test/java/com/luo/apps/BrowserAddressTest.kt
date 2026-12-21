@@ -48,4 +48,16 @@ class BrowserAddressTest {
     @Test fun acceptsLocalhostForDevelopment() {
         assertEquals(BrowserAddressResult.Open("https://localhost:8080"), parseBrowserAddress("localhost:8080"))
     }
+
+    @Test fun acceptsPublicHostWithExplicitPortAndPath() {
+        assertEquals(
+            BrowserAddressResult.Open("https://example.com:8443/search?q=luo"),
+            parseBrowserAddress("example.com:8443/search?q=luo")
+        )
+    }
+
+    @Test fun rejectsInvalidHostPortInsteadOfTreatingItAsAScheme() {
+        assertTrue(parseBrowserAddress("example.com:99999") is BrowserAddressResult.Invalid)
+        assertTrue(parseBrowserAddress("example.com:0") is BrowserAddressResult.Invalid)
+    }
 }

@@ -1,5 +1,7 @@
 package com.luo.apps
 
+import java.util.Locale
+
 /**
  * Produces a safe, provider-friendly display name and avoids overwriting names
  * on SAF providers that treat names case-insensitively.
@@ -21,14 +23,15 @@ internal fun uniqueSafeDocumentName(originalName: String, existingNames: Set<Str
     val base = rawBase.take((240 - extension.length).coerceAtLeast(1))
     val sanitized = base + extension
 
-    val existing = existingNames.mapTo(mutableSetOf()) { it.lowercase() }
-    if (sanitized.lowercase() !in existing) return sanitized
+    // SAF providers commonly compare names without regard to locale-specific casing.
+    val existing = existingNames.mapTo(mutableSetOf()) { it.lowercase(Locale.ROOT) }
+    if (sanitized.lowercase(Locale.ROOT) !in existing) return sanitized
 
     for (suffixNumber in 1..9999) {
         val suffix = " ($suffixNumber)"
         val maxBaseLength = (240 - suffix.length - extension.length).coerceAtLeast(1)
         val candidate = base.take(maxBaseLength) + suffix + extension
-        if (candidate.lowercase() !in existing) return candidate
+        if (candidate.lowercase(Locale.ROOT) !in existing) return candidate
     }
     error("Couldn't create a unique destination name")
 }
