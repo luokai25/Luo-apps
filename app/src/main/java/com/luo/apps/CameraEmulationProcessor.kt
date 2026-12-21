@@ -23,6 +23,21 @@ internal suspend fun applyCameraEmulation(
     var backup: File? = null
     var replacementStarted = false
     var bitmap: Bitmap? = null
+
+    fun restoreOriginalIfNeeded() {
+        if (!replacementStarted) return
+        backup?.takeIf { it.isFile && it.length() > 0L }?.let { originalFile ->
+            runCatching {
+                resolver.openOutputStream(uri, "wt")?.use { output ->
+                    FileInputStream(originalFile).use { input ->
+                        copyCameraEmulationStreamBounded(input, output)
+                    }
+                    output.flush()
+                } ?: error("Could not restore original image")
+            }
+        }
+    }
+
     try {
         val renderedFile = File.createTempFile("luo-emulation-", ".jpg", context.cacheDir)
         temp = renderedFile
@@ -84,19 +99,12 @@ internal suspend fun applyCameraEmulation(
         } ?: error("Could not write emulated image")
         true
     } catch (cancelled: CancellationException) {
+        // Cancellation must not leave a partially replaced photo behind.
+        restoreOriginalIfNeeded()
         throw cancelled
     } catch (_: Exception) {
         // Restore original bytes if replacing the provider item failed part-way through.
-        if (replacementStarted) {
-            backup?.takeIf { it.isFile && it.length() > 0L }?.let { originalFile ->
-                runCatching {
-                    resolver.openOutputStream(uri, "wt")?.use { output ->
-                        FileInputStream(originalFile).use { input -> copyCameraEmulationStreamBounded(input, output) }
-                        output.flush()
-                    }
-                }
-            }
-        }
+        restoreOriginalIfNeeded()
         false
     } finally {
         bitmap?.recycle()
