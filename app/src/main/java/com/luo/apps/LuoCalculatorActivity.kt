@@ -241,9 +241,12 @@ private fun LuoCalculatorScreen(onClose: () -> Unit) {
 }
 
 internal object LuoCalculatorMath {
+    private const val MAX_EXPRESSION_LENGTH = 512
+    private const val MAX_NESTING_DEPTH = 64
     private val context = MathContext(16, RoundingMode.HALF_EVEN)
 
     fun evaluate(source: String): BigDecimal {
+        require(source.length <= MAX_EXPRESSION_LENGTH) { "Expression is too long" }
         val normalized = source.replace("×", "*").replace("÷", "/").replace("−", "-").replace(" ", "")
         require(normalized.isNotEmpty()) { "Empty expression" }
         val parser = Parser(normalized)
@@ -259,6 +262,7 @@ internal object LuoCalculatorMath {
 
     private class Parser(private val input: String) {
         private var index = 0
+        private var nestingDepth = 0
         fun atEnd() = index == input.length
 
         fun expression(): BigDecimal {
@@ -285,23 +289,29 @@ internal object LuoCalculatorMath {
         }
 
         private fun factor(): BigDecimal {
-            var value = when (peek()) {
-                '+' -> { index++; factor() }
-                '-' -> { index++; factor().negate(context) }
-                '(' -> {
-                    index++
-                    val nested = expression()
-                    require(peek() == ')') { "Missing closing parenthesis" }
-                    index++
-                    nested
+            nestingDepth++
+            require(nestingDepth <= MAX_NESTING_DEPTH) { "Expression nesting is too deep" }
+            try {
+                var value = when (peek()) {
+                    '+' -> { index++; factor() }
+                    '-' -> { index++; factor().negate(context) }
+                    '(' -> {
+                        index++
+                        val nested = expression()
+                        require(peek() == ')') { "Missing closing parenthesis" }
+                        index++
+                        nested
+                    }
+                    else -> number()
                 }
-                else -> number()
+                while (peek() == '%') {
+                    index++
+                    value = value.divide(BigDecimal("100"), context)
+                }
+                return value
+            } finally {
+                nestingDepth--
             }
-            while (peek() == '%') {
-                index++
-                value = value.divide(BigDecimal("100"), context)
-            }
-            return value
         }
 
         private fun number(): BigDecimal {

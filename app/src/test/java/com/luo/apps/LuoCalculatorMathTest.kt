@@ -34,4 +34,16 @@ class LuoCalculatorMathTest {
     @Test fun rejectsTrailingGarbage() {
         assertThrows(IllegalArgumentException::class.java) { LuoCalculatorMath.evaluate("2+3abc") }
     }
+    @Test fun rejectsExpressionsThatExceedTheInputBudget() {
+        assertThrows(IllegalArgumentException::class.java) {
+            LuoCalculatorMath.evaluate("1".repeat(513))
+        }
+    }
+
+    @Test fun rejectsExcessiveParenthesisNestingWithoutStackOverflow() {
+        val expression = "(".repeat(100) + "1" + ")".repeat(100)
+        assertThrows(IllegalArgumentException::class.java) {
+            LuoCalculatorMath.evaluate(expression)
+        }
+    }
 }

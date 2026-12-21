@@ -1,5 +1,7 @@
 package com.luo.apps
 
+import java.util.Locale
+
 /** Signals available from Android's media index and embedded image metadata. */
 internal data class GalleryOriginSignals(
     val ownerPackage: String? = null,
@@ -114,16 +116,16 @@ internal object GalleryOriginAnalyzer {
         "canva" to "Canva"
     )
 
-    fun appDisplayName(packageName: String): String? = knownApps[packageName.trim().lowercase()]
+    fun appDisplayName(packageName: String): String? = knownApps[packageName.trim().lowercase(Locale.ROOT)]
 
     fun analyze(signals: GalleryOriginSignals): GalleryOriginResult {
-        val owner = signals.ownerPackage?.trim()?.lowercase().orEmpty()
+        val owner = signals.ownerPackage?.trim()?.lowercase(Locale.ROOT).orEmpty()
         val file = signals.fileName.orEmpty()
         val path = signals.relativePath.orEmpty()
         val software = signals.exifSoftware.orEmpty()
         val description = signals.exifDescription.orEmpty()
         val embeddedMetadata = signals.embeddedMetadataText.orEmpty()
-        val allText = listOf(file, path, software, description, embeddedMetadata).joinToString(" ").lowercase()
+        val allText = listOf(file, path, software, description, embeddedMetadata).joinToString(" ").lowercase(Locale.ROOT)
         val matchedAiMarkers = aiMarkers.filter { marker -> allText.contains(marker) }.distinct()
         val aiEvidence = matchedAiMarkers.filterNot { marker ->
             matchedAiMarkers.any { broader -> broader.length > marker.length && broader.contains(marker) }

@@ -101,4 +101,16 @@ class GalleryMediaOriginCoverageTest {
         assertEquals("Unknown source", result.label)
         assertEquals("No reliable signal", result.confidence)
     }
+    @Test fun uppercaseOriginMarkersAreLocaleIndependent() {
+        val previous = java.util.Locale.getDefault()
+        java.util.Locale.setDefault(java.util.Locale("tr", "TR"))
+        try {
+            val ai = GalleryOriginAnalyzer.analyze(GalleryOriginSignals(exifSoftware = "MIDJOURNEY"))
+            assertEquals("AI-related metadata detected", ai.label)
+            val social = GalleryOriginAnalyzer.analyze(GalleryOriginSignals(fileName = "INSTAGRAM_export.jpg"))
+            assertEquals("Possible Instagram media", social.label)
+        } finally {
+            java.util.Locale.setDefault(previous)
+        }
+    }
 }

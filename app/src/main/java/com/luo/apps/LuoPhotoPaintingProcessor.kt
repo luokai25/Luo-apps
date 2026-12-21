@@ -23,7 +23,7 @@ internal object LuoPhotoPaintingProcessor {
         require(width in 1..4096 && height in 1..4096 && width.toLong() * height <= MAX_PIXELS) { "Image dimensions exceed the painting limit" }
         require(source.size == width * height) { "Pixel buffer does not match image dimensions" }
         require(style in styles) { "Unsupported painting style" }
-        val amount = strength.coerceIn(0f, 1f)
+        val amount = strength.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
         if (style == SKETCH || style == CHARCOAL) return sketch(source, width, height, amount, style == CHARCOAL)
         if (style == PIXEL_ART) return pixelArt(source, width, height, amount)
         val radius = if (style in setOf(WATERCOLOR, PASTEL, ANIME)) 2 else 1

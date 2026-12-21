@@ -39,4 +39,10 @@ class LuoPhotoPaintingProcessorTest {
         assertThrows(IllegalArgumentException::class.java) { LuoPhotoPaintingProcessor.process(intArrayOf(1), 2, 2, LuoPhotoPaintingProcessor.OIL, .5f) }
         assertThrows(IllegalArgumentException::class.java) { LuoPhotoPaintingProcessor.process(intArrayOf(1), 1, 1, "Unknown", .5f) }
     }
+    @Test fun nonFiniteStrengthFallsBackToNeutralProcessing() {
+        val source = IntArray(25) { i -> 0xFF000000.toInt() or ((i * 9) shl 16) or ((255 - i * 7) shl 8) or (i * 5) }
+        val neutral = LuoPhotoPaintingProcessor.process(source, 5, 5, LuoPhotoPaintingProcessor.OIL, 0f)
+        val invalid = LuoPhotoPaintingProcessor.process(source, 5, 5, LuoPhotoPaintingProcessor.OIL, Float.NaN)
+        assertEquals(neutral.toList(), invalid.toList())
+    }
 }
