@@ -823,10 +823,23 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                                                 }
                                             } else {
                                                 TextButtonLike("Duplicate") {
-                                                    val copy = document.copy(id = java.util.UUID.randomUUID().toString(), title = document.title + " copy", favorite = false, archived = false, trashed = false, updatedAt = System.currentTimeMillis())
-                                                    documents.add(0, copy)
-                                                    LuoScannerLibrary.save(context, documents.toList())
-                                                    status = "Document duplicated."
+                                                    scope.launch {
+                                                        val copiedPages = withContext(Dispatchers.IO) {
+                                                            document.pageUris().mapNotNull { uri -> runCatching { persistLuoScannerPage(context, uri) }.getOrNull() }
+                                                        }
+                                                        val copy = document.copy(
+                                                            id = java.util.UUID.randomUUID().toString(),
+                                                            title = document.title + " copy",
+                                                            pages = copiedPages.map(Uri::toString),
+                                                            favorite = false,
+                                                            archived = false,
+                                                            trashed = false,
+                                                            updatedAt = System.currentTimeMillis()
+                                                        )
+                                                        documents.add(0, copy)
+                                                        withContext(Dispatchers.IO) { LuoScannerLibrary.save(context, documents.toList()) }
+                                                        status = "Document duplicated with independent page copies."
+                                                    }
                                                 }
                                                 TextButtonLike(if (document.archived) "Unarchive" else "Archive") {
                                                     val index = documents.indexOfFirst { it.id == document.id }
