@@ -29,8 +29,8 @@ internal suspend fun applyCameraEmulation(
         val originalFile = File.createTempFile("luo-original-", ".jpg", context.cacheDir)
         backup = originalFile
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-            ?: error("Capture unavailable")
+        val boundsInput = resolver.openInputStream(uri) ?: error("Capture unavailable")
+        boundsInput.use { BitmapFactory.decodeStream(it, null, bounds) }
         require(cameraEmulationFitsMemory(
             width = bounds.outWidth,
             height = bounds.outHeight,
