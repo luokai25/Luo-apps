@@ -100,7 +100,7 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
     var pendingDelete by remember { mutableStateOf<LuoTask?>(null) }
     var editingTask by remember { mutableStateOf<LuoTask?>(null) }
 
-    LaunchedEffect(refresh) { tasks = withContext(Dispatchers.IO) { store.all() } }
+    LaunchedEffect(refresh) { tasks = withContext(Dispatchers.IO) { store.all() }; LuoPlannerWidgetProvider.refresh(context) }
     val today = dayStart(System.currentTimeMillis())
     // Advance by a calendar day, not a fixed 24 hours, so DST transitions don't shift task boundaries.
     val tomorrow = Calendar.getInstance().apply { timeInMillis = today; add(Calendar.DAY_OF_YEAR, 1) }.timeInMillis

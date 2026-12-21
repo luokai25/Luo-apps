@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_music_open" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="14dp" android:background="@drawable/luo_widget_background">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="LUO MUSIC"
+        android:textColor="#9EBDEB" android:textSize="9sp" android:letterSpacing="0.16" android:textStyle="bold" />
+    <TextView android:id="@+id/widget_music_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="7dp" android:text="Choose something to play" android:textColor="#F1F4FA"
+        android:textSize="15sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
+    <TextView android:id="@+id/widget_music_artist" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="2dp" android:text="Luo Music" android:textColor="#A8B3C3" android:textSize="11sp"
+        android:maxLines="1" android:ellipsize="end" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:gravity="center" android:orientation="horizontal">
+        <TextView android:id="@+id/widget_music_previous" android:layout_width="48dp" android:layout_height="42dp"
+            android:gravity="center" android:text="|◀" android:textColor="#EAF0F8" android:textSize="17sp" />
+        <TextView android:id="@+id/widget_music_play" android:layout_width="56dp" android:layout_height="42dp"
+            android:gravity="center" android:text="▶" android:textColor="#FFFFFF" android:textSize="22sp"
+            android:background="#334F6F9A" />
+        <TextView android:id="@+id/widget_music_next" android:layout_width="48dp" android:layout_height="42dp"
+            android:gravity="center" android:text="▶|" android:textColor="#EAF0F8" android:textSize="17sp" />
+    </LinearLayout>
+</LinearLayout>
