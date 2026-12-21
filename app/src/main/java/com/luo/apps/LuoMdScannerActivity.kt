@@ -80,6 +80,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import org.json.JSONArray
 import coil.compose.AsyncImage
 
@@ -89,6 +91,7 @@ private val MdText = Color(0xFFEAF0F8)
 private val MdMuted = Color(0xFF8D9AAF)
 private val MdBlue = Color(0xFF82B9FF)
 private const val MD_SCANNER_MAX_PAGES = 300
+internal const val MD_SCANNER_MAX_PAGE_BYTES = 64L * 1024L * 1024L
 
 class LuoMdScannerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -123,6 +126,22 @@ internal fun deleteLuoScannerPage(context: Context, page: Uri) {
     runCatching { context.contentResolver.delete(page, null, null) }
 }
 
+internal fun copyLuoScannerPageBounded(input: InputStream, output: OutputStream, maxBytes: Long): Long {
+    require(maxBytes > 0L) { "Maximum page size must be positive." }
+    val buffer = ByteArray(32 * 1024)
+    var total = 0L
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) break
+        if (count == 0) continue
+        if (total > maxBytes - count.toLong()) {
+            throw IOException("Selected image exceeds the ${maxBytes / (1024L * 1024L)} MB per-page import limit.")
+        }
+        output.write(buffer, 0, count)
+        total += count
+    }
+    return total
+}
 internal fun persistLuoScannerPage(context: Context, source: Uri): Uri {
     val directory = File(context.filesDir, "md-scanner-documents").apply {
         if (!exists() && !mkdirs()) throw IOException("Could not create the document storage folder.")
@@ -136,7 +155,7 @@ internal fun persistLuoScannerPage(context: Context, source: Uri): Uri {
     val destination = File.createTempFile("luo-page-", ".$extension", directory)
     try {
         val input = context.contentResolver.openInputStream(source) ?: throw IOException("Selected image is inaccessible.")
-        input.use { stream -> FileOutputStream(destination).use { output -> stream.copyTo(output); output.fd.sync() } }
+        input.use { stream -> FileOutputStream(destination).use { output -> copyLuoScannerPageBounded(stream, output, MD_SCANNER_MAX_PAGE_BYTES); output.fd.sync() } }
         if (destination.length() <= 0L) throw IOException("Selected image is empty.")
         return FileProvider.getUriForFile(context, "${context.packageName}.provider", destination)
     } catch (error: Throwable) {
