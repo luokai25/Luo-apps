@@ -1,6 +1,7 @@
 package com.luo.apps
 
 import android.content.ContentValues
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -56,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -67,6 +69,8 @@ import kotlin.math.max
 import kotlin.math.min
 
 internal const val LUO_SCAN_MAX_TOTAL_PIXELS = 24_000_000L
+internal const val LUO_SCANNER_HANDOFF = "com.luo.apps.extra.SCANNER_HANDOFF"
+internal const val LUO_SCANNER_HANDOFF_PAGES = "com.luo.apps.extra.SCANNER_HANDOFF_PAGES"
 private const val LUO_SCAN_MAX_PAGE_PIXELS = 4_000_000L
 private const val LUO_SCAN_MAX_EDGE = 2200
 
@@ -98,11 +102,39 @@ private val ScanText = ComposeColor(0xFFF0F3F8)
 private val ScanMuted = ComposeColor(0xFFAAB4C2)
 
 class DocumentScanActivity : ComponentActivity() {
+    companion object {
+        const val EXTRA_SCANNER_HANDOFF = LUO_SCANNER_HANDOFF
+        const val EXTRA_SCANNER_HANDOFF_PAGES = LUO_SCANNER_HANDOFF_PAGES
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
-        setContent { MaterialTheme(colorScheme = darkColorScheme(background = ScanBg, surface = ComposeColor(0xFF171B22), primary = ScanText)) { LuoDocumentScanScreen { finish() } } }
+        val handoff = intent.getBooleanExtra(EXTRA_SCANNER_HANDOFF, false)
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme(background = ScanBg, surface = ComposeColor(0xFF171B22), primary = ScanText)) {
+                LuoDocumentScanScreen(
+                    onClose = { finish() },
+                    handoffMode = handoff,
+                    onSendToScanner = { bitmaps ->
+                        runCatching {
+                            val directory = File(filesDir, "md-scanner-documents").apply { check(exists() || mkdirs()) }
+                            val uris = ArrayList<String>()
+                            bitmaps.forEachIndexed { index, bitmap ->
+                                val file = File.createTempFile("luo-studio-${index + 1}-", ".jpg", directory)
+                                FileOutputStream(file).use { output ->
+                                    check(bitmap.compress(Bitmap.CompressFormat.JPEG, 92, output)) { "Could not encode processed page." }
+                                    output.fd.sync()
+                                }
+                                uris += FileProvider.getUriForFile(this, "${packageName}.provider", file).toString()
+                            }
+                            setResult(RESULT_OK, Intent().putStringArrayListExtra(EXTRA_SCANNER_HANDOFF_PAGES, uris))
+                            finish()
+                        }.onFailure { Toast.makeText(this, "Could not send pages: ${it.localizedMessage}", Toast.LENGTH_LONG).show() }
+                    }
+                )
+            }
+        }
     }
 }
 
@@ -140,7 +172,7 @@ private fun decodeScanFile(file: File, maxEdge: Int = 2200): Bitmap? {
 }
 
 @Composable
-private fun LuoDocumentScanScreen(onClose: () -> Unit) {
+private fun LuoDocumentScanScreen(onClose: () -> Unit, handoffMode: Boolean, onSendToScanner: (List<Bitmap>) -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val executor = remember(context) { ContextCompat.getMainExecutor(context) }
@@ -305,7 +337,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { if (!saving) { currentBitmap?.recycle(); pages.forEach { runCatching { it.recycle() } }; onClose() } }, enabled = !saving && !processing && !previewBusy) { Icon(Icons.Rounded.ArrowBack, "Back", tint = ScanText) }
             Column(Modifier.weight(1f)) {
-                Text("DOCUMENT SCAN", color = ScanText, fontSize = 12.sp, letterSpacing = 1.8.sp)
+                Text(if (handoffMode) "LUO SCAN STUDIO" else "DOCUMENT SCAN", color = ScanText, fontSize = 12.sp, letterSpacing = 1.8.sp)
                 Text(if (currentBitmap == null) "Optional camera tool" else "Adjust the four page corners", color = ScanMuted, fontSize = 11.sp)
             }
             Text("${pages.size} PAGES", color = ScanMuted, fontSize = 10.sp)
@@ -460,7 +492,15 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit) {
         if (pages.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${pages.size} page(s) ready", color = ScanMuted, modifier = Modifier.weight(1f))
             TextButton(onClick = { if (!saving) { pages.forEach { runCatching { it.recycle() } }; pages.clear() } }, enabled = !saving && !processing) { Text("Clear") }
-            Button(onClick = { exportPdf() }, enabled = !saving && !processing, colors = ButtonDefaults.buttonColors(containerColor = ScanText, contentColor = ScanBg)) { if (saving) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.PictureAsPdf, null); Spacer(Modifier.width(6.dp)); Text(if (saving) "Creating…" else "Create PDF") }
+            if (handoffMode) {
+                Button(onClick = { onSendToScanner(pages.toList()) }, enabled = !saving && !processing && pages.isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = ScanText, contentColor = ScanBg)) {
+                    Icon(Icons.Rounded.Check, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Use in Luo Scanner")
+                }
+            } else {
+                Button(onClick = { exportPdf() }, enabled = !saving && !processing, colors = ButtonDefaults.buttonColors(containerColor = ScanText, contentColor = ScanBg)) { if (saving) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.PictureAsPdf, null); Spacer(Modifier.width(6.dp)); Text(if (saving) "Creating…" else "Create PDF") }
+            }
         }
     }
     processedPreview?.let { preview ->
