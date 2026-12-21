@@ -1,6 +1,6 @@
 # Luo Apps — Product Quality & Feature Roadmap
 
-## Verified work and next engineering wave — 2026-12-21
+## Verified work and next engineering wave — 2026-12-21 (refreshed after v1.0.651)
 
 ### Completed and CI-verified
 
@@ -13,7 +13,7 @@
 - The Android CI and signed-release workflows now use current Node 24-capable action releases for checkout, Java, Android SDK setup, Gradle setup, artifact upload and GitHub release publication. Validate both workflows on the next main build before treating the action migration as complete.
 - Android CI push filters now include every `engine/luo-engine/**` source and every `.github/workflows/**` file, so Rust crate or release-workflow changes cannot silently bypass the release gate.
 
-## Current main integration — Browser, Gallery, Network, widgets and scanner QA (published in v1.0.650)
+## Current main integration — Browser, Gallery, Network, widgets and scanner QA (published in v1.0.650; scanner text fix in v1.0.651)
 
 - Adds local-first search over the existing 230-site catalog when the first-party API is not configured, with Arabic alias matching, source labels, bounded query input and stale-search cancellation on navigation/tab close.
 - Makes Gallery audio preview status track buffering, ready, playing and ended states.
@@ -21,7 +21,7 @@
 - Scanner instrumentation adds three public-web photo fixtures, Arabic/English OCR, JPEG/PNG/WEBP + EXIF coverage, 1/2/5/10-page OCR batches and 1/2/5/10/25/50/100/300-page decode/import stress runs. Keep main’s row-wise image enhancement path; the stale scanner branch reintroduced a full-frame IntArray and is not safe to merge.
 - Validates public HTTPS result URLs again at the Search HTML renderer boundary and adds an unsafe-scheme regression test.
 - Adds native Music, Planner, Notes and Camera/Recorder quick-action widgets. The AppLock hardening is now on main: every widget launch/control is routed through the allowlisted receiver, private previews and playback state are redacted while locked, and Notes/Planner SQLite reads run off the launcher thread. Unit tests cover target allowlisting and privacy policy.
-- Updates the app status snapshot with verified implementation boundaries and security gates. The latest main revision `057e319e` is published as signed release `v1.0.650`; the release workflow passed Rust engine tests/builds, Android release unit tests, APK signing, checksum generation and publication.
+- Updates the app status snapshot with verified implementation boundaries and security gates. The latest main revision `b86fad61` is published as signed release `v1.0.651`; Android CI run `50857308589` passed and release workflow run `50859182489` passed APK signing, checksum generation and publication.
 
 ### Next implementation order
 
@@ -31,7 +31,7 @@
 4. **Luo Engine:** keep crawler/indexer and search API work separate from the Android shell. A full-page index needs a deliberate, polite crawl budget, robots handling, deduplication and a hosted/static distribution plan.
 
 
-This roadmap is based on a source-level audit of the current Android modules. It is a working engineering plan, not a claim that every listed feature already exists. All work stays on `main`, is tested in CI, and is released only after signed APK publication is verified. Latest verified release: `v1.0.650`.
+This roadmap is based on a source-level audit of the current Android modules. It is a working engineering plan, not a claim that every listed feature already exists. All work stays on `main`, is tested in CI, and is released only after signed APK publication is verified. Latest verified release: `v1.0.651`.
 
 ## Platform-wide quality gates
 
