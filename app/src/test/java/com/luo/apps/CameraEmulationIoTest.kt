@@ -23,6 +23,7 @@ class CameraEmulationIoTest {
             copyCameraEmulationStreamBounded(ByteArrayInputStream(source), output, 1024L)
         }
         assertEquals(1024, output.size())
+        assertTrue(source.copyOfRange(0, 1024).contentEquals(output.toByteArray()))
     }
 
     @Test fun rejectsNonPositiveLimit() {
@@ -30,6 +31,7 @@ class CameraEmulationIoTest {
             copyCameraEmulationStreamBounded(ByteArrayInputStream(byteArrayOf(1)), ByteArrayOutputStream(), 0L)
         }
     }
+
     @Test fun boundedOutputStreamRejectsWritesBeyondDiskBudget() {
         val output = ByteArrayOutputStream()
         val bounded = CameraEmulationBoundedOutputStream(output, 4L)
