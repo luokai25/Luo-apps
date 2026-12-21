@@ -419,7 +419,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                                 withContext(Dispatchers.Main) {
                                     progress = index + 1
                                     markdown = checkpoint
-                                    status = "Reading page ${index + 1} of ${snapshot.size}â¦"
+                                    status = "Reading page ${index + 1} of ${snapshot.size}…"
                                 }
                             }
                         } finally {
