@@ -24,7 +24,7 @@ internal fun galleryMatchesCategory(
             val windowSeconds = 30L * 24L * 60L * 60L
             val cutoff = if (nowSeconds < Long.MIN_VALUE + windowSeconds) Long.MIN_VALUE
                 else nowSeconds - windowSeconds
-            dateSeconds > 0L && dateSeconds >= cutoff
+            dateSeconds > 0L && dateSeconds <= nowSeconds && dateSeconds >= cutoff
         }
         else -> true
     }

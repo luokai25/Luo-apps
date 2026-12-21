@@ -44,5 +44,6 @@ class GalleryMediaFiltersTest {
 
     @Test fun recentWindowRemainsSafeForExtremeClockValues() {
         assertFalse(galleryMatchesCategory("RECENT", "a.jpg", "Camera", false, false, 1L, Long.MIN_VALUE))
+        assertFalse(galleryMatchesCategory("RECENT", "future.jpg", "Camera", false, false, now + 1L, now))
     }
 }
