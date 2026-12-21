@@ -132,7 +132,7 @@ private enum class LuoApp(val title: String, val icon: ImageVector) {
     Share("Luo Share", Icons.Rounded.Share),
     Calculator("Luo Calculator", Icons.Rounded.Calculate),
     Code("Luo Code", Icons.Rounded.Code),
-    MdScanner("Luo MD Scanner", Icons.Rounded.DocumentScanner)
+    Scanner("Luo Scanner", Icons.Rounded.DocumentScanner)
 }
 
 class MainActivity : ComponentActivity() {
@@ -191,7 +191,7 @@ class MainActivity : ComponentActivity() {
             LuoApp.Share -> LuoShareActivity::class.java
             LuoApp.Calculator -> LuoCalculatorActivity::class.java
             LuoApp.Code -> LuoCodeActivity::class.java
-            LuoApp.MdScanner -> LuoMdScannerActivity::class.java
+            LuoApp.Scanner -> LuoScannerActivity::class.java
         }
         if (app != LuoApp.Settings && AppLockPrefs.isEnabled(this)) {
             startActivity(Intent(this, AppLockActivity::class.java).putExtra(AppLockActivity.EXTRA_TARGET, target.simpleName))
