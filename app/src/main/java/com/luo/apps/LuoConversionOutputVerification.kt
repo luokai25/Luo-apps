@@ -35,11 +35,10 @@ internal fun hasLuoCompleteFileStructure(
     return when (format.trim().lowercase()) {
         "jpg", "jpeg" ->
             totalBytes >= 4L && suffix.size >= 2 &&
-                suffix[suffix.size - 2].toInt() and 0xFF == 0xFF &&
-                suffix[suffix.size - 1].toInt() and 0xFF == 0xD9
+                (suffix[suffix.size - 2].toInt() and 0xFF) == 0xFF &&
+                (suffix[suffix.size - 1].toInt() and 0xFF) == 0xD9
 
         "png" -> {
-            // The final PNG chunk must be a zero-length IEND chunk; its CRC follows.
             val marker = byteArrayOf(0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44)
             suffix.size >= 12 && marker.indices.all { suffix[suffix.size - 12 + it] == marker[it] } &&
                 totalBytes >= 20L
@@ -56,7 +55,7 @@ internal fun hasLuoCompleteFileStructure(
         }
 
         "pdf" -> {
-            val marker = byteArrayOf(0x25, 0x25, 0x45, 0x4F, 0x46) // %%EOF
+            val marker = byteArrayOf(0x25, 0x25, 0x45, 0x4F, 0x46)
             totalBytes >= 15L && suffix.indices.windowed(marker.size).any { window ->
                 window.indices.all { suffix[window[it]] == marker[it] }
             }
@@ -66,10 +65,7 @@ internal fun hasLuoCompleteFileStructure(
     }
 }
 
-/**
- * Reopens the saved SAF document and validates its full byte stream without
- * loading the file into memory. A rolling tail detects incomplete writes.
- */
+/** Reopens the saved SAF document and validates its full byte stream without loading it into memory. */
 internal fun verifyLuoOutputSignature(context: Context, output: DocumentFile, format: String): Boolean {
     val stream = runCatching { context.contentResolver.openInputStream(output.uri) }.getOrNull() ?: return false
     return runCatching {
@@ -85,7 +81,17 @@ internal fun verifyLuoOutputSignature(context: Context, output: DocumentFile, fo
             while (true) {
                 val read = input.read(buffer)
                 if (read < 0) break
-                if (read == 0) continue
+                if (read == 0) {
+                    val single = input.read()
+                    if (single < 0) break
+                    if (totalBytes == Long.MAX_VALUE) return@use false
+                    if (prefixSize < prefix.size) prefix[prefixSize++] = single.toByte()
+                    tail[tailCursor] = single.toByte()
+                    tailCursor = (tailCursor + 1) % tail.size
+                    if (tailSize < tail.size) tailSize++
+                    totalBytes++
+                    continue
+                }
                 if (totalBytes > Long.MAX_VALUE - read) return@use false
                 val prefixCopy = minOf(read, prefix.size - prefixSize)
                 if (prefixCopy > 0) {
