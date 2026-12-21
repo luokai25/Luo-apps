@@ -1,0 +1,33 @@
+package com.luo.apps
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+
+class CameraEmulationIoTest {
+    @Test fun copiesWithinLimitAndReturnsExactByteCount() {
+        val source = ByteArray(1024) { it.toByte() }
+        val output = ByteArrayOutputStream()
+        assertEquals(source.size.toLong(), copyCameraEmulationStreamBounded(ByteArrayInputStream(source), output, 1024L))
+        assertTrue(source.contentEquals(output.toByteArray()))
+    }
+
+    @Test fun rejectsOversizedStreamWithoutWritingBeyondLimit() {
+        val source = ByteArray(1025) { it.toByte() }
+        val output = ByteArrayOutputStream()
+        assertThrows(IOException::class.java) {
+            copyCameraEmulationStreamBounded(ByteArrayInputStream(source), output, 1024L)
+        }
+        assertEquals(1024, output.size())
+    }
+
+    @Test fun rejectsNonPositiveLimit() {
+        assertThrows(IllegalArgumentException::class.java) {
+            copyCameraEmulationStreamBounded(ByteArrayInputStream(byteArrayOf(1)), ByteArrayOutputStream(), 0L)
+        }
+    }
+}

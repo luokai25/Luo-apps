@@ -28,11 +28,9 @@ internal suspend fun applyCameraEmulation(
         temp = renderedFile
         val originalFile = File.createTempFile("luo-original-", ".jpg", context.cacheDir)
         backup = originalFile
-        resolver.openInputStream(uri)?.use { input ->
-            FileOutputStream(originalFile).use { output -> input.copyTo(output, 64 * 1024) }
-        } ?: error("Capture unavailable")
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            ?: error("Capture unavailable")
         require(cameraEmulationFitsMemory(
             width = bounds.outWidth,
             height = bounds.outHeight,
@@ -40,6 +38,11 @@ internal suspend fun applyCameraEmulation(
         )) {
             "Full-resolution image exceeds safe processing memory; original preserved."
         }
+        resolver.openInputStream(uri)?.use { input ->
+            FileOutputStream(originalFile).use { output ->
+                copyCameraEmulationStreamBounded(input, output)
+            }
+        } ?: error("Capture unavailable")
         val sourceExif = resolver.openInputStream(uri)?.use { ExifInterface(it) }
         val options = BitmapFactory.Options().apply {
             inPreferredConfig = Bitmap.Config.ARGB_8888
@@ -74,7 +77,7 @@ internal suspend fun applyCameraEmulation(
         check(bitmap.width == originalWidth && bitmap.height == originalHeight)
         replacementStarted = true
         resolver.openOutputStream(uri, "wt")?.use { output ->
-            FileInputStream(renderedFile).use { input -> input.copyTo(output, 64 * 1024) }
+            FileInputStream(renderedFile).use { input -> copyCameraEmulationStreamBounded(input, output) }
             output.flush()
         } ?: error("Could not write emulated image")
         true
@@ -86,7 +89,7 @@ internal suspend fun applyCameraEmulation(
             backup?.takeIf { it.isFile && it.length() > 0L }?.let { originalFile ->
                 runCatching {
                     resolver.openOutputStream(uri, "wt")?.use { output ->
-                        FileInputStream(originalFile).use { input -> input.copyTo(output, 64 * 1024) }
+                        FileInputStream(originalFile).use { input -> copyCameraEmulationStreamBounded(input, output) }
                         output.flush()
                     }
                 }
