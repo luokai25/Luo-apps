@@ -755,7 +755,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                                                     var fileBytes = 0L
                                                     while (true) {
                                                         currentCoroutineContext().ensureActive()
-                                                        val read = source.read(buffer)
+                                                        val read = readStreamChunkSafely(source, buffer)
                                                         if (read < 0) break
                                                         if (read == 0) continue
                                                         fileBytes += read
@@ -1353,7 +1353,7 @@ private suspend fun calculateFileSha256(context: android.content.Context, file: 
         val buffer = ByteArray(64 * 1024)
         while (true) {
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            val read = stream.read(buffer)
+            val read = readStreamChunkSafely(stream, buffer)
             if (read < 0) break
             if (read > 0) digest.update(buffer, 0, read)
         }
@@ -1438,7 +1438,7 @@ private suspend fun extractZipSafely(context: android.content.Context, archive: 
                             var written = 0L
                             while (true) {
                                 currentCoroutineContext().ensureActive()
-                                val read = zip.read(buffer)
+                                val read = readStreamChunkSafely(zip, buffer)
                                 if (read < 0) break
                                 if (read == 0) continue
                                 written += read
@@ -1502,7 +1502,7 @@ private suspend fun importInto(context: android.content.Context, uri: Uri, folde
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
                         currentCoroutineContext().ensureActive()
-                        val read = input.read(buffer)
+                        val read = readStreamChunkSafely(input, buffer)
                         if (read < 0) break
                         if (read > 0) output.write(buffer, 0, read)
                     }
@@ -1595,7 +1595,7 @@ private suspend fun copyDocumentTree(
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
                         currentCoroutineContext().ensureActive()
-                        val read = input.read(buffer)
+                        val read = readStreamChunkSafely(input, buffer)
                         if (read < 0) break
                         if (read > 0) output.write(buffer, 0, read)
                     }
@@ -1668,7 +1668,7 @@ private fun readTextPreview(context: android.content.Context, file: DocumentFile
             val buffer = ByteArray(8192)
             var total = 0
             while (total < 512 * 1024) {
-                val read = input.read(buffer, 0, minOf(buffer.size, 512 * 1024 - total))
+                val read = readStreamChunkSafely(input, buffer, minOf(buffer.size, 512 * 1024 - total))
                 if (read <= 0) break
                 output.write(buffer, 0, read)
                 total += read
