@@ -2,7 +2,7 @@
 
 **Luo Apps by Luo's Creations** is a collection of native Android experiences inside one app, with Luo Mail now entering its first implementation milestone. The launcher opens directly to an icon-only app field; each icon opens its own full-screen experience.
 
-## The eighteen apps
+## The seventeen apps
 
 1. **Luo Gallery** — device photo and video library with albums, timeline, search, favourites, full-screen viewing, in-app video playback and an integrated Photo Studio. Editing includes looks, exposure, contrast, saturation, rotation, crop framing, undo/redo and export. There is no separate Editor app.
 2. **Luo Camera** — native CameraX photo and video capture, front/rear lens switching, tap-to-focus, pinch zoom, exposure compensation, flash/torch, timer, composition grid and captured-photo review with sharing. Its integrated Document Scan workflow captures/imports pages, detects and manually adjusts corners, applies scan filters, organizes multi-page scans and exports PDFs.
@@ -14,23 +14,23 @@
 8. **Luo Recorder** — native audio recording, saved recording library, asynchronous playback, gesture-revealed share/rename/delete actions, and long-press sharing.
 9. **Luo Network** — live network traffic rates and device diagnostics for connection state, battery, memory and Android thermal status where the device exposes it.
 10. **Luo AI** — a contextual, device-side helper and app launcher with the L-U-O character identity. It is not presented as a cloud LLM chatbot.
-11. **Luo Vault** — device-local encrypted file storage using Android Keystore-backed AES-256-GCM encryption; recovery limitations are documented in the app status.
-12. **Luo Browser** — native Android browser host using System WebView while the independent Luo Engine is developed.
-13. **Luo Mail** — private Luo-to-Luo messaging in development. Encrypted local drafts and device identity foundations exist; cross-user sending is not enabled.
-14. **Luo Paint** — an early digital drawing studio with touch/stylus drawing, editable brush size and opacity, full hue/saturation/value color selection, shade variations, multiple layers, undo/redo, eraser and PNG export. Advanced brush engines and professional art tools remain in development.
-15. **Luo Share** — a standalone universal file-transfer app with multi-file selection, a bounded-memory streaming core and SHA-256 integrity foundation. QR/LAN, Bluetooth and worldwide internet transports are being implemented in stages; they are not yet advertised as operational.
-16. **Luo Calculator** — a decimal-safe standard calculator with operator precedence, parentheses, percentages and calculation history. Scientific functions and graphing remain future extensions.
-17. **Luo Code** — mobile source-code workspace with SAF project-folder access, file/folder management, tabs, syntax highlighting, search, undo/redo, autosave and a restricted JavaScript runner. It recognizes /claude, stores Agent Host credentials with Android Keystore, syncs selected project folders, streams Claude sessions with per-tool approvals, and can apply reviewed changes with local conflict checks. The isolated Luo App Module runtime is still in development.
-18. **Luo MD Scanner** — batch photo-to-Markdown workspace. Capture pages or import up to 300 images, arrange page order, run on-device OCR, edit the extracted Markdown and export a `.md` file. OCR offers bundled offline Arabic + English recognition through Tesseract 5 and a fast English mode through ML Kit. Processing is sequential to keep memory bounded for large batches.
+11. **Luo Browser** — native Android browser host using System WebView while the independent Luo Engine is developed.
+12. **Luo Mail** — private Luo-to-Luo messaging in development. Encrypted local drafts and device identity foundations exist; cross-user sending is not enabled.
+13. **Luo Paint** — an early digital drawing studio with touch/stylus drawing, editable brush size and opacity, full hue/saturation/value color selection, shade variations, multiple layers, undo/redo, eraser and PNG export. Advanced brush engines and professional art tools remain in development.
+14. **Luo Share** — a standalone universal file-transfer app with multi-file selection, a bounded-memory streaming core and SHA-256 integrity foundation. QR/LAN, Bluetooth and worldwide internet transports are being implemented in stages; they are not yet advertised as operational.
+15. **Luo Calculator** — a decimal-safe standard calculator with operator precedence, parentheses, percentages and calculation history. Scientific functions and graphing remain future extensions.
+16. **Luo Code** — mobile source-code workspace with SAF project-folder access, file/folder management, tabs, syntax highlighting, search, undo/redo, autosave and a restricted JavaScript runner. It recognizes /claude, stores Agent Host credentials with Android Keystore, syncs selected project folders, streams Claude sessions with per-tool approvals, and can apply reviewed changes with local conflict checks. The isolated Luo App Module runtime is still in development.
+17. **Luo MD Scanner** — batch photo-to-Markdown workspace. Capture pages or import up to 300 images, arrange page order, run on-device OCR, edit the extracted Markdown and export a `.md` file. OCR offers bundled offline Arabic + English recognition through Tesseract 5 and a fast English mode through ML Kit. Processing is sequential to keep memory bounded for large batches.
 
 ## Shared capabilities
+ - **Luo Home-screen Widgets** provide Music controls, Planner task previews, Notes previews and Camera/Recorder quick actions. Private widget details are redacted while App Lock is enabled, and widget launches pass through the same lock gate as the launcher.
 
 - **Luo Motion** is the shared gesture foundation for contextual swipes, long press, pinch and circular actions. Camera uses gestures to reveal advanced controls, switch lenses and adjust zoom; Gallery uses pinch to change grid density, long-press to enter multi-select and horizontal swipes to reveal media actions; Files uses horizontal swipes to reveal contextual actions and long-press to select; Notes uses swipe/long-press to reveal contextual note actions; Music uses swipe/long-press to reveal track actions and share; Planner uses long-press on a task to share its details and schedule. Additional app-specific mappings are being added progressively. A shared low-amplitude fade/scale/translation transition now applies when moving between Luo activities.
 - **Luo Share** now provides a shared Android sharing API, multi-file picker, bounded-memory streaming and SHA-256 foundation. ZXing-backed QR generation/decoding and a CameraX live preview scanner are connected to short-lived invitation validation, including active Wi-Fi subnet checks. Scanning validates an invitation only; no transfer connection is started yet. Nearby TLS transfer, Bluetooth and direct internet P2P (reachable IPv6 or explicitly exchanged endpoints) remains in development; no file relay is permitted and are not advertised as operational.
 - **Luo MD Scanner** is the dedicated image-to-editable-Markdown workflow; it complements rather than replaces Camera's existing multi-page PDF scanner.
 - **Luo Translate** is a cross-app capability, not a separate launcher app. It can be integrated into supported text and media workflows as those surfaces are developed.
 - Luo Scanner and Luo Finance are intentionally not part of the current build scope.
-- The launcher is icon-only, with no title, labels, page indicators or extra controls.
+- The launcher is icon-only, with no title, labels, page indicators or extra controls. It contains seventeen native app experiences; Vault is not a separate launcher app.
 - Apps share a dark, silver Liquid Glass visual language while retaining controls suited to each task.
 
 ## Platform
