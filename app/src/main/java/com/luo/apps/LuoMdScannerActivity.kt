@@ -238,7 +238,7 @@ internal fun saveLuoScannerSession(context: Context, pages: List<Uri>, markdown:
     saveLuoScannerMarkdown(context, markdown)
 }
 
-internal fun loadLuoScannerSession(context: Context): Pair<List<Uri>, String> {
+internal fun loadLuoScannerSession(context: Context, documentId: String = "default"): Pair<List<Uri>, String> {
     val prefs = context.getSharedPreferences(MD_SCANNER_PREFS, Context.MODE_PRIVATE)
     val pages = runCatching {
         val array = JSONArray(prefs.getString(MD_SCANNER_PAGES_KEY, "[]") ?: "[]")
@@ -248,7 +248,7 @@ internal fun loadLuoScannerSession(context: Context): Pair<List<Uri>, String> {
     }.getOrDefault(emptyList())
     val sessionFile = File(mdScannerStorageDirectory(context), "session.md")
     val savedMarkdown = runCatching { if (sessionFile.exists()) sessionFile.readText(Charsets.UTF_8) else "" }.getOrDefault("")
-    val checkpointMarkdown = if (savedMarkdown.isEmpty()) loadLuoScannerPageCheckpoints(context, pages.size) else ""
+    val checkpointMarkdown = if (savedMarkdown.isEmpty()) loadLuoScannerPageCheckpoints(context, pages.size, documentId) else ""
     val legacyMarkdown = prefs.getString(MD_SCANNER_MARKDOWN_KEY, "") ?: ""
     val markdown = when {
         savedMarkdown.isNotEmpty() -> savedMarkdown
@@ -291,9 +291,10 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
     var libraryView by remember { mutableStateOf("all") }
 
     LaunchedEffect(Unit) {
-        val restored = withContext(Dispatchers.IO) { loadLuoScannerSession(context) }
-        val stored = withContext(Dispatchers.IO) { LuoScannerLibrary.load(context) }
         val prefs = context.getSharedPreferences(MD_SCANNER_PREFS, Context.MODE_PRIVATE)
+        val restoreDocumentId = prefs.getString("active_document_id", "default") ?: "default"
+        val restored = withContext(Dispatchers.IO) { loadLuoScannerSession(context, restoreDocumentId) }
+        val stored = withContext(Dispatchers.IO) { LuoScannerLibrary.load(context) }
         if (stored.isEmpty()) {
             documentTitle = prefs.getString("document_title", "Untitled document") ?: "Untitled document"
             pages.addAll(restored.first)
