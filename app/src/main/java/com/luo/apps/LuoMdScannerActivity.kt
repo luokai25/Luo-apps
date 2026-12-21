@@ -279,7 +279,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
     var replaceText by remember { mutableStateOf("") }
     var undoHistory by remember { mutableStateOf(listOf<String>()) }
     var redoHistory by remember { mutableStateOf(listOf<String>()) }
-    var documentTitle by remember { mutableStateOf("Untitled document") }
+    var documentTitle by remember { mutableStateOf("Untitled document") }\n    var selectedPageOcr by remember { mutableStateOf<String?>(null) }
     val documents = remember { mutableStateListOf<LuoScannerDocument>() }
     var activeDocumentId by remember { mutableStateOf("") }
     var librarySearch by remember { mutableStateOf("") }
@@ -590,7 +590,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                                     if (previousPage != null) "[Possible duplicate content — matches page $previousPage]\\n$text" else text
                                 }
                                 pageTexts += reviewedText
-                                saveLuoScannerPageCheckpoint(context, index + 1, reviewedText)
+                                saveLuoScannerPageCheckpoint(context, index + 1, reviewedText, activeDocumentId)
                                 val checkpoint = buildLuoMarkdown(pageTexts)
                                 withContext(Dispatchers.Main) {
                                     progress = index + 1
@@ -1106,6 +1106,13 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
             }
 
             LuoMdScannerRoute.PageDetail -> {
+                LaunchedEffect(selectedPageIndex, activeDocumentId, route) {
+                    selectedPageOcr = if (selectedPageIndex >= 0) withContext(Dispatchers.IO) {
+                        val name = "page-${(selectedPageIndex + 1).toString().padStart(3, '0')}.txt"
+                        val checkpoint = File(File(File(mdScannerStorageDirectory(context), "ocr-page-checkpoints"), activeDocumentId), name)
+                        runCatching { if (checkpoint.exists()) checkpoint.readText(Charsets.UTF_8) else null }.getOrNull()
+                    } else null
+                }
                 val index = selectedPageIndex
                 if (index !in pages.indices) {
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -1118,6 +1125,13 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                         Surface(color = MdPanel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                             AsyncImage(model = pages[index], contentDescription = "Scanned page " + (index + 1),
                                 modifier = Modifier.fillMaxWidth().height(460.dp).padding(8.dp), contentScale = ContentScale.Fit)
+                        }
+                        Surface(color = MdPanel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Text("ORIGINAL OCR · COMPARE WITH SCAN", color = MdBlue, fontSize = 10.sp, letterSpacing = 1.2.sp)
+                                Text(selectedPageOcr ?: "No OCR checkpoint for this page yet. Run OCR to create a comparison copy.", color = MdText, fontSize = 12.sp, lineHeight = 18.sp)
+                                Text("The source image above is never overwritten by text corrections in the editor.", color = MdMuted, fontSize = 10.sp)
+                            }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             MdAction(Icons.Rounded.ArrowUpward, "Move up", Modifier.weight(1f), enabled = index > 0 && !isProcessing, onClick = {
