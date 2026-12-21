@@ -91,7 +91,7 @@ internal class BrowserDownloadClient(
                         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
                         while (true) {
                             coroutineContext.ensureActive()
-                            val count = input.read(buffer)
+                            val count = readStreamChunkSafely(input, buffer)
                             if (count < 0) break
                             written += count
                             if (written > maxBytes) throw IllegalStateException("The file exceeded the configured download limit.")
