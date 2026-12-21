@@ -330,6 +330,15 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
                 when (playbackState) {
                     Player.STATE_BUFFERING -> audioTrackStatus = "Loading music preview…"
                     Player.STATE_READY -> audioTrackStatus = "Music preview ready"
+                    Player.STATE_ENDED -> audioTrackStatus = "Music preview finished"
+                }
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) {
+                    audioTrackStatus = "Music preview playing"
+                } else if (audioPlayer.playbackState == Player.STATE_READY) {
+                    audioTrackStatus = "Music preview ready"
                 }
             }
 
