@@ -103,7 +103,7 @@ class AppLockActivity : FragmentActivity() {
                 clockMillis = System.currentTimeMillis()
             }
             val remainingMillis = AppLockRateLimitPolicy.remainingMillis(rateState, clockMillis)
-            val remainingSeconds = ((remainingMillis + 999L) / 1000L).toInt()
+            val remainingSeconds = AppLockRateLimitPolicy.remainingSeconds(remainingMillis)
             MaterialTheme(colorScheme = darkColorScheme(background = Color(0xFF090B10), surface = Color(0xFF171B22), primary = Color(0xFFE9EDF4))) {
                 var pin by remember { mutableStateOf("") }
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF263244), Color(0xFF090B10)))), contentAlignment = Alignment.Center) {

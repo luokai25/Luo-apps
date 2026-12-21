@@ -51,4 +51,11 @@ class AppLockRateLimitPolicyTest {
             AppLockRateLimitPolicy.remainingMillis(AppLockRateState(5, Long.MAX_VALUE), Long.MIN_VALUE)
         )
     }
+    @Test fun remainingSecondsRoundsUpWithoutLongOverflow() {
+        assertEquals(0, AppLockRateLimitPolicy.remainingSeconds(0L))
+        assertEquals(1, AppLockRateLimitPolicy.remainingSeconds(1L))
+        assertEquals(1, AppLockRateLimitPolicy.remainingSeconds(1_000L))
+        assertEquals(2, AppLockRateLimitPolicy.remainingSeconds(1_001L))
+        assertEquals(Int.MAX_VALUE, AppLockRateLimitPolicy.remainingSeconds(Long.MAX_VALUE))
+    }
 }

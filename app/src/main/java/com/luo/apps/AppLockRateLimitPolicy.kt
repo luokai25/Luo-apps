@@ -18,6 +18,12 @@ internal object AppLockRateLimitPolicy {
         return deadline - nowMillis
     }
 
+    fun remainingSeconds(remainingMillis: Long): Int {
+        if (remainingMillis <= 0L) return 0
+        val seconds = remainingMillis / 1_000L + if (remainingMillis % 1_000L == 0L) 0L else 1L
+        return seconds.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    }
+
     fun recordFailure(state: AppLockRateState, nowMillis: Long): AppLockRateState {
         // Normalize untrusted persisted counters before incrementing to avoid Int overflow.
         val attempts = state.failedAttempts.coerceIn(0, 29) + 1
