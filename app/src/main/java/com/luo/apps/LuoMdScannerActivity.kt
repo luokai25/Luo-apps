@@ -6,6 +6,7 @@ import android.graphics.Color as AndroidColor
 import android.graphics.Matrix
 import android.graphics.ImageDecoder
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Build
@@ -375,6 +376,27 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
         }
     }
 
+    val advancedScan = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            val received = result.data?.getStringArrayListExtra(DocumentScanActivity.EXTRA_SCANNER_HANDOFF_PAGES).orEmpty()
+                .mapNotNull { raw -> runCatching { Uri.parse(raw) }.getOrNull() }
+                .filter { uri -> runCatching { context.contentResolver.openInputStream(uri)?.use { true } ?: false }.getOrDefault(false) }
+            val accepted = received.take((MD_SCANNER_MAX_PAGES - pages.size).coerceAtLeast(0))
+            pages.addAll(accepted)
+            markdown = ""
+            saveLuoScannerSession(context, pages, markdown)
+            persistCurrentDocument()
+            status = if (accepted.isNotEmpty()) "Imported ${accepted.size} enhanced page(s) from Scan Studio."
+                else "Scan Studio returned no readable pages or this document is full."
+            route = LuoMdScannerRoute.Pages
+        }
+    }
+
+    fun openAdvancedScanStudio() {
+        if (isProcessing) return
+        advancedScan.launch(Intent(context, DocumentScanActivity::class.java).putExtra(DocumentScanActivity.EXTRA_SCANNER_HANDOFF, true))
+    }
+
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia()
     ) { selected ->
@@ -649,6 +671,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                         }
                     }
                     MdAction(Icons.Rounded.FolderOpen, "Open document library", Modifier.fillMaxWidth(), enabled = !isProcessing, onClick = { persistCurrentDocument(); route = LuoMdScannerRoute.Library })
+                    MdAction(Icons.Rounded.DocumentScanner, "Professional Scan Studio", Modifier.fillMaxWidth(), enabled = !isProcessing, onClick = ::openAdvancedScanStudio)
                     Text("QUICK ACTIONS", color = MdMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         MdAction(Icons.Rounded.CameraAlt, "Scan page", Modifier.weight(1f), enabled = !isProcessing, onClick = {
@@ -799,6 +822,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                             }
                             Text("Capture in sequence or import multiple photos. Tap a page to inspect it; use arrows to change reading order.", color = MdMuted, fontSize = 12.sp, lineHeight = 17.sp)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MdAction(Icons.Rounded.DocumentScanner, "Scan Studio", Modifier.weight(1f), enabled = !isProcessing && pageCount < MD_SCANNER_MAX_PAGES, onClick = ::openAdvancedScanStudio)
                                 MdAction(Icons.Rounded.CameraAlt, "Capture", Modifier.weight(1f), enabled = !isProcessing && pageCount < MD_SCANNER_MAX_PAGES, onClick = ::capturePage)
                                 MdAction(Icons.Rounded.Image, "Import", Modifier.weight(1f), enabled = !isProcessing && pageCount < MD_SCANNER_MAX_PAGES, onClick = {
                                     picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
