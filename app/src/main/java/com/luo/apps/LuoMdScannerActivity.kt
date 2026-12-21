@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -191,12 +192,12 @@ private fun writeLuoScannerAtomicFile(file: File, text: String) {
 
 internal fun saveLuoScannerMarkdown(context: Context, markdown: String) {
     val directory = mdScannerStorageDirectory(context)
-    if (markdown.isEmpty()) File(directory, "ocr-page-checkpoints").deleteRecursively()
     writeLuoScannerAtomicFile(File(directory, "session.md"), markdown)
 }
 
-internal fun saveLuoScannerPageCheckpoint(context: Context, pageNumber: Int, text: String?) {
-    val directory = File(mdScannerStorageDirectory(context), "ocr-page-checkpoints").apply { if (!exists()) mkdirs() }
+internal fun saveLuoScannerPageCheckpoint(context: Context, pageNumber: Int, text: String?, documentId: String = "default") {
+    val root = File(mdScannerStorageDirectory(context), "ocr-page-checkpoints")
+    val directory = (if (documentId == "default") root else File(root, documentId)).apply { if (!exists()) mkdirs() }
     val prefix = "page-${pageNumber.toString().padStart(3, '0')}"
     val textFile = File(directory, "$prefix.txt")
     val failedFile = File(directory, "$prefix.failed")
