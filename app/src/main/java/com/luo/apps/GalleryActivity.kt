@@ -2359,7 +2359,7 @@ private fun readGalleryMetadataPrefix(
         val buffer = ByteArray(16 * 1024)
         var remaining = maxBytes
         while (remaining > 0) {
-            val read = input.read(buffer, 0, minOf(buffer.size, remaining))
+            val read = readStreamChunkSafely(input, buffer, minOf(buffer.size, remaining))
             if (read <= 0) break
             output.write(buffer, 0, read)
             remaining -= read
