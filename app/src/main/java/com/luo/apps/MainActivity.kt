@@ -37,7 +37,6 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Brush
@@ -127,7 +126,6 @@ private enum class LuoApp(val title: String, val icon: ImageVector) {
     Recorder("Luo Recorder", Icons.Rounded.Mic),
     Network("Luo Network", Icons.Rounded.Wifi),
     Ai("Luo AI", Icons.Rounded.AutoAwesome),
-    Vault("Luo Vault", Icons.Rounded.Lock),
     Browser("Luo Browser", Icons.Rounded.Language),
     Mail("Luo Mail", Icons.Rounded.Email),
     Paint("Luo Paint", Icons.Rounded.Brush),
@@ -187,7 +185,6 @@ class MainActivity : ComponentActivity() {
             LuoApp.Recorder -> RecorderActivity::class.java
             LuoApp.Network -> NetworkActivity::class.java
             LuoApp.Ai -> LuoAiActivity::class.java
-            LuoApp.Vault -> VaultActivity::class.java
             LuoApp.Browser -> BrowserActivity::class.java
             LuoApp.Mail -> MailActivity::class.java
             LuoApp.Paint -> LuoPaintStudioActivity::class.java
@@ -196,8 +193,7 @@ class MainActivity : ComponentActivity() {
             LuoApp.Code -> LuoCodeActivity::class.java
             LuoApp.MdScanner -> LuoMdScannerActivity::class.java
         }
-        val requiresVaultLock = app == LuoApp.Vault && AppLockPrefs.hasPin(this)
-        if (app != LuoApp.Settings && (AppLockPrefs.isEnabled(this) || requiresVaultLock)) {
+        if (app != LuoApp.Settings && AppLockPrefs.isEnabled(this)) {
             startActivity(Intent(this, AppLockActivity::class.java).putExtra(AppLockActivity.EXTRA_TARGET, target.simpleName))
         } else {
             startActivity(Intent(this, target))
