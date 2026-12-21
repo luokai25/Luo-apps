@@ -5,6 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import java.util.Locale
 
 class LuoBatchRenameTest {
     @Test fun expandsPlaceholdersAndPreservesExtensionsByDefault() {
@@ -73,6 +74,22 @@ class LuoBatchRenameTest {
         }
         assertThrows(IllegalArgumentException::class.java) {
             LuoBatchRename.preview(listOf("a.txt"), listOf("a.txt"), "{name}-{n}", numberWidth = 7)
+        }
+    }
+
+    @Test fun collisionChecksDoNotDependOnDeviceLocale() {
+        val previous = Locale.getDefault()
+        Locale.setDefault(Locale("tr", "TR"))
+        try {
+            val result = LuoBatchRename.preview(
+                selectedNames = listOf("I.txt"),
+                allExistingNames = listOf("I.txt", "i-1.txt"),
+                pattern = "{name}-{n}"
+            ).single()
+            assertEquals("Another file already uses this name.", result.error)
+            assertNull(result.newName)
+        } finally {
+            Locale.setDefault(previous)
         }
     }
 }

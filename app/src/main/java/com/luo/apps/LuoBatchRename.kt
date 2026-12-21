@@ -1,5 +1,7 @@
 package com.luo.apps
 
+import java.util.Locale
+
 /**
  * Safe, preview-first batch rename planner for Luo Files.
  *
@@ -40,10 +42,10 @@ internal object LuoBatchRename {
             "Use at least one placeholder: {name}, {ext}, or {n}."
         }
 
-        val selectedKeys = selectedNames.map { it.lowercase() }.toSet()
+        val selectedKeys = selectedNames.map { it.lowercase(Locale.ROOT) }.toSet()
         require(selectedKeys.size == selectedNames.size) { "The selection contains duplicate filenames." }
 
-        val existingKeys = allExistingNames.map { it.lowercase() }.toSet()
+        val existingKeys = allExistingNames.map { it.lowercase(Locale.ROOT) }.toSet()
         val generated = HashSet<String>()
         return selectedNames.mapIndexed { index, original ->
             val dot = original.lastIndexOf('.')
@@ -58,13 +60,15 @@ internal object LuoBatchRename {
                 .trim()
 
             if (!pattern.contains("{ext}") && hasExtension) candidate += ".$ext"
+            val candidateKey = candidate.lowercase(Locale.ROOT)
+            val originalKey = original.lowercase(Locale.ROOT)
             val reason = when {
                 candidate.isBlank() || candidate == "." || candidate == ".." -> "The generated name is empty or reserved."
                 candidate.length > 240 -> "The generated name is too long."
                 invalidNameChars.containsMatchIn(candidate) -> "The generated name contains unsupported characters."
                 candidate.endsWith('.') || candidate.endsWith(' ') -> "The generated name cannot end with a dot or space."
-                candidate.lowercase() in existingKeys && candidate.lowercase() != original.lowercase() -> "Another file already uses this name."
-                !generated.add(candidate.lowercase()) -> "Two selected files would receive the same name."
+                candidateKey in existingKeys && candidateKey != originalKey -> "Another file already uses this name."
+                !generated.add(candidateKey) -> "Two selected files would receive the same name."
                 else -> null
             }
             LuoBatchRenameItem(original, candidate.takeIf { reason == null }, reason)

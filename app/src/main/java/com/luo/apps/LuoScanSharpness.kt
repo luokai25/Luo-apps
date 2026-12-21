@@ -15,6 +15,8 @@ internal object LuoScanSharpness {
     )
 
     private const val MAX_ANALYSIS_EDGE = 900
+    private const val MAX_INPUT_EDGE = 16_384
+    private const val MAX_INPUT_PIXELS = 64_000_000L
     private const val MIN_EDGE_STRENGTH = 14f
     private const val BLUR_RATIO_THRESHOLD = 1.45f
 
@@ -44,8 +46,14 @@ internal object LuoScanSharpness {
 
     /** Pure grayscale entry point, exposed internally for deterministic unit tests. */
     internal fun analyze(gray: ByteArray, width: Int, height: Int): Result {
-        require(width >= 3 && height >= 3 && gray.size == width * height) {
-            "Invalid grayscale image dimensions."
+        val inputPixels = width.toLong() * height.toLong()
+        require(
+            width >= 3 && height >= 3 &&
+                width <= MAX_INPUT_EDGE && height <= MAX_INPUT_EDGE &&
+                inputPixels <= MAX_INPUT_PIXELS &&
+                inputPixels == gray.size.toLong()
+        ) {
+            "Invalid or oversized grayscale image dimensions."
         }
         val analysisScale = min(1.0, MAX_ANALYSIS_EDGE.toDouble() / max(width, height))
         val fullWidth = max(3, (width * analysisScale).toInt())
