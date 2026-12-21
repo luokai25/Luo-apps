@@ -874,13 +874,13 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         TextButton(
                             onClick = {
                                 showQuickControls = false
-                                if (recording == null) context.startActivity(Intent(context, DocumentScanActivity::class.java))
+                                if (recording == null) context.startActivity(Intent(context, LuoScannerActivity::class.java))
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(Icons.Rounded.DocumentScanner, null)
                             Spacer(Modifier.width(8.dp))
-                            Text("Open document scanner")
+                            Text("Open Luo Scanner · PDF & OCR")
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Timer", color = CamMuted, modifier = Modifier.weight(1f))
