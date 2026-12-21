@@ -55,7 +55,7 @@ Automatic signed publishing requires these repository Actions secrets to be conf
 
 Open the repository in Android Studio with JDK 17 and Android SDK 36 installed, then run the app configuration.
 
-See [docs/APP_STATUS.md](docs/APP_STATUS.md) for the current feature inventory and verification status, and [docs/ENGINEERING_ROADMAP.md](docs/ENGINEERING_ROADMAP.md) for the quality strategy and remaining work. The supplied scanner/converter source audit and secure integration plan is in [docs/LUO_PDF_CONVERTER_INTEGRATION.md](docs/LUO_PDF_CONVERTER_INTEGRATION.md).
+See [docs/APP_STATUS.md](docs/APP_STATUS.md) for the current feature inventory and verification status, and [docs/ENGINEERING_ROADMAP.md](docs/ENGINEERING_ROADMAP.md) for the quality strategy and remaining work. Luo Files conversion routes are governed by [docs/LUO_CONVERTER_ENGINE.md](docs/LUO_CONVERTER_ENGINE.md); shared PDF/DOCX viewing and import behavior is documented in [docs/LUO_DOCUMENT_VIEWING_AND_IMPORT.md](docs/LUO_DOCUMENT_VIEWING_AND_IMPORT.md). The scanner/converter source audit and secure integration plan is in [docs/LUO_PDF_CONVERTER_INTEGRATION.md](docs/LUO_PDF_CONVERTER_INTEGRATION.md).
 
 A successful signed APK build proves compilation and packaging only. It does not prove physical-device behavior; camera hardware, media permissions, playback, thermal readings and installer recovery still require real-device validation.
 
