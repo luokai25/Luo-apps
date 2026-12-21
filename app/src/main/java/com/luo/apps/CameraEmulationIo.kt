@@ -27,7 +27,16 @@ internal fun copyCameraEmulationStreamBounded(
             total++
             continue
         }
-        if (total > maxBytes - count.toLong()) {
+
+        val remaining = maxBytes - total
+        if (count.toLong() > remaining) {
+            // Preserve the complete allowed prefix before rejecting the oversized
+            // stream. Callers can safely clean up or restore from this bounded copy.
+            if (remaining > 0L) {
+                val allowed = remaining.toInt()
+                output.write(buffer, 0, allowed)
+                total += remaining
+            }
             throw IOException("Camera image exceeds the 64 MB processing limit")
         }
         output.write(buffer, 0, count)
