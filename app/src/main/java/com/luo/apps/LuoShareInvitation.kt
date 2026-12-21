@@ -61,7 +61,12 @@ internal data class LuoShareInvitation(
         require(capabilities.distinct().size == capabilities.size) { "Duplicate capability" }
     }
 
-    fun encode(): String {
+    fun encode(
+        nowEpochSeconds: Long,
+        isOnActiveNetwork: (InetAddress) -> Boolean
+    ): String {
+        // Do not let callers render a QR invitation that the strict decoder would reject.
+        validate(nowEpochSeconds, isOnActiveNetwork)
         val root = JSONObject()
             .put("v", version)
             .put("sid", sessionId)
@@ -157,7 +162,7 @@ internal data class LuoShareInvitation(
             }
             val parts = value.split('.')
             require(parts.size == 4 && parts.all { part ->
-                part.isNotEmpty() && part.length <= 3 && part.all(Char::isDigit) &&
+                part.isNotEmpty() && part.length <= 3 && part.all { it in '0'..'9' } &&
                     (part.length == 1 || part[0] != '0') && part.toIntOrNull()?.let { it in 0..255 } == true
             }) { "Endpoint must be a numeric IPv4 address" }
             return InetAddress.getByAddress(parts.map { it.toInt().toByte() }.toByteArray())
@@ -212,6 +217,9 @@ internal data class LuoShareInvitation(
                             val currentObject = objectKeys.lastOrNull() ?: return false
                             if (!currentObject.add(key)) return false
                         }
+                        // The loop increment below must advance past the closing quote only.
+                        // Do not skip the following delimiter: it may be the object's closing brace.
+                        index--
                     }
                     '{' -> objectKeys.add(mutableSetOf())
                     '}' -> if (objectKeys.isEmpty()) return false else objectKeys.removeAt(objectKeys.lastIndex)
