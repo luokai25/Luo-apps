@@ -562,6 +562,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
         scope.launch {
             val result = runCatching {
                 withContext(Dispatchers.IO) {
+                    File(File(mdScannerStorageDirectory(context), "ocr-page-checkpoints"), activeDocumentId).deleteRecursively()
                     saveLuoScannerSession(context, snapshot, "")
                     val pageTexts = mutableListOf<String?>()
                     val failedPageNumbers = mutableListOf<Int>()
