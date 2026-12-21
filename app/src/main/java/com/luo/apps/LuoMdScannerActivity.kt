@@ -210,8 +210,9 @@ internal fun saveLuoScannerPageCheckpoint(context: Context, pageNumber: Int, tex
     }
 }
 
-private fun loadLuoScannerPageCheckpoints(context: Context, pageCount: Int): String {
-    val directory = File(mdScannerStorageDirectory(context), "ocr-page-checkpoints")
+private fun loadLuoScannerPageCheckpoints(context: Context, pageCount: Int, documentId: String = "default"): String {
+    val root = File(mdScannerStorageDirectory(context), "ocr-page-checkpoints")
+    val directory = if (documentId == "default") root else File(root, documentId)
     if (!directory.exists()) return ""
     val lastPage = (1..pageCount).lastOrNull { page ->
         val prefix = "page-${page.toString().padStart(3, '0')}"
@@ -281,7 +282,8 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
     var replaceText by remember { mutableStateOf("") }
     var undoHistory by remember { mutableStateOf(listOf<String>()) }
     var redoHistory by remember { mutableStateOf(listOf<String>()) }
-    var documentTitle by remember { mutableStateOf("Untitled document") }\n    var selectedPageOcr by remember { mutableStateOf<String?>(null) }
+    var documentTitle by remember { mutableStateOf("Untitled document") }
+    var selectedPageOcr by remember { mutableStateOf<String?>(null) }
     val documents = remember { mutableStateListOf<LuoScannerDocument>() }
     var activeDocumentId by remember { mutableStateOf("") }
     var librarySearch by remember { mutableStateOf("") }
@@ -590,7 +592,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                                 val reviewedText = extracted?.let { text ->
                                     val fingerprint = text.lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "")
                                     val previousPage = if (fingerprint.length >= 60) seenPageFingerprints.putIfAbsent(fingerprint, index + 1) else null
-                                    if (previousPage != null) "[Possible duplicate content — matches page $previousPage]\\n$text" else text
+                                    if (previousPage != null) "[Possible duplicate content — matches page $previousPage]\n$text" else text
                                 }
                                 pageTexts += reviewedText
                                 saveLuoScannerPageCheckpoint(context, index + 1, reviewedText, activeDocumentId)
@@ -623,8 +625,13 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                                 if (extracted.isNullOrBlank() && index + 1 !in failedPageNumbers) {
                                     failedPageNumbers += index + 1
                                 }
-                                pageTexts += extracted
-                                saveLuoScannerPageCheckpoint(context, index + 1, extracted)
+                                val reviewedText = extracted?.let { text ->
+                                    val fingerprint = text.lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "")
+                                    val previousPage = if (fingerprint.length >= 60) seenPageFingerprints.putIfAbsent(fingerprint, index + 1) else null
+                                    if (previousPage != null) "[Possible duplicate content — matches page $previousPage]\n$text" else text
+                                }
+                                pageTexts += reviewedText
+                                saveLuoScannerPageCheckpoint(context, index + 1, reviewedText, activeDocumentId)
                                 val checkpoint = buildLuoMarkdown(pageTexts)
                                 withContext(Dispatchers.Main) {
                                     progress = index + 1
