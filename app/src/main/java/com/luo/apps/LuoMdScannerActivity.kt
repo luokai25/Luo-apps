@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.TextSnippet
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -1226,24 +1227,71 @@ private fun TextButtonLike(label: String, onClick: () -> Unit) {
 @Composable
 private fun LuoMarkdownPreview(markdown: String, modifier: Modifier = Modifier) {
     Surface(color = MdPanel, shape = RoundedCornerShape(18.dp), modifier = modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            if (markdown.isBlank()) Text("Nothing to preview yet.", color = MdMuted, fontSize = 13.sp)
-            else markdown.lines().forEach { raw ->
-                val line = raw.trimEnd()
-                when {
-                    line.startsWith("### ") -> Text(line.removePrefix("### "), color = MdBlue, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    line.startsWith("## ") -> Text(line.removePrefix("## "), color = MdText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    line.startsWith("# ") -> Text(line.removePrefix("# "), color = MdText, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    line.startsWith("- ") || line.startsWith("* ") -> Text("• " + line.drop(2), color = MdText, fontSize = 13.sp, lineHeight = 19.sp)
-                    line.isBlank() -> Spacer(Modifier.height(4.dp))
-                    else -> Text(line, color = MdText, fontSize = 13.sp, lineHeight = 19.sp)
+        Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            if (markdown.isBlank()) {
+                Text("Nothing to preview yet.", color = MdMuted, fontSize = 13.sp)
+            } else {
+                val lines = markdown.lines()
+                var index = 0
+                while (index < lines.size) {
+                    val line = lines[index].trimEnd()
+                    when {
+                        line.trim().startsWith("```") -> {
+                            index++
+                            val code = mutableListOf<String>()
+                            while (index < lines.size && !lines[index].trim().startsWith("```")) {
+                                code += lines[index]
+                                index++
+                            }
+                            Surface(color = Color(0xFF0B1018), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                Text(code.joinToString("\n"), color = Color(0xFFD6E3F2), fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(11.dp))
+                            }
+                        }
+                        line.trimStart().startsWith("|") -> {
+                            val block = mutableListOf<String>()
+                            while (index < lines.size && lines[index].trimStart().startsWith("|")) {
+                                block += lines[index]
+                                index++
+                            }
+                            val rows = block.map { it.trim().trim('|').split('|').map(String::trim) }.filterNot { row ->
+                                row.isNotEmpty() && row.all { cell -> cell.isNotEmpty() && cell.all { it == '-' || it == ':' || it == ' ' } }
+                            }
+                            Surface(color = Color(0xFF101722), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    rows.forEachIndexed { rowIndex, cells ->
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            cells.forEach { cell ->
+                                                Box(Modifier.weight(1f)) {
+                                                    Text(cell, color = if (rowIndex == 0) MdBlue else MdText, fontSize = 11.sp, fontWeight = if (rowIndex == 0) FontWeight.SemiBold else FontWeight.Normal)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        line.startsWith("# ") -> { Text(line.removePrefix("# "), color = MdText, fontSize = 22.sp, fontWeight = FontWeight.Bold); index++ }
+                        line.startsWith("## ") -> { Text(line.removePrefix("## "), color = MdText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold); index++ }
+                        line.startsWith("### ") -> { Text(line.removePrefix("### "), color = MdBlue, fontSize = 15.sp, fontWeight = FontWeight.SemiBold); index++ }
+                        line.trimStart().startsWith("- [ ]") || line.trimStart().startsWith("- [x]", true) -> {
+                            val checked = line.contains("[x]", true)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(checked = checked, onCheckedChange = null, enabled = false)
+                                Text(line.substringAfter("] ").ifBlank { line }, color = MdText, fontSize = 13.sp)
+                            }
+                            index++
+                        }
+                        line.startsWith("- ") || line.startsWith("* ") -> { Text("• " + line.drop(2), color = MdText, fontSize = 13.sp, lineHeight = 19.sp); index++ }
+                        line.startsWith("> ") -> { Text(line.drop(2), color = MdMuted, fontSize = 13.sp, lineHeight = 19.sp); index++ }
+                        line.startsWith("![") -> { Text("Image · " + line.substringAfter("![").substringBefore("]"), color = MdBlue, fontSize = 12.sp); index++ }
+                        line.isBlank() -> { Spacer(Modifier.height(3.dp)); index++ }
+                        else -> { Text(line, color = MdText, fontSize = 13.sp, lineHeight = 19.sp); index++ }
+                    }
                 }
             }
         }
     }
 }
-
-
 
 internal fun decodeLuoScannerBitmap(context: Context, uri: Uri): Bitmap {
     fun decodeWithBitmapFactory(): Bitmap {
