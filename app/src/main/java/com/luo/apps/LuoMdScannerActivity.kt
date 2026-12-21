@@ -116,7 +116,7 @@ class LuoScannerActivity : ComponentActivity() {
     }
 }
 
-private enum class LuoMdScannerRoute { Home, Library, Pages, Editor, Export, Settings, PageDetail }
+private enum class LuoMdScannerRoute { Home, Library, Pages, Editor, Insights, Export, Settings, PageDetail }
 
 private const val MD_SCANNER_PREFS = "luo_md_scanner_session"
 private const val MD_SCANNER_PAGES_KEY = "pages"
@@ -529,6 +529,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                     saveLuoScannerSession(context, snapshot, "")
                     val pageTexts = mutableListOf<String?>()
                     val failedPageNumbers = mutableListOf<Int>()
+                    val seenPageFingerprints = mutableMapOf<String, Int>()
                     if (selectedArabicOcr) {
                         val dataPath = prepareLuoTesseractData(context)
                         val tess = TessBaseAPI()
@@ -547,8 +548,13 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                                 if (extracted.isNullOrBlank() && index + 1 !in failedPageNumbers) {
                                     failedPageNumbers += index + 1
                                 }
-                                pageTexts += extracted
-                                saveLuoScannerPageCheckpoint(context, index + 1, extracted)
+                                val reviewedText = extracted?.let { text ->
+                                    val fingerprint = text.lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "")
+                                    val previousPage = if (fingerprint.length >= 60) seenPageFingerprints.putIfAbsent(fingerprint, index + 1) else null
+                                    if (previousPage != null) "[Possible duplicate content — matches page $previousPage]\\n$text" else text
+                                }
+                                pageTexts += reviewedText
+                                saveLuoScannerPageCheckpoint(context, index + 1, reviewedText)
                                 val checkpoint = buildLuoMarkdown(pageTexts)
                                 withContext(Dispatchers.Main) {
                                     progress = index + 1
@@ -619,6 +625,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
         LuoMdScannerRoute.Library -> "Document library"
         LuoMdScannerRoute.Pages -> "Pages"
         LuoMdScannerRoute.Editor -> "Markdown editor"
+        LuoMdScannerRoute.Insights -> "Document insights"
         LuoMdScannerRoute.Export -> "Export document"
         LuoMdScannerRoute.Settings -> "Scanner settings"
         LuoMdScannerRoute.PageDetail -> "Page " + (selectedPageIndex + 1)
@@ -672,6 +679,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                     }
                     MdAction(Icons.Rounded.FolderOpen, "Open document library", Modifier.fillMaxWidth(), enabled = !isProcessing, onClick = { persistCurrentDocument(); route = LuoMdScannerRoute.Library })
                     MdAction(Icons.Rounded.DocumentScanner, "Professional Scan Studio", Modifier.fillMaxWidth(), enabled = !isProcessing, onClick = ::openAdvancedScanStudio)
+                    MdAction(Icons.Rounded.TextSnippet, "Extracted text insights", Modifier.fillMaxWidth(), enabled = markdown.isNotBlank(), onClick = { route = LuoMdScannerRoute.Insights })
                     Text("QUICK ACTIONS", color = MdMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         MdAction(Icons.Rounded.CameraAlt, "Scan page", Modifier.weight(1f), enabled = !isProcessing, onClick = {
@@ -930,6 +938,33 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                         }
                     }
                     Text(status, color = MdMuted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 6.dp))
+                }
+            }
+
+            LuoMdScannerRoute.Insights -> {
+                val extractedInsights = LuoScannerInsights.analyze(markdown)
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Surface(color = MdPanel, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("ON-DEVICE TEXT ANALYSIS", color = MdBlue, fontSize = 10.sp, letterSpacing = 1.4.sp)
+                            Text("Key details found in the current OCR text", color = MdText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                            Text("These are pattern-based suggestions, not verified facts. Check each item against the original scan.", color = MdMuted, fontSize = 12.sp, lineHeight = 18.sp)
+                        }
+                    }
+                    fun insightSection(title: String, values: List<String>) {
+                        Surface(color = MdPanel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(title, color = MdBlue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                if (values.isEmpty()) Text("No matches detected.", color = MdMuted, fontSize = 12.sp)
+                                else values.forEach { value -> Text("• $value", color = MdText, fontSize = 13.sp) }
+                            }
+                        }
+                    }
+                    insightSection("DATES", extractedInsights.dates)
+                    insightSection("POSSIBLE NAMES", extractedInsights.names)
+                    insightSection("NUMBERS", extractedInsights.numbers)
+                    insightSection("FREQUENT TERMS", extractedInsights.keyTerms)
                 }
             }
 
