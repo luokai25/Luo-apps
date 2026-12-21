@@ -54,7 +54,9 @@ internal suspend fun applyCameraEmulation(
         val originalHeight = bitmap.height
         CameraEmulationRenderer.render(bitmap, profile)
         FileOutputStream(renderedFile).use { output ->
-            check(bitmap.compress(Bitmap.CompressFormat.JPEG, 96, output))
+            val bounded = CameraEmulationBoundedOutputStream(output)
+            check(bitmap.compress(Bitmap.CompressFormat.JPEG, 96, bounded))
+            bounded.flush()
             output.fd.sync()
         }
         sourceExif?.let { source ->

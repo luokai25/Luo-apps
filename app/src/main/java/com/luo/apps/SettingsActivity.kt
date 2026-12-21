@@ -163,6 +163,11 @@ class SettingsActivity : ComponentActivity() {
         }
     }
 
+    override fun onDestroy() {
+        executor.shutdownNow()
+        super.onDestroy()
+    }
+
     private fun hasPermission(permission: String): Boolean =
         ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
@@ -197,8 +202,9 @@ class SettingsActivity : ComponentActivity() {
         if (checking || downloading) return
         checking = true
         executor.execute {
-            val result = runCatching { UpdateManager.check(this) }
+            val result = runCatching { UpdateManager.check(applicationContext) }
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 checking = false
                 result.onSuccess {
                     updateInfo = it
@@ -216,8 +222,9 @@ class SettingsActivity : ComponentActivity() {
         downloading = true
         status = "Downloading Luo Apps " + release.version + "…"
         executor.execute {
-            val result = runCatching { UpdateManager.download(this, release) }
+            val result = runCatching { UpdateManager.download(applicationContext, release) }
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 downloading = false
                 result.onSuccess { apk ->
                     getSharedPreferences("luo_updater", MODE_PRIVATE).edit()

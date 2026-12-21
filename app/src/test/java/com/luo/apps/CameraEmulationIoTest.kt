@@ -30,4 +30,18 @@ class CameraEmulationIoTest {
             copyCameraEmulationStreamBounded(ByteArrayInputStream(byteArrayOf(1)), ByteArrayOutputStream(), 0L)
         }
     }
+    @Test fun boundedOutputStreamRejectsWritesBeyondDiskBudget() {
+        val output = ByteArrayOutputStream()
+        val bounded = CameraEmulationBoundedOutputStream(output, 4L)
+        bounded.write(byteArrayOf(1, 2, 3, 4))
+        assertThrows(IOException::class.java) { bounded.write(5) }
+        assertEquals(4, output.size())
+    }
+
+    @Test fun boundedOutputStreamRejectsOversizedBulkWriteBeforeWriting() {
+        val output = ByteArrayOutputStream()
+        val bounded = CameraEmulationBoundedOutputStream(output, 4L)
+        assertThrows(IOException::class.java) { bounded.write(byteArrayOf(1, 2, 3, 4, 5)) }
+        assertEquals(0, output.size())
+    }
 }

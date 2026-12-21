@@ -1,5 +1,6 @@
 package com.luo.apps
 
+import java.io.FilterOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -18,7 +19,14 @@ internal fun copyCameraEmulationStreamBounded(
     while (true) {
         val count = input.read(buffer)
         if (count < 0) break
-        if (count == 0) continue
+        if (count == 0) {
+            val single = input.read()
+            if (single < 0) break
+            if (total >= maxBytes) throw IOException("Camera image exceeds the 64 MB processing limit")
+            output.write(single)
+            total++
+            continue
+        }
         if (total > maxBytes - count.toLong()) {
             throw IOException("Camera image exceeds the 64 MB processing limit")
         }
@@ -26,4 +34,31 @@ internal fun copyCameraEmulationStreamBounded(
         total += count
     }
     return total
+}
+
+/** Prevents Bitmap.compress from creating an oversized temporary JPEG on disk. */
+internal class CameraEmulationBoundedOutputStream(
+    output: OutputStream,
+    private val maxBytes: Long = CAMERA_EMULATION_MAX_FILE_BYTES
+) : FilterOutputStream(output) {
+    private var written = 0L
+
+    init { require(maxBytes > 0L) { "Maximum output size must be positive" } }
+
+    override fun write(value: Int) {
+        if (written >= maxBytes) throw IOException("Camera image exceeds the 64 MB processing limit")
+        out.write(value)
+        written++
+    }
+
+    override fun write(buffer: ByteArray, offset: Int, length: Int) {
+        if (offset < 0 || length < 0 || offset > buffer.size - length) {
+            throw IndexOutOfBoundsException("Invalid output buffer range")
+        }
+        if (written > maxBytes - length.toLong()) {
+            throw IOException("Camera image exceeds the 64 MB processing limit")
+        }
+        out.write(buffer, offset, length)
+        written += length
+    }
 }
