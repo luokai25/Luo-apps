@@ -18,6 +18,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -271,6 +272,12 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
     var route by remember { mutableStateOf(LuoMdScannerRoute.Home) }
     var selectedPageIndex by remember { mutableStateOf(-1) }
     var showMarkdownPreview by remember { mutableStateOf(false) }
+    var splitEditorPreview by remember { mutableStateOf(false) }
+    var showFindReplace by remember { mutableStateOf(false) }
+    var findText by remember { mutableStateOf("") }
+    var replaceText by remember { mutableStateOf("") }
+    var undoHistory by remember { mutableStateOf(listOf<String>()) }
+    var redoHistory by remember { mutableStateOf(listOf<String>()) }
     var documentTitle by remember { mutableStateOf("Untitled document") }
     val documents = remember { mutableStateListOf<LuoScannerDocument>() }
     var activeDocumentId by remember { mutableStateOf("") }
@@ -491,6 +498,34 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
         val extension = format.lowercase()
         val safeName = documentTitle.trim().ifBlank { "Luo-Scan" }.replace(Regex("[^A-Za-z0-9_-]+"), "-")
         saveExport.launch("$safeName.$extension")
+    }
+
+    fun updateMarkdownContent(updated: String) {
+        if (updated == markdown) return
+        undoHistory = (undoHistory + markdown).takeLast(100)
+        redoHistory = emptyList()
+        markdown = updated
+        markdownSaveJob?.cancel()
+        markdownSaveJob = scope.launch {
+            delay(350)
+            withContext(Dispatchers.IO) { saveLuoScannerMarkdown(context, updated) }
+        }
+    }
+
+    fun undoMarkdownEdit() {
+        val previous = undoHistory.lastOrNull() ?: return
+        redoHistory = (redoHistory + markdown).takeLast(100)
+        undoHistory = undoHistory.dropLast(1)
+        markdown = previous
+        scope.launch(Dispatchers.IO) { saveLuoScannerMarkdown(context, previous) }
+    }
+
+    fun redoMarkdownEdit() {
+        val next = redoHistory.lastOrNull() ?: return
+        undoHistory = (undoHistory + markdown).takeLast(100)
+        redoHistory = redoHistory.dropLast(1)
+        markdown = next
+        scope.launch(Dispatchers.IO) { saveLuoScannerMarkdown(context, next) }
     }
 
     fun capturePage() {
@@ -905,39 +940,83 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
             }
 
             LuoMdScannerRoute.Editor -> {
-                Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp)) {
+                Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MdAction(Icons.Rounded.TextSnippet, "Run OCR", Modifier.weight(1f), enabled = pageCount > 0 && !isProcessing, onClick = ::recognizePages)
                         MdAction(Icons.Rounded.SaveAlt, "Export", Modifier.weight(1f), enabled = markdown.isNotBlank() && !isProcessing, onClick = { route = LuoMdScannerRoute.Export })
+                        MdAction(Icons.Rounded.Search, "Find", Modifier.weight(1f), enabled = markdown.isNotBlank(), onClick = { showFindReplace = !showFindReplace })
                     }
-                    Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("EDITABLE MARKDOWN", color = MdMuted, fontSize = 10.sp, letterSpacing = 1.4.sp, modifier = Modifier.weight(1f))
-                        TextButtonLike(if (showMarkdownPreview) "Edit" else "Preview") { showMarkdownPreview = !showMarkdownPreview }
+                        Text("MARKDOWN WORKSPACE", color = MdMuted, fontSize = 10.sp, letterSpacing = 1.4.sp, modifier = Modifier.weight(1f))
+                        TextButtonLike("Edit") { showMarkdownPreview = false; splitEditorPreview = false }
+                        TextButtonLike("Preview") { showMarkdownPreview = true; splitEditorPreview = false }
+                        TextButtonLike("Split") { showMarkdownPreview = false; splitEditorPreview = true }
+                    }
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf("H1", "H2", "• List", "☐ Task", "Table", "Code", "Link", "Image").forEach { action ->
+                            TextButtonLike(action) {
+                                val insertion = when (action) {
+                                    "H1" -> "\n# "
+                                    "H2" -> "\n## "
+                                    "• List" -> "\n- "
+                                    "☐ Task" -> "\n- [ ] "
+                                    "Table" -> "\n| Column 1 | Column 2 |\n| --- | --- |\n| Value | Value |\n"
+                                    "Code" -> "\n\`\`\`\ncode\n\`\`\`\n"
+                                    "Link" -> "[link text](https://)"
+                                    else -> "![description](image-url)"
+                                }
+                                updateMarkdownContent(markdown + insertion)
+                            }
+                        }
+                        TextButtonLike("Clean") {
+                            updateMarkdownContent(markdown.lines().joinToString("\n") { it.trimEnd() }.replace(Regex("\n{3,}"), "\n\n").trim())
+                        }
+                    }
+                    if (showFindReplace) {
+                        Surface(color = MdPanel, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedTextField(value = findText, onValueChange = { findText = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Find text") })
+                                OutlinedTextField(value = replaceText, onValueChange = { replaceText = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Replace with") })
+                                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    TextButtonLike("Replace all") {
+                                        if (findText.isNotEmpty()) updateMarkdownContent(markdown.replace(findText, replaceText))
+                                    }
+                                    TextButtonLike("Close") { showFindReplace = false }
+                                }
+                            }
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButtonLike("Undo") { undoMarkdownEdit() }
+                        TextButtonLike("Redo") { redoMarkdownEdit() }
+                        Text("Outline", color = MdBlue, fontSize = 11.sp)
+                        Spacer(Modifier.weight(1f))
+                        Text("${markdown.length} chars", color = MdMuted, fontSize = 10.sp)
+                    }
+                    val headings = markdown.lines().filter { it.trimStart().startsWith("#") }.take(12)
+                    if (headings.isNotEmpty()) {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            headings.forEach { heading -> TextButtonLike(heading.trim().take(28)) { status = "Outline: ${heading.trim('#', ' ')}" } }
+                        }
                     }
                     if (showMarkdownPreview) {
-                        LuoMarkdownPreview(markdown)
+                        LuoMarkdownPreview(markdown, Modifier.weight(1f))
                     } else {
-                        OutlinedTextField(value = markdown, onValueChange = { edited ->
-                            markdown = edited
-                            markdownSaveJob?.cancel()
-                            markdownSaveJob = scope.launch {
-                                delay(350)
-                                withContext(Dispatchers.IO) { saveLuoScannerMarkdown(context, edited) }
-                            }
-                        }, modifier = Modifier.weight(1f).fillMaxWidth(), enabled = !isProcessing,
+                        OutlinedTextField(value = markdown, onValueChange = ::updateMarkdownContent,
+                            modifier = Modifier.weight(1f).fillMaxWidth(), enabled = !isProcessing,
                             placeholder = { Text("Your extracted text will appear here, separated by page headings.", color = MdMuted) },
                             shape = RoundedCornerShape(18.dp),
                             textStyle = MaterialTheme.typography.bodyMedium.copy(color = MdText, lineHeight = 22.sp))
+                        if (splitEditorPreview) LuoMarkdownPreview(markdown, Modifier.weight(1f))
                     }
-                    Spacer(Modifier.height(8.dp))
                     if (isProcessing) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MdBlue)
                             Text("Reading $progress / $pageCount pages on this device…", color = MdBlue, fontSize = 12.sp)
                         }
                     }
-                    Text(status, color = MdMuted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 6.dp))
+                    Text(status, color = MdMuted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 3.dp))
                 }
             }
 
@@ -949,22 +1028,13 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("ON-DEVICE TEXT ANALYSIS", color = MdBlue, fontSize = 10.sp, letterSpacing = 1.4.sp)
                             Text("Key details found in the current OCR text", color = MdText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                            Text("These are pattern-based suggestions, not verified facts. Check each item against the original scan.", color = MdMuted, fontSize = 12.sp, lineHeight = 18.sp)
+                            Text("Pattern-based suggestions only. Verify every result against the original scan.", color = MdMuted, fontSize = 12.sp, lineHeight = 18.sp)
                         }
                     }
-                    fun insightSection(title: String, values: List<String>) {
-                        Surface(color = MdPanel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(title, color = MdBlue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                if (values.isEmpty()) Text("No matches detected.", color = MdMuted, fontSize = 12.sp)
-                                else values.forEach { value -> Text("• $value", color = MdText, fontSize = 13.sp) }
-                            }
-                        }
-                    }
-                    insightSection("DATES", extractedInsights.dates)
-                    insightSection("POSSIBLE NAMES", extractedInsights.names)
-                    insightSection("NUMBERS", extractedInsights.numbers)
-                    insightSection("FREQUENT TERMS", extractedInsights.keyTerms)
+                    LuoScannerInsightSection("DATES", extractedInsights.dates)
+                    LuoScannerInsightSection("POSSIBLE NAMES", extractedInsights.names)
+                    LuoScannerInsightSection("NUMBERS", extractedInsights.numbers)
+                    LuoScannerInsightSection("FREQUENT TERMS", extractedInsights.keyTerms)
                 }
             }
 
@@ -1085,6 +1155,17 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
             MdBottomTab(Icons.Rounded.Image, "Pages", route == LuoMdScannerRoute.Pages || route == LuoMdScannerRoute.PageDetail, Modifier.weight(1f)) { route = LuoMdScannerRoute.Pages }
             MdBottomTab(Icons.Rounded.TextSnippet, "Editor", route == LuoMdScannerRoute.Editor || route == LuoMdScannerRoute.Export, Modifier.weight(1f)) { route = LuoMdScannerRoute.Editor }
             MdBottomTab(Icons.Rounded.Settings, "Settings", route == LuoMdScannerRoute.Settings, Modifier.weight(1f)) { route = LuoMdScannerRoute.Settings }
+        }
+    }
+}
+
+@Composable
+private fun LuoScannerInsightSection(title: String, values: List<String>) {
+    Surface(color = MdPanel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, color = MdBlue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            if (values.isEmpty()) Text("No matches detected.", color = MdMuted, fontSize = 12.sp)
+            else values.forEach { value -> Text("• $value", color = MdText, fontSize = 13.sp) }
         }
     }
 }
