@@ -1115,7 +1115,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Page " + (index + 1) + " of " + pageCount, color = MdText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                        Surface(color = MdPanel, shape = RoundedCornerShape(18.dp), modifier = modifier.fillMaxWidth()) {
+                        Surface(color = MdPanel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                             AsyncImage(model = pages[index], contentDescription = "Scanned page " + (index + 1),
                                 modifier = Modifier.fillMaxWidth().height(460.dp).padding(8.dp), contentScale = ContentScale.Fit)
                         }
