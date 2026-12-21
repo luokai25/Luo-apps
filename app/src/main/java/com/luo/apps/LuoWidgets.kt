@@ -67,7 +67,7 @@ class LuoMusicWidgetProvider : AppWidgetProvider() {
                 prefs.getString("last_track_title", null)?.takeIf { it.isNotBlank() } ?: "Choose something to play"
             val artist = if (locked) "Unlock Luo Apps to view track details" else
                 prefs.getString("last_track_artist", null)?.takeIf { it.isNotBlank() } ?: "Luo Music"
-            val playing = prefs.getBoolean("widget_is_playing", false)
+            val playing = shouldShowLuoWidgetPlaybackState(locked) && prefs.getBoolean("widget_is_playing", false)
             val views = RemoteViews(context.packageName, R.layout.widget_luo_music).apply {
                 setTextViewText(R.id.widget_music_title, title)
                 setTextViewText(R.id.widget_music_artist, artist)

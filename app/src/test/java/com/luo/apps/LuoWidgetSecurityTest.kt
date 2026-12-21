@@ -30,6 +30,12 @@ class LuoWidgetSecurityTest {
     }
 
     @Test
+    fun musicPlaybackStateIsHiddenWhenAppLockIsEnabled() {
+        assertFalse(shouldShowLuoWidgetPlaybackState(appLockEnabled = true))
+        assertTrue(shouldShowLuoWidgetPlaybackState(appLockEnabled = false))
+    }
+
+    @Test
     fun privateWidgetPreviewsAreHiddenWhenAppLockIsEnabled() {
         assertTrue(shouldHideLuoWidgetPreview(appLockEnabled = true))
         assertFalse(shouldHideLuoWidgetPreview(appLockEnabled = false))

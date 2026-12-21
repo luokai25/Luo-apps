@@ -14,3 +14,5 @@ internal fun resolveLuoWidgetTarget(targetName: String): Class<out Activity>? = 
 internal fun shouldHideLuoWidgetPreview(appLockEnabled: Boolean): Boolean = appLockEnabled
 
 internal fun shouldRouteLuoWidgetThroughAppLock(appLockEnabled: Boolean): Boolean = appLockEnabled
+
+internal fun shouldShowLuoWidgetPlaybackState(appLockEnabled: Boolean): Boolean = !appLockEnabled
