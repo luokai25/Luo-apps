@@ -173,7 +173,7 @@ class AppLockActivity : FragmentActivity() {
             "LuoPaintActivity" -> LuoPaintActivity::class.java
             "LuoCalculatorActivity" -> LuoCalculatorActivity::class.java
             "LuoCodeActivity" -> LuoCodeActivity::class.java
-            "LuoScannerActivity" -> LuoScannerActivity::class.java
+            "LuoScannerActivity", "LuoMdScannerActivity" -> LuoScannerActivity::class.java
             "LuoAppModuleActivity" -> LuoAppModuleActivity::class.java
             else -> null
         }
