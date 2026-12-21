@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.TextSnippet
@@ -114,7 +115,7 @@ class LuoScannerActivity : ComponentActivity() {
     }
 }
 
-private enum class LuoMdScannerRoute { Home, Pages, Editor, Export, Settings, PageDetail }
+private enum class LuoMdScannerRoute { Home, Library, Pages, Editor, Export, Settings, PageDetail }
 
 private const val MD_SCANNER_PREFS = "luo_md_scanner_session"
 private const val MD_SCANNER_PAGES_KEY = "pages"
@@ -270,19 +271,107 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
     var selectedPageIndex by remember { mutableStateOf(-1) }
     var showMarkdownPreview by remember { mutableStateOf(false) }
     var documentTitle by remember { mutableStateOf("Untitled document") }
+    val documents = remember { mutableStateListOf<LuoScannerDocument>() }
+    var activeDocumentId by remember { mutableStateOf("") }
+    var librarySearch by remember { mutableStateOf("") }
+    var libraryFolder by remember { mutableStateOf("General") }
+    var libraryView by remember { mutableStateOf("all") }
 
     LaunchedEffect(Unit) {
         val restored = withContext(Dispatchers.IO) { loadLuoScannerSession(context) }
-        pages.addAll(restored.first)
-        markdown = restored.second
-        documentTitle = context.getSharedPreferences(MD_SCANNER_PREFS, Context.MODE_PRIVATE)
-            .getString("document_title", "Untitled document") ?: "Untitled document"
-        if (pages.isNotEmpty()) {
-            status = if (restored.second.isNotBlank()) {
-                "Restored ${pages.size} saved page(s) and recovered OCR text."
+        val stored = withContext(Dispatchers.IO) { LuoScannerLibrary.load(context) }
+        val prefs = context.getSharedPreferences(MD_SCANNER_PREFS, Context.MODE_PRIVATE)
+        if (stored.isEmpty()) {
+            documentTitle = prefs.getString("document_title", "Untitled document") ?: "Untitled document"
+            pages.addAll(restored.first)
+            markdown = restored.second
+            val migrated = LuoScannerLibrary.create(documentTitle).copy(
+                markdown = markdown,
+                pages = pages.map(Uri::toString)
+            )
+            documents.add(migrated)
+            activeDocumentId = migrated.id
+            withContext(Dispatchers.IO) { LuoScannerLibrary.save(context, documents.toList()) }
+        } else {
+            documents.addAll(stored)
+            val requestedId = prefs.getString("active_document_id", null)
+            val active = stored.firstOrNull { it.id == requestedId && !it.trashed }
+                ?: stored.filterNot { it.trashed }.maxByOrNull { it.updatedAt }
+            if (active != null) {
+                activeDocumentId = active.id
+                documentTitle = active.title
+                markdown = active.markdown
+                pages.addAll(active.pageUris().filter { uri ->
+                    runCatching { context.contentResolver.openInputStream(uri)?.use { true } ?: false }.getOrDefault(false)
+                }.take(MD_SCANNER_MAX_PAGES))
             } else {
-                "Restored ${pages.size} saved page(s)."
+                val fresh = LuoScannerLibrary.create()
+                documents.add(fresh)
+                activeDocumentId = fresh.id
             }
+        }
+        prefs.edit().putString("active_document_id", activeDocumentId).putString("document_title", documentTitle).apply()
+        if (pages.isNotEmpty()) {
+            status = if (markdown.isNotBlank()) "Restored ${pages.size} saved page(s) and recovered OCR text."
+                else "Restored ${pages.size} saved page(s)."
+        }
+    }
+
+    fun persistCurrentDocument() {
+        if (activeDocumentId.isBlank()) return
+        val index = documents.indexOfFirst { it.id == activeDocumentId }
+        if (index < 0) return
+        val current = documents[index].copy(
+            title = documentTitle.ifBlank { "Untitled document" },
+            folder = libraryFolder.ifBlank { "General" },
+            markdown = markdown,
+            pages = pages.map(Uri::toString),
+            updatedAt = System.currentTimeMillis()
+        )
+        documents[index] = current
+        context.getSharedPreferences(MD_SCANNER_PREFS, Context.MODE_PRIVATE).edit()
+            .putString("active_document_id", activeDocumentId)
+            .putString("document_title", documentTitle).apply()
+        runCatching { LuoScannerLibrary.save(context, documents.toList()) }
+    }
+
+    fun openLibraryDocument(document: LuoScannerDocument) {
+        persistCurrentDocument()
+        if (document.trashed) return
+        activeDocumentId = document.id
+        documentTitle = document.title
+        libraryFolder = document.folder
+        markdown = document.markdown
+        pages.clear()
+        pages.addAll(document.pageUris().filter { uri ->
+            runCatching { context.contentResolver.openInputStream(uri)?.use { true } ?: false }.getOrDefault(false)
+        }.take(MD_SCANNER_MAX_PAGES))
+        saveLuoScannerSession(context, pages, markdown)
+        context.getSharedPreferences(MD_SCANNER_PREFS, Context.MODE_PRIVATE).edit()
+            .putString("active_document_id", activeDocumentId).putString("document_title", documentTitle).apply()
+        route = LuoMdScannerRoute.Home
+        status = "Opened ${document.title}."
+    }
+
+    fun createLibraryDocument() {
+        persistCurrentDocument()
+        val created = LuoScannerLibrary.create("Untitled document", libraryFolder.ifBlank { "General" })
+        documents.add(0, created)
+        activeDocumentId = created.id
+        documentTitle = created.title
+        markdown = ""
+        pages.clear()
+        saveLuoScannerSession(context, pages, markdown)
+        runCatching { LuoScannerLibrary.save(context, documents.toList()) }
+        route = LuoMdScannerRoute.Home
+        status = "New document created."
+    }
+
+    LaunchedEffect(activeDocumentId, documentTitle, markdown, pages.toList()) {
+        if (activeDocumentId.isNotBlank()) {
+            delay(450)
+            persistCurrentDocument()
+            withContext(Dispatchers.IO) { saveLuoScannerSession(context, pages.toList(), markdown) }
         }
     }
 
@@ -505,6 +594,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
     val wordCount = markdown.trim().split(Regex("\\s+")).count { it.isNotBlank() }
     val pageTitle = when (route) {
         LuoMdScannerRoute.Home -> "Workspace"
+        LuoMdScannerRoute.Library -> "Document library"
         LuoMdScannerRoute.Pages -> "Pages"
         LuoMdScannerRoute.Editor -> "Markdown editor"
         LuoMdScannerRoute.Export -> "Export document"
@@ -558,6 +648,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                             }
                         }
                     }
+                    MdAction(Icons.Rounded.FolderOpen, "Open document library", Modifier.fillMaxWidth(), enabled = !isProcessing, onClick = { persistCurrentDocument(); route = LuoMdScannerRoute.Library })
                     Text("QUICK ACTIONS", color = MdMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         MdAction(Icons.Rounded.CameraAlt, "Scan page", Modifier.weight(1f), enabled = !isProcessing, onClick = {
@@ -596,6 +687,100 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                             Text("BUILT FOR LONG DOCUMENTS", color = MdBlue, fontSize = 10.sp, letterSpacing = 1.3.sp)
                             Text("Offline OCR • Arabic + English • Up to 300 pages • Automatic recovery", color = MdText, fontSize = 13.sp, lineHeight = 20.sp)
                             Text("Imported originals are copied into Luo's private app storage. Recognition runs one page at a time to keep memory use controlled.", color = MdMuted, fontSize = 11.sp, lineHeight = 17.sp)
+                        }
+                    }
+                }
+            }
+
+            LuoMdScannerRoute.Library -> {
+                Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp)) {
+                    Surface(color = MdPanel, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("YOUR DOCUMENTS", color = MdBlue, fontSize = 10.sp, letterSpacing = 1.3.sp)
+                                    Text("${documents.count { !it.trashed && !it.archived }} active · ${documents.count { it.trashed }} in trash", color = MdMuted, fontSize = 12.sp)
+                                }
+                                TextButtonLike("+ New") { createLibraryDocument() }
+                            }
+                            OutlinedTextField(value = librarySearch, onValueChange = { librarySearch = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search titles and extracted text") })
+                            OutlinedTextField(value = libraryFolder, onValueChange = { libraryFolder = it.take(48) }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Folder / collection name") })
+                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                listOf("all" to "All", "favorites" to "Favorites", "archive" to "Archive", "trash" to "Trash").forEach { (key, label) ->
+                                    TextButtonLike(if (libraryView == key) "• $label" else label) { libraryView = key }
+                                }
+                            }
+                        }
+                    }
+                    val visibleDocuments = documents.filter { document ->
+                        val categoryMatches = when (libraryView) {
+                            "favorites" -> document.favorite && !document.trashed && !document.archived
+                            "archive" -> document.archived && !document.trashed
+                            "trash" -> document.trashed
+                            else -> !document.trashed && !document.archived
+                        }
+                        categoryMatches && (librarySearch.isBlank() || document.title.contains(librarySearch, true) ||
+                            document.markdown.contains(librarySearch, true) || document.folder.contains(librarySearch, true))
+                    }.sortedByDescending { it.updatedAt }
+                    if (visibleDocuments.isEmpty()) {
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Text("No matching documents. Create one or change the library filter.", color = MdMuted, fontSize = 13.sp)
+                        }
+                    } else {
+                        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            itemsIndexed(visibleDocuments, key = { _, item -> item.id }) { _, document ->
+                                Surface(color = MdPanel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f).clickable(enabled = !document.trashed) { openLibraryDocument(document) }) {
+                                                Text(document.title, color = MdText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                                Text("${document.folder} · ${document.pages.size} pages · ${document.markdown.trim().split(Regex("\\s+")).count { it.isNotBlank() }} words", color = MdMuted, fontSize = 11.sp)
+                                            }
+                                            TextButtonLike(if (document.favorite) "★" else "☆") {
+                                                val index = documents.indexOfFirst { it.id == document.id }
+                                                if (index >= 0) documents[index] = document.copy(favorite = !document.favorite)
+                                                LuoScannerLibrary.save(context, documents.toList())
+                                            }
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            if (document.trashed) {
+                                                TextButtonLike("Restore") {
+                                                    val index = documents.indexOfFirst { it.id == document.id }
+                                                    if (index >= 0) documents[index] = document.copy(trashed = false)
+                                                    LuoScannerLibrary.save(context, documents.toList())
+                                                }
+                                                TextButtonLike("Delete forever") {
+                                                    document.pageUris().forEach { deleteLuoScannerPage(context, it) }
+                                                    documents.removeAll { it.id == document.id }
+                                                    LuoScannerLibrary.save(context, documents.toList())
+                                                }
+                                            } else {
+                                                TextButtonLike("Duplicate") {
+                                                    val copy = document.copy(id = java.util.UUID.randomUUID().toString(), title = document.title + " copy", favorite = false, archived = false, trashed = false, updatedAt = System.currentTimeMillis())
+                                                    documents.add(0, copy)
+                                                    LuoScannerLibrary.save(context, documents.toList())
+                                                    status = "Document duplicated."
+                                                }
+                                                TextButtonLike(if (document.archived) "Unarchive" else "Archive") {
+                                                    val index = documents.indexOfFirst { it.id == document.id }
+                                                    if (index >= 0) documents[index] = document.copy(archived = !document.archived)
+                                                    LuoScannerLibrary.save(context, documents.toList())
+                                                }
+                                                TextButtonLike("Move to trash") {
+                                                    val index = documents.indexOfFirst { it.id == document.id }
+                                                    if (index >= 0) documents[index] = document.copy(trashed = true, archived = false)
+                                                    LuoScannerLibrary.save(context, documents.toList())
+                                                }
+                                                TextButtonLike("Move folder") {
+                                                    val index = documents.indexOfFirst { it.id == document.id }
+                                                    if (index >= 0) documents[index] = document.copy(folder = libraryFolder.ifBlank { "General" })
+                                                    LuoScannerLibrary.save(context, documents.toList())
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -837,6 +1022,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
         Row(Modifier.fillMaxWidth().background(Color(0xFF0D1118)).padding(horizontal = 8.dp, vertical = 7.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             MdBottomTab(Icons.Rounded.Home, "Home", route == LuoMdScannerRoute.Home, Modifier.weight(1f)) { route = LuoMdScannerRoute.Home }
+            MdBottomTab(Icons.Rounded.FolderOpen, "Library", route == LuoMdScannerRoute.Library, Modifier.weight(1f)) { persistCurrentDocument(); route = LuoMdScannerRoute.Library }
             MdBottomTab(Icons.Rounded.Image, "Pages", route == LuoMdScannerRoute.Pages || route == LuoMdScannerRoute.PageDetail, Modifier.weight(1f)) { route = LuoMdScannerRoute.Pages }
             MdBottomTab(Icons.Rounded.TextSnippet, "Editor", route == LuoMdScannerRoute.Editor || route == LuoMdScannerRoute.Export, Modifier.weight(1f)) { route = LuoMdScannerRoute.Editor }
             MdBottomTab(Icons.Rounded.Settings, "Settings", route == LuoMdScannerRoute.Settings, Modifier.weight(1f)) { route = LuoMdScannerRoute.Settings }
