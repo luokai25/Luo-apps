@@ -963,7 +963,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                                     "• List" -> "\n- "
                                     "☐ Task" -> "\n- [ ] "
                                     "Table" -> "\n| Column 1 | Column 2 |\n| --- | --- |\n| Value | Value |\n"
-                                    "Code" -> "\n\`\`\`\ncode\n\`\`\`\n"
+                                    "Code" -> "\n" + "```" + "\ncode\n" + "```" + "\n"
                                     "Link" -> "[link text](https://)"
                                     else -> "![description](image-url)"
                                 }
@@ -1115,7 +1115,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Page " + (index + 1) + " of " + pageCount, color = MdText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                        Surface(color = MdPanel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                        Surface(color = MdPanel, shape = RoundedCornerShape(18.dp), modifier = modifier.fillMaxWidth()) {
                             AsyncImage(model = pages[index], contentDescription = "Scanned page " + (index + 1),
                                 modifier = Modifier.fillMaxWidth().height(460.dp).padding(8.dp), contentScale = ContentScale.Fit)
                         }
@@ -1196,8 +1196,8 @@ private fun TextButtonLike(label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun LuoMarkdownPreview(markdown: String) {
-    Surface(color = MdPanel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+private fun LuoMarkdownPreview(markdown: String, modifier: Modifier = Modifier) {
+    Surface(color = MdPanel, shape = RoundedCornerShape(18.dp), modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             if (markdown.isBlank()) Text("Nothing to preview yet.", color = MdMuted, fontSize = 13.sp)
             else markdown.lines().forEach { raw ->
