@@ -8,7 +8,7 @@ This dated snapshot is the current reference for the areas below. Older mileston
 
 - Files/Notes update PR #19 is merged on `main` as `2b6de88`.
 - Post-merge Android CI run `50688683544` passed the unit suite, Android 12 API 31 instrumentation, Android 15 API 35 instrumentation, debug APK build and artifact upload.
-- The latest published signed baseline is `v1.0.646`. Main has advanced beyond that release with AppLock, Share, Gallery playback, home-screen widget, Browser search and Mail-storage updates; none of those newer commits is considered released until the latest main CI passes and the signed APK plus SHA-256 checksum are published.
+- The latest published signed baseline is `v1.0.649`. Main has advanced beyond that release with AppLock, Share, Gallery playback, home-screen widget, Browser search and Mail-storage updates; none of those newer commits is considered released until the latest main CI passes and the signed APK plus SHA-256 checksum are published.
 
 ### Recently verified app capabilities
 
@@ -52,7 +52,7 @@ The production development branch is `main`, and all new implementation commits 
 - Notes widget previews the most recent pinned/recent note only while AppLock is off.
 - Quick Actions widget opens Camera and Recorder.
 - All widget app launches use a non-exported allowlisted receiver that checks AppLock at tap time; no direct Activity PendingIntent bypass remains.
-- When AppLock is enabled, Notes/Planner content and Music metadata are redacted, Music transport controls route to the lock screen, and Settings refreshes all installed widgets after PIN or lock changes.
+- When AppLock is enabled, Notes/Planner content and Music metadata are redacted, Music transport controls route to the lock screen, and Settings refreshes all installed widgets after PIN or lock changes. The Music playback indicator is also hidden while locked so the widget does not reveal whether audio is playing.
 - Notes and Planner SQLite reads run on a dedicated worker; system widget-update broadcasts remain active until the background update finishes.
 - Widget pinning is available from Settings on Android 8+ when supported by the home-screen launcher, with the system Widgets menu as fallback.
 - Unit tests cover the widget target allowlist, rejection of unknown targets and private-preview redaction policy.
