@@ -174,7 +174,7 @@ The production development branch is `main`, and all new implementation commits 
 
 ## Luo MD Scanner
 
-- **Integrated on `main` as the eighteenth launcher app.** The scanner activity is declared non-exported and included in the app-lock routing.
+- **Integrated on `main` as the seventeenth launcher app.** The scanner activity is declared non-exported and included in the app-lock routing.
 - Captures pages with the camera or imports existing images in batches. A session supports up to 300 pages; imported pages are persisted in app-private storage, originals remain untouched, deleted pages clean up only their own persisted copies, and page-level OCR checkpoints support recovery after interruption.
 - OCR modes: bundled offline Tesseract Arabic + English, and fast English ML Kit recognition. Recognition runs sequentially one page at a time to limit peak memory. Extracted text can be reviewed/edited and exported as Markdown.
 - Image handling covers JPEG, PNG and WebP, large photos and EXIF orientation. Regression coverage includes public web photos, document/landscape images, ordinary scenery rejection, Arabic and English text, rotation, and distinct mixed-format batches of 1, 2, 5, 10, 25 and 50 images (96 persisted inputs in the mixed-batch test).
