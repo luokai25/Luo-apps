@@ -95,7 +95,7 @@ private val MdBlue = Color(0xFF82B9FF)
 private const val MD_SCANNER_MAX_PAGES = 300
 internal const val MD_SCANNER_MAX_PAGE_BYTES = 64L * 1024L * 1024L
 
-class LuoMdScannerActivity : ComponentActivity() {
+class LuoScannerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = AndroidColor.rgb(8, 10, 15)
@@ -108,7 +108,7 @@ class LuoMdScannerActivity : ComponentActivity() {
                 onBackground = MdText,
                 onSurface = MdText
             )) {
-                LuoMdScannerScreen(onClose = ::finish)
+                LuoScannerScreen(onClose = ::finish)
             }
         }
     }
@@ -254,7 +254,7 @@ internal fun loadLuoScannerSession(context: Context): Pair<List<Uri>, String> {
 }
 
 @Composable
-private fun LuoMdScannerScreen(onClose: () -> Unit) {
+private fun LuoScannerScreen(onClose: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val pages = remember { mutableStateListOf<Uri>() }
@@ -349,26 +349,37 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
         pendingCameraFile = null
     }
 
-    val saveMarkdown = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("text/markdown")
+    var pendingExportFormat by remember { mutableStateOf("md") }
+    val saveExport = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("*/*")
     ) { destination ->
         if (destination != null) {
             val document = markdown
+            val format = pendingExportFormat
+            val title = documentTitle
+            val count = pages.size
             scope.launch {
                 val saved = withContext(Dispatchers.IO) {
                     runCatching {
-                        context.contentResolver.openOutputStream(destination, "wt")?.bufferedWriter()?.use {
-                            it.write(document)
-                        } ?: throw IOException("Could not open the selected destination.")
+                        val bytes = LuoScannerExporter.export(context, format, title, document, count)
+                        context.contentResolver.openOutputStream(destination, "wt")?.use { it.write(bytes) }
+                            ?: throw IOException("Could not open the selected destination.")
                     }
                 }
                 status = if (saved.isSuccess) {
-                    "Markdown file saved."
+                    "Exported ${format.uppercase()} successfully."
                 } else {
-                    "Save failed: ${saved.exceptionOrNull()?.message ?: "unknown error"}"
+                    "Export failed: ${saved.exceptionOrNull()?.message ?: "unknown error"}"
                 }
             }
         }
+    }
+
+    fun exportAs(format: String) {
+        pendingExportFormat = format
+        val extension = format.lowercase()
+        val safeName = documentTitle.trim().ifBlank { "Luo-Scan" }.replace(Regex("[^A-Za-z0-9_-]+"), "-")
+        saveExport.launch("$safeName.$extension")
     }
 
     fun capturePage() {
@@ -514,7 +525,7 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                 Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.ArrowBack, "Back", tint = MdText) }
             }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text("LUO MD SCANNER", color = MdText, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
+                Text("LUO SCANNER", color = MdText, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
                 Text(pageTitle, color = MdMuted, fontSize = 11.sp)
             }
             Icon(Icons.Rounded.Description, null, tint = MdBlue, modifier = Modifier.size(25.dp))
@@ -721,10 +732,15 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                             Text("EXPORT READY", color = MdBlue, fontSize = 10.sp, letterSpacing = 1.4.sp)
                             Text(documentTitle.ifBlank { "Untitled document" }, color = MdText, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
                             Text("$pageCount scanned pages · $wordCount words · " + markdown.length + " characters", color = MdMuted, fontSize = 12.sp)
-                            Text("Markdown keeps headings, page breaks and editable text. Export the recognized content as a portable .md file.", color = MdMuted, fontSize = 12.sp, lineHeight = 18.sp)
-                            MdAction(Icons.Rounded.SaveAlt, "Save Markdown (.md)", Modifier.fillMaxWidth(), enabled = markdown.isNotBlank() && !isProcessing, onClick = {
-                                saveMarkdown.launch("Luo-Scan-" + System.currentTimeMillis() + ".md")
-                            })
+                            Text("Export your document as Markdown, PDF, Word, plain text, HTML or JSON. CSV appears when a Markdown table is detected.", color = MdMuted, fontSize = 12.sp, lineHeight = 18.sp)
+                            Text("EXPORT FORMATS", color = MdBlue, fontSize = 10.sp, letterSpacing = 1.3.sp)
+                            Text("Choose a format. Your original Markdown remains editable and unchanged.", color = MdMuted, fontSize = 12.sp, lineHeight = 18.sp)
+                            listOf("md" to "Markdown (.md)", "pdf" to "PDF (.pdf)", "docx" to "Word (.docx)", "txt" to "Plain text (.txt)", "html" to "HTML (.html)", "json" to "JSON (.json)").forEach { (format, label) ->
+                                MdAction(Icons.Rounded.SaveAlt, label, Modifier.fillMaxWidth(), enabled = markdown.isNotBlank() && !isProcessing, onClick = { exportAs(format) })
+                            }
+                            if (LuoScannerExporter.hasTables(markdown)) {
+                                MdAction(Icons.Rounded.SaveAlt, "CSV table (.csv)", Modifier.fillMaxWidth(), enabled = !isProcessing, onClick = { exportAs("csv") })
+                            }
                         }
                     }
                     Text("PREVIEW", color = MdMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
