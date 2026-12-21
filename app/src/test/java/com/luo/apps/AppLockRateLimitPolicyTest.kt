@@ -32,4 +32,23 @@ class AppLockRateLimitPolicyTest {
         val state = AppLockRateLimitPolicy.recordFailure(AppLockRateState(30, 1_000L), 1_000L)
         assertTrue(state.lockedUntilMillis - 1_000L <= AppLockRateLimitPolicy.MAX_LOCKOUT_MILLIS)
     }
+    @Test fun clampsCorruptedAttemptCountsBeforeIncrementing() {
+        val state = AppLockRateLimitPolicy.recordFailure(AppLockRateState(Int.MAX_VALUE, 0L), 1_000L)
+        assertEquals(30, state.failedAttempts)
+        assertEquals(1_000L + AppLockRateLimitPolicy.MAX_LOCKOUT_MILLIS, state.lockedUntilMillis)
+    }
+
+    @Test fun saturatesLockoutDeadlineInsteadOfOverflowing() {
+        val state = AppLockRateLimitPolicy.recordFailure(
+            AppLockRateState(4, 0L), Long.MAX_VALUE - 5L
+        )
+        assertEquals(Long.MAX_VALUE, state.lockedUntilMillis)
+    }
+
+    @Test fun remainingTimeSaturatesForExtremeCorruptState() {
+        assertEquals(
+            Long.MAX_VALUE,
+            AppLockRateLimitPolicy.remainingMillis(AppLockRateState(5, Long.MAX_VALUE), Long.MIN_VALUE)
+        )
+    }
 }

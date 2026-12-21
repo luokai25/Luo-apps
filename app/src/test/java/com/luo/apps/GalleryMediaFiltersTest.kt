@@ -31,4 +31,18 @@ class GalleryMediaFiltersTest {
         assertTrue(galleryMatchesCategory("FAVOURITES", "a.jpg", "Camera", false, true, now, now))
         assertTrue(galleryMatchesCategory("ALL", "a.jpg", "Camera", false, false, now, now))
     }
+    @Test fun screenshotAndDownloadMatchingIsIndependentOfDeviceLocale() {
+        val previous = java.util.Locale.getDefault()
+        java.util.Locale.setDefault(java.util.Locale("tr", "TR"))
+        try {
+            assertTrue(galleryMatchesCategory("SCREENSHOTS", "SCREENSHOT_01.png", "Camera", false, false, now, now))
+            assertTrue(galleryMatchesCategory("DOWNLOADS", "file.jpg", "DOWNLOADS", false, false, now, now))
+        } finally {
+            java.util.Locale.setDefault(previous)
+        }
+    }
+
+    @Test fun recentWindowRemainsSafeForExtremeClockValues() {
+        assertFalse(galleryMatchesCategory("RECENT", "a.jpg", "Camera", false, false, 1L, Long.MIN_VALUE))
+    }
 }

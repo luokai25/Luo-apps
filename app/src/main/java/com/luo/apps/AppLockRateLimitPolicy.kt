@@ -10,16 +10,24 @@ internal object AppLockRateLimitPolicy {
     const val BASE_LOCKOUT_MILLIS = 30_000L
     const val MAX_LOCKOUT_MILLIS = 15 * 60_000L
 
-    fun remainingMillis(state: AppLockRateState, nowMillis: Long): Long =
-        (state.lockedUntilMillis - nowMillis).coerceAtLeast(0L)
+    fun remainingMillis(state: AppLockRateState, nowMillis: Long): Long {
+        val deadline = state.lockedUntilMillis
+        if (deadline <= nowMillis) return 0L
+        // Saturate subtraction for corrupt/extreme persisted values.
+        if (nowMillis < 0L && deadline > Long.MAX_VALUE + nowMillis) return Long.MAX_VALUE
+        return deadline - nowMillis
+    }
 
     fun recordFailure(state: AppLockRateState, nowMillis: Long): AppLockRateState {
-        val attempts = (state.failedAttempts + 1).coerceAtMost(30)
+        // Normalize untrusted persisted counters before incrementing to avoid Int overflow.
+        val attempts = state.failedAttempts.coerceIn(0, 29) + 1
         if (attempts < MAX_FAILURES_BEFORE_LOCK) {
             return AppLockRateState(attempts, 0L)
         }
         val exponent = (attempts - MAX_FAILURES_BEFORE_LOCK).coerceAtMost(5)
         val duration = (BASE_LOCKOUT_MILLIS * (1L shl exponent)).coerceAtMost(MAX_LOCKOUT_MILLIS)
-        return AppLockRateState(attempts, nowMillis + duration)
+        val safeNow = nowMillis.coerceAtLeast(0L)
+        val deadline = if (safeNow > Long.MAX_VALUE - duration) Long.MAX_VALUE else safeNow + duration
+        return AppLockRateState(attempts, deadline)
     }
 }
