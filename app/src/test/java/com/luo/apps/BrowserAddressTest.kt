@@ -60,4 +60,15 @@ class BrowserAddressTest {
         assertTrue(parseBrowserAddress("example.com:99999") is BrowserAddressResult.Invalid)
         assertTrue(parseBrowserAddress("example.com:0") is BrowserAddressResult.Invalid)
     }
+    @Test fun acceptsLocalhostWithoutExplicitPort() {
+        assertEquals(BrowserAddressResult.Open("https://localhost"), parseBrowserAddress("localhost"))
+    }
+
+    @Test fun rejectsNonNumericPortRatherThanSearchingIt() {
+        assertTrue(parseBrowserAddress("example.com:abc") is BrowserAddressResult.Invalid)
+    }
+
+    @Test fun rejectsPortAboveTcpRange() {
+        assertTrue(parseBrowserAddress("https://example.com:65536") is BrowserAddressResult.Invalid)
+    }
 }
