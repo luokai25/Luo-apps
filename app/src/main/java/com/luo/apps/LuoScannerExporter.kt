@@ -1,6 +1,5 @@
 package com.luo.apps
 
-import android.content.Context
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
@@ -15,7 +14,7 @@ internal object LuoScannerExporter {
 
     fun hasTables(markdown: String): Boolean = extractTables(markdown).isNotEmpty()
 
-    fun export(context: Context, format: String, title: String, markdown: String, pageCount: Int): ByteArray {
+    fun export(format: String, title: String, markdown: String, pageCount: Int): ByteArray {
         return when (format.lowercase()) {
             "md" -> markdown.toByteArray(Charsets.UTF_8)
             "txt" -> plainText(markdown).toByteArray(Charsets.UTF_8)
