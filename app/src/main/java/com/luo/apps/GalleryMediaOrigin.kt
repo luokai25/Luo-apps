@@ -118,6 +118,9 @@ internal object GalleryOriginAnalyzer {
 
     fun appDisplayName(packageName: String): String? = knownApps[packageName.trim().lowercase(Locale.ROOT)]
 
+    private fun containsMarkerToken(text: String, marker: String): Boolean =
+        Regex("(?<![a-z0-9])${Regex.escape(marker)}(?![a-z0-9])").containsMatchIn(text)
+
     fun analyze(signals: GalleryOriginSignals): GalleryOriginResult {
         val owner = signals.ownerPackage?.trim()?.lowercase(Locale.ROOT).orEmpty()
         val file = signals.fileName.orEmpty()
@@ -152,7 +155,9 @@ internal object GalleryOriginAnalyzer {
             "com.viber.voip" -> "Viber"
             else -> null
         }
-        val social = socialMarkers.entries.firstOrNull { allText.contains(it.key) }
+        // Token boundaries prevent ordinary words such as "outline" from being
+        // misclassified as media saved by LINE.
+        val social = socialMarkers.entries.firstOrNull { containsMarkerToken(allText, it.key) }
         val socialHint = ownerSocialApp?.let { "$it (Android media attribution)" }
             ?: social?.let { "Possible ${it.value} (filename or metadata hint)" }
         val aiHint = aiEvidence.takeIf { it.isNotEmpty() }?.joinToString(", ")
