@@ -292,11 +292,19 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
                 }
                 val stored = results.mapNotNull { it.getOrNull() }
                 val failedCopies = results.count { it.isFailure }
+                val oversizedCopies = results.count { result ->
+                    result.exceptionOrNull()?.message?.contains("per-page import limit", ignoreCase = true) == true
+                }
+                val otherFailedCopies = (failedCopies - oversizedCopies).coerceAtLeast(0)
                 pages.addAll(stored)
                 markdownSaveJob?.cancel()
                 markdown = ""
                 saveLuoScannerSession(context, pages, markdown)
                 status = when {
+                    oversizedCopies > 0 && otherFailedCopies > 0 ->
+                        "Added ${stored.size} page(s); $oversizedCopies exceeded the 64 MB per-page limit and $otherFailedCopies could not be copied."
+                    oversizedCopies > 0 ->
+                        "Added ${stored.size} page(s); $oversizedCopies exceeded the 64 MB per-page limit and were skipped."
                     failedCopies > 0 && skippedByLimit > 0 ->
                         "Added ${stored.size} page(s); $failedCopies images could not be copied and $skippedByLimit exceeded the 300-page limit."
                     failedCopies > 0 ->
@@ -311,15 +319,22 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
 
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
         val uri = pendingCameraUri
-        if (saved && uri != null && pages.size < MD_SCANNER_MAX_PAGES) {
+        val captureFile = pendingCameraFile
+        val captureSize = captureFile?.length() ?: 0L
+        if (saved && uri != null && captureFile != null && captureSize in 1..MD_SCANNER_MAX_PAGE_BYTES && pages.size < MD_SCANNER_MAX_PAGES) {
             pages.add(uri)
             markdownSaveJob?.cancel()
             markdown = ""
             saveLuoScannerSession(context, pages, markdown)
             status = "Captured page ${pages.size}. Saved on this device."
         } else {
-            pendingCameraFile?.delete()
-            status = if (saved) "The document reached its 300-page limit." else "Capture cancelled."
+            captureFile?.delete()
+            status = when {
+                !saved -> "Capture cancelled."
+                captureSize > MD_SCANNER_MAX_PAGE_BYTES -> "Captured image exceeds the 64 MB per-page limit and was discarded."
+                pages.size >= MD_SCANNER_MAX_PAGES -> "The document reached its 300-page limit."
+                else -> "Camera did not produce a readable image."
+            }
         }
         pendingCameraUri = null
         pendingCameraFile = null
