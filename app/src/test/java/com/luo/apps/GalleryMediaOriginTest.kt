@@ -101,6 +101,17 @@ class GalleryMediaOriginCoverageTest {
         assertEquals("Unknown source", result.label)
         assertEquals("No reliable signal", result.confidence)
     }
+    @Test fun doesNotTreatOrdinaryWordsContainingLineAsTheLINEApp() {
+        val result = GalleryOriginAnalyzer.analyze(GalleryOriginSignals(fileName = "outline_drawing.jpg"))
+        assertEquals("Unknown source", result.label)
+        assertEquals(null, result.socialPlatformHint)
+    }
+
+    @Test fun recognizesLINEWhenItAppearsAsAStandaloneFilenameMarker() {
+        val result = GalleryOriginAnalyzer.analyze(GalleryOriginSignals(fileName = "LINE_export.jpg"))
+        assertEquals("Possible LINE media", result.label)
+        assertEquals("Possible LINE (filename or metadata hint)", result.socialPlatformHint)
+    }
     @Test fun uppercaseOriginMarkersAreLocaleIndependent() {
         val previous = java.util.Locale.getDefault()
         java.util.Locale.setDefault(java.util.Locale("tr", "TR"))
