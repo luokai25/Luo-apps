@@ -490,169 +490,389 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
         }
     }
 
-    Column(
-        Modifier.fillMaxSize()
-            .background(MdBg)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 14.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Surface(
-                Modifier.size(42.dp).clickable(onClick = onClose),
-                CircleShape,
-                color = Color(0x22FFFFFF)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.ArrowBack, "Back", tint = MdText)
+    val pageCount = pages.size
+    val wordCount = markdown.trim().split(Regex("\\s+")).count { it.isNotBlank() }
+    val pageTitle = when (route) {
+        LuoMdScannerRoute.Home -> "Workspace"
+        LuoMdScannerRoute.Pages -> "Pages"
+        LuoMdScannerRoute.Editor -> "Markdown editor"
+        LuoMdScannerRoute.Export -> "Export document"
+        LuoMdScannerRoute.Settings -> "Scanner settings"
+        LuoMdScannerRoute.PageDetail -> "Page " + (selectedPageIndex + 1)
+    }
+
+    Column(Modifier.fillMaxSize().background(MdBg)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(Modifier.size(42.dp).clickable {
+                if (route == LuoMdScannerRoute.Home) onClose()
+                else route = when (route) {
+                    LuoMdScannerRoute.PageDetail -> LuoMdScannerRoute.Pages
+                    LuoMdScannerRoute.Export -> LuoMdScannerRoute.Editor
+                    else -> LuoMdScannerRoute.Home
                 }
+            }, CircleShape, color = Color(0x22FFFFFF)) {
+                Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.ArrowBack, "Back", tint = MdText) }
             }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text("LUO MD SCANNER", color = MdText, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.8.sp)
-                Text("Turn pages into editable Markdown", color = MdMuted, fontSize = 11.sp)
+                Text(pageTitle, color = MdMuted, fontSize = 11.sp)
             }
             Icon(Icons.Rounded.Description, null, tint = MdBlue, modifier = Modifier.size(25.dp))
         }
 
-        Spacer(Modifier.height(24.dp))
-        Surface(color = MdPanel, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("ONE DOCUMENT. UP TO 300 PAGES.", color = MdMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
-                Text("${pages.size} / $MD_SCANNER_MAX_PAGES", color = MdText, fontSize = 34.sp, fontWeight = FontWeight.Light)
-                Text("Capture pages in order or import photos in batches until you reach 300. Your originals stay untouched.", color = MdMuted, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MdAction(Icons.Rounded.CameraAlt, "Capture", Modifier.weight(1f), enabled = !isProcessing, onClick = ::capturePage)
-                    MdAction(Icons.Rounded.Image, "Import", Modifier.weight(1f), enabled = !isProcessing, onClick = {
-                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    })
-                }
-                Text("OCR LANGUAGE", color = MdMuted, fontSize = 10.sp, letterSpacing = 1.2.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(
-                        modifier = Modifier.weight(1f).clickable(enabled = !isProcessing) { useArabicOcr = true },
-                        color = if (useArabicOcr) Color(0xFF29476A) else Color(0xFF202630),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("عربي + English", color = MdText, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 11.dp))
-                    }
-                    Surface(
-                        modifier = Modifier.weight(1f).clickable(enabled = !isProcessing) { useArabicOcr = false },
-                        color = if (!useArabicOcr) Color(0xFF29476A) else Color(0xFF202630),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("English · Fast", color = MdText, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 11.dp))
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MdAction(Icons.Rounded.TextSnippet, "Extract text", Modifier.weight(1f), enabled = pages.isNotEmpty() && !isProcessing, onClick = ::recognizePages)
-                    MdAction(Icons.Rounded.SaveAlt, "Export .md", Modifier.weight(1f), enabled = markdown.isNotBlank() && !isProcessing, onClick = {
-                        saveMarkdown.launch("Luo-Scan-${System.currentTimeMillis()}.md")
-                    })
-                }
-                if (isProcessing) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MdBlue)
-                        Text("Reading $progress / ${pages.size} pages on this device…", color = MdBlue, fontSize = 12.sp)
-                    }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-        Text(status, color = MdMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp))
-        if (pages.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp))
-            Text("PAGE ORDER", color = MdMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
-            LazyColumn(
-                Modifier.fillMaxWidth().height(174.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                itemsIndexed(pages) { index, _ ->
-                    Surface(color = MdPanel, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            AsyncImage(
-                                model = pages[index],
-                                contentDescription = "Preview of page ${index + 1}",
-                                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(8.dp)),
-                                contentScale = ContentScale.Crop
-                            )
-                            Spacer(Modifier.size(10.dp))
-                            Text("Page ${index + 1}", color = MdText, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                            Icon(
-                                Icons.Rounded.ArrowUpward,
-                                "Move page up",
-                                tint = if (index > 0) MdBlue else MdMuted.copy(alpha = 0.3f),
-                                modifier = Modifier.size(18.dp).clickable(enabled = index > 0 && !isProcessing) {
-                                    val item = pages.removeAt(index)
-                                    pages.add(index - 1, item)
-                                    markdownSaveJob?.cancel()
-                                    markdown = ""
-                                    saveLuoScannerSession(context, pages, markdown)
+        when (route) {
+            LuoMdScannerRoute.Home -> {
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Surface(color = MdPanel, shape = RoundedCornerShape(26.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("YOUR DOCUMENT WORKSPACE", color = MdBlue, fontSize = 10.sp, letterSpacing = 1.5.sp)
+                            Text("Scan it. Read it. Own the text.", color = MdText, fontSize = 25.sp, fontWeight = FontWeight.SemiBold, lineHeight = 31.sp)
+                            Text("Turn camera pages and existing photos into editable Markdown — with offline Arabic and English OCR.", color = MdMuted, fontSize = 13.sp, lineHeight = 19.sp)
+                            OutlinedTextField(value = documentTitle, onValueChange = {
+                                documentTitle = it.take(80)
+                                context.getSharedPreferences(MD_SCANNER_PREFS, Context.MODE_PRIVATE).edit().putString("document_title", documentTitle).apply()
+                            }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Document name") },
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = MdText))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("$pageCount / $MD_SCANNER_MAX_PAGES pages", color = MdText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                Spacer(Modifier.weight(1f))
+                                Text("$wordCount words", color = MdMuted, fontSize = 12.sp)
+                            }
+                            if (isProcessing) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MdBlue)
+                                    Text("Recognizing page $progress of $pageCount…", color = MdBlue, fontSize = 12.sp)
                                 }
-                            )
-                            Spacer(Modifier.size(12.dp))
-                            Icon(
-                                Icons.Rounded.ArrowDownward,
-                                "Move page down",
-                                tint = if (index < pages.lastIndex) MdBlue else MdMuted.copy(alpha = 0.3f),
-                                modifier = Modifier.size(18.dp).clickable(enabled = index < pages.lastIndex && !isProcessing) {
-                                    val item = pages.removeAt(index)
-                                    pages.add(index + 1, item)
-                                    markdownSaveJob?.cancel()
-                                    markdown = ""
-                                    saveLuoScannerSession(context, pages, markdown)
-                                }
-                            )
-                            Spacer(Modifier.size(12.dp))
-                            Icon(
-                                Icons.Rounded.Close,
-                                "Remove page",
-                                tint = MdMuted,
-                                modifier = Modifier.size(18.dp).clickable(enabled = !isProcessing) {
-                                    val removedPage = pages.removeAt(index)
-                                    deleteLuoScannerPage(context, removedPage)
-                                    markdownSaveJob?.cancel()
-                                    markdown = ""
-                                    saveLuoScannerSession(context, pages, markdown)
-                                }
-                            )
+                            }
+                        }
+                    }
+                    Text("QUICK ACTIONS", color = MdMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MdAction(Icons.Rounded.CameraAlt, "Scan page", Modifier.weight(1f), enabled = !isProcessing, onClick = {
+                            route = LuoMdScannerRoute.Pages
+                            capturePage()
+                        })
+                        MdAction(Icons.Rounded.Image, "Import photos", Modifier.weight(1f), enabled = !isProcessing, onClick = {
+                            route = LuoMdScannerRoute.Pages
+                            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        })
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MdAction(Icons.Rounded.Description, "Manage pages", Modifier.weight(1f), enabled = pageCount > 0, onClick = { route = LuoMdScannerRoute.Pages })
+                        MdAction(Icons.Rounded.TextSnippet, "Edit Markdown", Modifier.weight(1f), enabled = markdown.isNotBlank(), onClick = { route = LuoMdScannerRoute.Editor })
+                    }
+                    Surface(color = MdPanel, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("CURRENT SESSION", color = MdMuted, fontSize = 10.sp, letterSpacing = 1.3.sp)
+                            Text(when {
+                                isProcessing -> "Text recognition is running"
+                                markdown.isNotBlank() -> "Markdown is ready to review"
+                                pageCount > 0 -> "Pages saved on this device"
+                                else -> "Ready for your first scan"
+                            }, color = MdText, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                            Text(status, color = MdMuted, fontSize = 12.sp, lineHeight = 17.sp)
+                            if (pageCount > 0 && markdown.isBlank()) {
+                                MdAction(Icons.Rounded.TextSnippet, "Extract text from $pageCount pages", Modifier.fillMaxWidth(), enabled = !isProcessing, onClick = ::recognizePages)
+                            }
+                            if (markdown.isNotBlank()) {
+                                MdAction(Icons.Rounded.SaveAlt, "Open export options", Modifier.fillMaxWidth(), enabled = !isProcessing, onClick = { route = LuoMdScannerRoute.Export })
+                            }
+                        }
+                    }
+                    Surface(color = Color(0xFF101722), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("BUILT FOR LONG DOCUMENTS", color = MdBlue, fontSize = 10.sp, letterSpacing = 1.3.sp)
+                            Text("Offline OCR • Arabic + English • Up to 300 pages • Automatic recovery", color = MdText, fontSize = 13.sp, lineHeight = 20.sp)
+                            Text("Imported originals are copied into Luo's private app storage. Recognition runs one page at a time to keep memory use controlled.", color = MdMuted, fontSize = 11.sp, lineHeight = 17.sp)
                         }
                     }
                 }
             }
+
+            LuoMdScannerRoute.Pages -> {
+                Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp)) {
+                    Surface(color = MdPanel, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("DOCUMENT PAGES", color = MdMuted, fontSize = 10.sp, letterSpacing = 1.3.sp)
+                                    Text("$pageCount / $MD_SCANNER_MAX_PAGES", color = MdText, fontSize = 27.sp, fontWeight = FontWeight.Light)
+                                }
+                                Text("64 MB max / page", color = MdMuted, fontSize = 10.sp)
+                            }
+                            Text("Capture in sequence or import multiple photos. Tap a page to inspect it; use arrows to change reading order.", color = MdMuted, fontSize = 12.sp, lineHeight = 17.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MdAction(Icons.Rounded.CameraAlt, "Capture", Modifier.weight(1f), enabled = !isProcessing && pageCount < MD_SCANNER_MAX_PAGES, onClick = ::capturePage)
+                                MdAction(Icons.Rounded.Image, "Import", Modifier.weight(1f), enabled = !isProcessing && pageCount < MD_SCANNER_MAX_PAGES, onClick = {
+                                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                })
+                            }
+                            MdAction(Icons.Rounded.TextSnippet, "Extract text", Modifier.fillMaxWidth(), enabled = pageCount > 0 && !isProcessing, onClick = {
+                                route = LuoMdScannerRoute.Editor
+                                recognizePages()
+                            })
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text(status, color = MdMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
+                    if (pages.isEmpty()) {
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Rounded.Image, null, tint = MdMuted, modifier = Modifier.size(42.dp))
+                                Text("No pages yet", color = MdText, fontSize = 17.sp)
+                                Text("Capture a page or import photos to begin.", color = MdMuted, fontSize = 12.sp)
+                            }
+                        }
+                    } else {
+                        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            itemsIndexed(pages) { index, uri ->
+                                Surface(color = MdPanel, shape = RoundedCornerShape(15.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Row(Modifier.padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        AsyncImage(model = uri, contentDescription = "Preview page " + (index + 1),
+                                            modifier = Modifier.size(54.dp).clip(RoundedCornerShape(9.dp)).clickable {
+                                                selectedPageIndex = index
+                                                route = LuoMdScannerRoute.PageDetail
+                                            }, contentScale = ContentScale.Crop)
+                                        Column(Modifier.weight(1f).padding(horizontal = 10.dp).clickable {
+                                            selectedPageIndex = index
+                                            route = LuoMdScannerRoute.PageDetail
+                                        }) {
+                                            Text("Page " + (index + 1), color = MdText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                            Text("Tap to inspect", color = MdMuted, fontSize = 10.sp)
+                                        }
+                                        Icon(Icons.Rounded.ArrowUpward, "Move page up", tint = if (index > 0 && !isProcessing) MdBlue else MdMuted.copy(alpha = 0.3f),
+                                            modifier = Modifier.size(19.dp).clickable(enabled = index > 0 && !isProcessing) {
+                                                val item = pages.removeAt(index)
+                                                pages.add(index - 1, item)
+                                                markdownSaveJob?.cancel()
+                                                markdown = ""
+                                                saveLuoScannerSession(context, pages, markdown)
+                                            })
+                                        Spacer(Modifier.size(12.dp))
+                                        Icon(Icons.Rounded.ArrowDownward, "Move page down", tint = if (index < pages.lastIndex && !isProcessing) MdBlue else MdMuted.copy(alpha = 0.3f),
+                                            modifier = Modifier.size(19.dp).clickable(enabled = index < pages.lastIndex && !isProcessing) {
+                                                val item = pages.removeAt(index)
+                                                pages.add(index + 1, item)
+                                                markdownSaveJob?.cancel()
+                                                markdown = ""
+                                                saveLuoScannerSession(context, pages, markdown)
+                                            })
+                                        Spacer(Modifier.size(12.dp))
+                                        Icon(Icons.Rounded.Close, "Remove page", tint = MdMuted,
+                                            modifier = Modifier.size(19.dp).clickable(enabled = !isProcessing) {
+                                                val removed = pages.removeAt(index)
+                                                deleteLuoScannerPage(context, removed)
+                                                markdownSaveJob?.cancel()
+                                                markdown = ""
+                                                saveLuoScannerSession(context, pages, markdown)
+                                                status = "Page removed. Remaining pages were kept in order."
+                                            })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            LuoMdScannerRoute.Editor -> {
+                Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MdAction(Icons.Rounded.TextSnippet, "Run OCR", Modifier.weight(1f), enabled = pageCount > 0 && !isProcessing, onClick = ::recognizePages)
+                        MdAction(Icons.Rounded.SaveAlt, "Export", Modifier.weight(1f), enabled = markdown.isNotBlank() && !isProcessing, onClick = { route = LuoMdScannerRoute.Export })
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("EDITABLE MARKDOWN", color = MdMuted, fontSize = 10.sp, letterSpacing = 1.4.sp, modifier = Modifier.weight(1f))
+                        TextButtonLike(if (showMarkdownPreview) "Edit" else "Preview") { showMarkdownPreview = !showMarkdownPreview }
+                    }
+                    if (showMarkdownPreview) {
+                        LuoMarkdownPreview(markdown)
+                    } else {
+                        OutlinedTextField(value = markdown, onValueChange = { edited ->
+                            markdown = edited
+                            markdownSaveJob?.cancel()
+                            markdownSaveJob = scope.launch {
+                                delay(350)
+                                withContext(Dispatchers.IO) { saveLuoScannerMarkdown(context, edited) }
+                            }
+                        }, modifier = Modifier.weight(1f).fillMaxWidth(), enabled = !isProcessing,
+                            placeholder = { Text("Your extracted text will appear here, separated by page headings.", color = MdMuted) },
+                            shape = RoundedCornerShape(18.dp),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = MdText, lineHeight = 22.sp))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    if (isProcessing) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MdBlue)
+                            Text("Reading $progress / $pageCount pages on this device…", color = MdBlue, fontSize = 12.sp)
+                        }
+                    }
+                    Text(status, color = MdMuted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 6.dp))
+                }
+            }
+
+            LuoMdScannerRoute.Export -> {
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Surface(color = MdPanel, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("EXPORT READY", color = MdBlue, fontSize = 10.sp, letterSpacing = 1.4.sp)
+                            Text(documentTitle.ifBlank { "Untitled document" }, color = MdText, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                            Text("$pageCount scanned pages · $wordCount words · " + markdown.length + " characters", color = MdMuted, fontSize = 12.sp)
+                            Text("Markdown keeps headings, page breaks and editable text. Export the recognized content as a portable .md file.", color = MdMuted, fontSize = 12.sp, lineHeight = 18.sp)
+                            MdAction(Icons.Rounded.SaveAlt, "Save Markdown (.md)", Modifier.fillMaxWidth(), enabled = markdown.isNotBlank() && !isProcessing, onClick = {
+                                saveMarkdown.launch("Luo-Scan-" + System.currentTimeMillis() + ".md")
+                            })
+                        }
+                    }
+                    Text("PREVIEW", color = MdMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
+                    if (markdown.isBlank()) Text("Run OCR and review the result before exporting.", color = MdMuted, fontSize = 13.sp)
+                    else LuoMarkdownPreview(markdown)
+                }
+            }
+
+            LuoMdScannerRoute.Settings -> {
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Surface(color = MdPanel, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("RECOGNITION LANGUAGE", color = MdBlue, fontSize = 10.sp, letterSpacing = 1.3.sp)
+                            Text("Choose the OCR engine for the next run.", color = MdMuted, fontSize = 12.sp)
+                            Surface(Modifier.fillMaxWidth().clickable(enabled = !isProcessing) { useArabicOcr = true },
+                                color = if (useArabicOcr) Color(0xFF29476A) else Color(0xFF202630), shape = RoundedCornerShape(13.dp)) {
+                                Column(Modifier.padding(13.dp)) {
+                                    Text("Arabic + English", color = MdText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                    Text("Offline Tesseract OCR with bundled language models.", color = MdMuted, fontSize = 11.sp)
+                                }
+                            }
+                            Surface(Modifier.fillMaxWidth().clickable(enabled = !isProcessing) { useArabicOcr = false },
+                                color = if (!useArabicOcr) Color(0xFF29476A) else Color(0xFF202630), shape = RoundedCornerShape(13.dp)) {
+                                Column(Modifier.padding(13.dp)) {
+                                    Text("English · Fast", color = MdText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                    Text("On-device ML Kit recognition. Internet is not required for processing.", color = MdMuted, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                    Surface(color = MdPanel, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("IMPORT & STORAGE", color = MdBlue, fontSize = 10.sp, letterSpacing = 1.3.sp)
+                            Text("Up to 300 pages per working document", color = MdText, fontSize = 14.sp)
+                            Text("Maximum imported image size: 64 MB per page. Imported images are copied into private Luo storage; external originals are not modified.", color = MdMuted, fontSize = 12.sp, lineHeight = 18.sp)
+                            Text("OCR checkpoints and the current Markdown are saved locally so an interrupted run can recover completed pages.", color = MdMuted, fontSize = 12.sp, lineHeight = 18.sp)
+                        }
+                    }
+                    Surface(color = Color(0xFF101722), shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("LUO MD SCANNER", color = MdText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Private, on-device document-to-Markdown workspace.", color = MdMuted, fontSize = 12.sp)
+                            Text("Recognition is performed page by page to keep memory use controlled on Android devices.", color = MdMuted, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+
+            LuoMdScannerRoute.PageDetail -> {
+                val index = selectedPageIndex
+                if (index !in pages.indices) {
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text("This page is no longer in the document.", color = MdMuted, fontSize = 13.sp)
+                    }
+                } else {
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Page " + (index + 1) + " of " + pageCount, color = MdText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                        Surface(color = MdPanel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                            AsyncImage(model = pages[index], contentDescription = "Scanned page " + (index + 1),
+                                modifier = Modifier.fillMaxWidth().height(460.dp).padding(8.dp), contentScale = ContentScale.Fit)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            MdAction(Icons.Rounded.ArrowUpward, "Move up", Modifier.weight(1f), enabled = index > 0 && !isProcessing, onClick = {
+                                val item = pages.removeAt(index)
+                                pages.add(index - 1, item)
+                                selectedPageIndex = index - 1
+                                markdown = ""
+                                saveLuoScannerSession(context, pages, markdown)
+                            })
+                            MdAction(Icons.Rounded.ArrowDownward, "Move down", Modifier.weight(1f), enabled = index < pages.lastIndex && !isProcessing, onClick = {
+                                val item = pages.removeAt(index)
+                                pages.add(index + 1, item)
+                                selectedPageIndex = index + 1
+                                markdown = ""
+                                saveLuoScannerSession(context, pages, markdown)
+                            })
+                        }
+                        MdAction(Icons.Rounded.Close, "Remove this page", Modifier.fillMaxWidth(), enabled = !isProcessing, onClick = {
+                            val removed = pages.removeAt(index)
+                            deleteLuoScannerPage(context, removed)
+                            selectedPageIndex = -1
+                            markdown = ""
+                            saveLuoScannerSession(context, pages, markdown)
+                            route = LuoMdScannerRoute.Pages
+                            status = "Page removed. Remaining pages were kept in order."
+                        })
+                    }
+                }
+            }
         }
 
-        Spacer(Modifier.height(14.dp))
-        Text("EDITABLE MARKDOWN", color = MdMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = markdown,
-            onValueChange = { edited ->
-                markdown = edited
-                markdownSaveJob?.cancel()
-                markdownSaveJob = scope.launch {
-                    delay(350)
-                    withContext(Dispatchers.IO) { saveLuoScannerMarkdown(context, edited) }
-                }
-            },
-            modifier = Modifier.fillMaxWidth().height(330.dp),
-            enabled = !isProcessing,
-            placeholder = { Text("Your extracted text will appear here, separated by page headings.", color = MdMuted) },
-            shape = RoundedCornerShape(18.dp),
-            textStyle = MaterialTheme.typography.bodyMedium.copy(color = MdText, lineHeight = 22.sp)
-        )
-        Spacer(Modifier.height(12.dp))
-        Text(
-            "Arabic + English uses bundled offline OCR models. English Fast uses ML Kit. Recognition is processed one page at a time to limit memory use.",
-            color = MdMuted,
-            fontSize = 11.sp,
-            lineHeight = 16.sp
-        )
-        Spacer(Modifier.height(20.dp))
+        Row(Modifier.fillMaxWidth().background(Color(0xFF0D1118)).padding(horizontal = 8.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            MdBottomTab(Icons.Rounded.Home, "Home", route == LuoMdScannerRoute.Home, Modifier.weight(1f)) { route = LuoMdScannerRoute.Home }
+            MdBottomTab(Icons.Rounded.Image, "Pages", route == LuoMdScannerRoute.Pages || route == LuoMdScannerRoute.PageDetail, Modifier.weight(1f)) { route = LuoMdScannerRoute.Pages }
+            MdBottomTab(Icons.Rounded.TextSnippet, "Editor", route == LuoMdScannerRoute.Editor || route == LuoMdScannerRoute.Export, Modifier.weight(1f)) { route = LuoMdScannerRoute.Editor }
+            MdBottomTab(Icons.Rounded.Settings, "Settings", route == LuoMdScannerRoute.Settings, Modifier.weight(1f)) { route = LuoMdScannerRoute.Settings }
+        }
     }
 }
+
+@Composable
+private fun MdBottomTab(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(modifier = modifier.clickable(onClick = onClick), color = if (selected) Color(0xFF263D57) else Color.Transparent,
+        shape = RoundedCornerShape(14.dp)) {
+        Column(Modifier.padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Icon(icon, null, tint = if (selected) MdBlue else MdMuted, modifier = Modifier.size(19.dp))
+            Text(label, color = if (selected) MdText else MdMuted, fontSize = 10.sp)
+        }
+    }
+}
+
+@Composable
+private fun TextButtonLike(label: String, onClick: () -> Unit) {
+    Surface(Modifier.clickable(onClick = onClick), color = Color(0xFF24364B), shape = RoundedCornerShape(10.dp)) {
+        Text(label, color = MdBlue, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+    }
+}
+
+@Composable
+private fun LuoMarkdownPreview(markdown: String) {
+    Surface(color = MdPanel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            if (markdown.isBlank()) Text("Nothing to preview yet.", color = MdMuted, fontSize = 13.sp)
+            else markdown.lines().forEach { raw ->
+                val line = raw.trimEnd()
+                when {
+                    line.startsWith("### ") -> Text(line.removePrefix("### "), color = MdBlue, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    line.startsWith("## ") -> Text(line.removePrefix("## "), color = MdText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    line.startsWith("# ") -> Text(line.removePrefix("# "), color = MdText, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    line.startsWith("- ") || line.startsWith("* ") -> Text("• " + line.drop(2), color = MdText, fontSize = 13.sp, lineHeight = 19.sp)
+                    line.isBlank() -> Spacer(Modifier.height(4.dp))
+                    else -> Text(line, color = MdText, fontSize = 13.sp, lineHeight = 19.sp)
+                }
+            }
+        }
+    }
+}
+
+
 
 internal fun decodeLuoScannerBitmap(context: Context, uri: Uri): Bitmap {
     fun decodeWithBitmapFactory(): Bitmap {
