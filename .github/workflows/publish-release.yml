@@ -48,7 +48,7 @@ jobs:
           echo "LUO_VERSION_NAME=$VERSION" >> "$GITHUB_ENV"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
 
@@ -97,12 +97,12 @@ jobs:
         working-directory: engine/luo-engine
         run: cargo build --release --locked -p luo_coordinator --bins
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools ndk;27.2.12479018'
 
@@ -120,7 +120,7 @@ jobs:
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '8.13'
 
@@ -172,7 +172,7 @@ jobs:
           sha256sum "Luo-Apps-${LUO_VERSION_NAME}.apk" > "Luo-Apps-${LUO_VERSION_NAME}.apk.sha256"
 
       - name: Preserve APK and checksum as workflow artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Luo-Apps-${{ steps.release-version.outputs.version }}
           path: |
@@ -182,7 +182,7 @@ jobs:
           retention-days: 30
 
       - name: Publish APK to GitHub Releases
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           token: ${{ github.token }}
           tag_name: v${{ steps.release-version.outputs.version }}

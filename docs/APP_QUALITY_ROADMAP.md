@@ -8,7 +8,12 @@
 - Scanner multi-format and batch-size regression tests and row-wise image normalization are included in the published `v1.0.646` baseline.
 - The existing Paint photo-to-painting pipeline and 230-site Browser catalog were confirmed in source; do not rebuild these foundations unnecessarily.
 
-### Merged reliability update — 2026-12-21
+### CI runtime maintenance — 2026-12-21
+
+- The Android CI and signed-release workflows now use current Node 24-capable action releases for checkout, Java, Android SDK setup, Gradle setup, artifact upload and GitHub release publication. Validate both workflows on the next main build before treating the action migration as complete.
+- Android CI push filters now include every `engine/luo-engine/**` source and every `.github/workflows/**` file, so Rust crate or release-workflow changes cannot silently bypass the release gate.
+
+## Merged reliability update — 2026-12-21
 
 - Adds local-first search over the existing 230-site catalog when the first-party API is not configured, with Arabic alias matching, source labels, bounded query input and stale-search cancellation on navigation/tab close.
 - Makes Gallery audio preview status track buffering, ready, playing and ended states.
@@ -17,7 +22,7 @@
 
 ### Next implementation order
 
-1. **Luo Mail:** add Android Keystore storage regression tests for encrypted draft/attachment round trips, ciphertext tampering, migration, filename safety and attachment-size verification. Keep network sending disabled until account trust, E2EE and transport are implemented and reviewed.
+1. **Luo Mail:** local-storage regression coverage is now in place for encrypted draft/attachment round trips, ciphertext tampering, legacy migration, filename/path safety, metadata-size mismatch and failed empty imports. Continue independent account-trust, E2EE and transport review; keep network sending disabled until those gates pass.
 2. **Luo Paint:** benchmark the current 2-million-pixel photo processor and design bounded tiled processing before raising export resolution. Preserve edge continuity across tile boundaries.
 3. **Luo Share:** complete TLS 1.3 exporter runtime conformance on supported Android API levels, then obtain independent security review before enabling a direct listener. No cloud relay.
 4. **Luo Engine:** keep crawler/indexer and search API work separate from the Android shell. A full-page index needs a deliberate, polite crawl budget, robots handling, deduplication and a hosted/static distribution plan.

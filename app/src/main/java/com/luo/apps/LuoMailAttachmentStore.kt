@@ -5,7 +5,7 @@ import android.net.Uri
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.io.BufferedInputStream
-import java.io.BufferedOutputStream
+import java.io.ByteArrayInputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -13,7 +13,6 @@ import java.io.IOException
 import java.security.KeyStore
 import java.util.UUID
 import javax.crypto.Cipher
-import javax.crypto.CipherInputStream
 import javax.crypto.CipherOutputStream
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -98,12 +97,14 @@ internal object LuoMailAttachmentStore {
     @Synchronized
     fun openDecrypted(context: Context, attachment: LuoMailAttachment): java.io.InputStream {
         validateId(attachment.id)
+        if (attachment.sizeBytes !in 1L..MAX_ATTACHMENT_BYTES) {
+            throw IOException("Invalid attachment size metadata")
+        }
         val file = File(attachmentDirectory(context), "${attachment.id}.lma")
         if (!file.isFile || file.length() !in 30..(MAX_ATTACHMENT_BYTES + 64)) {
             throw IOException("Attachment file is missing or invalid")
         }
-        val input = DataInputStream(file.inputStream().buffered())
-        try {
+        val plaintext = DataInputStream(file.inputStream().buffered()).use { input ->
             if (input.readInt() != MAGIC || input.readUnsignedByte() != VERSION) {
                 throw IOException("Unsupported encrypted attachment")
             }
@@ -111,14 +112,22 @@ internal object LuoMailAttachmentStore {
             if (ivLength != IV_BYTES) throw IOException("Invalid attachment IV")
             val iv = ByteArray(ivLength)
             input.readFully(iv)
+            val ciphertext = input.readBytes()
+            if (ciphertext.size < TAG_BITS / 8) throw IOException("Encrypted attachment is truncated")
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(TAG_BITS, iv))
             cipher.updateAAD(aad(attachment.id))
-            return CipherInputStream(input, cipher)
-        } catch (error: Exception) {
-            input.close()
-            throw error
+            try {
+                // Authenticate the complete bounded envelope before exposing any plaintext.
+                cipher.doFinal(ciphertext)
+            } catch (error: java.security.GeneralSecurityException) {
+                throw IOException("Attachment authentication failed", error)
+            }
         }
+        if (plaintext.size.toLong() != attachment.sizeBytes) {
+            throw IOException("Decrypted attachment size does not match its metadata")
+        }
+        return ByteArrayInputStream(plaintext)
     }
 
     @Synchronized
