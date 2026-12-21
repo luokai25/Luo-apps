@@ -71,6 +71,11 @@ internal object LuoMailDraftStore {
 
     @Synchronized
     fun save(context: Context, drafts: List<LuoMailDraft>) {
+        try {
+            LuoMailDraftPolicy.validate(drafts)
+        } catch (error: IllegalArgumentException) {
+            throw IOException(error.message ?: "Draft validation failed", error)
+        }
         val json = JSONArray()
         drafts.forEach { draft ->
             json.put(

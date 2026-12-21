@@ -25,4 +25,8 @@ class RecorderClockTest {
         assertEquals(0L, recorderElapsedMillis(1L, 2L, Long.MAX_VALUE, 1L))
         assertEquals(0L, recorderElapsedMillis(1L, 2L, Long.MAX_VALUE, Long.MIN_VALUE))
     }
+    @Test fun activePauseCannotBeginBeforeRecordingStart() {
+        assertEquals(0L, recorderElapsedMillis(5_000L, 9_000L, 0L, 1_000L))
+        assertEquals(2_000L, recorderElapsedMillis(5_000L, 9_000L, 1_000L, 7_000L))
+    }
 }
