@@ -82,7 +82,7 @@
         <activity android:name=".NotesActivity" android:exported="false" />
         <activity android:name=".LuoCalculatorActivity" android:exported="false" />
         <activity android:name=".LuoCodeActivity" android:exported="false" />
-        <activity android:name=".LuoMdScannerActivity" android:exported="false" />
+        <activity android:name=".LuoScannerActivity" android:exported="false" />
         <activity android:name=".LuoAppModuleActivity" android:exported="false" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
