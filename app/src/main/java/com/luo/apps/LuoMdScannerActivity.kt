@@ -1243,6 +1243,7 @@ private fun LuoMarkdownPreview(markdown: String, modifier: Modifier = Modifier) 
                                 code += lines[index]
                                 index++
                             }
+                            if (index < lines.size) index++
                             Surface(color = Color(0xFF0B1018), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
                                 Text(code.joinToString("\n"), color = Color(0xFFD6E3F2), fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(11.dp))
                             }
