@@ -41,6 +41,8 @@ import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.TextSnippet
 import androidx.compose.material3.CircularProgressIndicator
@@ -112,6 +114,8 @@ class LuoMdScannerActivity : ComponentActivity() {
     }
 }
 
+private enum class LuoMdScannerRoute { Home, Pages, Editor, Export, Settings, PageDetail }
+
 private const val MD_SCANNER_PREFS = "luo_md_scanner_session"
 private const val MD_SCANNER_PAGES_KEY = "pages"
 private const val MD_SCANNER_MARKDOWN_KEY = "markdown"
@@ -131,9 +135,8 @@ internal fun copyLuoScannerPageBounded(input: InputStream, output: OutputStream,
     val buffer = ByteArray(32 * 1024)
     var total = 0L
     while (true) {
-        val count = input.read(buffer)
+        val count = readStreamChunkSafely(input, buffer)
         if (count < 0) break
-        if (count == 0) continue
         if (total > maxBytes - count.toLong()) {
             throw IOException("Selected image exceeds the ${maxBytes / (1024L * 1024L)} MB per-page import limit.")
         }
@@ -263,11 +266,17 @@ private fun LuoMdScannerScreen(onClose: () -> Unit) {
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
     var markdownSaveJob by remember { mutableStateOf<Job?>(null) }
+    var route by remember { mutableStateOf(LuoMdScannerRoute.Home) }
+    var selectedPageIndex by remember { mutableStateOf(-1) }
+    var showMarkdownPreview by remember { mutableStateOf(false) }
+    var documentTitle by remember { mutableStateOf("Untitled document") }
 
     LaunchedEffect(Unit) {
         val restored = withContext(Dispatchers.IO) { loadLuoScannerSession(context) }
         pages.addAll(restored.first)
         markdown = restored.second
+        documentTitle = context.getSharedPreferences(MD_SCANNER_PREFS, Context.MODE_PRIVATE)
+            .getString("document_title", "Untitled document") ?: "Untitled document"
         if (pages.isNotEmpty()) {
             status = if (restored.second.isNotBlank()) {
                 "Restored ${pages.size} saved page(s) and recovered OCR text."
