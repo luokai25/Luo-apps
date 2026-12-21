@@ -28,6 +28,32 @@ class LuoMdScannerImportLimitTest {
         assertTrue("A rejected copy must never write beyond the configured limit", output.size() <= 16 * 1024)
     }
 
+
+    @Test
+    fun boundedCopyHandlesProvidersThatReturnZeroForBulkReads() {
+        val bytes = byteArrayOf(3, 8, 13, 21, 34)
+        val source = object : java.io.InputStream() {
+            private var index = 0
+            private var firstBulkRead = true
+            override fun read(): Int = if (index >= bytes.size) -1 else bytes[index++].toInt() and 0xff
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                if (firstBulkRead) {
+                    firstBulkRead = false
+                    return 0
+                }
+                if (index >= bytes.size) return -1
+                val count = minOf(length, bytes.size - index)
+                bytes.copyInto(buffer, offset, index, index + count)
+                index += count
+                return count
+            }
+        }
+        val output = ByteArrayOutputStream()
+        val copied = copyLuoScannerPageBounded(source, output, bytes.size.toLong())
+        assertEquals(bytes.size.toLong(), copied)
+        assertTrue(bytes.contentEquals(output.toByteArray()))
+    }
+
     @Test
     fun boundedCopyRejectsNonPositiveLimit() {
         val failure = runCatching {
