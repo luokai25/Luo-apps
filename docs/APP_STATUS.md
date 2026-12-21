@@ -1,6 +1,6 @@
 # Luo Apps — Application Status
 
-## Verified implementation snapshot — 2026-12-21 (refreshed after v1.0.650)
+## Verified implementation snapshot — 2026-12-21 (refreshed after v1.0.651)
 
 This dated snapshot is the current reference for the areas below. Older milestone notes remain for history; where they say a feature is only planned, use this snapshot when newer code and tests are listed here.
 
@@ -8,11 +8,11 @@ This dated snapshot is the current reference for the areas below. Older mileston
 
 - Files/Notes update PR #19 is merged on `main` as `2b6de88`.
 - Post-merge Android CI run `50688683544` passed the unit suite, Android 12 API 31 instrumentation, Android 15 API 35 instrumentation, debug APK build and artifact upload.
-- Latest main revision `057e319ec78af298624b44d193305e193416280a` is published as signed release `v1.0.650`. The release workflow passed Luo Engine formatting/lint, Rust tests and crawler/search release builds, Android release unit tests, signed APK build, checksum preparation and GitHub publication. Assets: `Luo-Apps-1.0.650.apk` (86,699,817 bytes) and `Luo-Apps-1.0.650.apk.sha256`.
+- Latest main revision `b86fad618f0c9f6ae68104da0bc4b6c433ab5daa` is published as signed release `v1.0.651`. Android CI run `50857308589` passed after the MD Scanner text-encoding correction; release workflow run `50859182489` completed successfully and published `Luo-Apps-1.0.651.apk` (86,699,817 bytes) and `Luo-Apps-1.0.651.apk.sha256`.
 
 ### Recently verified app capabilities
 
-- **Luo MD Scanner:** offline OCR with bundled English/Arabic Tesseract models, image import, camera capture, page ordering, searchable PDF export and session recovery. Instrumentation QA now covers three public-web image types (a public-domain 1837 printed page, a CC BY 4.0 shadowed document layout and a no-text landscape negative), synthetic Arabic/English OCR, JPEG/PNG/WEBP decode, EXIF orientation, sequential OCR batches of 1/2/5/10 pages, and decode/import batches up to 300 pages (493 persisted page copies total), plus deletion and recovery checks.
+- **Luo MD Scanner:** offline OCR with bundled English/Arabic Tesseract models, image import, camera capture, page ordering, searchable PDF export and session recovery. Arabic OCR and progress/status labels were also corrected for UTF-8 display in `v1.0.651`. Instrumentation QA now covers three public-web image types (a public-domain 1837 printed page, a CC BY 4.0 shadowed document layout and a no-text landscape negative), synthetic Arabic/English OCR, JPEG/PNG/WEBP decode, EXIF orientation, sequential OCR batches of 1/2/5/10 pages, and decode/import batches up to 300 pages (493 persisted page copies total), plus deletion and recovery checks.
 - **Luo Files:** conversion now plans mixed selections per file, rejects unsupported routes instead of silently copying/renaming, validates output signatures and uses bounded PDF rendering. DOCX/XLSX/PPTX preview parsing rejects unsafe XML constructs and limits extracted content.
 - **Luo Notes:** PDF preview has bounded bitmap sizing, page navigation, zoom/pan and safe lifecycle cleanup. Office document preview is read-only and bounded; it is not a full Office editor.
 - **Luo Gallery:** video editing is a Gallery feature, not a separate launcher app. The current Video Studio foundation includes multi-clip timeline editing, trim/reorder, an audio track, preview and export. Media-origin hints remain evidence-based; EXIF, folder/name and app signals are not proof that an image was AI-generated. The current main update includes playback-state-driven audio preview status so the UI does not remain stale while music is playing.
