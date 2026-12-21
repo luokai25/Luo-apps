@@ -181,7 +181,7 @@ internal class BrowserResumableDownloadClient(
                         var responseWritten = 0L
                         while (true) {
                             coroutineContext.ensureActive()
-                            val count = input.read(buffer)
+                            val count = readStreamChunkSafely(input, buffer)
                             if (count < 0) break
                             responseWritten += count
                             written += count
