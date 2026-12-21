@@ -293,6 +293,44 @@ private fun normalizeWebsiteSearch(value: String): String = buildString {
     }
 }.trim()
 
+
+/** Searches the built-in directory without requiring a deployed web-index service. */
+internal fun searchBrowserWebsiteCatalog(query: String, limit: Int = 20): List<LuoSearchResult> {
+    if (query.length > 512 || limit <= 0) return emptyList()
+    val normalizedQuery = normalizeWebsiteSearch(query)
+    if (normalizedQuery.isBlank()) return emptyList()
+    val tokens = normalizedQuery.split(Regex("\\s+")).filter { it.isNotBlank() }
+    return browserWebsites.mapNotNull { site ->
+        val aliases = browserWebsiteAliases[site.name].orEmpty()
+        val normalizedName = normalizeWebsiteSearch(site.name)
+        val normalizedUrl = normalizeWebsiteSearch(site.url)
+        val normalizedAliases = aliases.map(::normalizeWebsiteSearch)
+        val searchable = normalizeWebsiteSearch(
+            listOf(site.name, site.category, site.url).plus(aliases).joinToString(" ")
+        )
+        val score = when {
+            normalizedName == normalizedQuery -> 1.0
+            normalizedAliases.any { it == normalizedQuery } -> 0.98
+            normalizedName.startsWith(normalizedQuery) -> 0.92
+            normalizedAliases.any { it.startsWith(normalizedQuery) } -> 0.88
+            normalizedUrl.contains(normalizedQuery) -> 0.82
+            searchable.contains(normalizedQuery) -> 0.72
+            tokens.size > 1 && tokens.all { searchable.contains(it) } -> 0.60
+            else -> 0.0
+        }
+        if (score <= 0.0) null else LuoSearchResult(
+            id = "catalog-${site.url}",
+            url = site.url,
+            title = site.name,
+            snippet = "Official ${site.category.lowercase()} website · Luo's curated directory",
+            score = score
+        )
+    }.sortedWith(compareByDescending<LuoSearchResult> { it.score }.thenBy { it.title.lowercase() })
+        .take(limit.coerceAtMost(50))
+}
+
+internal fun browserWebsiteCatalogSize(): Int = browserWebsites.size
+
 @Composable
 internal fun BrowserWebsiteDirectory(onOpenSite: (String) -> Unit) {
     val context = LocalContext.current
