@@ -1,6 +1,6 @@
 # Luo Apps — Product Quality & Feature Roadmap
 
-## Verified work and next engineering wave — 2026-12-20
+## Verified work and next engineering wave — 2026-12-21
 
 ### Completed and CI-verified
 
@@ -13,11 +13,14 @@
 - The Android CI and signed-release workflows now use current Node 24-capable action releases for checkout, Java, Android SDK setup, Gradle setup, artifact upload and GitHub release publication. Validate both workflows on the next main build before treating the action migration as complete.
 - Android CI push filters now include every `engine/luo-engine/**` source and every `.github/workflows/**` file, so Rust crate or release-workflow changes cannot silently bypass the release gate.
 
-## Merged reliability update — 2026-12-21
+## Current main integration — Browser, Gallery, Network, widgets and scanner QA (CI pending)
 
 - Adds local-first search over the existing 230-site catalog when the first-party API is not configured, with Arabic alias matching, source labels, bounded query input and stale-search cancellation on navigation/tab close.
 - Makes Gallery audio preview status track buffering, ready, playing and ended states.
 - Adds an Android instrumentation smoke test for repeated Network dashboard refreshes.
+- Scanner instrumentation adds three public-web photo fixtures, Arabic/English OCR, JPEG/PNG/WEBP + EXIF coverage, 1/2/5/10-page OCR batches and 1/2/5/10/25/50/100/300-page decode/import stress runs. Keep main’s row-wise image enhancement path; the stale scanner branch reintroduced a full-frame IntArray and is not safe to merge.
+- Validates public HTTPS result URLs again at the Search HTML renderer boundary and adds an unsafe-scheme regression test.
+- Adds native Music, Planner, Notes and Camera/Recorder quick-action widgets; the pending hardening routes every widget launch/control through AppLock, redacts private previews and moves Notes/Planner SQLite reads off the launcher thread.
 - Updates the app status snapshot with verified implementation boundaries and security gates.
 
 ### Next implementation order
@@ -65,7 +68,7 @@ This roadmap is based on a source-level audit of the current Android modules. It
 
 ### Luo Planner / Calendar
 - Current foundation: local tasks, month calendar, priority, repeat rules and calendar handoff.
-- Next: scheduled reminders/notifications, all-day events, recurrence exceptions, time-zone/DST correctness, ICS import/export, calendar permission UX, widgets and agenda view.
+- Next: scheduled reminders/notifications, all-day events, recurrence exceptions, time-zone/DST correctness, ICS import/export, calendar permission UX, widget resizing/configuration and agenda view.
 
 ### Luo Recorder
 - Current foundation: recording, playback, rename and delete.

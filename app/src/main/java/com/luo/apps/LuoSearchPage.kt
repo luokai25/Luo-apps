@@ -15,18 +15,20 @@ internal object LuoSearchPage {
         val noticeContent = notice?.takeIf { it.isNotBlank() }?.let {
             "<section class=\"notice\">${escapeHtml(it.take(500))}</section>"
         }.orEmpty()
+        // Keep the renderer safe even if a future caller bypasses LuoSearchClient validation.
+        val safeResults = results.filter { LuoSearchClient.isSafeResultUrl(it.url) }.take(20)
         val content = when {
             loading -> """<section class="state"><span class="spinner"></span><strong>Searching Luo's sites…</strong><p>Checking Luo's built-in site directory and any connected first-party index.</p></section>"""
             message != null -> """<section class="state"><strong>Search is not ready</strong><p>${escapeHtml(message.take(500))}</p></section>"""
-            results.isEmpty() -> """<section class="state"><strong>No matching results</strong><p>No matches were found in $safeSourceLabel. Try a site name or category, or browse Luo's directory.</p></section>"""
-            else -> results.take(20).joinToString("") { result ->
+            safeResults.isEmpty() -> """<section class="state"><strong>No matching results</strong><p>No matches were found in $safeSourceLabel. Try a site name or category, or browse Luo's directory.</p></section>"""
+            else -> safeResults.joinToString("") { result ->
                 val url = escapeHtml(result.url)
                 val title = escapeHtml(result.title.take(240))
                 val snippet = escapeHtml(result.snippet.take(600))
                 """<article class="result"><a class="result-title" href="$url">$title</a><div class="result-url">$url</div><p>$snippet</p></article>"""
             }
         }
-        val resultCount = results.size
+        val resultCount = safeResults.size
         val summary = if (loading || message != null) "" else
             """<p class="summary">${if (resultCount == 0) "No results" else "$resultCount results"} from $safeSourceLabel</p>"""
         return """

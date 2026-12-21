@@ -1,6 +1,6 @@
 # Luo Apps — Application Status
 
-## Verified implementation snapshot — 2026-12-20
+## Verified implementation snapshot — 2026-12-21
 
 This dated snapshot is the current reference for the areas below. Older milestone notes remain for history; where they say a feature is only planned, use this snapshot when newer code and tests are listed here.
 
@@ -8,16 +8,16 @@ This dated snapshot is the current reference for the areas below. Older mileston
 
 - Files/Notes update PR #19 is merged on `main` as `2b6de88`.
 - Post-merge Android CI run `50688683544` passed the unit suite, Android 12 API 31 instrumentation, Android 15 API 35 instrumentation, debug APK build and artifact upload.
-- The latest published baseline at this snapshot is `v1.0.646`. Every subsequent update must be verified through its signed APK and SHA-256 checksum assets before it is considered released.
+- The latest published signed baseline is `v1.0.646`. Main has advanced beyond that release with AppLock, Share, Gallery playback, home-screen widget, Browser search and Mail-storage updates; none of those newer commits is considered released until the latest main CI passes and the signed APK plus SHA-256 checksum are published.
 
 ### Recently verified app capabilities
 
-- **Luo MD Scanner:** multi-format import/OCR regression coverage includes distinct JPEG, PNG and WEBP inputs and mixed batches up to 50 items. Row-wise image normalization reduces temporary pixel-buffer memory. The published `v1.0.646` baseline is the current installable reference; release assets and checksums remain authoritative.
+- **Luo MD Scanner:** offline OCR with bundled English/Arabic Tesseract models, image import, camera capture, page ordering, searchable PDF export and session recovery. Instrumentation QA now covers three public-web image types (a public-domain 1837 printed page, a CC BY 4.0 shadowed document layout and a no-text landscape negative), synthetic Arabic/English OCR, JPEG/PNG/WEBP decode, EXIF orientation, sequential OCR batches of 1/2/5/10 pages, and decode/import batches up to 300 pages (493 persisted page copies total), plus deletion and recovery checks.
 - **Luo Files:** conversion now plans mixed selections per file, rejects unsupported routes instead of silently copying/renaming, validates output signatures and uses bounded PDF rendering. DOCX/XLSX/PPTX preview parsing rejects unsafe XML constructs and limits extracted content.
 - **Luo Notes:** PDF preview has bounded bitmap sizing, page navigation, zoom/pan and safe lifecycle cleanup. Office document preview is read-only and bounded; it is not a full Office editor.
 - **Luo Gallery:** video editing is a Gallery feature, not a separate launcher app. The current Video Studio foundation includes multi-clip timeline editing, trim/reorder, an audio track, preview and export. Media-origin hints remain evidence-based; EXIF, folder/name and app signals are not proof that an image was AI-generated. The current main update includes playback-state-driven audio preview status so the UI does not remain stale while music is playing.
 - **Luo Paint:** the current studio includes image import, eight local photo-to-painting styles (Oil, Watercolor, Sketch, Illustration, Anime, Pastel, Charcoal and Pixel Art), strength adjustment, original-image comparison, drawing layers, project save and PNG export. The photo processor currently enforces a 2-million-pixel input budget; high-resolution tiled processing remains a quality improvement, not an implemented capability.
-- **Luo Browser:** the Android browser has secure WebView navigation, downloads, tabs, bookmarks/history and a curated directory of 230 unique HTTPS sites. The current main update adds a local-first search fallback over this directory when no first-party search API is configured, with Arabic aliases and honest source labels. Full-page Luo Search still requires a configured first-party search API; the Rust Luo Engine crawler/search services remain a separate engine build and are not yet an embedded on-device full-web index.
+- **Luo Browser:** the Android browser has secure WebView navigation, downloads, tabs, bookmarks/history and a curated directory of 230 unique HTTPS sites. The current main update adds local-first directory search with Arabic aliases and explicit source labels. The results renderer validates public HTTPS URLs again before creating clickable links. Full-page Luo Search still requires a configured first-party search API; the Rust Luo Engine crawler/search services remain a separate engine build and are not yet an embedded on-device full-web index.
 - **Luo Network:** the dashboard samples connectivity, traffic and device-health metrics with guarded system-service access. The current main update adds an Android instrumentation smoke test that keeps the dashboard open across repeated system-service refreshes to protect against the previously reported activity-close crash.
 - **Luo Mail:** local drafts and attachments are encrypted with Android Keystore-backed AES-GCM. Attachment decryption authenticates the complete bounded envelope before exposing plaintext and checks decrypted size against metadata. Android instrumentation now covers encrypted draft/attachment round trips, ciphertext tampering, legacy plaintext migration, filename/path safety, size mismatch and empty-import cleanup. Cross-user sending, discovery, store-and-forward and background delivery remain disabled; the Send control stays disabled until account trust, E2EE and transport are independently reviewed.
 - **Luo Share:** QR invitation validation, endpoint checks, frame sequencing and staged-file primitives exist. There is no production transfer listener. Direct transfer remains gated on TLS 1.3 exporter runtime conformance and independent security review; no cloud file relay is part of the approved design.
@@ -33,7 +33,7 @@ This dated snapshot is the current reference for the areas below. Older mileston
 
 The user approved Luo Home, Luo 3D, Luo Code, Luo Academy and Luo Maps as standalone apps, plus Luo Calculator as a standalone app and Luo Video Editing only as a feature inside Luo Gallery. Luo Calculator, Luo Code and Luo MD Scanner are now integrated; the remaining approved items are planned. The scope, product contracts, safety boundaries and delivery order are documented in `APP_EXPANSION_BATCH_01.md`. Luo Home, Luo 3D, Luo Academy, Luo Maps and Gallery video editing remain planned, not implemented or device-verified.
 
-The production development branch remains `main`; temporary feature branches are used for review before integration. Luo Apps contains eighteen native Android app experiences on `main`, including Luo MD Scanner. The scanner is merged, registered in the icon-only launcher, declared as a non-exported activity and included in AppLock routing. Its row-wise image-normalization memory optimization passed Android 12 and Android 15 instrumentation CI and the debug APK build on commit `c22c26d`; signed release publication is being verified separately.
+The production development branch is `main`, and all new implementation commits target `main`. Existing feature branches are legacy changesets under review; no new development is being done on them. Luo Apps currently contains seventeen native Android app experiences on `main`, including Luo MD Scanner. The former standalone Vault launcher entry has been removed; app locking is handled through Luo Settings. The scanner is registered in the icon-only launcher, declared as a non-exported activity and included in AppLock routing. Its row-wise image-normalization memory optimization passed Android 12 and Android 15 instrumentation CI and the debug APK build on commit `c22c26d`.
 
 ## Luo Motion Launcher
 
@@ -43,7 +43,20 @@ The production development branch remains `main`; temporary feature branches are
 - Pinch to zoom the app field.
 - Icons respond with depth, scale, ambient motion, spring feedback and haptics.
 - Safe drawing insets keep the field clear of system bars and display cutouts.
-- Eighteen icons on `main`: Gallery, Camera, Music, Notes, Files, Planner, Settings, Recorder, Network, AI, Vault, Browser, Mail, Paint, Share, Calculator, Code and MD Scanner.
+- Seventeen icons on `main`: Gallery, Camera, Music, Notes, Files, Planner, Settings, Recorder, Network, AI, Browser, Mail, Paint, Share, Calculator, Code and MD Scanner.
+
+## Luo Home-screen Widgets
+
+- Native Music widget provides track metadata and previous/play-next controls, with app-lock-aware behavior.
+- Planner widget shows the next open task and outstanding-task count.
+- Notes widget previews the most recent pinned/recent note only while AppLock is off.
+- Quick Actions widget opens Camera and Recorder.
+- All widget app launches use a non-exported allowlisted receiver that checks AppLock at tap time; no direct Activity PendingIntent bypass remains.
+- When AppLock is enabled, Notes/Planner content and Music metadata are redacted, Music transport controls route to the lock screen, and Settings refreshes all installed widgets after PIN or lock changes.
+- Notes and Planner SQLite reads run on a dedicated worker; system widget-update broadcasts remain active until the background update finishes.
+- Widget pinning is available from Settings on Android 8+ when supported by the home-screen launcher, with the system Widgets menu as fallback.
+- Unit tests cover the widget target allowlist, rejection of unknown targets and private-preview redaction policy.
+
 
 
 

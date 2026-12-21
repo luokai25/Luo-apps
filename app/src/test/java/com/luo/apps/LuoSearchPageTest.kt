@@ -67,6 +67,20 @@ class LuoSearchPageTest {
         assertFalse(html.contains("<script>unsafe()"))
     }
 
+    @Test fun omitsUnsafeResultUrlsEvenWhenTheRendererIsCalledDirectly() {
+        val unsafe = LuoSearchResult(
+            id = "unsafe",
+            url = "javascript:alert(1)",
+            title = "Unsafe result",
+            snippet = "Must never become a clickable link",
+            score = 1.0
+        )
+        val html = LuoSearchPage.html("unsafe", listOf(unsafe))
+        assertFalse(html.contains("javascript:"))
+        assertFalse(html.contains("Unsafe result"))
+        assertTrue(html.contains("No matching results"))
+    }
+
     @Test fun rendersLoadingAndEmptyStates() {
         val loading = LuoSearchPage.html("crawler", loading = true)
         val empty = LuoSearchPage.html("crawler")
