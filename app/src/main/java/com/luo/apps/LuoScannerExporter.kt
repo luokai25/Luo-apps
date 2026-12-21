@@ -40,21 +40,48 @@ internal object LuoScannerExporter {
         .replace("\"", "&quot;").replace("'", "&#39;")
 
     private fun html(title: String, markdown: String): String {
-        val body = markdown.lines().joinToString("\n") { line ->
-            val trimmed = line.trim()
-            when {
-                trimmed.startsWith("###### ") -> "<h6>${escapeHtml(trimmed.drop(7))}</h6>"
-                trimmed.startsWith("##### ") -> "<h5>${escapeHtml(trimmed.drop(6))}</h5>"
-                trimmed.startsWith("#### ") -> "<h4>${escapeHtml(trimmed.drop(5))}</h4>"
-                trimmed.startsWith("### ") -> "<h3>${escapeHtml(trimmed.drop(4))}</h3>"
-                trimmed.startsWith("## ") -> "<h2>${escapeHtml(trimmed.drop(3))}</h2>"
-                trimmed.startsWith("# ") -> "<h1>${escapeHtml(trimmed.drop(2))}</h1>"
-                trimmed.startsWith("|") -> "<pre class=\"table-row\">${escapeHtml(trimmed)}</pre>"
-                trimmed.isBlank() -> ""
-                else -> "<p>${escapeHtml(trimmed)}</p>"
+        val lines = markdown.lines()
+        val body = buildString {
+            var index = 0
+            while (index < lines.size) {
+                val trimmed = lines[index].trim()
+                if (trimmed.startsWith("|")) {
+                    val block = mutableListOf<String>()
+                    while (index < lines.size && lines[index].trim().startsWith("|")) block += lines[index++]
+                    val rows = block.map { it.trim().trim('|').split('|').map(String::trim) }.filterNot { row ->
+                        row.isNotEmpty() && row.all { cell -> cell.isNotEmpty() && cell.all { it == '-' || it == ':' || it == ' ' } }
+                    }
+                    append("<table><tbody>")
+                    rows.forEachIndexed { rowIndex, cells ->
+                        append("<tr>")
+                        cells.forEach { cell ->
+                            val tag = if (rowIndex == 0) "th" else "td"
+                            append("<$tag>${escapeHtml(cell)}</$tag>")
+                        }
+                        append("</tr>")
+                    }
+                    append("</tbody></table>")
+                } else {
+                    when {
+                        trimmed.startsWith("###### ") -> append("<h6>${escapeHtml(trimmed.drop(7))}</h6>")
+                        trimmed.startsWith("##### ") -> append("<h5>${escapeHtml(trimmed.drop(6))}</h5>")
+                        trimmed.startsWith("#### ") -> append("<h4>${escapeHtml(trimmed.drop(5))}</h4>")
+                        trimmed.startsWith("### ") -> append("<h3>${escapeHtml(trimmed.drop(4))}</h3>")
+                        trimmed.startsWith("## ") -> append("<h2>${escapeHtml(trimmed.drop(3))}</h2>")
+                        trimmed.startsWith("# ") -> append("<h1>${escapeHtml(trimmed.drop(2))}</h1>")
+                        trimmed.startsWith("- [ ] ") -> append("<p>☐ ${escapeHtml(trimmed.drop(6))}</p>")
+                        trimmed.startsWith("- [x] ", true) -> append("<p>☑ ${escapeHtml(trimmed.drop(6))}</p>")
+                        trimmed.startsWith("- ") || trimmed.startsWith("* ") -> append("<p>• ${escapeHtml(trimmed.drop(2))}</p>")
+                        trimmed.startsWith("> ") -> append("<blockquote>${escapeHtml(trimmed.drop(2))}</blockquote>")
+                        trimmed.startsWith("```") -> append("<pre><code>")
+                        trimmed.isBlank() -> append("")
+                        else -> append("<p>${escapeHtml(trimmed)}</p>")
+                    }
+                    index++
+                }
             }
         }
-        return "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>${escapeHtml(title)}</title><style>body{font:16px/1.65 system-ui,sans-serif;max-width:850px;margin:40px auto;padding:0 20px;color:#202632}h1,h2,h3{line-height:1.25}pre{white-space:pre-wrap;background:#f3f5f8;padding:8px;border-radius:6px}</style></head><body>$body</body></html>"
+        return "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>${escapeHtml(title)}</title><style>body{font:16px/1.65 system-ui,sans-serif;max-width:850px;margin:40px auto;padding:0 20px;color:#202632}h1,h2,h3{line-height:1.25}table{border-collapse:collapse;width:100%;margin:18px 0}th,td{border:1px solid #ccd2dc;padding:8px;text-align:left}th{background:#f3f5f8}blockquote{border-left:3px solid #9aa7b8;padding-left:12px;color:#586579}</style></head><body>$body</body></html>"
     }
 
     private fun json(title: String, markdown: String, pageCount: Int): String {
