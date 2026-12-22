@@ -359,7 +359,7 @@ internal object LuoDocumentEngine {
         FileOutputStream(destination).use { output ->
             val buffer = ByteArray(64 * 1024)
             while (true) {
-                val count = input.read(buffer)
+                val count = readStreamChunkSafely(input, buffer)
                 if (count < 0) break
                 total += count
                 require(total <= MAX_DOCUMENT_BYTES) {

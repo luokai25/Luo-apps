@@ -113,7 +113,7 @@ class LuoPdfNativeEditorInstrumentedTest {
                         val font = (parser.tokens[index - 2] as? com.tom_roush.pdfbox.cos.COSName)
                             ?.let { document.getPage(0).resources.getFont(it) }
                         if (font?.name?.contains("Times-BoldItalic", ignoreCase = true) == true) {
-                            (parser.tokens[index - 1] as? com.tom_roush.pdfbox.cos.COSFloat)?.floatValue()
+                            (parser.tokens[index - 1] as? com.tom_roush.pdfbox.cos.COSNumber)?.floatValue()
                         } else null
                     } else null
                 }

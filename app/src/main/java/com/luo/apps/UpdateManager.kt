@@ -117,7 +117,7 @@ object UpdateManager {
                 temporary.outputStream().buffered().use { output ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
-                        val count = input.read(buffer)
+                        val count = readStreamChunkSafely(input, buffer)
                         if (count < 0) break
                         output.write(buffer, 0, count)
                     }
@@ -210,7 +210,7 @@ object UpdateManager {
         file.inputStream().use { input ->
             val buffer = ByteArray(64 * 1024)
             while (true) {
-                val read = input.read(buffer)
+                val read = readStreamChunkSafely(input, buffer)
                 if (read < 0) break
                 digest.update(buffer, 0, read)
             }

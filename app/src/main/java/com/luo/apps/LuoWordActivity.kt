@@ -341,7 +341,7 @@ class LuoWordActivity : ComponentActivity() {
                             val buffer = ByteArray(8 * 1024)
                             var total = 0
                             while (true) {
-                                val count = input.read(buffer)
+                                val count = readStreamChunkSafely(input, buffer)
                                 if (count < 0) break
                                 total += count
                                 require(total <= 10 * 1024 * 1024) { "Choose an image smaller than 10 MB." }

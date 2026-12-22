@@ -73,7 +73,7 @@ internal object LuoMailAttachmentStore {
                             val encrypted = CipherOutputStream(header, cipher)
                             val buffer = ByteArray(BUFFER_BYTES)
                             while (true) {
-                                val count = sourceStream.read(buffer)
+                                val count = readStreamChunkSafely(sourceStream, buffer)
                                 if (count < 0) break
                                 total += count
                                 if (total > MAX_ATTACHMENT_BYTES) throw IOException("Attachment exceeds 10 MB")

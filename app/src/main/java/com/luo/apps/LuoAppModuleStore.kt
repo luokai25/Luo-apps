@@ -49,7 +49,7 @@ internal object LuoAppModuleStore {
         val buffer = ByteArray(8192)
         var total = 0L
         while (true) {
-            val count = input.read(buffer)
+            val count = readStreamChunkSafely(input, buffer)
             if (count < 0) break
             total += count
             require(total <= maxBytes) { "File exceeds the safe read limit." }

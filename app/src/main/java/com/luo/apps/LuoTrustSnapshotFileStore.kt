@@ -118,7 +118,7 @@ internal object LuoTrustSnapshotFileStore {
             val buffer = ByteArray(4096)
             var total = 0
             while (true) {
-                val count = input.read(buffer)
+                val count = readStreamChunkSafely(input, buffer)
                 if (count < 0) break
                 total += count
                 if (total > MAX_ENVELOPE_BYTES) {
