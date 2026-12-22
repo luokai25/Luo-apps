@@ -1264,34 +1264,25 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                     })
                     OutlinedTextField(annotationValue, { annotationValue = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Annotation") })
                     MdAction(Icons.Rounded.EditNote, "Add annotation", Modifier.fillMaxWidth(), enabled = annotationValue.isNotBlank(), onClick = {
-                        markdown += "
-
-> **Annotation:** " + annotationValue.trim()
+                        markdown += "\n\n> **Annotation:** " + annotationValue.trim()
                         annotationValue = ""
                     })
                     OutlinedTextField(stampValue, { stampValue = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Stamp") })
-                    MdAction(Icons.Rounded.CheckCircle, "Add stamp", Modifier.fillMaxWidth(), onClick = { markdown += "
-
-> **[" + stampValue.trim().uppercase() + "]**" })
+                    MdAction(Icons.Rounded.CheckCircle, "Add stamp", Modifier.fillMaxWidth(), onClick = {
+                        markdown += "\n\n> **[" + stampValue.trim().uppercase() + "]**"
+                    })
                     OutlinedTextField(signatureValue, { signatureValue = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Typed signature") })
                     MdAction(Icons.Rounded.Edit, "Insert typed signature", Modifier.fillMaxWidth(), enabled = signatureValue.isNotBlank(), onClick = {
-                        markdown += "
-
----
-**Signed:** " + signatureValue.trim() + "
-**Date:** " + java.text.DateFormat.getDateInstance().format(java.util.Date())
+                        markdown += "\n\n---\n**Signed:** " + signatureValue.trim() + "\n**Date:** " + java.text.DateFormat.getDateInstance().format(java.util.Date())
                         signatureValue = ""
                         status = "Typed signature inserted; this is not a cryptographically verified e-signature."
                     })
                     OutlinedTextField(watermarkValue, { watermarkValue = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Watermark") })
-                    MdAction(Icons.Rounded.WaterDrop, "Add watermark label", Modifier.fillMaxWidth(), onClick = { markdown = "> *" + watermarkValue.trim().uppercase() + "*
-
-" + markdown })
+                    MdAction(Icons.Rounded.WaterDrop, "Add watermark label", Modifier.fillMaxWidth(), onClick = {
+                        markdown = "> *" + watermarkValue.trim().uppercase() + "*\n\n" + markdown
+                    })
                     MdAction(Icons.Rounded.FormatListNumbered, "Insert page-number markers", Modifier.fillMaxWidth(), enabled = pages.isNotEmpty(), onClick = {
-                        markdown += "
-
-" + pages.indices.joinToString("
-") { i -> "> Page " + (i + 1) + " / " + pages.size }
+                        markdown += "\n\n" + pages.indices.joinToString("\n") { i -> "> Page " + (i + 1) + " / " + pages.size }
                     })
                     Text("FORM FILLING", color = MdBlue, fontSize = 10.sp, letterSpacing = 1.2.sp)
                     OutlinedTextField(formName, { formName = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)

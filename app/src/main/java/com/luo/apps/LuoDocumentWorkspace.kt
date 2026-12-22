@@ -60,14 +60,12 @@ internal object LuoDocumentWorkspace {
             val trimmed = raw.trim()
             val pageHeading = Regex("(?i)^#+\\s*page\\s+(\\d+)").find(trimmed)
             if (pageHeading != null) page = pageHeading.groupValues[1].toIntOrNull()
-            if (trimmed.startsWith("#")) {
-                val chapterHeading = Regex("(?i)^#+\\s*chapter\\s+(\\d+|three)\\b").find(trimmed)
-                if (chapterHeading != null) {
-                    requestedChapterActive = chapterRequested &&
-                        (chapterHeading.groupValues[1] == "3" || chapterHeading.groupValues[1].equals("three", true))
-                } else if (trimmed.startsWith("##") && pageHeading == null) {
-                    requestedChapterActive = false
-                }
+            val chapterHeading = Regex("(?i)^(?:#+\\s*)?chapter\\s+(\\d+|three)\\b").find(trimmed)
+            if (chapterHeading != null) {
+                requestedChapterActive = chapterRequested &&
+                    (chapterHeading.groupValues[1] == "3" || chapterHeading.groupValues[1].equals("three", true))
+            } else if (trimmed.startsWith("##") && pageHeading == null) {
+                requestedChapterActive = false
             }
             val normalized = raw.lowercase()
             val score = expanded.count { term -> normalized.contains(term) } +

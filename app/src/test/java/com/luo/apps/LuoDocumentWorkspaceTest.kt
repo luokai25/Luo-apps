@@ -41,12 +41,12 @@ class LuoDocumentWorkspaceTest {
     @Test
     fun chapterThreeQuestionReturnsChapterThreeSourceLines() {
         val markdown = """
-            ## Chapter 2
+            Chapter 2
             Earlier material.
-            ## Chapter 3
+            Chapter 3
             This chapter explains the core process.
             The second key point is document verification.
-            ## Chapter 4
+            Chapter 4
             Later material.
         """.trimIndent()
         val evidence = LuoDocumentWorkspace.findEvidence(markdown, "Summarize chapter three")
