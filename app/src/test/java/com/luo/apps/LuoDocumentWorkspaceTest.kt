@@ -32,6 +32,21 @@ class LuoDocumentWorkspaceTest {
     }
 
     @Test
+    fun documentDiffPreservesChangeOrderAndContext() {
+        val diff = LuoDocumentWorkspace.compareMarkdown(
+            "Header\nOld clause\nFooter",
+            "Header\nNew clause\nFooter"
+        )
+        assertEquals(listOf(" ", "−", "+", " "), diff.map { it.prefix })
+        assertEquals(listOf("Header", "Old clause", "New clause", "Footer"), diff.map { it.text })
+    }
+
+    @Test
+    fun documentDiffReturnsNoChangesForIdenticalDocuments() {
+        assertTrue(LuoDocumentWorkspace.compareMarkdown("same\ncontent", "same\ncontent").isEmpty())
+    }
+
+    @Test
     fun scannerInsightsRecognizeInvoiceAmountsAndDates() {
         val result = LuoScannerInsights.analyze("INVOICE\nInvoice No 123\nAmount Due: EGP 1,250.00\nDue date: 2026-12-30")
         assertEquals("Invoice", result.documentType)
