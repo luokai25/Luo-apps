@@ -143,8 +143,11 @@ internal object LuoDocumentWorkspace {
                 requestedChapterActive = false
             }
             val normalized = raw.lowercase()
-            val score = expanded.count { term -> normalized.contains(term) } +
-                if (chapterRequested && requestedChapterActive && !trimmed.startsWith("#")) 1 else 0
+            val score = if (chapterRequested) {
+                if (requestedChapterActive && !trimmed.startsWith("#")) 1 else 0
+            } else {
+                expanded.count { term -> normalized.contains(term) }
+            }
             if (score == 0 || raw.isBlank() || raw.startsWith("#")) null
             else Evidence(page, index + 1, raw.trim().take(420), score)
         }.sortedWith(compareByDescending<Evidence> { it.score }.thenBy { it.line }).take(limit)
