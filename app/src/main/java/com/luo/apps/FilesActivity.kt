@@ -307,6 +307,9 @@ private fun formatFileSize(bytes: Long): String {
 @Composable
 private fun LuoFilesScreen(onClose: () -> Unit) {
     val context = LocalContext.current
+    val scannerFocusId = remember(context) {
+        (context as? android.app.Activity)?.intent?.getStringExtra(LuoDocumentWorkspace.EXTRA_DOCUMENT_ID)
+    }
     val prefs = remember { context.getSharedPreferences("luo_files", 0) }
     fun hasBroadStorageAccess(): Boolean = if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
         else context.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED &&
@@ -675,7 +678,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.AutoStories, null, tint = Color(0xFF82B9FF), modifier = Modifier.size(22.dp))
+                        Icon(Icons.Rounded.Description, null, tint = Color(0xFF82B9FF), modifier = Modifier.size(22.dp))
                         Column(Modifier.weight(1f).padding(start = 9.dp)) {
                             Text("LUO DOCUMENT COLLECTIONS", color = FilesSilver, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
                             Text(scannerDocuments.size.toString() + " active documents · synced with Luo Scanner", color = FilesMuted, fontSize = 10.sp)
@@ -701,7 +704,10 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                                 }, label = { Text("#" + tag) }, leadingIcon = { Icon(Icons.Rounded.Label, null) })
                             }
                         }
-                        scannerDocuments.take(4).forEach { doc ->
+                        val visibleScannerDocuments = if (scannerFocusId != null) {
+                            scannerDocuments.sortedBy { it.id != scannerFocusId }
+                        } else scannerDocuments
+                        visibleScannerDocuments.take(4).forEach { doc ->
                             Row(
                                 Modifier.fillMaxWidth().clickable { context.startActivity(LuoDocumentWorkspace.openInScanner(context, doc.id)) }.padding(vertical = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -709,6 +715,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                                 Icon(Icons.Rounded.Description, null, tint = Color(0xFFB7D7FF), modifier = Modifier.size(19.dp))
                                 Column(Modifier.weight(1f).padding(horizontal = 9.dp)) {
                                     Text(doc.title, color = FilesSilver, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                                    if (doc.id == scannerFocusId) Text("OPENED FROM LUO SCANNER", color = Color(0xFF82B9FF), fontSize = 8.sp, fontWeight = FontWeight.Bold)
                                     Text(doc.folder + " · " + doc.pages.size + " pages" + if (doc.tags.isEmpty()) "" else " · " + doc.tags.take(3).joinToString(", "), color = FilesMuted, fontSize = 9.sp, maxLines = 1)
                                     Text("Timeline · " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(doc.updatedAt)), color = FilesMuted, fontSize = 8.sp)
                                     val related = scannerDocuments.filter { other ->

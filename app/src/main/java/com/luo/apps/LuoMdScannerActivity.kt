@@ -791,7 +791,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                         context.startActivity(LuoDocumentWorkspace.openInAi(context, activeDocumentId))
                     })
                     MdAction(Icons.Rounded.History, "Document time machine", Modifier.fillMaxWidth(), enabled = activeDocumentId.isNotBlank(), onClick = { persistCurrentDocument(); route = LuoMdScannerRoute.History })
-                    MdAction(Icons.Rounded.Construction, "Professional document tools", Modifier.fillMaxWidth(), onClick = { route = LuoMdScannerRoute.Tools })
+                    MdAction(Icons.Rounded.Build, "Professional document tools", Modifier.fillMaxWidth(), onClick = { route = LuoMdScannerRoute.Tools })
                     MdAction(Icons.Rounded.FolderOpen, "Open visual collection in Luo Files", Modifier.fillMaxWidth(), onClick = {
                         persistCurrentDocument()
                         context.startActivity(Intent(context, FilesActivity::class.java).putExtra(LuoDocumentWorkspace.EXTRA_DOCUMENT_ID, activeDocumentId))
@@ -874,7 +874,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                             Surface(color = MdPanel, shape = RoundedCornerShape(24.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x3382B9FF))) {
                                 Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                                    Icon(Icons.Rounded.AutoStories, null, tint = MdBlue, modifier = Modifier.size(42.dp))
+                                    Icon(Icons.Rounded.Description, null, tint = MdBlue, modifier = Modifier.size(42.dp))
                                     Text("Your paper library starts here", color = MdText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                                     Text("Create a document or scan your first page. Collections, tags and revision history will appear here.", color = MdMuted, fontSize = 12.sp)
                                     TextButtonLike("Create first document") { createLibraryDocument() }
@@ -1268,11 +1268,11 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                         annotationValue = ""
                     })
                     OutlinedTextField(stampValue, { stampValue = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Stamp") })
-                    MdAction(Icons.Rounded.Approval, "Add stamp", Modifier.fillMaxWidth(), onClick = { markdown += "
+                    MdAction(Icons.Rounded.CheckCircle, "Add stamp", Modifier.fillMaxWidth(), onClick = { markdown += "
 
 > **[" + stampValue.trim().uppercase() + "]**" })
                     OutlinedTextField(signatureValue, { signatureValue = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Typed signature") })
-                    MdAction(Icons.Rounded.Draw, "Insert typed signature", Modifier.fillMaxWidth(), enabled = signatureValue.isNotBlank(), onClick = {
+                    MdAction(Icons.Rounded.Edit, "Insert typed signature", Modifier.fillMaxWidth(), enabled = signatureValue.isNotBlank(), onClick = {
                         markdown += "
 
 ---
