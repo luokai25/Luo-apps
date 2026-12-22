@@ -1147,13 +1147,48 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                             Text("Pattern-based suggestions only. Confidence labels describe rule strength, not calibrated probabilities. Verify every result against the original scan.", color = MdMuted, fontSize = 12.sp, lineHeight = 18.sp)
                         }
                     }
-                    LuoScannerInsightSection("DATES · STRONG PATTERN MATCH", extractedInsights.dates)
-                    LuoScannerInsightSection("POSSIBLE NAMES · MEDIUM PATTERN MATCH", extractedInsights.names)
-                    LuoScannerInsightSection("NUMBERS · LOW CONTEXT CONFIDENCE", extractedInsights.numbers)
-                    LuoScannerInsightSection("FREQUENT TERMS", extractedInsights.keyTerms)
-                    LuoScannerInsightSection("POSSIBLE ADDRESSES · MEDIUM PATTERN MATCH", extractedInsights.addresses)
-                    LuoScannerInsightSection("POSSIBLE AMOUNTS · STRONG CURRENCY PATTERN", extractedInsights.amounts)
-                    LuoScannerInsightSection("TABLE ROWS · STRUCTURE MATCH", extractedInsights.tableRows)
+                    LuoScannerInsightSection("DATES · STRONG PATTERN MATCH", extractedInsights.dates, markdown) { page ->
+                        if (page in 1..pages.size) {
+                            selectedPageIndex = page - 1
+                            route = LuoMdScannerRoute.PageDetail
+                        }
+                    }
+                    LuoScannerInsightSection("POSSIBLE NAMES · MEDIUM PATTERN MATCH", extractedInsights.names, markdown) { page ->
+                        if (page in 1..pages.size) {
+                            selectedPageIndex = page - 1
+                            route = LuoMdScannerRoute.PageDetail
+                        }
+                    }
+                    LuoScannerInsightSection("NUMBERS · LOW CONTEXT CONFIDENCE", extractedInsights.numbers, markdown) { page ->
+                        if (page in 1..pages.size) {
+                            selectedPageIndex = page - 1
+                            route = LuoMdScannerRoute.PageDetail
+                        }
+                    }
+                    LuoScannerInsightSection("FREQUENT TERMS", extractedInsights.keyTerms, markdown) { page ->
+                        if (page in 1..pages.size) {
+                            selectedPageIndex = page - 1
+                            route = LuoMdScannerRoute.PageDetail
+                        }
+                    }
+                    LuoScannerInsightSection("POSSIBLE ADDRESSES · MEDIUM PATTERN MATCH", extractedInsights.addresses, markdown) { page ->
+                        if (page in 1..pages.size) {
+                            selectedPageIndex = page - 1
+                            route = LuoMdScannerRoute.PageDetail
+                        }
+                    }
+                    LuoScannerInsightSection("POSSIBLE AMOUNTS · STRONG CURRENCY PATTERN", extractedInsights.amounts, markdown) { page ->
+                        if (page in 1..pages.size) {
+                            selectedPageIndex = page - 1
+                            route = LuoMdScannerRoute.PageDetail
+                        }
+                    }
+                    LuoScannerInsightSection("TABLE ROWS · STRUCTURE MATCH", extractedInsights.tableRows, markdown) { page ->
+                        if (page in 1..pages.size) {
+                            selectedPageIndex = page - 1
+                            route = LuoMdScannerRoute.PageDetail
+                        }
+                    }
                     Surface(color = MdPanel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("SCAN-TO-ACTION SUGGESTIONS", color = MdBlue, fontSize = 10.sp, letterSpacing = 1.2.sp)
@@ -1495,12 +1530,40 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
 }
 
 @Composable
-private fun LuoScannerInsightSection(title: String, values: List<String>) {
+private fun LuoScannerInsightSection(
+    title: String,
+    values: List<String>,
+    markdown: String,
+    onOpenPage: (Int) -> Unit
+) {
     Surface(color = MdPanel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Text(title, color = MdBlue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            if (values.isEmpty()) Text("No matches detected.", color = MdMuted, fontSize = 12.sp)
-            else values.forEach { value -> Text("• $value", color = MdText, fontSize = 13.sp) }
+            if (values.isEmpty()) {
+                Text("No matches detected.", color = MdMuted, fontSize = 12.sp)
+            } else values.forEach { value ->
+                var currentPage: Int? = null
+                val sourceLine = markdown.lines().firstOrNull { line ->
+                    val heading = Regex("(?i)^\\\\s*#+\\\\s*page\\\\s+(\\\\d+)").find(line.trim())
+                    if (heading != null) currentPage = heading.groupValues[1].toIntOrNull()
+                    line.contains(value, ignoreCase = true)
+                }
+                val page = currentPage
+                Surface(
+                    color = Color(0xFF101722),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().clickable(enabled = page != null) { page?.let(onOpenPage) }
+                ) {
+                    Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                        Text(value, color = MdText, fontSize = 13.sp)
+                        Text(
+                            (page?.let { "SOURCE · PAGE $it" } ?: "SOURCE · OCR TEXT") + " · verify against original",
+                            color = MdMuted,
+                            fontSize = 9.sp
+                        )
+                    }
+                }
+            }
         }
     }
 }
