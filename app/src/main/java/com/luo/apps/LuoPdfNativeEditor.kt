@@ -242,17 +242,24 @@ internal object LuoPdfNativeEditor {
         parser.parse()
         fun countMatches(base: COSBase, selected: String): Int = when (base) {
             is COSString -> base.string.windowed(selected.length).count { it == selected }
-            is COSArray -> (0 until base.size()).sumOf { index ->
-                val item = base.getObject(index)
-                if (item is COSString) item.string.windowed(selected.length).count { it == selected } else 0
+            is COSArray -> {
+                val values = (0 until base.size()).map { base.getObject(it) }
+                if (values.all { it is COSString }) {
+                    values.filterIsInstance<COSString>().joinToString("") { it.string }
+                        .windowed(selected.length).count { it == selected }
+                } else values.sumOf { item ->
+                    if (item is COSString) item.string.windowed(selected.length).count { it == selected } else 0
+                }
             }
             else -> 0
         }
         fun countExactMatches(base: COSBase, selected: String): Int = when (base) {
             is COSString -> if (base.string == selected) 1 else 0
-            is COSArray -> (0 until base.size()).sumOf { index ->
-                val item = base.getObject(index)
-                if (item is COSString && item.string == selected) 1 else 0
+            is COSArray -> {
+                val values = (0 until base.size()).map { base.getObject(it) }
+                if (values.all { it is COSString }) {
+                    if (values.filterIsInstance<COSString>().joinToString("") { it.string } == selected) 1 else 0
+                } else values.count { it is COSString && it.string == selected }
             }
             else -> 0
         }
@@ -314,11 +321,29 @@ internal object LuoPdfNativeEditor {
             return when (base) {
                 is COSString -> rewriteString(base)
                 is COSArray -> {
-                    for (i in 0 until base.size()) {
-                        val value = base.getObject(i)
-                        if (value is COSString) {
-                            val next = rewriteString(value)
-                            if (next !== value) { base.set(i, next); break }
+                    val values = (0 until base.size()).map { base.getObject(it) }
+                    if (values.all { it is COSString } && values.size > 1) {
+                        val combined = values.filterIsInstance<COSString>().joinToString("") { it.string }
+                        val editIndex = textEdits.indexOfFirst { combined.contains(it.selected) }
+                        if (editIndex >= 0) {
+                            val edit = textEdits.removeAt(editIndex)
+                            val start = combined.indexOf(edit.selected)
+                            val updated = combined.substring(0, start) + edit.replacement +
+                                combined.substring(start + edit.selected.length)
+                            val bytes = if (updated.isEmpty()) byteArrayOf() else activeFont?.encode(updated)
+                                ?: throw IllegalArgumentException("Luo Word could not encode the replacement using this PDF's original font.")
+                            base.clear()
+                            base.add(COSString(bytes))
+                            appliedTextEdits += edit
+                            changed = true
+                        }
+                    } else {
+                        for (i in 0 until base.size()) {
+                            val value = base.getObject(i)
+                            if (value is COSString) {
+                                val next = rewriteString(value)
+                                if (next !== value) { base.set(i, next); break }
+                            }
                         }
                     }
                     base
