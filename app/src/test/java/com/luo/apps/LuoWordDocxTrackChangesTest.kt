@@ -40,7 +40,7 @@ class LuoWordDocxTrackChangesTest {
             val parts = unzip(docx(listOf(text))).toMutableMap()
             val xml = parts.getValue("word/document.xml").toString(Charsets.UTF_8)
                 .replace("<w:pPr>", "<w:pPr><w:bidi/>")
-                .replace("<w:rPr>", "<w:rPr><w:rtl/>")
+                .replace("<w:rPr>", "<w:rPr><w:rFonts w:cs=\"Traditional Arabic\"/><w:szCs w:val=\"28\"/><w:bCs/><w:iCs/><w:rtl/>")
             parts["word/document.xml"] = xml.toByteArray(Charsets.UTF_8)
             return zip(parts)
         }
@@ -52,6 +52,9 @@ class LuoWordDocxTrackChangesTest {
         assertEquals(1, document.getElementsByTagNameNS(wordNs, "del").length)
         assertEquals(1, document.getElementsByTagNameNS(wordNs, "bidi").length)
         assertEquals(2, document.getElementsByTagNameNS(wordNs, "rtl").length)
+        assertEquals(2, document.getElementsByTagNameNS(wordNs, "szCs").length)
+        assertEquals(2, document.getElementsByTagNameNS(wordNs, "bCs").length)
+        assertEquals(2, document.getElementsByTagNameNS(wordNs, "iCs").length)
         assertTrue(document.documentElement.textContent.contains("النص الجديد"))
         assertTrue(document.documentElement.textContent.contains("النص القديم"))
     }
