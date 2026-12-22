@@ -139,6 +139,13 @@ internal fun luoLauncherPositions(count: Int): List<LuoLauncherPosition> {
     return result
 }
 
+/** Moves the 4-icon launcher window in response to a horizontal flick. */
+internal fun luoLauncherRotationAfterSwipe(currentRotation: Int, deltaX: Float, appCount: Int, pageSize: Int = 4): Int =
+    if (appCount <= 0) 0 else Math.floorMod(
+        currentRotation + if (deltaX < 0f) pageSize.coerceAtLeast(1) else -pageSize.coerceAtLeast(1),
+        appCount
+    )
+
 internal enum class LuoApp(val title: String, val icon: ImageVector) {
     Gallery("Luo Gallery", Icons.Rounded.PhotoLibrary),
     Camera("Luo Camera", Icons.Rounded.CameraAlt),
@@ -335,7 +342,7 @@ private fun LuoHome(
                     },
                     onDragEnd = {
                         if (kotlin.math.abs(drag.x) > 72f && kotlin.math.abs(drag.x) > kotlin.math.abs(drag.y) * 1.12f) {
-                            rotation = if (apps.isEmpty()) 0 else Math.floorMod(rotation + if (drag.x < 0f) 4 else -4, apps.size)
+                            rotation = luoLauncherRotationAfterSwipe(rotation, drag.x, apps.size)
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         } else if (kotlin.math.abs(drag.y) > 88f) {
                             singularity = !singularity
@@ -685,12 +692,24 @@ private fun LuoSpatialIcon(
                             modifier = Modifier.size(33.dp).clip(CircleShape)
                         )
                         app.builtIn == LuoApp.Ai -> LuoAiAvatar(Modifier.size(34.dp))
-                        else -> Icon(
-                            imageVector = app.icon,
-                            contentDescription = app.title,
-                            tint = Color(0xFFE8F0FA),
-                            modifier = Modifier.size(32.dp)
-                        )
+                        else -> Box(contentAlignment = Alignment.Center) {
+                            // A dark offset silhouette and a raised chrome face make the glyph read as a tiny 3D object.
+                            Icon(
+                                imageVector = app.icon,
+                                contentDescription = null,
+                                tint = Color(0xFF02050A),
+                                modifier = Modifier.size(33.dp).offset(y = 1.8.dp)
+                            )
+                            Icon(
+                                imageVector = app.icon,
+                                contentDescription = app.title,
+                                tint = Color(0xFFE8F0FA),
+                                modifier = Modifier.size(32.dp).graphicsLayer {
+                                    translationZ = 5f * density
+                                    shadowElevation = 4f * density
+                                }
+                            )
+                        }
                     }
                 }
                 Box(

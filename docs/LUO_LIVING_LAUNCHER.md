@@ -1,27 +1,31 @@
-# Luo Living Liquid Universe Launcher
+# Luo Spatial Liquid-Chrome Launcher
 
-The launcher is a four-space navigation environment built around the existing native app routes and the animated black/silver liquid-glass backdrop.
+The home screen is an icon-first spatial field. It no longer uses orbiting dots as the primary app controls.
 
-## Spaces
+## Visual system
 
-- **Universe** — a central Luo Core surrounded by two responsive orbits. All seventeen built-in apps are visible together; horizontal swipes rotate the field. App names, page labels, headers and gesture instructions are intentionally absent from the primary field. Tapping an orb opens its existing native activity. Long-pressing an installed module opens its management actions.
-- **Constellation** — groups experiences by Create, Work, Connect, System, and Installed.
-- **Spaces** — filters the app collection into focused workspaces without duplicating app installations.
-- **Core** — exposes Calm, Dynamic, and Extreme motion profiles and a route back into the Singularity interaction.
+- Individual app controls are sculpted 3D tiles with a dark extruded sidewall, beveled chrome rim, reflective top edge, inner glass well, and raised glyph.
+- Tile silhouettes alternate between rounded-square, circular, clipped-corner, and asymmetric rounded forms so app icons are not interchangeable generic circles.
+- The palette stays black, silver, graphite, and restrained ice-blue. A subtle liquid-wave field and sparse chrome glints create depth behind the controls.
+- The compact Luo Core mark sits above the app field. The home field itself remains icon-only.
 
-## Interaction model
+## Touch and movement
 
-- Horizontal swipe in Universe rotates the visible orbit.
-- Horizontal swipe in the other spaces changes launcher space.
-- Vertical swipe jumps between Universe and Core.
-- Tap an orb to open its app; long-press an installed module to manage it.
-- Tap the central core to trigger the Singularity pulse and rotate the orbit.
-- The primary Universe remains icon-only. Swipe vertically to reach Core; horizontal swipes in the secondary spaces move between Constellation and Spaces.
+- Touching an icon tracks the contact point and tilts the tile in 3D perspective toward the finger.
+- Pressing lifts the tile with a spring response; releasing returns its tilt and depth smoothly.
+- Each tile has independent slow float and chrome-shimmer motion with bounded amplitude.
+- A horizontal flick advances or reverses the four-icon window through the installed apps.
+- A vertical flick triggers a restrained field pulse. The launcher uses haptics for navigation and activation.
+- Installed modules retain their custom icons, open behavior, and long-press uninstall management.
 
-## Motion and performance
+## Layout and performance
 
-The visual field uses lightweight Compose Canvas paths and bounded app-orb rendering. Universe renders all built-in app orbs in two responsive rings, while the other spaces use compact rows. Calm reduces motion amplitude and lengthens the wave cycle; Dynamic is the default; Extreme increases the wave cadence. The launcher does not require network access or upload user data.
+- A responsive four-column field keeps the app collection legible on phone-sized screens and scrolls when additional modules exceed the available height.
+- The background uses a small number of Canvas paths and bounded particle glints. No network access, remote assets, or continuous high-cost 3D renderer is required.
+- Every built-in app still opens its existing native activity; app-lock routing remains in MainActivity.
 
 ## Validation
 
-LuoLivingLauncherTest covers forward/reverse space navigation, wraparound, and invalid space counts. Android UI/device validation remains part of the Android CI workflow; gesture feel and frame pacing should also be checked on physical devices.
+- LuoSpatialLauncherTest validates swipe rotation, wraparound, empty app collections, and one-item collections.
+- Android CI validates Kotlin compilation, unit tests, and the existing API 31/API 35 instrumentation suites.
+- Physical-device validation should still check touch tracking, perceived depth, and frame pacing on the target Poco-class hardware.
