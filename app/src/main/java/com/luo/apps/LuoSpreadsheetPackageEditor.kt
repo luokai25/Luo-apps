@@ -55,8 +55,12 @@ internal object LuoSpreadsheetPackageEditor {
         val shared = entries["xl/sharedStrings.xml"]?.let(::parse)?.let { doc ->
             elements(doc, MAIN, "si").map { si -> elements(si, MAIN, "t").joinToString("") { it.textContent } }
         }.orEmpty()
-        val workbookHasFormulas = entries.filterKeys { it.startsWith("xl/worksheets/") && it.endsWith(".xml") }
-            .values.any { parse(it).getElementsByTagNameNS(MAIN, "f").length > 0 }
+        val worksheetPaths = sheets.map { sheet ->
+            val rid = sheet.getAttributeNS(RELS, "id")
+            val target = relations.firstOrNull { it.getAttribute("Id") == rid }?.getAttribute("Target")
+                ?: error("Worksheet relationship is missing.")
+            resolvePath("xl/workbook.xml", target)
+        }
         for (i in 0 until ops.length()) {
             val op = parseOp(ops.getJSONObject(i))
             require(op.sheet in sheets.indices) { "The selected worksheet no longer exists." }
@@ -65,8 +69,11 @@ internal object LuoSpreadsheetPackageEditor {
                 ?: error("Worksheet relationship is missing.")
             val path = resolvePath("xl/workbook.xml", target)
             val sheet = parse(entries[path] ?: error("Worksheet XML is missing."))
+            val formulasOnOtherSheets = worksheetPaths.any { otherPath ->
+                otherPath != path && entries[otherPath]?.let { parse(it).getElementsByTagNameNS(MAIN, "f").length > 0 } == true
+            }
             when (op.type) {
-                "sort" -> sortXlsx(sheet, op, shared, workbookHasFormulas)
+                "sort" -> sortXlsx(sheet, op, shared, formulasOnOtherSheets)
                 "filter" -> filterXlsx(sheet, op)
                 "clearFilter" -> clearXlsxFilter(sheet, op)
             }
@@ -74,10 +81,10 @@ internal object LuoSpreadsheetPackageEditor {
         }
     }
 
-    private fun sortXlsx(doc: Document, op: Op, shared: List<String>, workbookHasFormulas: Boolean) {
+    private fun sortXlsx(doc: Document, op: Op, shared: List<String>, formulasOnOtherSheets: Boolean) {
         val data = elements(doc, MAIN, "sheetData").firstOrNull() ?: error("Worksheet rows are missing.")
-        require(!workbookHasFormulas) {
-            "Sorting is paused for workbooks with formulas on any sheet until cross-sheet formula references can be relocated safely."
+        require(!formulasOnOtherSheets) {
+            "Sorting is paused when other worksheets contain formulas; cross-sheet reference relocation is not yet supported."
         }
         require(elements(doc, MAIN, "mergeCell").isEmpty()) {
             "Sorting is paused for worksheets containing merged cells until merged references can be relocated safely."
@@ -91,11 +98,26 @@ internal object LuoSpreadsheetPackageEditor {
                 require(col in op.range.c1..op.range.c2) { "Sort the complete table, including all populated columns." }
             }
         }
+        val formulaCells = elements(doc, MAIN, "c").flatMap { cell ->
+            elements(cell, MAIN, "f").map { formula -> Triple(cell, formula, formula.textContent) }
+        }
+        formulaCells.forEach { (_, formula, expression) ->
+            require(formula.getAttribute("t").isBlank() && !expression.contains('!') &&
+                !expression.contains('[') && !expression.contains(']') && isRelocatableFormula(expression)) {
+                "This workbook uses shared, external, structured, cross-sheet or unsupported formulas. Sorting is paused to protect their references."
+            }
+        }
         val body = if (op.header) selected.drop(1) else selected
         val sorted = body.sortedWith { a, b ->
             compareCell(valueAt(a, op.column, shared), valueAt(b, op.column, shared)) * if (op.ascending) 1 else -1
         }
         val result = if (op.header) listOf(selected.first()) + sorted else sorted
+        val destinationBySourceRow = result.mapIndexed { offset, row ->
+            (row.getAttribute("r").toIntOrNull() ?: -1) to (op.range.r1 + offset)
+        }.toMap()
+        formulaCells.forEach { (_, formula, expression) ->
+            formula.textContent = relocateFormulaRows(expression, destinationBySourceRow, op.range.r1, op.range.r2)
+        }
         selected.forEach { data.removeChild(it) }
         val anchor = rows.firstOrNull { (it.getAttribute("r").toIntOrNull() ?: Int.MAX_VALUE) > op.range.r2 }
         result.forEachIndexed { offset, row ->
@@ -106,6 +128,62 @@ internal object LuoSpreadsheetPackageEditor {
             }
             if (anchor == null) data.appendChild(row) else data.insertBefore(row, anchor)
         }
+    }
+
+    private val formulaCellReference = Regex("(?<![A-Za-z0-9_.])\\$?([A-Za-z]{1,3})\\$?([1-9][0-9]{0,6})(?![A-Za-z0-9_])")
+
+    private fun isRelocatableFormula(expression: String): Boolean {
+        var quoted = false
+        var index = 0
+        while (index < expression.length) {
+            if (expression[index] == '"') {
+                if (quoted && index + 1 < expression.length && expression[index + 1] == '"') { index += 2; continue }
+                quoted = !quoted
+                index++
+                continue
+            }
+            if (!quoted && expression[index] == '!') return false
+            index++
+        }
+        return !quoted
+    }
+
+    private fun relocateFormulaRows(expression: String, destinationBySourceRow: Map<Int, Int>, firstRow: Int, lastRow: Int): String {
+        val out = StringBuilder()
+        var index = 0
+        var quoted = false
+        while (index < expression.length) {
+            val ch = expression[index]
+            if (ch == '"') {
+                out.append(ch)
+                if (quoted && index + 1 < expression.length && expression[index + 1] == '"') {
+                    out.append('"'); index += 2; continue
+                }
+                quoted = !quoted
+                index++
+                continue
+            }
+            if (!quoted) {
+                val match = formulaCellReference.find(expression, index)
+                if (match != null && match.range.first == index) {
+                    val row = match.groupValues[2].toIntOrNull()
+                    val target = row?.takeIf { it in firstRow..lastRow }?.let(destinationBySourceRow::get)
+                    if (target != null) {
+                        val absCol = match.value.startsWith("$")
+                        val rowPart = if (match.value.drop(1).contains("$")) "$" else ""
+                        out.append(if (absCol) "$" else "")
+                        out.append(match.groupValues[1])
+                        out.append(rowPart)
+                        out.append(target)
+                        index = match.range.last + 1
+                        continue
+                    }
+                }
+            }
+            out.append(ch)
+            index++
+        }
+        return out.toString()
     }
 
     private fun valueAt(row: Element, column: Int, shared: List<String>): String {
