@@ -129,7 +129,7 @@ class LuoWordDocxLayoutTest {
             .getAttributeNS(wordNs, "top"))
         val pageSize = secondSection.getElementsByTagNameNS(wordNs, "pgSz").item(0) as org.w3c.dom.Element
         assertEquals("portrait", pageSize.getAttributeNS(wordNs, "orient"))
-        assertEquals("11905", pageSize.getAttributeNS(wordNs, "w"))
+        assertEquals("11906", pageSize.getAttributeNS(wordNs, "w"))
         val paragraphs = document.getElementsByTagNameNS(wordNs, "p")
         val first = paragraphs.item(0) as org.w3c.dom.Element
         val second = paragraphs.item(1) as org.w3c.dom.Element
@@ -155,7 +155,7 @@ class LuoWordDocxLayoutTest {
         val document = parse(unzip(result).getValue("word/document.xml"))
         val pageSize = document.getElementsByTagNameNS(wordNs, "pgSz").item(0) as org.w3c.dom.Element
         assertEquals("16838", pageSize.getAttributeNS(wordNs, "w"))
-        assertEquals("11905", pageSize.getAttributeNS(wordNs, "h"))
+        assertEquals("11906", pageSize.getAttributeNS(wordNs, "h"))
         assertEquals("landscape", pageSize.getAttributeNS(wordNs, "orient"))
     }
 
