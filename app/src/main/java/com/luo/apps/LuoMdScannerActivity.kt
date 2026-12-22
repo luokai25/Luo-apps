@@ -17,6 +17,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -125,7 +130,7 @@ class LuoScannerActivity : ComponentActivity() {
     }
 }
 
-private enum class LuoMdScannerRoute { Home, Library, Pages, Editor, Insights, History, Tools, Export, Settings, PageDetail }
+private enum class LuoMdScannerRoute { Home, Library, Pages, Editor, Insights, History, Compare, Tools, Export, Settings, PageDetail }
 
 private const val MD_SCANNER_PREFS = "luo_md_scanner_session"
 private const val MD_SCANNER_PAGES_KEY = "pages"
@@ -296,6 +301,8 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
     var libraryFolder by remember { mutableStateOf("General") }
     var libraryView by remember { mutableStateOf("all") }
     var showReminderApproval by remember { mutableStateOf(false) }
+    var selectedCompareVersion by remember { mutableStateOf<LuoScannerVersion?>(null) }
+    var showExportPreview by remember { mutableStateOf(false) }
     var reminderTitle by remember { mutableStateOf("Review " + documentTitle) }
 
     LaunchedEffect(Unit) {
@@ -709,6 +716,16 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
 
     val pageCount = pages.size
     val wordCount = markdown.trim().split(Regex("\\s+")).count { it.isNotBlank() }
+    val workspaceTask = when {
+        isProcessing -> "RECOGNIZING TEXT"
+        route == LuoMdScannerRoute.Compare -> "COMPARING VERSIONS"
+        route == LuoMdScannerRoute.History -> "RESTORING A SNAPSHOT"
+        route == LuoMdScannerRoute.Export -> "PREPARING EXPORT"
+        route == LuoMdScannerRoute.Editor -> "EDITING DOCUMENT"
+        pageCount == 0 -> "CAPTURING PAGES"
+        markdown.isBlank() -> "EXTRACTING TEXT"
+        else -> "REVIEWING DOCUMENT"
+    }
     val pageTitle = when (route) {
         LuoMdScannerRoute.Home -> "Workspace"
         LuoMdScannerRoute.Library -> "Document library"
@@ -716,6 +733,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
         LuoMdScannerRoute.Editor -> "Markdown editor"
         LuoMdScannerRoute.Insights -> "Document intelligence"
         LuoMdScannerRoute.History -> "Version history"
+        LuoMdScannerRoute.Compare -> "Document comparison"
         LuoMdScannerRoute.Tools -> "Professional tools"
         LuoMdScannerRoute.Export -> "Export document"
         LuoMdScannerRoute.Settings -> "Scanner settings"
@@ -741,11 +759,16 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
             Icon(Icons.Rounded.Description, null, tint = MdBlue, modifier = Modifier.size(25.dp))
         }
 
-        androidx.compose.animation.Crossfade(
-            targetState = route,
+        androidx.compose.animation.AnimatedContent(
+            targetState = route to activeDocumentId,
+            transitionSpec = {
+                (fadeIn(animationSpec = tween(360)) + scaleIn(initialScale = 0.965f, animationSpec = tween(360))) togetherWith
+                    fadeOut(animationSpec = tween(190))
+            },
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            label = "liquid-paper-workspace"
-        ) { activeRoute ->
+            label = "cinematic-document-opening"
+        ) { routeAndDocument ->
+            val activeRoute = routeAndDocument.first
             Column(Modifier.fillMaxSize()) {
                 when (activeRoute) {
             LuoMdScannerRoute.Home -> {
@@ -792,6 +815,30 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MdBlue)
                                     Text("Recognizing page $progress of $pageCount…", color = MdBlue, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                    Surface(color = Color(0xFF101722), shape = RoundedCornerShape(18.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x3382B9FF)), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("WORKSPACE ADAPTED FOR · $workspaceTask", color = MdBlue, fontSize = 9.sp, letterSpacing = 1.2.sp)
+                            Text(when {
+                                isProcessing -> "Recognition is running. Your next step will appear here when it finishes."
+                                pageCount == 0 -> "Start with a clean capture. The scan workspace prioritizes camera and page import."
+                                markdown.isBlank() -> "Your pages are ready. Extract their text before moving into editing and export."
+                                else -> "Your document is ready to review. Editing, comparison and export are now prioritized."
+                            }, color = MdMuted, fontSize = 12.sp, lineHeight = 17.sp)
+                            when {
+                                isProcessing -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MdBlue)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Working on page $progress of $pageCount", color = MdText, fontSize = 12.sp)
+                                }
+                                pageCount == 0 -> MdAction(Icons.Rounded.DocumentScanner, "Start scanning", Modifier.fillMaxWidth(), onClick = ::openAdvancedScanStudio)
+                                markdown.isBlank() -> MdAction(Icons.Rounded.TextSnippet, "Extract text from $pageCount pages", Modifier.fillMaxWidth(), enabled = !isProcessing, onClick = ::recognizePages)
+                                else -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    MdAction(Icons.Rounded.EditNote, "Continue editing", Modifier.weight(1f), onClick = { route = LuoMdScannerRoute.Editor })
+                                    MdAction(Icons.Rounded.SaveAlt, "Prepare export", Modifier.weight(1f), onClick = { route = LuoMdScannerRoute.Export })
                                 }
                             }
                         }
@@ -1247,46 +1294,86 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
 
             LuoMdScannerRoute.History -> {
                 val versions = LuoScannerVersionStore.load(context, activeDocumentId)
-                var compareVersionId by remember(activeDocumentId) { mutableStateOf<String?>(null) }
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("DOCUMENT TIME MACHINE", color = MdBlue, fontSize = 10.sp, letterSpacing = 1.4.sp)
-                    Text("The original scan pages are never overwritten. Saved versions preserve extracted text and page references.", color = MdMuted, fontSize = 12.sp)
-                    if (versions.isEmpty()) Text("No earlier versions yet. A checkpoint is saved when a document changes.", color = MdMuted)
-                    versions.forEach { version ->
-                        Surface(color = MdPanel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                Text(version.title, color = MdText, fontWeight = FontWeight.SemiBold)
-                                Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(version.createdAt)), color = MdMuted, fontSize = 10.sp)
-                                Text(version.markdown.take(240), color = MdText, fontSize = 11.sp, maxLines = 4)
-                                if (compareVersionId == version.id) {
-                                    val diff = LuoDocumentWorkspace.compareMarkdown(version.markdown, markdown)
-                                    Surface(color = Color(0xFF0D131D), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Text("CHANGES · PREVIOUS → CURRENT", color = MdBlue, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                            if (diff.isEmpty()) Text("No line-level text changes.", color = MdMuted, fontSize = 11.sp)
-                                            diff.forEach { line ->
-                                                Text(line.prefix + " " + line.text, color = if (line.prefix == "+") Color(0xFF9FE5C1) else Color(0xFFFFA4A4), fontSize = 10.sp, lineHeight = 14.sp)
-                                            }
-                                        }
+                    Text("A recoverable visual timeline of saved document states. Restoring a snapshot creates a new current state; it does not erase the selected snapshot.", color = MdMuted, fontSize = 12.sp)
+                    if (versions.isEmpty()) Text("No earlier snapshots yet. A checkpoint is saved whenever the document changes.", color = MdMuted)
+                    versions.forEachIndexed { index, version ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+                            Column(Modifier.width(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(Modifier.size(11.dp).background(if (index == 0) MdBlue else Color(0xFF64758A), CircleShape))
+                                if (index != versions.lastIndex) Box(Modifier.width(1.dp).height(172.dp).background(Color(0x554C6685)))
+                            }
+                            Surface(color = MdPanel, shape = RoundedCornerShape(18.dp), modifier = Modifier.weight(1f)) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(version.title, color = MdText, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                        Text(if (index == 0) "LATEST" else "SNAPSHOT", color = MdBlue, fontSize = 8.sp, letterSpacing = 1.sp)
                                     }
+                                    Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(version.createdAt)), color = MdMuted, fontSize = 10.sp)
+                                    Text("${version.pages.size} source page(s) · ${version.markdown.trim().split(Regex("\\\\s+")).count { it.isNotBlank() }} words", color = MdMuted, fontSize = 10.sp)
+                                    Text(version.markdown.take(260).ifBlank { "No extracted text in this snapshot." }, color = MdText, fontSize = 11.sp, maxLines = 4)
+                                    MdAction(Icons.Rounded.CompareArrows, "Open full comparison", Modifier.fillMaxWidth(), onClick = {
+                                        persistCurrentDocument()
+                                        selectedCompareVersion = version
+                                        route = LuoMdScannerRoute.Compare
+                                    })
+                                    MdAction(Icons.Rounded.Restore, "Recover this snapshot", Modifier.fillMaxWidth(), onClick = {
+                                        val restored = LuoScannerVersionStore.restore(LuoScannerDocument(activeDocumentId, documentTitle, libraryFolder, markdown, pages.map(Uri::toString)), version)
+                                        documentTitle = restored.title
+                                        markdown = restored.markdown
+                                        libraryFolder = restored.folder
+                                        pages.clear()
+                                        pages.addAll(restored.pageUris().filter { uri -> runCatching { context.contentResolver.openInputStream(uri)?.use { true } ?: false }.getOrDefault(false) }.take(MD_SCANNER_MAX_PAGES))
+                                        persistCurrentDocument()
+                                        status = "Snapshot recovered. The previous current state remains in the timeline."
+                                        route = LuoMdScannerRoute.Home
+                                    })
                                 }
-                                MdAction(Icons.Rounded.CompareArrows, if (compareVersionId == version.id) "Hide comparison" else "Compare with current", Modifier.fillMaxWidth(), onClick = {
-                                    compareVersionId = if (compareVersionId == version.id) null else version.id
-                                })
-                                MdAction(Icons.Rounded.Restore, "Restore this version", Modifier.fillMaxWidth(), onClick = {
-                                    val restored = LuoScannerVersionStore.restore(LuoScannerDocument(activeDocumentId, documentTitle, libraryFolder, markdown, pages.map(Uri::toString)), version)
-                                    documentTitle = restored.title
-                                    markdown = restored.markdown
-                                    libraryFolder = restored.folder
-                                    pages.clear()
-                                    pages.addAll(restored.pageUris().filter { uri -> runCatching { context.contentResolver.openInputStream(uri)?.use { true } ?: false }.getOrDefault(false) }.take(MD_SCANNER_MAX_PAGES))
-                                    persistCurrentDocument()
-                                    status = "Earlier version restored."
-                                    route = LuoMdScannerRoute.Home
-                                })
                             }
                         }
                     }
+                }
+            }
+
+            LuoMdScannerRoute.Compare -> {
+                val snapshot = selectedCompareVersion
+                val diff = snapshot?.let { LuoDocumentWorkspace.compareMarkdown(it.markdown, markdown) }.orEmpty()
+                val removed = diff.filter { it.prefix == "−" }
+                val added = diff.filter { it.prefix == "+" }
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("DOCUMENT COMPARISON", color = MdBlue, fontSize = 10.sp, letterSpacing = 1.4.sp)
+                    Text(snapshot?.title ?: documentTitle, color = MdText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Previous snapshot → Current document · ${removed.size} removal(s) · ${added.size} addition(s)", color = MdMuted, fontSize = 11.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Surface(color = Color(0xFF291A1D), shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("REMOVED", color = Color(0xFFFFA4A4), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                if (removed.isEmpty()) Text("Nothing removed", color = MdMuted, fontSize = 11.sp)
+                                removed.forEach { line -> Text("−  " + line.text, color = Color(0xFFFFB0B0), fontSize = 10.sp, lineHeight = 14.sp) }
+                            }
+                        }
+                        Surface(color = Color(0xFF14251F), shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("ADDED", color = Color(0xFF9FE5C1), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                if (added.isEmpty()) Text("Nothing added", color = MdMuted, fontSize = 11.sp)
+                                added.forEach { line -> Text("+  " + line.text, color = Color(0xFF9FE5C1), fontSize = 10.sp, lineHeight = 14.sp) }
+                            }
+                        }
+                    }
+                    Surface(color = Color(0xFF0D131D), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text("ORDERED CHANGE TRACK", color = MdBlue, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            if (diff.isEmpty()) Text("The two versions contain identical text.", color = MdMuted, fontSize = 11.sp)
+                            diff.forEach { line ->
+                                val tint = when (line.prefix) { "+" -> Color(0xFF9FE5C1); "−" -> Color(0xFFFFA4A4); else -> MdMuted }
+                                Surface(color = tint.copy(alpha = if (line.prefix == " ") 0.06f else 0.12f), shape = RoundedCornerShape(7.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Text((if (line.prefix == " ") "  " else line.prefix + "  ") + line.text, color = if (line.prefix == " ") MdText else tint, fontSize = 10.sp, lineHeight = 14.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                                }
+                            }
+                        }
+                    }
+                    MdAction(Icons.Rounded.ArrowBack, "Back to timeline", Modifier.fillMaxWidth(), onClick = { route = LuoMdScannerRoute.History })
                 }
             }
 
