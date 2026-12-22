@@ -186,19 +186,23 @@ class LuoSpreadsheetPackageEditorTest {
         val content = """<office:document-content xmlns:office="$officeNs" xmlns:table="$tableNs" xmlns:text="$textNs">
           <office:body><office:spreadsheet><table:table table:name="Sheet1">
           <table:table-row><table:table-cell><text:p>Name</text:p></table:table-cell><table:table-cell><text:p>Amount</text:p></table:table-cell><table:table-cell><text:p>Formula</text:p></table:table-cell></table:table-row>
-          <table:table-row><table:table-cell><text:p>Beta</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="2"/><table:table-cell table:formula="of:=SUM([.B2])" office:value-type="float" office:value="2"/></table:table-row>
-          <table:table-row><table:table-cell><text:p>Alpha</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="5"/><table:table-cell table:formula="of:=SUM([.B3])" office:value-type="float" office:value="5"/></table:table-row>
+          <table:table-row><table:table-cell><text:p>Beta</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="2"/><table:table-cell table:formula="of:=SUM([.B2])" office:value-type="float" office:value="2"><text:p>2</text:p></table:table-cell></table:table-row>
+          <table:table-row><table:table-cell><text:p>Alpha</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="5"/><table:table-cell table:formula="of:=SUM([.B3])" office:value-type="float" office:value="5"><text:p>5</text:p></table:table-cell></table:table-row>
           </table:table></office:spreadsheet></office:body></office:document-content>"""
         val result = LuoSpreadsheetPackageEditor.apply(zip(mapOf("content.xml" to content)), "ods",
             JSONObject().put("ops", JSONArray().put(JSONObject().put("type","sort")
                 .put("range","A1:C3").put("column","A"))).toString())
         val rows = parse(unzip(result).getValue("content.xml")).getElementsByTagNameNS(tableNs, "table-row")
-        fun formula(rowIndex: Int): String =
+        fun formulaCell(rowIndex: Int): org.w3c.dom.Element =
             ((rows.item(rowIndex) as org.w3c.dom.Element)
                 .getElementsByTagNameNS(tableNs, "table-cell").item(2) as org.w3c.dom.Element)
-                .getAttributeNS(tableNs, "formula")
-        assertEquals("of:==SUM([.B2])", formula(1))
-        assertEquals("of:==SUM([.B3])", formula(2))
+        assertEquals("of:=SUM([.B2])", formulaCell(1).getAttributeNS(tableNs, "formula"))
+        assertEquals("of:=SUM([.B3])", formulaCell(2).getAttributeNS(tableNs, "formula"))
+        listOf(formulaCell(1), formulaCell(2)).forEach { cell ->
+            assertFalse(cell.hasAttributeNS(officeNs, "value"))
+            assertFalse(cell.hasAttributeNS(officeNs, "value-type"))
+            assertEquals("", cell.getElementsByTagNameNS(textNs, "p").item(0).textContent)
+        }
     }
 
     @Test fun updatesOdsFormulaReferencesOutsideTheSortedRows() {
@@ -207,16 +211,25 @@ class LuoSpreadsheetPackageEditorTest {
           <table:table-row><table:table-cell><text:p>Name</text:p></table:table-cell><table:table-cell><text:p>Amount</text:p></table:table-cell></table:table-row>
           <table:table-row><table:table-cell><text:p>Beta</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="2"/></table:table-row>
           <table:table-row><table:table-cell><text:p>Alpha</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="5"/></table:table-row>
-          <table:table-row><table:table-cell><text:p>Total</text:p></table:table-cell><table:table-cell table:formula="of:=SUM([.B2])" office:value-type="float" office:value="2"/></table:table-row>
+          <table:table-row><table:table-cell><text:p>Total</text:p></table:table-cell><table:table-cell table:formula="of:=SUM([.B2])" office:value-type="float" office:value="2"><text:p>2</text:p></table:table-cell></table:table-row>
+          <table:table-row><table:table-cell><text:p>Stable</text:p></table:table-cell><table:table-cell table:formula="of:=SUM([.B4])" office:value-type="float" office:value="0"><text:p>0</text:p></table:table-cell></table:table-row>
           </table:table></office:spreadsheet></office:body></office:document-content>"""
         val result = LuoSpreadsheetPackageEditor.apply(zip(mapOf("content.xml" to content)), "ods",
             JSONObject().put("ops", JSONArray().put(JSONObject().put("type","sort")
                 .put("range","A1:B3").put("column","A"))).toString())
         val rows = parse(unzip(result).getValue("content.xml")).getElementsByTagNameNS(tableNs, "table-row")
         val total = rows.item(3) as org.w3c.dom.Element
-        val formula = (total.getElementsByTagNameNS(tableNs, "table-cell").item(1) as org.w3c.dom.Element)
-            .getAttributeNS(tableNs, "formula")
-        assertEquals("of:==SUM([.B3])", formula)
+        val totalCell = total.getElementsByTagNameNS(tableNs, "table-cell").item(1) as org.w3c.dom.Element
+        assertEquals("of:=SUM([.B3])", totalCell.getAttributeNS(tableNs, "formula"))
+        assertFalse(totalCell.hasAttributeNS(officeNs, "value"))
+        assertFalse(totalCell.hasAttributeNS(officeNs, "value-type"))
+        assertEquals("", totalCell.getElementsByTagNameNS(textNs, "p").item(0).textContent)
+
+        val stable = rows.item(4) as org.w3c.dom.Element
+        val stableCell = stable.getElementsByTagNameNS(tableNs, "table-cell").item(1) as org.w3c.dom.Element
+        assertEquals("of:=SUM([.B4])", stableCell.getAttributeNS(tableNs, "formula"))
+        assertEquals("0", stableCell.getAttributeNS(officeNs, "value"))
+        assertEquals("0", stableCell.getElementsByTagNameNS(textNs, "p").item(0).textContent)
     }
 
     @Test fun refusesOdsFormulaRangesUntilRangeRelocationIsProvenSafe() {

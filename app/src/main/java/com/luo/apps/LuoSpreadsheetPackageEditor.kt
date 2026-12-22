@@ -32,6 +32,7 @@ internal object LuoSpreadsheetPackageEditor {
     private data class Range(val c1: Int, val r1: Int, val c2: Int, val r2: Int)
     private data class Op(val type: String, val sheet: Int, val range: Range, val column: Int,
                           val ascending: Boolean, val header: Boolean, val values: List<String>)
+    private data class OdsFormulaRewrite(val formula: String, val invalidateCachedResult: Boolean)
 
     fun apply(bytes: ByteArray, extension: String, json: String?): ByteArray {
         if (json.isNullOrBlank() || json == "null") return bytes
@@ -340,7 +341,10 @@ internal object LuoSpreadsheetPackageEditor {
         val anchor = rows.getOrNull(end + 1)
         selected.forEach { table.removeChild(it) }
         result.forEach { if (anchor == null) table.appendChild(it) else table.insertBefore(it, anchor) }
-        formulaUpdates.forEach { (cell, formula) -> cell.setAttributeNS(TABLE, "table:formula", formula) }
+        formulaUpdates.forEach { (cell, rewrite) ->
+            cell.setAttributeNS(TABLE, "table:formula", rewrite.formula)
+            if (rewrite.invalidateCachedResult) clearOdsFormulaCache(cell)
+        }
     }
 
     private val odsFormulaCellReference = Regex("""^\.(\$?[A-Z]{1,3})(\$?)([1-9][0-9]*)$""")
@@ -388,16 +392,21 @@ internal object LuoSpreadsheetPackageEditor {
             index++
         }
         require(!inString) { "An OpenDocument formula contains an unterminated string." }
-        val rewritten = output.toString()
-        return if (changed || formulaCellMoved) forceOdsRecalculation(rewritten) else rewritten
+        return OdsFormulaRewrite(output.toString(), changed || formulaCellMoved)
     }
 
-    private fun forceOdsRecalculation(formula: String): String {
-        val marker = formula.indexOf(":=")
-        require(marker >= 0) { "The OpenDocument formula syntax cannot be safely marked for recalculation." }
-        val insertion = marker + 2
-        if (formula.getOrNull(insertion) == '=') return formula
-        return formula.substring(0, insertion) + "=" + formula.substring(insertion)
+    /**
+     * OpenFormula uses exactly one '=' after its namespace prefix (for example,
+     * of:=SUM(...)). Never mutate formula syntax to request recalculation. Instead,
+     * discard the stale cached result so spreadsheet consumers recalculate the valid
+     * formula when the workbook is opened.
+     */
+    private fun clearOdsFormulaCache(cell: Element) {
+        listOf("value", "value-type", "date-value", "time-value", "boolean-value", "string-value")
+            .forEach { cell.removeAttributeNS(OFFICE, it) }
+        children(cell).filter { it.namespaceURI == TEXT && it.localName == "p" }.forEach { paragraph ->
+            while (paragraph.firstChild != null) paragraph.removeChild(paragraph.firstChild)
+        }
     }
 
     private fun isOdsCellEmpty(cell: Element): Boolean {
