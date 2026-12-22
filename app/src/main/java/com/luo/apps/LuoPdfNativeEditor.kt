@@ -30,6 +30,14 @@ internal object LuoPdfNativeEditor {
         val fontSizeRatio: Float? = null,
         val textColor: String? = null
     )
+    private data class TextGraphicsState(
+        val font: PDFont?,
+        val fontName: COSName?,
+        val fontSize: COSBase?,
+        val fillColorSpace: COSName?,
+        val fillColorOperator: String?,
+        val fillColorOperands: List<COSBase>
+    )
     private data class ImageEdit(
         val page: Int, val imageIndex: Int, val action: String,
         val dx: Float = 0f, val dy: Float = 0f, val scaleX: Float = 1f, val scaleY: Float = 1f,
@@ -209,7 +217,11 @@ internal object LuoPdfNativeEditor {
         val operands = mutableListOf<COSBase>()
         var activeFont: PDFont? = null
         var activeFontName: COSName? = null
-        val fontStack = mutableListOf<Pair<PDFont?, COSName?>>()
+        var activeFontSize: COSBase? = null
+        var fillColorSpace: COSName? = COSName.getPDFName("DeviceGray")
+        var fillColorOperator: String? = null
+        var fillColorOperands: List<COSBase> = emptyList()
+        val graphicsStack = mutableListOf<TextGraphicsState>()
         var imageInvocationIndex = 0
         val appliedImages = mutableSetOf<ImageEdit>()
         var changed = false
@@ -251,15 +263,41 @@ internal object LuoPdfNativeEditor {
         for (token in parser.tokens) {
             if (token is Operator) {
                 val name = token.name
-                if (name == "q") fontStack += activeFont to activeFontName
+                if (name == "q") graphicsStack += TextGraphicsState(
+                    activeFont, activeFontName, activeFontSize, fillColorSpace, fillColorOperator, fillColorOperands.toList()
+                )
                 if (name == "Q") {
-                    val restored = fontStack.removeLastOrNull()
-                    activeFont = restored?.first
-                    activeFontName = restored?.second
+                    val restored = graphicsStack.removeLastOrNull()
+                    if (restored != null) {
+                        activeFont = restored.font
+                        activeFontName = restored.fontName
+                        activeFontSize = restored.fontSize
+                        fillColorSpace = restored.fillColorSpace
+                        fillColorOperator = restored.fillColorOperator
+                        fillColorOperands = restored.fillColorOperands
+                    }
                 }
                 if (name == "Tf" && operands.size >= 2) {
                     activeFontName = operands[operands.size - 2] as? COSName
+                    activeFontSize = operands.lastOrNull()
                     activeFont = activeFontName?.let { resources?.getFont(it) }
+                }
+                when (name) {
+                    "cs" -> {
+                        fillColorSpace = operands.lastOrNull() as? COSName
+                        fillColorOperator = null
+                        fillColorOperands = emptyList()
+                    }
+                    "g", "rg", "k", "sc", "scn" -> {
+                        fillColorOperator = name
+                        fillColorOperands = operands.toList()
+                        fillColorSpace = when (name) {
+                            "g" -> COSName.getPDFName("DeviceGray")
+                            "rg" -> COSName.getPDFName("DeviceRGB")
+                            "k" -> COSName.getPDFName("DeviceCMYK")
+                            else -> fillColorSpace
+                        }
+                    }
                 }
                 appliedTextEdits.clear()
                 if ((name == "Tj" || name == "TJ") && operands.isNotEmpty() && textEdits.isNotEmpty()) {
@@ -272,10 +310,44 @@ internal object LuoPdfNativeEditor {
                 }
                 val formattedColor = nativeStyle?.textColor?.let(::rgbComponents)
                 if (nativeStyle != null && (formattedSize != null || formattedColor != null)) {
-                    outputTokens += Operator.getOperator("q")
-                    if (formattedSize != null) {
-                        val fontName = activeFontName
+                    val fontName = if (formattedSize != null) {
+                        activeFontName
                             ?: throw IllegalArgumentException("The selected PDF text run has no editable font resource.")
+                    } else null
+                    val previousSize = if (formattedSize != null) {
+                        activeFontSize
+                            ?: throw IllegalArgumentException("The selected PDF text run has no active font size.")
+                    } else null
+                    val restoreColor = if (formattedColor != null) {
+                        buildList<Any> {
+                            when (fillColorOperator) {
+                                "g", "rg", "k" -> {
+                                    addAll(fillColorOperands)
+                                    add(Operator.getOperator(fillColorOperator!!))
+                                }
+                                "sc", "scn" -> {
+                                    val colorSpace = fillColorSpace
+                                        ?: throw IllegalArgumentException("The selected PDF text uses an unsupported fill color space.")
+                                    add(colorSpace)
+                                    add(Operator.getOperator("cs"))
+                                    addAll(fillColorOperands)
+                                    add(Operator.getOperator(fillColorOperator!!))
+                                }
+                                null -> {
+                                    if (fillColorSpace != null && fillColorSpace != COSName.getPDFName("DeviceGray")) {
+                                        add(fillColorSpace!!)
+                                        add(Operator.getOperator("cs"))
+                                    } else {
+                                        add(COSFloat(0f))
+                                        add(Operator.getOperator("g"))
+                                    }
+                                }
+                                else -> throw IllegalArgumentException("The selected PDF text uses an unsupported fill color operator.")
+                            }
+                        }
+                    } else emptyList()
+
+                    if (fontName != null && formattedSize != null) {
                         outputTokens += fontName
                         outputTokens += COSFloat(formattedSize)
                         outputTokens += Operator.getOperator("Tf")
@@ -288,7 +360,14 @@ internal object LuoPdfNativeEditor {
                     }
                     outputTokens.addAll(operands)
                     outputTokens += token
-                    outputTokens += Operator.getOperator("Q")
+                    if (fontName != null && previousSize != null) {
+                        outputTokens += fontName
+                        outputTokens += previousSize
+                        outputTokens += Operator.getOperator("Tf")
+                    }
+                    outputTokens.addAll(restoreColor)
+                    // Restore text and fill-color state explicitly. q/Q cannot be inserted inside
+                    // a text object in older PDF versions.
                     changed = true
                     operands.clear()
                     continue

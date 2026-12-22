@@ -70,7 +70,15 @@ class LuoPdfNativeEditorInstrumentedTest {
                     i > 0 && tokens[i - 1] is com.tom_roush.pdfbox.cos.COSFloat &&
                     (tokens[i - 1] as com.tom_roush.pdfbox.cos.COSFloat).floatValue() in 17.9f..18.1f }
                 assertTrue("Native text size should be updated to 18 pt.", tfIndex > 0)
-                assertTrue("Native RGB color should be emitted.", tokens.filterIsInstance<Operator>().any { it.name == "rg" })
+                val operators = tokens.mapIndexedNotNull { index, item ->
+                    (item as? Operator)?.let { it.name to index }
+                }
+                val rgbIndex = operators.first { it.first == "rg" }.second
+                val showIndex = operators.first { it.first == "Tj" }.second
+                assertTrue("RGB color must be set before the selected text is drawn.", rgbIndex < showIndex)
+                assertTrue("Original text color must be restored after the selected run.", operators.any { it.first == "g" && it.second > showIndex })
+                assertEquals("No q/Q graphics-state operators may be inserted inside the BT/ET text object.", 0,
+                    operators.count { it.first == "q" || it.first == "Q" })
             }
         } finally { file.delete() }
     }
