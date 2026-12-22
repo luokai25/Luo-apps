@@ -332,7 +332,7 @@ internal object LuoPdfNativeEditor {
                                 combined.substring(start + edit.selected.length)
                             val bytes = if (updated.isEmpty()) byteArrayOf() else activeFont?.encode(updated)
                                 ?: throw IllegalArgumentException("Luo Word could not encode the replacement using this PDF's original font.")
-                            base.clear()
+                            for (removeIndex in base.size() - 1 downTo 0) base.remove(removeIndex)
                             base.add(COSString(bytes))
                             appliedTextEdits += edit
                             changed = true
