@@ -43,11 +43,25 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
 
 internal data class GalleryMemory(
     val uri: Uri, val name: String, val album: String, val mime: String,
     val dateSeconds: Long, val size: Long, val width: Int, val height: Int, val video: Boolean
 )
+internal data class GalleryGpsCluster(
+    val key: String,
+    val latitude: Double,
+    val longitude: Double,
+    val memories: List<GalleryMemory>
+)
+
+internal fun galleryGpsClusterKey(latitude: Double, longitude: Double): String {
+    require(latitude in -90.0..90.0 && longitude in -180.0..180.0)
+    return String.format(Locale.US, "%.2f, %.2f", latitude, longitude)
+}
+
 internal data class GalleryAudit(
     val exactDuplicates: List<List<String>>,
     val nearDuplicatePairs: Int,
@@ -119,14 +133,21 @@ private fun GalleryExperienceScreen(onBack: () -> Unit) {
     var audit by remember { mutableStateOf<GalleryAudit?>(null) }
     var auditing by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
-    var preset by remember { mutableStateOf("") }
-    var savedPresets by remember { mutableStateOf(emptyList<String>()) }
+    var peopleTags by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
+    var recipes by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var gpsClusters by remember { mutableStateOf<List<GalleryGpsCluster>>(emptyList()) }
+    var loadingGps by remember { mutableStateOf(false) }
+    var tagTarget by remember { mutableStateOf<GalleryMemory?>(null) }
+    var tagText by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         memories = withContext(Dispatchers.IO) { readGalleryMemories(context) }
-        savedPresets = context.getSharedPreferences("luo_gallery_studio", Context.MODE_PRIVATE)
-            .getStringSet("presets", emptySet()).orEmpty().toList().sorted()
+        peopleTags = loadGalleryPeopleTags(context)
+        recipes = loadGalleryRecipes(context)
         busy = false
+    }
+    LaunchedEffect(section) {
+        if (section == "Studio") recipes = loadGalleryRecipes(context)
     }
     val timeline = remember(memories, zoom) {
         memories.groupBy { galleryTimelineBucket(it.dateSeconds, zoom) }
@@ -161,7 +182,24 @@ private fun GalleryExperienceScreen(onBack: () -> Unit) {
             AnimatedContent(section, label = "visionSection", transitionSpec = { fadeIn() togetherWith fadeOut() }) { active ->
                 when (active) {
                     "Timeline" -> TimelinePanel(timeline, zoom, { zoom = it }) { openMemory(context, it) }
-                    "Universe" -> UniversePanel(memories, albums) { openMemory(context, it) }
+                    "Universe" -> UniversePanel(
+                        memories, albums, gpsClusters, loadingGps, peopleTags,
+                        onLoadGps = {
+                            if (!loadingGps) {
+                                loadingGps = true
+                                scope.launch {
+                                    gpsClusters = withContext(Dispatchers.IO) { readGalleryGpsClusters(context, memories.take(1500)) }
+                                    loadingGps = false
+                                    message = "GPS clusters are calculated locally from available photo metadata."
+                                }
+                            }
+                        },
+                        onTag = { memory ->
+                            tagTarget = memory
+                            tagText = peopleTags[memory.uri.toString()].orEmpty().joinToString(", ")
+                        },
+                        onOpen = { openMemory(context, it) }
+                    )
                     "Intelligence" -> IntelligencePanel(audit, auditing, {
                         auditing = true
                         scope.launch {
@@ -170,20 +208,33 @@ private fun GalleryExperienceScreen(onBack: () -> Unit) {
                             message = "Analysis finished locally. Heuristic clues are not proof."
                         }
                     })
-                    else -> StudioPanel(context, memories, savedPresets, preset, { preset = it }, {
-                        val clean = preset.trim().take(32)
-                        if (clean.isNotBlank()) {
-                            savedPresets = (savedPresets + clean).distinct().take(30)
-                            context.getSharedPreferences("luo_gallery_studio", Context.MODE_PRIVATE)
-                                .edit().putStringSet("presets", savedPresets.toSet()).apply()
-                            preset = ""
-                            message = "Preset name saved. Applying a preset recipe requires editor recipe support."
-                        }
-                    }) { message = it }
+                    else -> StudioPanel(context, memories, recipes) { message = it }
                 }
             }
         }
         if (message.isNotBlank()) Text(message, color = VisionMuted, fontSize = 10.sp, modifier = Modifier.padding(vertical = 6.dp))
+    }
+    tagTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { tagTarget = null },
+            title = { Text("People in this moment") },
+            text = {
+                Column {
+                    Text("Add names or nicknames separated by commas. Luo does not identify faces automatically; these labels remain on this device.", color = VisionMuted, fontSize = 12.sp)
+                    OutlinedTextField(value = tagText, onValueChange = { tagText = it }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), placeholder = { Text("e.g. Alex, Sam") })
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val names = tagText.split(",").map { it.trim().take(48) }.filter { it.isNotBlank() }.distinct().take(20)
+                    saveGalleryPeopleTags(context, target.uri.toString(), names)
+                    peopleTags = loadGalleryPeopleTags(context)
+                    tagTarget = null
+                    message = "People labels saved locally."
+                }) { Text("Save labels") }
+            },
+            dismissButton = { TextButton(onClick = { tagTarget = null }) { Text("Cancel") } }
+        )
     }
 }
 
@@ -235,11 +286,25 @@ private fun TimelinePanel(groups: List<Pair<String, List<GalleryMemory>>>, zoom:
 }
 
 @Composable
-private fun UniversePanel(memories: List<GalleryMemory>, albums: List<Pair<String, List<GalleryMemory>>>, onOpen: (GalleryMemory) -> Unit) {
+private fun UniversePanel(
+    memories: List<GalleryMemory>,
+    albums: List<Pair<String, List<GalleryMemory>>>,
+    gpsClusters: List<GalleryGpsCluster>,
+    loadingGps: Boolean,
+    peopleTags: Map<String, List<String>>,
+    onLoadGps: () -> Unit,
+    onTag: (GalleryMemory) -> Unit,
+    onOpen: (GalleryMemory) -> Unit
+) {
     val times = remember(memories) { memories.groupBy { galleryTimelineBucket(it.dateSeconds, 1) }.toList().sortedByDescending { it.second.size } }
+    val byUri = remember(memories) { memories.associateBy { it.uri.toString() } }
+    val people = remember(peopleTags) {
+        peopleTags.entries.flatMap { (uri, names) -> names.map { it to uri } }
+            .groupBy({ it.first }, { it.second }).toList().sortedByDescending { it.second.size }
+    }
     Column(Modifier.fillMaxSize()) {
         Text("Memory Universe", color = VisionText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-        Text("A map of connected moments, time clusters and albums. Location and people nodes appear only when reliable metadata/indexes exist.", color = VisionMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp, bottom = 10.dp))
+        Text("A private map of time, places, albums and people you choose to label. GPS is read locally; no face recognition or location upload.", color = VisionMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp, bottom = 10.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
             item {
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(VisionPanel).padding(14.dp)) {
@@ -255,6 +320,37 @@ private fun UniversePanel(memories: List<GalleryMemory>, albums: List<Pair<Strin
             }
             item { Text("TIME WORLDS", color = VisionBlue, fontSize = 9.sp, letterSpacing = 1.5.sp) }
             items(times.take(40), key = { "time-" + it.first }) { (label, items) -> UniverseNode(label, items.size.toString() + " moments", items.firstOrNull(), onOpen) }
+            item { Text("PLACE WORLDS", color = VisionBlue, fontSize = 9.sp, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 7.dp)) }
+            item {
+                OutlinedButton(onClick = onLoadGps, enabled = !loadingGps, modifier = Modifier.fillMaxWidth()) {
+                    if (loadingGps) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
+                    else Icon(Icons.Rounded.Place, null)
+                    Spacer(Modifier.width(7.dp))
+                    Text(if (loadingGps) "Reading local GPS metadata…" else if (gpsClusters.isEmpty()) "Build GPS memory clusters" else "Refresh GPS clusters")
+                }
+            }
+            if (gpsClusters.isEmpty() && !loadingGps) item {
+                Text("Only photos containing GPS metadata appear here. Coordinates are rounded to approximate clusters; no map service or reverse geocoder is contacted.", color = VisionMuted, fontSize = 10.sp)
+            }
+            items(gpsClusters, key = { "gps-" + it.key }) { cluster ->
+                UniverseNode("Near ${cluster.key}", "${cluster.memories.size} geotagged moments · approximate", cluster.memories.firstOrNull(), onOpen)
+            }
+            item { Text("PEOPLE WORLDS", color = VisionBlue, fontSize = 9.sp, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 7.dp)) }
+            if (people.isEmpty()) item { Text("No people labels yet. Choose a moment below and add names manually.", color = VisionMuted, fontSize = 10.sp) }
+            items(people, key = { "person-" + it.first }) { (name, uris) ->
+                UniverseNode(name, "${uris.size} tagged moments", uris.firstNotNullOfOrNull { byUri[it] }, onOpen)
+            }
+            item {
+                Text("TAG A MOMENT", color = VisionBlue, fontSize = 9.sp, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 7.dp, bottom = 4.dp))
+                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    items(memories.filterNot { it.video }.take(40), key = { "tag-" + it.uri }) { memory ->
+                        Box(Modifier.size(68.dp).clip(RoundedCornerShape(10.dp)).clickable { onTag(memory) }) {
+                            AsyncImage(memory.uri, memory.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            Icon(Icons.Rounded.PersonAdd, null, tint = Color.White, modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp))
+                        }
+                    }
+                }
+            }
             item { Text("ALBUM WORLDS", color = VisionBlue, fontSize = 9.sp, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 7.dp)) }
             items(albums.take(40), key = { "album-" + it.first }) { (label, items) -> UniverseNode(label, items.size.toString() + " items", items.firstOrNull(), onOpen) }
         }
@@ -314,17 +410,22 @@ private fun AuditCard(title: String, count: String, note: String) {
 }
 
 @Composable
-private fun StudioPanel(context: Context, memories: List<GalleryMemory>, presets: List<String>, preset: String, onPreset: (String) -> Unit, onSave: () -> Unit, onStatus: (String) -> Unit) {
+private fun StudioPanel(context: Context, memories: List<GalleryMemory>, recipes: Map<String, String>, onStatus: (String) -> Unit) {
     val photos = memories.filterNot { it.video }
     val videos = memories.filter { it.video }
     var chosen by remember { mutableStateOf<GalleryMemory?>(photos.firstOrNull()) }
+    fun openPhoto(memory: GalleryMemory, recipe: String? = null) {
+        val intent = Intent(context, GalleryPhotoEditorActivity::class.java).setData(memory.uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        recipe?.let { intent.putExtra(GalleryPhotoEditorActivity.EXTRA_RECIPE_JSON, it) }
+        context.startActivity(intent)
+    }
     Column(Modifier.fillMaxSize()) {
         Text("Professional Studio", color = VisionText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-        Text("Existing Luo editors remain the rendering engines; Gallery is the creative workspace.", color = VisionMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp, bottom = 10.dp))
+        Text("Edit non-destructively, save a real recipe from the editor, and apply it to another photo.", color = VisionMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp, bottom = 10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StudioAction("Photo Studio", "Crop · light · color", Icons.Rounded.Tune, Modifier.weight(1f)) {
-                chosen?.let { context.startActivity(Intent(context, GalleryPhotoEditorActivity::class.java).setData(it.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
-                    ?: onStatus("Choose a photo below.")
+            StudioAction("Photo Studio", "Crop · HSL · curves · masks", Icons.Rounded.Tune, Modifier.weight(1f)) {
+                chosen?.let { openPhoto(it) } ?: onStatus("Choose a photo below.")
             }
             StudioAction("Video Studio", "Timeline · clips · audio", Icons.Rounded.Movie, Modifier.weight(1f)) {
                 videos.firstOrNull()?.let { context.startActivity(Intent(context, GalleryVideoEditorActivity::class.java).setData(it.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
@@ -339,8 +440,7 @@ private fun StudioPanel(context: Context, memories: List<GalleryMemory>, presets
                         .putExtra(AppLockActivity.EXTRA_TARGET, "LuoPaintActivity")
                         .putExtra(LuoPaintActivity.EXTRA_SOURCE_IMAGE_URI, memory.uri.toString())
                 } else {
-                    Intent(context, LuoPaintActivity::class.java)
-                        .putExtra(LuoPaintActivity.EXTRA_SOURCE_IMAGE_URI, memory.uri.toString())
+                    Intent(context, LuoPaintActivity::class.java).putExtra(LuoPaintActivity.EXTRA_SOURCE_IMAGE_URI, memory.uri.toString())
                 }
                 paintIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 context.startActivity(paintIntent)
@@ -350,12 +450,22 @@ private fun StudioPanel(context: Context, memories: List<GalleryMemory>, presets
         StudioAction("Private collection · Luo Vault", "Encrypted storage and recovery", Icons.Rounded.Lock, Modifier.fillMaxWidth()) {
             chosen?.let { VaultIntents.openUris(context, listOf(it.uri)) } ?: onStatus("Choose a photo to secure in Luo Vault.")
         }
-        Text("REUSABLE LOOKS", color = VisionBlue, fontSize = 9.sp, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 14.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(value = preset, onValueChange = onPreset, modifier = Modifier.weight(1f), singleLine = true, placeholder = { Text("Name a preset") })
-            IconButton(onClick = onSave) { Icon(Icons.Rounded.Save, "Save preset", tint = VisionBlue) }
+        Text("REAL EDIT RECIPES", color = VisionBlue, fontSize = 9.sp, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 14.dp, bottom = 5.dp))
+        if (recipes.isEmpty()) {
+            Text("No recipes saved yet. Open Photo Studio, tune the image, then choose Save recipe.", color = VisionMuted, fontSize = 10.sp)
+        } else {
+            recipes.toSortedMap().forEach { (name, json) ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(name, color = VisionText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Stored adjustment values · tap Apply to use on the selected photo", color = VisionMuted, fontSize = 9.sp)
+                    }
+                    TextButton(onClick = {
+                        chosen?.let { openPhoto(it, json) } ?: onStatus("Choose a photo below.")
+                    }) { Text("Apply") }
+                }
+            }
         }
-        if (presets.isNotEmpty()) Text(presets.joinToString("  ·  "), color = VisionMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
         Text("Choose a photo", color = VisionBlue, fontSize = 9.sp, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 12.dp, bottom = 7.dp))
         androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             items(photos.take(100), key = { it.uri.toString() }) { photo ->
@@ -363,7 +473,7 @@ private fun StudioPanel(context: Context, memories: List<GalleryMemory>, presets
                     .clickable { chosen = photo }, contentScale = ContentScale.Crop)
             }
         }
-        Text("RAW originals remain untouched; decoding depends on Android and the camera format. Advanced masks, object removal and background replacement are not advertised as active without a tested on-device model.", color = VisionMuted, fontSize = 10.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 12.dp))
+        Text("RAW decoding depends on the device and source format. Pixel edits export a processed copy; source files remain unchanged. Content-aware removal and background replacement are not represented as active until a dedicated on-device model is integrated.", color = VisionMuted, fontSize = 10.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 12.dp))
     }
 }
 @Composable
@@ -384,6 +494,45 @@ private fun EmptyVision(title: String, subtitle: String) {
         Text(title, color = VisionText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
         Text(subtitle, color = VisionMuted, fontSize = 10.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 5.dp))
     }
+}
+
+private fun loadGalleryRecipes(context: Context): Map<String, String> = runCatching {
+    val json = JSONObject(context.getSharedPreferences("luo_gallery_recipes", Context.MODE_PRIVATE).getString("recipes", "{}").orEmpty())
+    json.keys().asSequence().mapNotNull { key -> json.optString(key).takeIf { it.isNotBlank() }?.let { key to it } }.toMap()
+}.getOrDefault(emptyMap())
+
+private fun loadGalleryPeopleTags(context: Context): Map<String, List<String>> = runCatching {
+    val json = JSONObject(context.getSharedPreferences("luo_gallery_people", Context.MODE_PRIVATE).getString("tags", "{}").orEmpty())
+    json.keys().asSequence().mapNotNull { uri ->
+        val array = json.optJSONArray(uri) ?: return@mapNotNull null
+        uri to (0 until array.length()).mapNotNull { array.optString(it).takeIf { value -> value.isNotBlank() } }
+    }.toMap()
+}.getOrDefault(emptyMap())
+
+private fun saveGalleryPeopleTags(context: Context, uri: String, names: List<String>) {
+    val prefs = context.getSharedPreferences("luo_gallery_people", Context.MODE_PRIVATE)
+    val json = runCatching { JSONObject(prefs.getString("tags", "{}").orEmpty()) }.getOrDefault(JSONObject())
+    if (names.isEmpty()) json.remove(uri) else json.put(uri, JSONArray(names.take(20)))
+    prefs.edit().putString("tags", json.toString()).apply()
+}
+
+private fun readGalleryGpsClusters(context: Context, memories: List<GalleryMemory>): List<GalleryGpsCluster> {
+    val located = mutableListOf<Triple<GalleryMemory, Double, Double>>()
+    memories.filterNot { it.video }.forEach { memory ->
+        runCatching {
+            context.contentResolver.openInputStream(memory.uri)?.use { stream ->
+                val coords = FloatArray(2)
+                if (ExifInterface(stream).getLatLong(coords) && coords[0].isFinite() && coords[1].isFinite() &&
+                    coords[0] in -90f..90f && coords[1] in -180f..180f) {
+                    located += Triple(memory, coords[0].toDouble(), coords[1].toDouble())
+                }
+            }
+        }
+    }
+    return located.groupBy { (_, lat, lon) -> galleryGpsClusterKey(lat, lon) }
+        .map { (key, items) ->
+            GalleryGpsCluster(key, items.map { it.second }.average(), items.map { it.third }.average(), items.map { it.first })
+        }.sortedByDescending { it.memories.size }
 }
 
 private fun openMemory(context: Context, memory: GalleryMemory) {

@@ -8,6 +8,8 @@
         <exclude domain="sharedpref" path="luo_vault_index.xml" />
         <exclude domain="sharedpref" path="luo_vault_password_index.xml" />
         <exclude domain="sharedpref" path="luo_app_lock.xml" />
+        <!-- User-assigned people labels are private, device-local memory metadata. -->
+        <exclude domain="sharedpref" path="luo_gallery_people.xml" />
         <!-- Browser history and bookmarks are local browsing data, not backup content. -->
         <exclude domain="sharedpref" path="luo_browser_library.xml" />
         <!-- Agent credentials are Keystore-encrypted and intentionally device-local. -->
@@ -24,6 +26,8 @@
         <exclude domain="sharedpref" path="luo_vault_index.xml" />
         <exclude domain="sharedpref" path="luo_vault_password_index.xml" />
         <exclude domain="sharedpref" path="luo_app_lock.xml" />
+        <!-- User-assigned people labels are private, device-local memory metadata. -->
+        <exclude domain="sharedpref" path="luo_gallery_people.xml" />
         <!-- Browser history and bookmarks are local browsing data, not device-transfer content. -->
         <exclude domain="sharedpref" path="luo_browser_library.xml" />
         <!-- Resumable download URLs and metadata are device-local browsing data. -->

@@ -20,6 +20,15 @@ class GalleryExperienceTest {
         assertTrue("Meme clue" in galleryContentClues("funny-reaction.jpg", "Downloads", "image/jpeg"))
         assertTrue(galleryContentClues("IMG_1001.jpg", "Camera", "image/jpeg").isEmpty())
     }
+    @Test fun gpsClustersUseApproximateLocalCoordinates() {
+        assertEquals("30.04, 31.24", galleryGpsClusterKey(30.0444, 31.2357))
+        assertEquals("-33.87, 151.21", galleryGpsClusterKey(-33.8688, 151.2093))
+    }
+    @Test fun invalidGpsCoordinatesAreRejected() {
+        var rejected = false
+        try { galleryGpsClusterKey(91.0, 0.0) } catch (_: IllegalArgumentException) { rejected = true }
+        assertTrue(rejected)
+    }
     @Test fun confidenceLanguageIsConservative() {
         assertEquals("High signal", galleryConfidence(90))
         assertEquals("Medium signal", galleryConfidence(65))

@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -41,7 +42,7 @@ import org.json.JSONObject
 private val VaultBg = Color(0xFF090B10)
 private val VaultText = Color(0xFFE9EDF4)
 private val VaultMuted = Color(0xFFA3ADBA)
-private data class VaultEntry(val id: String, val name: String, val size: Long)
+internal data class VaultEntry(val id: String, val name: String, val size: Long)
 
 class VaultActivity : ComponentActivity() {
     private var systemPickerPending = false
@@ -124,6 +125,12 @@ private fun LuoVaultScreen(
     var retryPrivateFilePath by remember { mutableStateOf(initialPrivateFilePath) }
     var cleanupPrivateFilePath by remember { mutableStateOf<String?>(null) }
     var secureToolsExpanded by remember { mutableStateOf(false) }
+    var pendingSecureShare by remember { mutableStateOf<VaultEntry?>(null) }
+    var secureSharePassphrase by remember { mutableStateOf("") }
+    var showSecureShareDialog by remember { mutableStateOf(false) }
+    var pendingEncryptedShareUri by remember { mutableStateOf<Uri?>(null) }
+    var importSharePassphrase by remember { mutableStateOf("") }
+    var showImportShareDialog by remember { mutableStateOf(false) }
 
     fun startImport(uris: List<Uri>, textTitle: String? = null, textBody: String? = null, privateFilePath: String? = null) {
         if (busy || (uris.isEmpty() && textTitle == null && privateFilePath == null)) return
@@ -151,6 +158,14 @@ private fun LuoVaultScreen(
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         vaultActivity?.setSystemPickerPending(false)
         if (uris.isNotEmpty()) startImport(uris)
+    }
+    val encryptedSharePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        vaultActivity?.setSystemPickerPending(false)
+        if (uri != null) {
+            pendingEncryptedShareUri = uri
+            importSharePassphrase = ""
+            showImportShareDialog = true
+        }
     }
     val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         vaultActivity?.setSystemPickerPending(false)
@@ -194,6 +209,15 @@ private fun LuoVaultScreen(
                             text = { Text("Recovery and restore") },
                             leadingIcon = { Icon(Icons.Rounded.Backup, null) },
                             onClick = { secureToolsExpanded = false; context.startActivity(Intent(context, VaultRecoveryActivity::class.java)) }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Import encrypted share") },
+                            leadingIcon = { Icon(Icons.Rounded.LockOpen, null) },
+                            onClick = {
+                                secureToolsExpanded = false
+                                vaultActivity?.setSystemPickerPending(true)
+                                encryptedSharePicker.launch(arrayOf("application/octet-stream", "*/*"))
+                            }
                         )
                     }
                 }
@@ -244,35 +268,12 @@ private fun LuoVaultScreen(
                                 }
                                 IconButton(onClick = {
                                     if (!busy) {
-                                        busy = true
-                                        Thread {
-                                            val sharedFile = runCatching { decryptToCacheFile(context.applicationContext, entry) }
-                                            ContextCompat.getMainExecutor(context).execute {
-                                                busy = false
-                                                sharedFile.onSuccess { file ->
-                                                    runCatching {
-                                                        val extension = entry.name.substringAfterLast('.', "").lowercase()
-                                                        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "application/octet-stream"
-                                                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-                                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                                            type = mime
-                                                            putExtra(Intent.EXTRA_STREAM, uri)
-                                                            clipData = ClipData.newUri(context.contentResolver, entry.name, uri)
-                                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                                        }
-                                                        context.startActivity(Intent.createChooser(shareIntent, "Share decrypted copy"))
-                                                        message = "A decrypted copy is available to the recipient. Its temporary local file is scheduled for cleanup."
-                                                        Handler(Looper.getMainLooper()).postDelayed({ file.delete() }, 15 * 60 * 1000L)
-                                                    }.onFailure {
-                                                        file.delete()
-                                                        message = "Couldn't open secure sharing: ${it.localizedMessage ?: "share error"}"
-                                                    }
-                                                }.onFailure { message = "Couldn't decrypt this item for sharing." }
-                                            }
-                                        }.start()
+                                        pendingSecureShare = entry
+                                        secureSharePassphrase = ""
+                                        showSecureShareDialog = true
                                     }
                                 }, enabled = !busy) {
-                                    Icon(Icons.Rounded.Share, "Share decrypted copy", tint = VaultText)
+                                    Icon(Icons.Rounded.Share, "Share encrypted file", tint = VaultText)
                                 }
                                 IconButton(onClick = { pendingExport = entry; vaultActivity?.setSystemPickerPending(true); exportPicker.launch(entry.name) }, enabled = !busy) {
                                     Icon(Icons.Rounded.SaveAlt, "Decrypt and export", tint = VaultText)
@@ -342,6 +343,89 @@ private fun LuoVaultScreen(
                 }
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = VaultText)
+            if (showSecureShareDialog) {
+                AlertDialog(
+                    onDismissRequest = { showSecureShareDialog = false; pendingSecureShare = null; secureSharePassphrase = "" },
+                    title = { Text("Create encrypted share") },
+                    text = {
+                        Column {
+                            Text("The file is encrypted with a passphrase before it leaves Luo Vault. Send the passphrase to the recipient through a different channel.", color = VaultMuted, fontSize = 12.sp)
+                            OutlinedTextField(value = secureSharePassphrase, onValueChange = { secureSharePassphrase = it.take(128) },
+                                modifier = Modifier.fillMaxWidth().padding(top = 10.dp), singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(), placeholder = { Text("At least 12 characters") })
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(enabled = secureSharePassphrase.length >= 12 && pendingSecureShare != null, onClick = {
+                            val entry = pendingSecureShare ?: return@TextButton
+                            val secret = secureSharePassphrase
+                            showSecureShareDialog = false
+                            secureSharePassphrase = ""
+                            pendingSecureShare = null
+                            busy = true
+                            Thread {
+                                val result = runCatching { createVaultEncryptedShare(context.applicationContext, entry, secret) }
+                                ContextCompat.getMainExecutor(context).execute {
+                                    busy = false
+                                    result.onSuccess { file ->
+                                        runCatching {
+                                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
+                                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                type = "application/octet-stream"
+                                                putExtra(Intent.EXTRA_STREAM, uri)
+                                                clipData = ClipData.newUri(context.contentResolver, file.name, uri)
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                            context.startActivity(Intent.createChooser(shareIntent, "Share encrypted Luo Vault file"))
+                                            message = "Encrypted share created. The recipient needs the separate passphrase to import it."
+                                            Handler(Looper.getMainLooper()).postDelayed({ file.delete() }, 60 * 60 * 1000L)
+                                        }.onFailure {
+                                            file.delete()
+                                            message = "Could not share the encrypted file: ${it.localizedMessage ?: "share error"}"
+                                        }
+                                    }.onFailure { message = "Encrypted share failed: ${it.localizedMessage ?: "security error"}" }
+                                }
+                            }.start()
+                        }) { Text("Encrypt and share") }
+                    },
+                    dismissButton = { TextButton(onClick = { showSecureShareDialog = false; pendingSecureShare = null; secureSharePassphrase = "" }) { Text("Cancel") } }
+                )
+            }
+            if (showImportShareDialog) {
+                AlertDialog(
+                    onDismissRequest = { showImportShareDialog = false; pendingEncryptedShareUri = null; importSharePassphrase = "" },
+                    title = { Text("Import encrypted share") },
+                    text = {
+                        Column {
+                            Text("Enter the passphrase shared separately by the sender. The file is authenticated before it is added to your Vault.", color = VaultMuted, fontSize = 12.sp)
+                            OutlinedTextField(value = importSharePassphrase, onValueChange = { importSharePassphrase = it.take(128) },
+                                modifier = Modifier.fillMaxWidth().padding(top = 10.dp), singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(), placeholder = { Text("Share passphrase") })
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(enabled = importSharePassphrase.length >= 12 && pendingEncryptedShareUri != null, onClick = {
+                            val uri = pendingEncryptedShareUri ?: return@TextButton
+                            val secret = importSharePassphrase
+                            showImportShareDialog = false
+                            importSharePassphrase = ""
+                            pendingEncryptedShareUri = null
+                            busy = true
+                            Thread {
+                                val result = runCatching { importVaultEncryptedShare(context.applicationContext, prefs, uri, secret) }
+                                ContextCompat.getMainExecutor(context).execute {
+                                    busy = false
+                                    result.onSuccess { entry ->
+                                        entries = runCatching { loadVaultIndex(prefs) }.getOrDefault(entries + entry)
+                                        message = "Authenticated encrypted share imported: ${entry.name}"
+                                    }.onFailure { message = "Import failed. No item was added: ${it.localizedMessage ?: "wrong passphrase or damaged file"}" }
+                                }
+                            }.start()
+                        }) { Text("Decrypt and secure in Vault") }
+                    },
+                    dismissButton = { TextButton(onClick = { showImportShareDialog = false; pendingEncryptedShareUri = null; importSharePassphrase = "" }) { Text("Cancel") } }
+                )
+            }
         }
     }
 }
@@ -551,6 +635,69 @@ private fun saveVaultIndex(prefs: android.content.SharedPreferences, entries: Li
     val array = JSONArray()
     entries.forEach { array.put(JSONObject().put("id", it.id).put("name", it.name).put("size", it.size)) }
     return prefs.edit().putString("entries", array.toString()).commit()
+}
+
+private fun createVaultEncryptedShare(context: Context, entry: VaultEntry, passphrase: String): File {
+    require(passphrase.length >= 12) { "Use a passphrase of at least 12 characters." }
+    val source = File(vaultDir(context), entry.id + ".lvault")
+    require(source.isFile) { "Vault source file is missing." }
+    val directory = File(context.cacheDir, "vault-share").apply { mkdirs() }
+    val destination = File.createTempFile("luo-vault-encrypted-", ".luoshare", directory)
+    try {
+        FileInputStream(source).use { raw ->
+            val ivSize = raw.read()
+            require(ivSize in 12..16) { "Vault encryption header is invalid." }
+            val iv = ByteArray(ivSize)
+            var offset = 0
+            while (offset < ivSize) {
+                val count = raw.read(iv, offset, ivSize - offset)
+                require(count > 0) { "Vault item is incomplete." }
+                offset += count
+            }
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, vaultKey(), GCMParameterSpec(128, iv))
+            javax.crypto.CipherInputStream(BufferedInputStream(raw), cipher).use { decrypted ->
+                FileOutputStream(destination).use { output ->
+                    VaultShareCrypto.encrypt(decrypted, output, passphrase, entry.name)
+                }
+            }
+        }
+        return destination
+    } catch (error: Throwable) {
+        destination.delete()
+        throw error
+    }
+}
+
+private fun importVaultEncryptedShare(
+    context: Context,
+    prefs: android.content.SharedPreferences,
+    uri: Uri,
+    passphrase: String
+): VaultEntry {
+    require(passphrase.length >= 12) { "The share passphrase is too short." }
+    val verified = File.createTempFile("vault-share-verified-", ".tmp", context.cacheDir)
+    var destination: File? = null
+    try {
+        val input = context.contentResolver.openInputStream(uri) ?: error("Encrypted share is unavailable.")
+        val name = input.use { VaultShareCrypto.decryptToFile(it, verified, passphrase) }
+        val safeName = name.replace('/', '_').replace('\\', '_')
+            .filter { it >= ' ' && it != '\u007f' }.trim().take(512).ifBlank { "Shared private file" }
+        val existing = loadVaultIndex(prefs)
+        val id = UUID.randomUUID().toString()
+        val stagedDestination = File(vaultDir(context), id + ".lvault")
+        destination = stagedDestination
+        FileInputStream(verified).use { payload -> encryptInputStream(payload, stagedDestination) }
+        val entry = VaultEntry(id, safeName, stagedDestination.length())
+        val updated = existing + entry
+        check(saveVaultIndex(prefs, updated)) { "Could not update the Vault index." }
+        return entry
+    } catch (error: Throwable) {
+        destination?.delete()
+        throw error
+    } finally {
+        verified.delete()
+    }
 }
 
 private fun formatVaultSize(bytes: Long) = when {

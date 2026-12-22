@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Redo
 import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.Undo
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -55,6 +56,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.io.File
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlinx.coroutines.delay
 
 private fun decodeOrientedBitmap(context: android.content.Context, uri: Uri, options: BitmapFactory.Options): Bitmap {
     val decoded = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
@@ -84,7 +88,17 @@ private val EditorBackground = Color(0xFF090B0F)
 private val EditorSilver = Color(0xFFE8EDF5)
 private val EditorMuted = Color(0xFF9AA3B1)
 
-private data class EditState(
+internal data class GalleryAdjustmentLayer(
+    val id: String,
+    val name: String,
+    val visible: Boolean = true,
+    val opacity: Float = 1f,
+    val exposure: Float = 0f,
+    val saturation: Float = 0f,
+    val temperature: Float = 0f
+)
+
+internal data class EditState(
     val rotation: Float = 0f,
     val filter: Int = 0,
     val exposure: Float = 0f,
@@ -94,8 +108,234 @@ private data class EditState(
     val tint: Float = 0f,
     val cropRatio: Float? = null,
     val cropX: Float = 0.5f,
-    val cropY: Float = 0.5f
+    val cropY: Float = 0.5f,
+    val hueShift: Float = 0f,
+    val redHue: Float = 0f, val redSaturation: Float = 0f, val redLuminance: Float = 0f,
+    val greenHue: Float = 0f, val greenSaturation: Float = 0f, val greenLuminance: Float = 0f,
+    val blueHue: Float = 0f, val blueSaturation: Float = 0f, val blueLuminance: Float = 0f,
+    val curveShadows: Float = 0f, val curveMidtones: Float = 0f, val curveHighlights: Float = 0f,
+    val maskEnabled: Boolean = false,
+    val maskCenterX: Float = 0.5f, val maskCenterY: Float = 0.5f,
+    val maskRadius: Float = 0.32f, val maskFeather: Float = 0.22f,
+    val maskExposure: Float = 0.25f, val maskSaturation: Float = 0f,
+    val layers: List<GalleryAdjustmentLayer> = emptyList()
 )
+
+internal fun encodeEditState(state: EditState): String {
+    val json = JSONObject()
+    json.put("rotation", state.rotation).put("filter", state.filter).put("exposure", state.exposure)
+        .put("contrast", state.contrast).put("saturation", state.saturation).put("temperature", state.temperature)
+        .put("tint", state.tint).put("cropRatio", state.cropRatio ?: JSONObject.NULL)
+        .put("cropX", state.cropX).put("cropY", state.cropY).put("hueShift", state.hueShift)
+    json.put("redHue", state.redHue).put("redSaturation", state.redSaturation).put("redLuminance", state.redLuminance)
+        .put("greenHue", state.greenHue).put("greenSaturation", state.greenSaturation).put("greenLuminance", state.greenLuminance)
+        .put("blueHue", state.blueHue).put("blueSaturation", state.blueSaturation).put("blueLuminance", state.blueLuminance)
+    json.put("curveShadows", state.curveShadows).put("curveMidtones", state.curveMidtones).put("curveHighlights", state.curveHighlights)
+        .put("maskEnabled", state.maskEnabled).put("maskCenterX", state.maskCenterX).put("maskCenterY", state.maskCenterY)
+        .put("maskRadius", state.maskRadius).put("maskFeather", state.maskFeather)
+        .put("maskExposure", state.maskExposure).put("maskSaturation", state.maskSaturation)
+    val layers = JSONArray()
+    state.layers.take(8).forEach { layer ->
+        layers.put(JSONObject().put("id", layer.id).put("name", layer.name).put("visible", layer.visible)
+            .put("opacity", layer.opacity).put("exposure", layer.exposure)
+            .put("saturation", layer.saturation).put("temperature", layer.temperature))
+    }
+    json.put("layers", layers)
+    return json.toString()
+}
+
+internal fun decodeEditState(raw: String?): EditState? = runCatching {
+    if (raw.isNullOrBlank()) return@runCatching null
+    val j = JSONObject(raw)
+    val base = EditState()
+    val layersJson = j.optJSONArray("layers") ?: JSONArray()
+    val layers = (0 until minOf(layersJson.length(), 8)).mapNotNull { index ->
+        val item = layersJson.optJSONObject(index) ?: return@mapNotNull null
+        val id = item.optString("id").take(80)
+        if (id.isBlank()) return@mapNotNull null
+        GalleryAdjustmentLayer(id, item.optString("name", "Adjustment layer").take(40),
+            item.optBoolean("visible", true), item.optDouble("opacity", 1.0).toFloat().coerceIn(0f, 1f),
+            item.optDouble("exposure", 0.0).toFloat().coerceIn(-1f, 1f),
+            item.optDouble("saturation", 0.0).toFloat().coerceIn(-1f, 1f),
+            item.optDouble("temperature", 0.0).toFloat().coerceIn(-1f, 1f))
+    }
+    EditState(
+        rotation = j.optDouble("rotation", base.rotation.toDouble()).toFloat(),
+        filter = j.optInt("filter", base.filter).coerceIn(0, 5),
+        exposure = j.optDouble("exposure", 0.0).toFloat().coerceIn(-1f, 1f),
+        contrast = j.optDouble("contrast", 1.0).toFloat().coerceIn(0.5f, 1.8f),
+        saturation = j.optDouble("saturation", 1.0).toFloat().coerceIn(0f, 2f),
+        temperature = j.optDouble("temperature", 0.0).toFloat().coerceIn(-1f, 1f),
+        tint = j.optDouble("tint", 0.0).toFloat().coerceIn(-1f, 1f),
+        cropRatio = if (j.isNull("cropRatio")) null else j.optDouble("cropRatio").toFloat().takeIf { it in 0.1f..10f },
+        cropX = j.optDouble("cropX", 0.5).toFloat().coerceIn(0f, 1f),
+        cropY = j.optDouble("cropY", 0.5).toFloat().coerceIn(0f, 1f),
+        hueShift = j.optDouble("hueShift", 0.0).toFloat().coerceIn(-180f, 180f),
+        redHue = j.optDouble("redHue", 0.0).toFloat().coerceIn(-45f, 45f),
+        redSaturation = j.optDouble("redSaturation", 0.0).toFloat().coerceIn(-1f, 1f),
+        redLuminance = j.optDouble("redLuminance", 0.0).toFloat().coerceIn(-1f, 1f),
+        greenHue = j.optDouble("greenHue", 0.0).toFloat().coerceIn(-45f, 45f),
+        greenSaturation = j.optDouble("greenSaturation", 0.0).toFloat().coerceIn(-1f, 1f),
+        greenLuminance = j.optDouble("greenLuminance", 0.0).toFloat().coerceIn(-1f, 1f),
+        blueHue = j.optDouble("blueHue", 0.0).toFloat().coerceIn(-45f, 45f),
+        blueSaturation = j.optDouble("blueSaturation", 0.0).toFloat().coerceIn(-1f, 1f),
+        blueLuminance = j.optDouble("blueLuminance", 0.0).toFloat().coerceIn(-1f, 1f),
+        curveShadows = j.optDouble("curveShadows", 0.0).toFloat().coerceIn(-1f, 1f),
+        curveMidtones = j.optDouble("curveMidtones", 0.0).toFloat().coerceIn(-1f, 1f),
+        curveHighlights = j.optDouble("curveHighlights", 0.0).toFloat().coerceIn(-1f, 1f),
+        maskEnabled = j.optBoolean("maskEnabled", false),
+        maskCenterX = j.optDouble("maskCenterX", 0.5).toFloat().coerceIn(0f, 1f),
+        maskCenterY = j.optDouble("maskCenterY", 0.5).toFloat().coerceIn(0f, 1f),
+        maskRadius = j.optDouble("maskRadius", 0.32).toFloat().coerceIn(0.05f, 0.9f),
+        maskFeather = j.optDouble("maskFeather", 0.22).toFloat().coerceIn(0.01f, 0.8f),
+        maskExposure = j.optDouble("maskExposure", 0.25).toFloat().coerceIn(-1f, 1f),
+        maskSaturation = j.optDouble("maskSaturation", 0.0).toFloat().coerceIn(-1f, 1f),
+        layers = layers
+    )
+}.getOrNull()
+
+internal fun galleryCurveChannel(value: Float, state: EditState): Float {
+    val x = value.coerceIn(0f, 1f)
+    val xs = floatArrayOf(0f, 0.25f, 0.5f, 0.75f, 1f)
+    val ys = floatArrayOf(
+        0f,
+        (0.25f + state.curveShadows * 0.18f).coerceIn(0f, 0.5f),
+        (0.5f + state.curveMidtones * 0.18f).coerceIn(0.25f, 0.75f),
+        (0.75f + state.curveHighlights * 0.18f).coerceIn(0.5f, 1f),
+        1f
+    ).let { values ->
+        for (i in 1 until values.size) values[i] = maxOf(values[i], values[i - 1])
+        values
+    }
+    val segment = (0 until 4).firstOrNull { x <= xs[it + 1] } ?: 3
+    val fraction = (x - xs[segment]) / (xs[segment + 1] - xs[segment])
+    return (ys[segment] + (ys[segment + 1] - ys[segment]) * fraction).coerceIn(0f, 1f)
+}
+
+private data class GalleryHsl(val hue: Float, val saturation: Float, val lightness: Float)
+
+private fun rgbToGalleryHsl(red: Float, green: Float, blue: Float): GalleryHsl {
+    val max = maxOf(red, green, blue)
+    val min = minOf(red, green, blue)
+    val delta = max - min
+    val lightness = (max + min) / 2f
+    if (delta <= 0.00001f) return GalleryHsl(0f, 0f, lightness)
+    val saturation = delta / (1f - kotlin.math.abs(2f * lightness - 1f)).coerceAtLeast(0.00001f)
+    val hue = when (max) {
+        red -> 60f * (((green - blue) / delta) % 6f)
+        green -> 60f * (((blue - red) / delta) + 2f)
+        else -> 60f * (((red - green) / delta) + 4f)
+    }
+    return GalleryHsl((hue + 360f) % 360f, saturation, lightness)
+}
+
+private fun galleryHslToRgb(hsl: GalleryHsl): FloatArray {
+    val chroma = (1f - kotlin.math.abs(2f * hsl.lightness - 1f)) * hsl.saturation
+    val h = ((hsl.hue % 360f) + 360f) % 360f / 60f
+    val x = chroma * (1f - kotlin.math.abs(h % 2f - 1f))
+    val rgb = when (h.toInt()) {
+        0 -> floatArrayOf(chroma, x, 0f)
+        1 -> floatArrayOf(x, chroma, 0f)
+        2 -> floatArrayOf(0f, chroma, x)
+        3 -> floatArrayOf(0f, x, chroma)
+        4 -> floatArrayOf(x, 0f, chroma)
+        else -> floatArrayOf(chroma, 0f, x)
+    }
+    val m = hsl.lightness - chroma / 2f
+    return floatArrayOf((rgb[0] + m).coerceIn(0f, 1f), (rgb[1] + m).coerceIn(0f, 1f), (rgb[2] + m).coerceIn(0f, 1f))
+}
+
+private fun hueWeight(hue: Float, center: Float): Float {
+    val delta = kotlin.math.abs(((hue - center + 540f) % 360f) - 180f)
+    return (1f - delta / 60f).coerceIn(0f, 1f)
+}
+
+internal fun galleryHslAdjust(red: Float, green: Float, blue: Float, state: EditState): FloatArray {
+    val hsl = rgbToGalleryHsl(red.coerceIn(0f, 1f), green.coerceIn(0f, 1f), blue.coerceIn(0f, 1f))
+    val wr = hueWeight(hsl.hue, 0f)
+    val wg = hueWeight(hsl.hue, 120f)
+    val wb = hueWeight(hsl.hue, 240f)
+    val hue = hsl.hue + state.hueShift + wr * state.redHue + wg * state.greenHue + wb * state.blueHue
+    val saturation = (hsl.saturation * (1f + wr * state.redSaturation + wg * state.greenSaturation + wb * state.blueSaturation)).coerceIn(0f, 1f)
+    val lightness = (hsl.lightness + (wr * state.redLuminance + wg * state.greenLuminance + wb * state.blueLuminance) * 0.25f).coerceIn(0f, 1f)
+    return galleryHslToRgb(GalleryHsl(hue, saturation, lightness))
+}
+
+private fun smoothMaskWeight(distance: Float, radius: Float, feather: Float): Float {
+    val t = ((distance - radius) / feather.coerceAtLeast(0.001f)).coerceIn(0f, 1f)
+    return 1f - t * t * (3f - 2f * t)
+}
+
+private fun applyGalleryAdvancedAdjustments(bitmap: Bitmap, state: EditState) {
+    val hasHsl = state.hueShift != 0f || state.redHue != 0f || state.redSaturation != 0f || state.redLuminance != 0f ||
+        state.greenHue != 0f || state.greenSaturation != 0f || state.greenLuminance != 0f ||
+        state.blueHue != 0f || state.blueSaturation != 0f || state.blueLuminance != 0f
+    val hasCurves = state.curveShadows != 0f || state.curveMidtones != 0f || state.curveHighlights != 0f
+    val visibleLayers = state.layers.filter { it.visible }
+    if (!hasHsl && !hasCurves && !state.maskEnabled && visibleLayers.isEmpty()) return
+    val curve = if (hasCurves) IntArray(256) { index ->
+        (galleryCurveChannel(index / 255f, state) * 255f).toInt().coerceIn(0, 255)
+    } else IntArray(256) { it }
+    val width = bitmap.width
+    val height = bitmap.height
+    val row = IntArray(width)
+    for (y in 0 until height) {
+        bitmap.getPixels(row, 0, width, 0, y, width, 1)
+        for (x in 0 until width) {
+            val color = row[x]
+            var r = android.graphics.Color.red(color) / 255f
+            var g = android.graphics.Color.green(color) / 255f
+            var b = android.graphics.Color.blue(color) / 255f
+            if (hasHsl) {
+                val hsl = galleryHslAdjust(r, g, b, state)
+                r = hsl[0]; g = hsl[1]; b = hsl[2]
+            }
+            if (state.maskEnabled) {
+                val dx = x.toFloat() / width.coerceAtLeast(1) - state.maskCenterX
+                val dy = y.toFloat() / height.coerceAtLeast(1) - state.maskCenterY
+                val weight = smoothMaskWeight(kotlin.math.sqrt(dx * dx + dy * dy), state.maskRadius, state.maskFeather)
+                val localExposure = Math.pow(2.0, (state.maskExposure * weight).toDouble()).toFloat()
+                r = (r * localExposure).coerceIn(0f, 1f)
+                g = (g * localExposure).coerceIn(0f, 1f)
+                b = (b * localExposure).coerceIn(0f, 1f)
+                if (state.maskSaturation != 0f) {
+                    val local = rgbToGalleryHsl(r, g, b)
+                    val adjusted = galleryHslToRgb(local.copy(saturation = (local.saturation * (1f + state.maskSaturation * weight)).coerceIn(0f, 1f)))
+                    r = adjusted[0]; g = adjusted[1]; b = adjusted[2]
+                }
+            }
+            visibleLayers.forEach { layer ->
+                val opacity = layer.opacity.coerceIn(0f, 1f)
+                val exposure = Math.pow(2.0, layer.exposure.toDouble()).toFloat()
+                val beforeR = r; val beforeG = g; val beforeB = b
+                val local = rgbToGalleryHsl(r, g, b)
+                val adjusted = galleryHslToRgb(local.copy(saturation = (local.saturation * (1f + layer.saturation)).coerceIn(0f, 1f)))
+                val targetR = (adjusted[0] * exposure * (1f + layer.temperature * 0.12f)).coerceIn(0f, 1f)
+                val targetG = (adjusted[1] * exposure).coerceIn(0f, 1f)
+                val targetB = (adjusted[2] * exposure * (1f - layer.temperature * 0.12f)).coerceIn(0f, 1f)
+                r = beforeR + (targetR - beforeR) * opacity
+                g = beforeG + (targetG - beforeG) * opacity
+                b = beforeB + (targetB - beforeB) * opacity
+            }
+            r = curve[(r * 255f).toInt().coerceIn(0, 255)] / 255f
+            g = curve[(g * 255f).toInt().coerceIn(0, 255)] / 255f
+            b = curve[(b * 255f).toInt().coerceIn(0, 255)] / 255f
+            row[x] = android.graphics.Color.argb(android.graphics.Color.alpha(color),
+                (r * 255f).toInt().coerceIn(0, 255), (g * 255f).toInt().coerceIn(0, 255), (b * 255f).toInt().coerceIn(0, 255))
+        }
+        bitmap.setPixels(row, 0, width, 0, y, width, 1)
+    }
+}
+
+private fun renderGalleryPreview(source: Bitmap, state: EditState): Bitmap {
+    val output = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        colorFilter = ColorMatrixColorFilter(AndroidColorMatrix(adjustmentMatrix(state)))
+    }
+    Canvas(output).drawBitmap(source, 0f, 0f, paint)
+    applyGalleryAdvancedAdjustments(output, state)
+    return output
+}
 
 private fun cropToRatio(source: Bitmap, ratio: Float?, cropX: Float, cropY: Float): Bitmap {
     if (ratio == null || ratio <= 0f) return source
@@ -141,6 +381,8 @@ private fun adjustmentMatrix(state: EditState): FloatArray {
 }
 
 class GalleryPhotoEditorActivity : ComponentActivity() {
+    companion object { const val EXTRA_RECIPE_JSON = "luo_gallery_recipe_json" }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val source = intent.data
@@ -153,6 +395,7 @@ class GalleryPhotoEditorActivity : ComponentActivity() {
                 LuoGlassBackdrop {
                 LuoEditorScreen(
                     source = source,
+                    initialRecipeJson = intent.getStringExtra(EXTRA_RECIPE_JSON),
                     onBack = { finish() },
                     onSave = { state ->
                         val output = withContext(Dispatchers.IO) {
@@ -205,6 +448,7 @@ class GalleryPhotoEditorActivity : ComponentActivity() {
                 colorFilter = ColorMatrixColorFilter(AndroidColorMatrix(adjustmentMatrix(state)))
             }
             Canvas(outputBitmap).drawBitmap(cropped, 0f, 0f, paint)
+            applyGalleryAdvancedAdjustments(outputBitmap, state)
             val outputStream = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val values = ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, "Luo-Edited-${System.currentTimeMillis()}.jpg")
@@ -250,11 +494,17 @@ class GalleryPhotoEditorActivity : ComponentActivity() {
 @Composable
 private fun LuoEditorScreen(
     source: Uri,
+    initialRecipeJson: String?,
     onBack: () -> Unit,
     onSave: suspend (EditState) -> Unit
 ) {
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var edit by remember { mutableStateOf(EditState()) }
+    var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var edit by remember(source) { mutableStateOf(decodeEditState(initialRecipeJson) ?: EditState()) }
+    var selectedHslChannel by remember { mutableStateOf("Red") }
+    var selectedLayerId by remember { mutableStateOf<String?>(null) }
+    var showRecipeDialog by remember { mutableStateOf(false) }
+    var recipeName by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var compareOriginal by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -284,6 +534,16 @@ private fun LuoEditorScreen(
             }.getOrNull()
         }
         if (bitmap == null) error = "This image could not be opened."
+    }
+
+    LaunchedEffect(bitmap, edit) {
+        val original = bitmap ?: return@LaunchedEffect
+        delay(110)
+        val next = withContext(Dispatchers.Default) { renderGalleryPreview(original, edit) }
+        val previous = previewBitmap
+        previewBitmap = next
+        delay(120)
+        if (previous != null && previous !== original && previous !== next) previous.recycle()
     }
 
     Column(
@@ -339,14 +599,13 @@ private fun LuoEditorScreen(
                 },
             contentAlignment = Alignment.Center
         ) {
-            val image = bitmap
+            val originalImage = bitmap
+            val image = if (compareOriginal) originalImage else previewBitmap ?: originalImage
             if (image != null) {
-                val matrix = ColorMatrix(adjustmentMatrix(edit))
                 Image(
                     bitmap = image.asImageBitmap(),
                     contentDescription = "Image being edited",
                     contentScale = ContentScale.Fit,
-                    colorFilter = if (compareOriginal) null else ColorFilter.colorMatrix(matrix),
                     modifier = Modifier.fillMaxSize().padding(12.dp).graphicsLayer(rotationZ = if (compareOriginal) 0f else edit.rotation)
                 )
                 edit.cropRatio?.takeIf { !compareOriginal }?.let { ratio ->
@@ -447,6 +706,99 @@ private fun LuoEditorScreen(
         AdjustmentSlider("Temperature", edit.temperature, -1f, 1f, "0.00", { edit = edit.copy(temperature = it) }, { pushEdit(edit) })
         AdjustmentSlider("Tint", edit.tint, -1f, 1f, "0.00", { edit = edit.copy(tint = it) }, { pushEdit(edit) })
 
+        Spacer(Modifier.height(18.dp))
+        Text("HSL COLOR MIXER", color = EditorMuted, fontSize = 10.sp, letterSpacing = 2.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+            listOf("Red", "Green", "Blue").forEach { channel ->
+                FilterChip(selected = selectedHslChannel == channel, onClick = { selectedHslChannel = channel }, label = { Text(channel) })
+            }
+        }
+        val channelHue = when (selectedHslChannel) { "Red" -> edit.redHue; "Green" -> edit.greenHue; else -> edit.blueHue }
+        val channelSat = when (selectedHslChannel) { "Red" -> edit.redSaturation; "Green" -> edit.greenSaturation; else -> edit.blueSaturation }
+        val channelLum = when (selectedHslChannel) { "Red" -> edit.redLuminance; "Green" -> edit.greenLuminance; else -> edit.blueLuminance }
+        AdjustmentSlider("Hue", channelHue, -45f, 45f, "0.00", { value ->
+            edit = when (selectedHslChannel) { "Red" -> edit.copy(redHue = value); "Green" -> edit.copy(greenHue = value); else -> edit.copy(blueHue = value) }
+        }, { pushEdit(edit) })
+        AdjustmentSlider("Saturation", channelSat, -1f, 1f, "0.00", { value ->
+            edit = when (selectedHslChannel) { "Red" -> edit.copy(redSaturation = value); "Green" -> edit.copy(greenSaturation = value); else -> edit.copy(blueSaturation = value) }
+        }, { pushEdit(edit) })
+        AdjustmentSlider("Luminance", channelLum, -1f, 1f, "0.00", { value ->
+            edit = when (selectedHslChannel) { "Red" -> edit.copy(redLuminance = value); "Green" -> edit.copy(greenLuminance = value); else -> edit.copy(blueLuminance = value) }
+        }, { pushEdit(edit) })
+        AdjustmentSlider("Global hue", edit.hueShift, -180f, 180f, "0.00", { edit = edit.copy(hueShift = it) }, { pushEdit(edit) })
+
+        Spacer(Modifier.height(16.dp))
+        Text("TONE CURVES", color = EditorMuted, fontSize = 10.sp, letterSpacing = 2.sp)
+        Text("Four-point RGB master curve with editable shadow, midtone and highlight anchors.", color = EditorMuted, fontSize = 10.sp)
+        AdjustmentSlider("Shadows", edit.curveShadows, -1f, 1f, "0.00", { edit = edit.copy(curveShadows = it) }, { pushEdit(edit) })
+        AdjustmentSlider("Midtones", edit.curveMidtones, -1f, 1f, "0.00", { edit = edit.copy(curveMidtones = it) }, { pushEdit(edit) })
+        AdjustmentSlider("Highlights", edit.curveHighlights, -1f, 1f, "0.00", { edit = edit.copy(curveHighlights = it) }, { pushEdit(edit) })
+
+        Spacer(Modifier.height(16.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("RADIAL MASK", color = EditorMuted, fontSize = 10.sp, letterSpacing = 2.sp)
+                Text("Feathered local exposure and saturation adjustment.", color = EditorMuted, fontSize = 10.sp)
+            }
+            Switch(checked = edit.maskEnabled, onCheckedChange = { pushEdit(edit.copy(maskEnabled = it)) })
+        }
+        if (edit.maskEnabled) {
+            AdjustmentSlider("Mask center X", edit.maskCenterX, 0f, 1f, "0.50", { edit = edit.copy(maskCenterX = it) }, { pushEdit(edit) })
+            AdjustmentSlider("Mask center Y", edit.maskCenterY, 0f, 1f, "0.50", { edit = edit.copy(maskCenterY = it) }, { pushEdit(edit) })
+            AdjustmentSlider("Radius", edit.maskRadius, 0.05f, 0.9f, "0.32", { edit = edit.copy(maskRadius = it) }, { pushEdit(edit) })
+            AdjustmentSlider("Feather", edit.maskFeather, 0.01f, 0.8f, "0.22", { edit = edit.copy(maskFeather = it) }, { pushEdit(edit) })
+            AdjustmentSlider("Local exposure", edit.maskExposure, -1f, 1f, "0.25", { edit = edit.copy(maskExposure = it) }, { pushEdit(edit) })
+            AdjustmentSlider("Local saturation", edit.maskSaturation, -1f, 1f, "0.00", { edit = edit.copy(maskSaturation = it) }, { pushEdit(edit) })
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("ADJUSTMENT LAYERS", color = EditorMuted, fontSize = 10.sp, letterSpacing = 2.sp)
+                Text("Independent adjustment passes with visibility and opacity controls.", color = EditorMuted, fontSize = 10.sp)
+            }
+            TextButton(onClick = {
+                if (edit.layers.size < 8) {
+                    val layer = GalleryAdjustmentLayer(java.util.UUID.randomUUID().toString(), "Adjustment " + (edit.layers.size + 1))
+                    pushEdit(edit.copy(layers = edit.layers + layer))
+                    selectedLayerId = layer.id
+                }
+            }, enabled = edit.layers.size < 8) { Text("Add layer") }
+        }
+        edit.layers.forEach { layer ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = layer.visible, onCheckedChange = { checked ->
+                    pushEdit(edit.copy(layers = edit.layers.map { if (it.id == layer.id) it.copy(visible = checked) else it }))
+                })
+                TextButton(onClick = { selectedLayerId = layer.id }, modifier = Modifier.weight(1f)) {
+                    Text(layer.name + if (selectedLayerId == layer.id) " · selected" else "", color = EditorSilver)
+                }
+                IconButton(onClick = {
+                    pushEdit(edit.copy(layers = edit.layers.filterNot { it.id == layer.id }))
+                    if (selectedLayerId == layer.id) selectedLayerId = null
+                }) { Icon(Icons.Rounded.DeleteOutline, "Delete layer", tint = EditorMuted) }
+            }
+        }
+        edit.layers.firstOrNull { it.id == selectedLayerId }?.let { layer ->
+            AdjustmentSlider("Layer opacity", layer.opacity, 0f, 1f, "1.00", { value ->
+                edit = edit.copy(layers = edit.layers.map { if (it.id == layer.id) it.copy(opacity = value) else it })
+            }, { pushEdit(edit) })
+            AdjustmentSlider("Layer exposure", layer.exposure, -1f, 1f, "0.00", { value ->
+                edit = edit.copy(layers = edit.layers.map { if (it.id == layer.id) it.copy(exposure = value) else it })
+            }, { pushEdit(edit) })
+            AdjustmentSlider("Layer saturation", layer.saturation, -1f, 1f, "0.00", { value ->
+                edit = edit.copy(layers = edit.layers.map { if (it.id == layer.id) it.copy(saturation = value) else it })
+            }, { pushEdit(edit) })
+            AdjustmentSlider("Layer temperature", layer.temperature, -1f, 1f, "0.00", { value ->
+                edit = edit.copy(layers = edit.layers.map { if (it.id == layer.id) it.copy(temperature = value) else it })
+            }, { pushEdit(edit) })
+        }
+
+        TextButton(onClick = { showRecipeDialog = true }, modifier = Modifier.align(Alignment.End)) {
+            Icon(Icons.Rounded.BookmarkAdd, null)
+            Spacer(Modifier.width(5.dp))
+            Text("Save recipe", color = EditorSilver)
+        }
         TextButton(
             onClick = { pushEdit(EditState()) },
             modifier = Modifier.align(Alignment.End)
@@ -479,6 +831,28 @@ private fun LuoEditorScreen(
         }
         if (error != null) Text(error!!, color = Color(0xFFFFB4AB), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
         Spacer(Modifier.height(18.dp))
+    }
+    if (showRecipeDialog) {
+        AlertDialog(
+            onDismissRequest = { showRecipeDialog = false },
+            title = { Text("Save editing recipe") },
+            text = { OutlinedTextField(value = recipeName, onValueChange = { recipeName = it.take(40) }, singleLine = true, placeholder = { Text("Recipe name") }) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val clean = recipeName.trim()
+                    if (clean.isNotBlank()) {
+                        val prefs = context.getSharedPreferences("luo_gallery_recipes", android.content.Context.MODE_PRIVATE)
+                        val recipes = runCatching { JSONObject(prefs.getString("recipes", "{}").orEmpty()) }.getOrDefault(JSONObject())
+                        recipes.put(clean, encodeEditState(edit))
+                        prefs.edit().putString("recipes", recipes.toString()).apply()
+                        recipeName = ""
+                        showRecipeDialog = false
+                        error = "Recipe saved. It can now be applied to another photo from Gallery Studio."
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { showRecipeDialog = false }) { Text("Cancel") } }
+        )
     }
 }
 

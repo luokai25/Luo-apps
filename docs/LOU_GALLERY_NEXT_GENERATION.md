@@ -233,3 +233,20 @@ Known capability boundaries:
 - Location and people graph nodes require a privacy-aware local index and are not fabricated when metadata or recognition is unavailable.
 - Full curve/HSL/mask/layer editing, RAW development, perspective correction, healing, object removal and background replacement still require their dedicated rendering/model pipelines; existing editor and Luo Paint capabilities are linked rather than falsely represented as full parity.
 - Password-protected secure sharing from Vault is a separate workflow and is not claimed by this Gallery delivery.
+
+
+## Integrated follow-up — local memory graph, real recipes, advanced pixel edits and encrypted sharing
+
+Implemented in the follow-up Gallery/Vault batch:
+
+- GPS memory clusters are opt-in and read from available image EXIF locally. Coordinates are rounded to two decimal places for grouping and display; there is no reverse geocoding or location upload. Photos without GPS metadata remain unlocated.
+- People nodes are user-authored labels attached to selected moments. Luo does not claim automatic face identification. Labels are kept in app-private local preferences and excluded from cloud backup and device transfer.
+- Editing recipes serialize the actual editor state and can be reapplied to another selected photo. Recipes include HSL channel adjustments, tone-curve anchors, radial-mask settings and adjustment-layer values.
+- Photo rendering now applies per-channel HSL hue/saturation/luminance, a master RGB tone curve, feathered radial exposure/saturation masks, and an ordered adjustment-layer stack with visibility and opacity. The preview and full-resolution Save Copy use the same adjustment pipeline.
+- Luo Vault sharing uses a portable LUOSHR01 envelope: PBKDF2-HMAC-SHA256 (310,000 rounds) derives an AES-256 key; AES-GCM authenticates the format header and encrypts both filename metadata and file bytes. The passphrase is not included in the share. The recipient imports the encrypted file in Vault and must enter the passphrase. The share is authenticated before it is re-encrypted under the recipient device's Android Keystore Vault key.
+- The prior one-tap plaintext share action has been replaced by encrypted sharing. Explicit decrypt/export remains a separate user-initiated operation.
+- Temporary encrypted share files are kept in the app cache and scheduled for cleanup; failed imports remove partial plaintext and encrypted staging files.
+
+Validation coverage added for GPS cluster rounding/range checks, HSL behavior, curve bounds, recipe round-tripping, encrypted share round-tripping, wrong-passphrase rejection and ciphertext tampering.
+
+Remaining capability boundaries: RAW development is not a dedicated RAW pipeline; object removal/background replacement still require a tested on-device segmentation/inpainting model; perspective correction and brush-painted arbitrary masks are not included in this pass. The current mask is a feathered radial adjustment mask, not a freehand selection mask.
