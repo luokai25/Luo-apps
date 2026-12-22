@@ -550,8 +550,14 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
 
     fun exportAs(format: String) {
         pendingExportFormat = format
-        val extension = format.lowercase()
+        showExportPreview = true
+    }
+
+    fun savePreparedExport() {
+        if (!showExportPreview || markdown.isBlank()) return
+        val extension = pendingExportFormat.lowercase()
         val safeName = documentTitle.trim().ifBlank { "Luo-Scan" }.replace(Regex("[^A-Za-z0-9_-]+"), "-")
+        showExportPreview = false
         saveExport.launch("$safeName.$extension")
     }
 
@@ -1445,7 +1451,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                             Text("EXPORT FORMATS", color = MdBlue, fontSize = 10.sp, letterSpacing = 1.3.sp)
                             Text("Choose a format. Your original Markdown remains editable and unchanged.", color = MdMuted, fontSize = 12.sp, lineHeight = 18.sp)
                             listOf("md" to "Markdown (.md)", "pdf" to "PDF (.pdf)", "docx" to "Word (.docx)", "txt" to "Plain text (.txt)", "html" to "HTML (.html)", "json" to "JSON (.json)").forEach { (format, label) ->
-                                MdAction(Icons.Rounded.SaveAlt, label, Modifier.fillMaxWidth(), enabled = markdown.isNotBlank() && !isProcessing, onClick = { exportAs(format) })
+                                MdAction(Icons.Rounded.Visibility, if (showExportPreview && pendingExportFormat == format) "Selected · $label" else "Preview · $label", Modifier.fillMaxWidth(), enabled = markdown.isNotBlank() && !isProcessing, onClick = { exportAs(format) })
                             }
                             MdAction(Icons.Rounded.Lock, "Password-protected secure export (.luosec)", Modifier.fillMaxWidth(), enabled = markdown.isNotBlank() && !isProcessing, onClick = {
                                 pendingExportFormat = "pdf"
@@ -1454,13 +1460,35 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                                 showSecureExportDialog = true
                             })
                             if (LuoScannerExporter.hasTables(markdown)) {
-                                MdAction(Icons.Rounded.SaveAlt, "CSV table (.csv)", Modifier.fillMaxWidth(), enabled = !isProcessing, onClick = { exportAs("csv") })
+                                MdAction(Icons.Rounded.Visibility, "Preview · CSV table (.csv)", Modifier.fillMaxWidth(), enabled = !isProcessing, onClick = { exportAs("csv") })
                             }
                         }
                     }
-                    Text("PREVIEW", color = MdMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
-                    if (markdown.isBlank()) Text("Run OCR and review the result before exporting.", color = MdMuted, fontSize = 13.sp)
-                    else LuoMarkdownPreview(markdown)
+                    if (showExportPreview && markdown.isNotBlank()) {
+                        Surface(color = Color(0xFFE8EDF4), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("LUO DOCUMENT · EXPORT PROOF", color = Color(0xFF26364B), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+                                    Text(pendingExportFormat.uppercase(), color = Color(0xFF315E8F), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Text(documentTitle.ifBlank { "Untitled document" }, color = Color(0xFF182333), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                Text("$pageCount scanned pages · $wordCount words · ${markdown.length} characters", color = Color(0xFF526174), fontSize = 10.sp)
+                                Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFB9C5D2)))
+                                Text(markdown.take(4200), color = Color(0xFF253348), fontSize = 10.sp, lineHeight = 15.sp)
+                                Text("END OF PREVIEW · Original source document remains unchanged", color = Color(0xFF526174), fontSize = 8.sp, letterSpacing = .5.sp)
+                            }
+                        }
+                        Text("This is a content proof for the selected format. Page layout may vary by export format.", color = MdMuted, fontSize = 10.sp)
+                        Button(onClick = ::savePreparedExport, enabled = !isProcessing, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = MdBlue, contentColor = Color(0xFF08111D))) {
+                            Icon(Icons.Rounded.SaveAlt, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Save ${pendingExportFormat.uppercase()}")
+                        }
+                    } else {
+                        Text("PROFESSIONAL EXPORT PREVIEW", color = MdMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
+                        if (markdown.isBlank()) Text("Run OCR and review the result before exporting.", color = MdMuted, fontSize = 13.sp)
+                        else Text("Choose a format above to open its export proof. Nothing is saved until you confirm.", color = MdMuted, fontSize = 12.sp)
+                    }
                 }
             }
 
