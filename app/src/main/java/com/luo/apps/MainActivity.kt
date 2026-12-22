@@ -34,6 +34,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.StickyNote2
 import androidx.compose.material.icons.rounded.CameraAlt
@@ -661,7 +663,6 @@ private fun LuoSpatialIcon(
                 rotationZ = kotlin.math.sin(phase * 0.16f + slot) * 0.65f + vortexOrbit
                 translationX = (magneticX + vortexOrbit * 0.35f) * density
                 translationY = (bob * 2.4f + magneticY + kotlin.math.cos(phase + slot) * vortex * 4f) * density
-                translationZ = (if (pressed) 16f else 0f) * density
                 val scale = if (pressed) 0.965f else 1f
                 scaleX = scale
                 scaleY = scale
@@ -733,7 +734,6 @@ private fun LuoSpatialIcon(
                         else -> Box(contentAlignment = Alignment.Center) {
                             Icon(app.icon, null, tint = Color(0xFF02050A), modifier = Modifier.size(33.dp).offset(y = 1.8.dp))
                             Icon(app.icon, app.title, tint = Color(0xFFE8F0FA), modifier = Modifier.size(32.dp).graphicsLayer {
-                                translationZ = 5f * density
                                 shadowElevation = 4f * density
                             })
                         }
