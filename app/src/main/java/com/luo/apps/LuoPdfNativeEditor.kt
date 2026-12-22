@@ -83,7 +83,11 @@ internal object LuoPdfNativeEditor {
                     fontSizeRatio = if (nativeFormat) mark.optDouble("fontSizeRatio", Double.NaN).toFloat()
                         .takeIf { it.isFinite() && it in 0.001f..0.5f } else null,
                     textColor = if (nativeFormat) mark.optString("textColor").takeIf { it.matches(Regex("^#[0-9a-fA-F]{6}$")) } else null,
-                    fontFamily = if (nativeFormat) mark.optString("fontFamily").takeIf { it in setOf("Helvetica", "Times New Roman", "Courier New") } else null,
+                    fontFamily = if (nativeFormat && mark.has("fontFamily")) mark.optString("fontFamily").also {
+                        require(it in setOf("Helvetica", "Times New Roman", "Courier New")) {
+                            "Native PDF font changes support Helvetica, Times New Roman and Courier New; unsupported fonts use visual replacement."
+                        }
+                    } else null,
                     bold = if (nativeFormat && mark.has("bold")) mark.optBoolean("bold") else null,
                     italic = if (nativeFormat && mark.has("italic")) mark.optBoolean("italic") else null,
                     nativeFormat = nativeFormat
@@ -425,10 +429,8 @@ internal object LuoPdfNativeEditor {
                     } else emptyList()
 
                     if (fontName != null && previousSize != null) {
-                        val sizeValue = formattedSize ?: (previousSize as? COSFloat)?.floatValue()
-                            ?: throw IllegalArgumentException("The selected PDF font size cannot be preserved.")
                         outputTokens += fontName
-                        outputTokens += COSFloat(sizeValue)
+                        if (formattedSize != null) outputTokens += COSFloat(formattedSize) else outputTokens += previousSize
                         outputTokens += Operator.getOperator("Tf")
                     }
                     if (formattedColor != null) {
