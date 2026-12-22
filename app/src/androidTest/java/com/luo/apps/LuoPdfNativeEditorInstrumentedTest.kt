@@ -119,6 +119,19 @@ class LuoPdfNativeEditorInstrumentedTest {
         } finally { file.delete() }
     }
 
+    @Test fun refusesNativeFormattingOfOneSegmentInsideKerningAdjustedTjArray() {
+        PDFBoxResourceLoader.init(context)
+        val mark = JSONObject().put("page",0).put("selectedText","ORIG")
+            .put("replacementText","ORIG").put("nativeEdit",true).put("nativeFormat",true)
+            .put("fontFamily","Times New Roman").put("bold",true)
+        try {
+            LuoPdfNativeEditor.apply(context, samplePdfWithTextArray(withKerning = true), JSONArray().put(mark).toString())
+            throw AssertionError("Formatting one segment must not restyle adjacent kerning-adjusted text.")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("complete text run"))
+        }
+    }
+
     @Test fun replacesTextAcrossAdjacentStringsInsideOneTjArray() {
         PDFBoxResourceLoader.init(context)
         val source = samplePdfWithTextArray()
@@ -221,7 +234,7 @@ class LuoPdfNativeEditorInstrumentedTest {
         if (replacement == null) item.put("replacementText", JSONObject.NULL) else item.put("replacementText",replacement)
         return JSONArray().put(item).toString()
     }
-    private fun samplePdfWithTextArray(): ByteArray {
+    private fun samplePdfWithTextArray(withKerning: Boolean = false): ByteArray {
         val document = PDDocument()
         try {
             val page = PDPage(PDRectangle(400f, 500f))
@@ -230,6 +243,7 @@ class LuoPdfNativeEditorInstrumentedTest {
             val fontName = page.resources.add(PDType1Font.HELVETICA)
             val array = COSArray().apply {
                 add(COSString(PDType1Font.HELVETICA.encode("ORIG")))
+                if (withKerning) add(com.tom_roush.pdfbox.cos.COSFloat(-20f))
                 add(COSString(PDType1Font.HELVETICA.encode("INAL")))
             }
             val tokens = listOf<Any>(
