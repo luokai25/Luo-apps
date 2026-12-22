@@ -113,6 +113,21 @@ internal object LuoScannerVersionStore {
         }.sortedByDescending { it.createdAt }
     }.getOrDefault(emptyList())
 
+    fun isPageReferenced(context: Context, pageUri: String): Boolean = runCatching {
+        val directory = File(context.filesDir, "luo-scanner-versions")
+        directory.listFiles()?.any { historyFile ->
+            val array = JSONArray(historyFile.readText(Charsets.UTF_8))
+            (0 until array.length()).any { index ->
+                val pages = array.optJSONObject(index)?.optJSONArray("pages") ?: JSONArray()
+                (0 until pages.length()).any { pages.optString(it) == pageUri }
+            }
+        } ?: false
+    }.getOrDefault(false)
+
+    fun clear(context: Context, documentId: String) {
+        runCatching { file(context, documentId).delete() }
+    }
+
     /** Store the previous state only when content actually changes; keep a bounded history. */
     fun captureBeforeChange(context: Context, previous: LuoScannerDocument, next: LuoScannerDocument) {
         if (previous.title == next.title && previous.folder == next.folder && previous.tags == next.tags && previous.markdown == next.markdown && previous.pages == next.pages) return

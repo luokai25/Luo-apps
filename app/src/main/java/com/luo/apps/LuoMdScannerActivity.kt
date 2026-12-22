@@ -137,6 +137,7 @@ internal fun deleteLuoScannerPage(context: Context, page: Uri) {
         page.authority != "${context.packageName}.provider" ||
         page.pathSegments.firstOrNull() != "mdScannerDocuments"
     ) return
+    if (LuoScannerVersionStore.isPageReferenced(context, page.toString())) return
     runCatching { context.contentResolver.delete(page, null, null) }
 }
 
@@ -917,6 +918,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                                                     LuoScannerLibrary.save(context, documents.toList())
                                                 }
                                                 TextButtonLike("Delete forever") {
+                                                    LuoScannerVersionStore.clear(context, document.id)
                                                     document.pageUris().forEach { deleteLuoScannerPage(context, it) }
                                                     documents.removeAll { it.id == document.id }
                                                     LuoScannerLibrary.save(context, documents.toList())
@@ -1423,7 +1425,12 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                             })
                         }
                         MdAction(Icons.Rounded.Close, "Remove this page", Modifier.fillMaxWidth(), enabled = !isProcessing, onClick = {
-                            val removed = pages.removeAt(index)
+                            val removed = pages[index]
+                            documents.firstOrNull { it.id == activeDocumentId }?.let { current ->
+                                val nextPages = current.pages.filterNot { it == removed.toString() }
+                                LuoScannerVersionStore.captureBeforeChange(context, current, current.copy(pages = nextPages))
+                            }
+                            pages.removeAt(index)
                             deleteLuoScannerPage(context, removed)
                             selectedPageIndex = -1
                             markdown = ""
