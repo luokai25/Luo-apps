@@ -187,13 +187,14 @@ internal object LuoPdfNativeEditor {
     private fun resolveStandardFont(current: PDFont?, edit: TextEdit): PDFont {
         val currentName = current?.name.orEmpty().lowercase()
         val requestedFamily = edit.fontFamily?.lowercase()
+        val isStandardFont = current is PDType1Font
         val family = when {
             requestedFamily == "times new roman" -> "times"
             requestedFamily == "courier new" -> "courier"
             requestedFamily == "helvetica" -> "helvetica"
-            currentName.contains("times") -> "times"
-            currentName.contains("courier") -> "courier"
-            currentName.contains("helvetica") || currentName.contains("arial") -> "helvetica"
+            isStandardFont && currentName.contains("times") -> "times"
+            isStandardFont && currentName.contains("courier") -> "courier"
+            isStandardFont && currentName.contains("helvetica") -> "helvetica"
             else -> throw IllegalArgumentException(
                 "This PDF uses an embedded/custom font. Choose its original font or use visual replacement; Luo Word will not silently substitute it."
             )
