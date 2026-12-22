@@ -397,8 +397,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             }
             .onFailure {
                 pendingTrashRestore = null
-                Toast.makeText(context, "Android couldn't open the Recently Deleted confirmation.", Toast.LENGTH_LONG).show()
-            }
+                Toast.makeText(context, "Android couldn't open the Recently Deleted confirmation.", Toast.LENGTH_LONG).show()            }
     }
 
     fun requestDelete(item: GalleryEntry) {
@@ -797,8 +796,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                             showAlbumOverview -> "Collections"
                             filter == "TRASH" -> "Recently deleted"
                             selectedAlbum != "ALL" -> selectedAlbum
-                            else -> "Your moments"
-                        },
+                            else -> "Your moments"                        },
                         transitionSpec = {
                             (fadeIn(tween(180)) + slideInVertically { it / 4 }) togetherWith
                                 (fadeOut(tween(120)) + slideOutVertically { -it / 5 })
@@ -1197,8 +1195,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                 }
             } else {
                 LazyVerticalGrid(
-                    state = mediaGridState,
-                    columns = GridCells.Fixed(gridColumns),
+                    state = mediaGridState,                    columns = GridCells.Fixed(gridColumns),
                     contentPadding = PaddingValues(bottom = 24.dp),
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                     verticalArrangement = Arrangement.spacedBy(7.dp),
@@ -1387,6 +1384,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             )
             var imageOffsetX by remember(item.uri) { mutableFloatStateOf(0f) }
             var imageOffsetY by remember(item.uri) { mutableFloatStateOf(0f) }
+            var rotationBrowseAccumulator by remember(item.uri) { mutableFloatStateOf(0f) }
             val imageTransformState = rememberTransformableState { zoomChange, panChange, rotationChange ->
                 if (zoomChange < 0.90f && imageScale <= 1.03f && !item.video) {
                     slideshowActive = false
@@ -1421,7 +1419,6 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             var showVaultDropConfirmation by remember(item.uri) { mutableStateOf(false) }
             var showPeopleDropDialog by remember(item.uri) { mutableStateOf(false) }
             var peopleDropDraft by remember(item.uri) { mutableStateOf("") }
-            var rotationBrowseAccumulator by remember(item.uri) { mutableFloatStateOf(0f) }
             var mediaDetails by remember(item.uri) { mutableStateOf<GalleryMediaDetails?>(null) }
             LaunchedEffect(item.uri, showDetails) {
                 if (showDetails && mediaDetails == null) {
@@ -1597,8 +1594,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                         kotlin.math.abs(totalY) > 86.dp.toPx() &&
                                         kotlin.math.abs(totalY) > kotlin.math.abs(totalX) * 1.2f
                                     if (horizontalSwipe && imageScale <= 1.01f) {
-                                        val currentIndex = visible.indexOfFirst { it.uri == item.uri }
-                                        if (currentIndex >= 0) {
+                                        val currentIndex = visible.indexOfFirst { it.uri == item.uri }                                        if (currentIndex >= 0) {
                                             val nextIndex = galleryViewerSwipeNextIndex(currentIndex, visible.size, totalX)
                                             if (nextIndex != null) {
                                                 slideshowActive = false
@@ -1997,8 +1993,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                 TextButton(onClick = {
                     bulkDeleteConfirmation = false
                     val chosen = entries.filter { it.uri.toString() in selectedUris }
-                    if (chosen.isEmpty()) return@TextButton
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && chosen.all { it.uri.authority == "media" } && filter != "TRASH") {
+                    if (chosen.isEmpty()) return@TextButton                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && chosen.all { it.uri.authority == "media" } && filter != "TRASH") {
                         requestTrash(chosen, restore = false)
                     } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && chosen.all { it.uri.authority == "media" }) {
                         val uris = chosen.map { it.uri }
@@ -2397,8 +2392,7 @@ private data class GalleryMediaDetails(
     val origin: GalleryOriginResult
 )
 
-@Composable
-private fun GalleryDetailRow(label: String, value: String) {
+@Composableprivate fun GalleryDetailRow(label: String, value: String) {
     Column(Modifier.fillMaxWidth().padding(bottom = 9.dp)) {
         Text(label, color = GalleryMuted, fontSize = 9.sp, letterSpacing = 1.1.sp)
         Text(value, color = GallerySilver, fontSize = 12.sp)
