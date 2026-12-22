@@ -336,26 +336,27 @@ private fun LuoHome(
             }
 
             Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp)) {
-                Row(Modifier.fillMaxWidth().padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column {
-                        Text("LUO", style = MaterialTheme.typography.titleLarge, color = Silver, letterSpacing = 5.sp)
-                        Text(space.label.uppercase(), style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF8294AA), letterSpacing = 2.sp)
-                    }
-                    Text(apps.size.toString() + " EXPERIENCES", style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF68788D), letterSpacing = 1.sp)
-                }
+                Spacer(Modifier.height(4.dp))
 
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     when (space) {
                         LuoLauncherSpace.Universe -> {
-                            val count = minOf(12, apps.size)
-                            val rx = (launcherWidth * 0.34f).coerceAtLeast(112.dp)
-                            val ry = (launcherHeight * 0.27f).coerceAtLeast(100.dp)
+                            // Two responsive orbits keep all seventeen built-in apps visible at once.
+                            val count = apps.size
+                            val innerRx = (launcherWidth * 0.23f).coerceAtLeast(76.dp)
+                            val innerRy = (launcherHeight * 0.19f).coerceAtLeast(82.dp)
+                            val outerRx = (launcherWidth * 0.41f).coerceAtLeast(132.dp)
+                            val outerRy = (launcherHeight * 0.36f).coerceAtLeast(174.dp)
                             for (slot in 0 until count) {
+                                val innerCount = minOf(8, count)
+                                val ring = if (slot < innerCount) 0 else 1
+                                val ringIndex = if (ring == 0) slot else slot - innerCount
+                                val ringCount = if (ring == 0) innerCount else count - innerCount
+                                val rx = if (ring == 0) innerRx else outerRx
+                                val ry = if (ring == 0) innerRy else outerRy
                                 val app = apps[Math.floorMod(slot + rotation, apps.size)]
-                                val angle = (slot.toFloat() / count.coerceAtLeast(1) * Math.PI * 2.0).toFloat() + phase * 0.035f
+                                val angle = (ringIndex.toFloat() / ringCount.coerceAtLeast(1) * Math.PI * 2.0).toFloat() +
+                                    phase * 0.035f + if (ring == 1) 0.12f else 0f
                                 val depth = (kotlin.math.sin(angle) + 1f) * 0.5f
                                 Column(Modifier.offset(
                                     x = rx * kotlin.math.cos(angle) - 34.dp,
@@ -365,12 +366,9 @@ private fun LuoHome(
                                     val scale = (0.82f + depth * 0.18f) * coreScale
                                     scaleX = scale; scaleY = scale; alpha = 0.78f + depth * 0.22f
                                 }, horizontalAlignment = Alignment.CenterHorizontally) {
-                                    AppOrb(app, 62.dp, phase, slot.toFloat(), depth,
+                                    AppOrb(app, 58.dp, phase, slot.toFloat(), depth,
                                         onClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            app.builtIn?.let(onOpen) ?: app.moduleId?.let(onOpenModule) },
-                                        onLongClick = { selectedModule = modules.firstOrNull { it.id == app.moduleId } })
-                                    Text(app.title.removePrefix("Luo "), color = Silver,
-                                        style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                            app.builtIn?.let(onOpen) ?: app.moduleId?.let(onOpenModule) })
                                 }
                             }
                             Surface(Modifier.align(Alignment.Center).size(104.dp)
@@ -392,14 +390,9 @@ private fun LuoHome(
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         Text("L", color = Silver, style = MaterialTheme.typography.headlineLarge,
                                             fontWeight = androidx.compose.ui.text.font.FontWeight.Light)
-                                        Text(if (singularity) "SINGULARITY" else "CORE",
-                                            color = Color(0xFF80BFFF), style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
                             }
-                            Text("DRAG TO ORBIT  •  TAP AN ORB  •  TOUCH THE CORE",
-                                Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
-                                color = Color(0xFF65768D), style = MaterialTheme.typography.labelSmall)
                         }
 
                         LuoLauncherSpace.Constellation -> {
@@ -498,22 +491,7 @@ private fun LuoHome(
                     }
                 }
 
-                Row(Modifier.fillMaxWidth().padding(bottom = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                    LuoLauncherSpace.entries.forEachIndexed { index, item ->
-                        TextButton(onClick = {
-                            spaceIndex = index
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        }) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(Modifier.width(if (index == spaceIndex) 22.dp else 5.dp).height(3.dp)
-                                    .clip(CircleShape).background(if (index == spaceIndex) Color(0xFF74B9FF) else Color(0x557A8798)))
-                                Text(item.label, color = if (index == spaceIndex) Silver else Color(0xFF718095),
-                                    style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                    }
-                }
+                // Universe stays visually icon-only; the other spaces are reached with gestures.
             }
         }
     }
