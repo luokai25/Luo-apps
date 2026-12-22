@@ -320,7 +320,10 @@ internal object LuoSpreadsheetPackageEditor {
         }
         val result = if (op.header) listOf(selected.first()) + sorted else sorted
         val rowMap = buildMap {
-            data.forEachIndexed { index, row ->
+            // Map each original row to its final position after sorting. Iterating
+            // the unsorted input here leaves every reference unchanged even though
+            // the physical rows are moved below.
+            sorted.forEachIndexed { index, row ->
                 val oldRow = rows.indexOf(row) + 1
                 val newRow = start + (if (op.header) 2 else 1) + index
                 put(oldRow, newRow)
