@@ -192,7 +192,6 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit, handoffMode: Boolean, onS
     val lastLiveDetectionAt = remember { AtomicLong(0L) }
     val lastLiveEdgeAt = remember { AtomicLong(0L) }
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
-    val livePreviewState = rememberUpdatedState(currentBitmap == null && !capturing && !processing)
     DisposableEffect(analysisExecutor) { onDispose { analysisExecutor.shutdown() } }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var currentBitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -208,6 +207,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit, handoffMode: Boolean, onS
     var processedPreview by remember { mutableStateOf<Bitmap?>(null) }
     var previewShowOriginal by remember { mutableStateOf(false) }
     var previewBusy by remember { mutableStateOf(false) }
+    val livePreviewState = rememberUpdatedState(currentBitmap == null && !capturing && !processing)
     val scope = rememberCoroutineScope()
 
     fun analyzeSharpness(source: Bitmap) {
