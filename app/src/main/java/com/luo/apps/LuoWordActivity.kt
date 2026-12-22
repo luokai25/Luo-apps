@@ -1,0 +1,796 @@
+package com.luo.apps
+
+import android.content.Intent
+import android.database.Cursor
+import android.net.Uri
+import android.os.Bundle
+import android.provider.OpenableColumns
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.weight
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.DocumentScanner
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Highlight
+import androidx.compose.material.icons.rounded.Preview
+import androidx.compose.material.icons.rounded.RateReview
+import androidx.compose.material.icons.rounded.Redo
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Undo
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.lifecycleScope
+import androidx.webkit.WebViewAssetLoader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.security.MessageDigest
+import java.text.DateFormat
+import java.util.Date
+import kotlin.coroutines.resume
+
+class LuoWordActivity : ComponentActivity() {
+    companion object {
+        const val EXTRA_FILE_PATH = "com.luo.apps.luoword.FILE_PATH"
+        const val EXTRA_FILE_NAME = "com.luo.apps.luoword.FILE_NAME"
+        const val EXTRA_HISTORY_KEY = "com.luo.apps.luoword.HISTORY_KEY"
+        const val EXTRA_READ_ONLY = "com.luo.apps.luoword.READ_ONLY"
+    }
+
+    private var activeSession by mutableStateOf<LuoWordSession?>(null)
+    private var activeWebView: WebView? = null
+    private var busy by mutableStateOf(false)
+    private var errorMessage by mutableStateOf<String?>(null)
+    private var pageIndex by mutableStateOf(0)
+    private var showReview by mutableStateOf(false)
+    private var showHistory by mutableStateOf(false)
+    private var reviewChanges by mutableStateOf<List<LuoWordChange>>(emptyList())
+    private var historyEntries by mutableStateOf<List<LuoWordHistoryEntry>>(emptyList())
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri != null) openUri(uri)
+            }
+            val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+                if (uri != null) saveToUri(uri)
+            }
+
+            LuoWordScreen(
+                session = activeSession,
+                pageIndex = pageIndex,
+                busy = busy,
+                errorMessage = errorMessage,
+                showReview = showReview,
+                reviewChanges = reviewChanges,
+                showHistory = showHistory,
+                historyEntries = historyEntries,
+                onOpen = { openLauncher.launch(arrayOf("*/*")) },
+                onScan = { startActivity(Intent(this, DocumentScanActivity::class.java)) },
+                onOcr = { startActivity(Intent(this, LuoScannerActivity::class.java)) },
+                onSave = { activeSession?.takeIf { it.canSave }?.let { saveLauncher.launch(it.fileName) } },
+                onPreview = { previewExport() },
+                onReview = { openReview() },
+                onHistory = { openHistory() },
+                onRestore = { restoreVersion(it) },
+                onDismissReview = { showReview = false },
+                onDismissHistory = { showHistory = false },
+                onDismissError = { errorMessage = null },
+                onPageChange = { pageIndex = it.coerceIn(0, (activeSession?.pages?.size ?: 1) - 1) },
+                onUndo = { runPageScript("window.odr && odr.editing && odr.editing.undo()") },
+                onRedo = { runPageScript("window.odr && odr.editing && odr.editing.redo()") },
+                onHighlight = { runPageScript("window.odr && odr.annotation && odr.annotation.press('highlight')") },
+                onUnderline = { runPageScript("window.odr && odr.annotation && odr.annotation.press('underline')") },
+                onInk = { runPageScript("window.odr && odr.annotation && odr.annotation.press('ink')") },
+                onRotatePage = { runPageScript("window.odr && odr.annotation && odr.annotation.rotatePage($pageIndex, 90)") },
+                onRemovePage = { runPageScript("window.odr && odr.annotation && odr.annotation.removePage($pageIndex)") },
+                onInsertPage = { runPageScript("window.odr && odr.annotation && odr.annotation.insertPage($pageIndex + 1)") },
+                onMovePageBack = { runPageScript("window.odr && odr.annotation && odr.annotation.movePage($pageIndex, Math.max(0, $pageIndex - 1))") },
+                onMovePageForward = { runPageScript("window.odr && odr.annotation && odr.annotation.movePage($pageIndex, Math.min(odr.annotation.getPages().length - 1, $pageIndex + 1))") },
+                onWebViewReady = { activeWebView = it }
+            )
+        }
+
+        val internalPath = intent.getStringExtra(EXTRA_FILE_PATH)
+        if (!internalPath.isNullOrBlank()) {
+            val file = File(internalPath)
+            val name = intent.getStringExtra(EXTRA_FILE_NAME) ?: file.name
+            val key = intent.getStringExtra(EXTRA_HISTORY_KEY) ?: historyKeyFor(file.absolutePath, name)
+            openFile(file, name, key, intent.getBooleanExtra(EXTRA_READ_ONLY, false))
+        } else {
+            intent.data?.let { openUri(it) }
+        }
+    }
+
+    private fun openUri(uri: Uri) {
+        val name = queryDisplayName(uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Document"
+        val key = historyKeyFor(uri.toString(), name)
+        openDocumentTask { LuoDocumentEngine.openUri(this@LuoWordActivity, uri, name, key) }
+    }
+
+    private fun openFile(file: File, name: String, key: String, readOnly: Boolean) {
+        openDocumentTask { LuoDocumentEngine.openFile(this@LuoWordActivity, file, name, key, readOnly) }
+    }
+
+    private fun openDocumentTask(create: suspend () -> LuoWordSession) {
+        lifecycleScope.launch {
+            busy = true
+            errorMessage = null
+            try {
+                val next = withContext(Dispatchers.IO) { create() }
+                val previous = activeSession
+                activeSession = next
+                pageIndex = 0
+                historyEntries = LuoWordHistoryStore.entries(this@LuoWordActivity, next.historyKey)
+                previous?.close()
+            } catch (error: Throwable) {
+                errorMessage = error.message ?: "The document could not be opened."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    private fun saveToUri(uri: Uri) {
+        val session = activeSession ?: return
+        lifecycleScope.launch {
+            busy = true
+            errorMessage = null
+            try {
+                val operations = readPageValue("window.odr && odr.editing ? JSON.stringify(odr.editing.getOperations()) : null")
+                val annotations = if (session.isPdf) {
+                    readPageValue("window.odr && odr.annotation ? JSON.stringify(odr.annotation.getAnnotations()) : null")
+                } else null
+                val bytes = withContext(Dispatchers.IO) { session.exportBytes(operations, annotations) }
+
+                withContext(Dispatchers.IO) {
+                    val output = contentResolver.openOutputStream(uri, "wt")
+                        ?: throw IllegalStateException("Android could not create the selected output file.")
+                    output.use { it.write(bytes); it.flush() }
+                    LuoWordHistoryStore.capture(this@LuoWordActivity, session.historyKey, session.sourceFile, session.fileName)
+                    session.replaceSource(bytes)
+                }
+
+                if (session.isPdf) {
+                    val replacement = withContext(Dispatchers.IO) {
+                        LuoDocumentEngine.openFile(this@LuoWordActivity, session.sourceFile, session.fileName, session.historyKey)
+                    }
+                    activeSession = replacement
+                    pageIndex = pageIndex.coerceIn(0, replacement.pages.lastIndex)
+                    session.close()
+                } else {
+                    runPageScript("window.odr && odr.editing && odr.editing.committed()")
+                }
+                historyEntries = LuoWordHistoryStore.entries(this@LuoWordActivity, session.historyKey)
+                Toast.makeText(this@LuoWordActivity, "Saved " + session.fileName, Toast.LENGTH_SHORT).show()
+            } catch (error: Throwable) {
+                errorMessage = error.message ?: "The document could not be saved."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    private fun previewExport() {
+        val session = activeSession ?: return
+        lifecycleScope.launch {
+            busy = true
+            errorMessage = null
+            try {
+                val operations = readPageValue("window.odr && odr.editing ? JSON.stringify(odr.editing.getOperations()) : null")
+                val annotations = if (session.isPdf) {
+                    readPageValue("window.odr && odr.annotation ? JSON.stringify(odr.annotation.getAnnotations()) : null")
+                } else null
+                val bytes = withContext(Dispatchers.IO) { session.exportBytes(operations, annotations) }
+                val previewFile = withContext(Dispatchers.IO) {
+                    File(cacheDir, "luoword-preview-" + System.currentTimeMillis() + "." + session.extension).apply {
+                        writeBytes(bytes)
+                    }
+                }
+                startActivity(Intent(this@LuoWordActivity, LuoWordActivity::class.java).apply {
+                    putExtra(EXTRA_FILE_PATH, previewFile.absolutePath)
+                    putExtra(EXTRA_FILE_NAME, session.fileName)
+                    putExtra(EXTRA_HISTORY_KEY, session.historyKey)
+                    putExtra(EXTRA_READ_ONLY, true)
+                })
+            } catch (error: Throwable) {
+                errorMessage = error.message ?: "The export preview could not be generated."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    private fun openReview() {
+        val session = activeSession ?: return
+        lifecycleScope.launch {
+            try {
+                val operations = readPageValue("window.odr && odr.editing ? JSON.stringify(odr.editing.getOperations()) : null")
+                val annotations = if (session.isPdf) {
+                    readPageValue("window.odr && odr.annotation ? JSON.stringify(odr.annotation.getAnnotations()) : null")
+                } else null
+                reviewChanges = LuoWordReviewParser.parse(operations, annotations)
+                showReview = true
+            } catch (error: Throwable) {
+                errorMessage = error.message ?: "Review information could not be loaded."
+            }
+        }
+    }
+
+    private fun openHistory() {
+        val session = activeSession ?: return
+        historyEntries = LuoWordHistoryStore.entries(this, session.historyKey)
+        showHistory = true
+    }
+
+    private fun restoreVersion(entry: LuoWordHistoryEntry) {
+        val current = activeSession ?: return
+        showHistory = false
+        lifecycleScope.launch {
+            busy = true
+            try {
+                withContext(Dispatchers.IO) {
+                    LuoWordHistoryStore.capture(this@LuoWordActivity, current.historyKey, current.sourceFile, current.fileName)
+                }
+                val restored = withContext(Dispatchers.IO) {
+                    LuoDocumentEngine.openFile(this@LuoWordActivity, entry.file, current.fileName, current.historyKey)
+                }
+                activeSession = restored
+                pageIndex = 0
+                current.close()
+                historyEntries = LuoWordHistoryStore.entries(this@LuoWordActivity, current.historyKey)
+                Toast.makeText(this@LuoWordActivity, "Previous version restored", Toast.LENGTH_SHORT).show()
+            } catch (error: Throwable) {
+                errorMessage = error.message ?: "The previous version could not be restored."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    private fun runPageScript(script: String) {
+        activeWebView?.evaluateJavascript(script, null)
+    }
+
+    private suspend fun readPageValue(script: String): String? =
+        suspendCancellableCoroutine { continuation ->
+            val view = activeWebView
+            if (view == null) {
+                continuation.resume(null)
+                return@suspendCancellableCoroutine
+            }
+            view.post {
+                view.evaluateJavascript(script) { raw ->
+                    if (continuation.isActive) continuation.resume(unwrapJavascriptResult(raw))
+                }
+            }
+        }
+
+    private fun unwrapJavascriptResult(raw: String?): String? {
+        if (raw.isNullOrBlank() || raw == "null") return null
+        return runCatching {
+            when (val value = JSONTokener(raw).nextValue()) {
+                null, JSONObject.NULL -> null
+                is String -> value
+                is JSONObject, is JSONArray -> value.toString()
+                else -> value.toString()
+            }
+        }.getOrElse { raw }
+    }
+
+    private fun queryDisplayName(uri: Uri): String? {
+        var cursor: Cursor? = null
+        return try {
+            cursor = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            if (cursor != null && cursor.moveToFirst()) cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)) else null
+        } catch (_: Throwable) {
+            null
+        } finally {
+            cursor?.close()
+        }
+    }
+
+    private fun historyKeyFor(identity: String, name: String): String {
+        val bytes = MessageDigest.getInstance("SHA-256").digest((identity + "|" + name).toByteArray(Charsets.UTF_8))
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    override fun onDestroy() {
+        runCatching { activeWebView?.stopLoading() }
+        runCatching { activeWebView?.destroy() }
+        activeWebView = null
+        activeSession?.close()
+        activeSession = null
+        super.onDestroy()
+    }
+}
+
+internal data class LuoWordChange(val title: String, val detail: String, val kind: String)
+
+internal object LuoWordReviewParser {
+    fun parse(operationsJson: String?, annotationsJson: String?): List<LuoWordChange> {
+        val changes = mutableListOf<LuoWordChange>()
+        if (!operationsJson.isNullOrBlank() && operationsJson != "null") {
+            runCatching {
+                val operations = JSONObject(operationsJson).optJSONArray("ops") ?: JSONArray()
+                for (index in 0 until operations.length()) {
+                    val operation = operations.optJSONObject(index) ?: continue
+                    val type = operation.optString("op", "edit")
+                    val detail = when (type) {
+                        "insertText", "insertRun" -> operation.optString("text", "New text")
+                        "deleteText" -> operation.optString("text", operation.optString("from", "Selected text"))
+                        "setContent" -> "Document text replaced"
+                        "format", "setStyle", "setParagraphStyle" -> "Text or paragraph formatting changed"
+                        "insertImage" -> "Image inserted"
+                        "removeElement" -> "Document element removed"
+                        "insertTable" -> "Table inserted"
+                        "insertComment" -> "Comment added"
+                        "insertRows", "deleteRows" -> "Spreadsheet rows changed"
+                        "insertColumns", "deleteColumns" -> "Spreadsheet columns changed"
+                        "insertSlide", "removeSlide", "moveSlide" -> "Presentation slides changed"
+                        else -> type.replaceFirstChar { it.uppercase() }
+                    }
+                    val title = when (type) {
+                        "insertText", "insertRun", "insertImage", "insertTable", "insertComment" -> "Addition"
+                        "deleteText", "removeElement", "removeSlide", "deleteRows", "deleteColumns" -> "Removal"
+                        else -> "Revision"
+                    }
+                    changes += LuoWordChange(title, detail.take(180), type)
+                }
+            }
+        }
+        if (!annotationsJson.isNullOrBlank() && annotationsJson != "null") {
+            runCatching {
+                val annotations = JSONObject(annotationsJson).optJSONArray("annotations") ?: JSONArray()
+                for (index in 0 until annotations.length()) {
+                    val annotation = annotations.optJSONObject(index) ?: continue
+                    changes += LuoWordChange(
+                        "PDF annotation",
+                        annotation.optString("type", "Mark") + " on page " + (annotation.optInt("page", 0) + 1),
+                        "annotation"
+                    )
+                }
+            }
+        }
+        return changes
+    }
+}
+
+internal data class LuoWordHistoryEntry(val file: File) {
+    val timestamp: Long get() = file.lastModified()
+    val displayTime: String get() = DateFormat.getDateTimeInstance().format(Date(timestamp))
+}
+
+internal object LuoWordHistoryStore {
+    private const val MAX_VERSIONS = 12
+    private const val MAX_TOTAL_BYTES = 96L * 1024L * 1024L
+
+    fun entries(context: android.content.Context, key: String): List<LuoWordHistoryEntry> {
+        val directory = File(File(context.filesDir, "luoword-history"), key)
+        return directory.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() }
+            ?.map { LuoWordHistoryEntry(it) } ?: emptyList()
+    }
+
+    fun capture(context: android.content.Context, key: String, source: File, displayName: String) {
+        if (!source.isFile || source.length() == 0L) return
+        val directory = File(File(context.filesDir, "luoword-history"), key).apply { mkdirs() }
+        val safeName = displayName.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_").take(80)
+        val snapshot = File(directory, System.currentTimeMillis().toString() + "-" + safeName)
+        source.copyTo(snapshot, overwrite = true)
+        val versions = directory.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() }.orEmpty()
+        var total = 0L
+        versions.forEachIndexed { index, file ->
+            total += file.length()
+            if (index >= MAX_VERSIONS || total > MAX_TOTAL_BYTES) file.delete()
+        }
+    }
+}
+
+@Composable
+private fun LuoWordScreen(
+    session: LuoWordSession?,
+    pageIndex: Int,
+    busy: Boolean,
+    errorMessage: String?,
+    showReview: Boolean,
+    reviewChanges: List<LuoWordChange>,
+    showHistory: Boolean,
+    historyEntries: List<LuoWordHistoryEntry>,
+    onOpen: () -> Unit,
+    onScan: () -> Unit,
+    onOcr: () -> Unit,
+    onSave: () -> Unit,
+    onPreview: () -> Unit,
+    onReview: () -> Unit,
+    onHistory: () -> Unit,
+    onRestore: (LuoWordHistoryEntry) -> Unit,
+    onDismissReview: () -> Unit,
+    onDismissHistory: () -> Unit,
+    onDismissError: () -> Unit,
+    onPageChange: (Int) -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    onHighlight: () -> Unit,
+    onUnderline: () -> Unit,
+    onInk: () -> Unit,
+    onRotatePage: () -> Unit,
+    onRemovePage: () -> Unit,
+    onInsertPage: () -> Unit,
+    onMovePageBack: () -> Unit,
+    onMovePageForward: () -> Unit,
+    onWebViewReady: (WebView?) -> Unit
+) {
+    val context = LocalContext.current
+    MaterialTheme {
+        Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF07090D)) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF171D26))
+                            .border(1.dp, Color(0xFF596779), RoundedCornerShape(14.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.Description, contentDescription = null, tint = Color(0xFF8FC7FF), modifier = Modifier.size(25.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f).padding(start = 11.dp)) {
+                        Text("Luo Word", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                        Text(session?.fileName ?: "Document workspace", color = Color(0xFF9BA8B8), fontSize = 12.sp, maxLines = 1)
+                    }
+                    IconButton(onClick = onOpen, enabled = !busy) {
+                        Icon(Icons.Rounded.FolderOpen, contentDescription = "Open document", tint = Color(0xFFB7D9FF))
+                    }
+                }
+
+                if (session == null) {
+                    LuoWordEmptyState(onOpen, onScan, onOcr)
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        LuoWordTag(session.formatLabel)
+                        LuoWordTag(if (session.canEdit) "Editable" else if (session.canAnnotate) "PDF markup" else "Read only")
+                        LuoWordTag(session.pages.size.toString() + " views")
+                    }
+
+                    if (session.pages.size > 1) {
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                            IconButton(onClick = { onPageChange(pageIndex - 1) }, enabled = pageIndex > 0) {
+                                Icon(Icons.Rounded.ChevronLeft, contentDescription = "Previous page", tint = Color.White)
+                            }
+                            Text((pageIndex + 1).toString() + " / " + session.pages.size, color = Color(0xFFD9E4F0), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            IconButton(onClick = { onPageChange(pageIndex + 1) }, enabled = pageIndex < session.pages.lastIndex) {
+                                Icon(Icons.Rounded.ChevronRight, contentDescription = "Next page", tint = Color.White)
+                            }
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color(0xFFE9EDF2))
+                            .border(1.dp, Color(0xFF596779), RoundedCornerShape(18.dp))
+                    ) {
+                        androidx.compose.runtime.key(session.id) {
+                            AndroidView(
+                                modifier = Modifier.fillMaxSize(),
+                                factory = { viewContext ->
+                                    val assetLoader = WebViewAssetLoader.Builder()
+                                        .addPathHandler("/luoword/", WebViewAssetLoader.InternalStoragePathHandler(viewContext, session.assetRoot))
+                                        .build()
+                                    WebView(viewContext).apply {
+                                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                                        settings.javaScriptEnabled = true
+                                        settings.domStorageEnabled = true
+                                        settings.allowFileAccess = false
+                                        settings.allowContentAccess = false
+                                        settings.allowFileAccessFromFileURLs = false
+                                        settings.allowUniversalAccessFromFileURLs = false
+                                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                        settings.javaScriptCanOpenWindowsAutomatically = false
+                                        settings.setSupportMultipleWindows(false)
+                                        settings.mediaPlaybackRequiresUserGesture = true
+                                        settings.safeBrowsingEnabled = true
+                                        webViewClient = object : WebViewClient() {
+                                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                                                val target = request.url
+                                                return target.scheme != "https" ||
+                                                    target.host != "appassets.androidplatform.net" ||
+                                                    target.path?.startsWith("/luoword/") != true
+                                            }
+
+                                            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                                                val target = request.url
+                                                val allowed = target.scheme == "https" &&
+                                                    target.host == "appassets.androidplatform.net" &&
+                                                    target.path?.startsWith("/luoword/") == true
+                                                if (!allowed) {
+                                                    return WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(byteArrayOf()))
+                                                }
+                                                return assetLoader.shouldInterceptRequest(target)
+                                                    ?: WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(byteArrayOf()))
+                                            }
+                                        }
+                                        tag = session.pageUrl(pageIndex)
+                                        loadUrl(session.pageUrl(pageIndex))
+                                        onWebViewReady(this)
+                                    }
+                                },
+                                update = { view ->
+                                    val target = session.pageUrl(pageIndex)
+                                    if (view.tag != target) {
+                                        view.tag = target
+                                        view.loadUrl(target)
+                                    }
+                                    onWebViewReady(view)
+                                },
+                                onRelease = { view ->
+                                    view.stopLoading()
+                                    view.destroy()
+                                    onWebViewReady(null)
+                                }
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (session.canEdit) {
+                            LuoWordToolButton("Undo", Icons.Rounded.Undo, onUndo, busy)
+                            LuoWordToolButton("Redo", Icons.Rounded.Redo, onRedo, busy)
+                        }
+                        if (session.canAnnotate) {
+                            LuoWordToolButton("Highlight", Icons.Rounded.Highlight, onHighlight, busy)
+                            LuoWordToolButton("Underline", Icons.Rounded.Description, onUnderline, busy)
+                            LuoWordToolButton("Draw", Icons.Rounded.RateReview, onInk, busy)
+                            LuoWordToolButton("Rotate", Icons.Rounded.ChevronRight, onRotatePage, busy)
+                            LuoWordToolButton("Insert page", Icons.Rounded.Description, onInsertPage, busy)
+                            LuoWordToolButton("Move left", Icons.Rounded.ChevronLeft, onMovePageBack, busy)
+                            LuoWordToolButton("Move right", Icons.Rounded.ChevronRight, onMovePageForward, busy)
+                            LuoWordToolButton("Remove page", Icons.Rounded.ChevronLeft, onRemovePage, busy)
+                        }
+                        LuoWordToolButton("Review", Icons.Rounded.RateReview, onReview, busy)
+                        LuoWordToolButton("History", Icons.Rounded.History, onHistory, busy)
+                        LuoWordToolButton("Preview", Icons.Rounded.Preview, onPreview, busy || !session.canSave)
+                        LuoWordToolButton("Save", Icons.Rounded.Save, onSave, busy || !session.canSave, primary = true)
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = onScan,
+                            modifier = Modifier.weight(1f),
+                            enabled = !busy,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF46566A)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDCEBFA))
+                        ) {
+                            Icon(Icons.Rounded.DocumentScanner, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Text(" Scan pages", fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = onOcr,
+                            modifier = Modifier.weight(1f),
+                            enabled = !busy,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF46566A)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDCEBFA))
+                        ) {
+                            Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Text(" OCR to text", fontSize = 12.sp)
+                        }
+                    }
+                }
+
+                if (busy) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(17.dp), color = Color(0xFF7EBBFF), strokeWidth = 2.dp)
+                        Text("  Processing document…", color = Color(0xFF9BA8B8), fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showReview) {
+        AlertDialog(
+            onDismissRequest = onDismissReview,
+            containerColor = Color(0xFF111722),
+            title = { Text("Document review", color = Color.White, fontWeight = FontWeight.Bold) },
+            text = {
+                if (reviewChanges.isEmpty()) {
+                    Text("No unsaved edits or annotations are recorded in this session.", color = Color(0xFFB8C4D2))
+                } else {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(reviewChanges) { change ->
+                            Column(
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFF1B2634)).padding(11.dp)
+                            ) {
+                                Text(change.title, color = Color(0xFF8FC7FF), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text(change.detail, color = Color(0xFFE4EAF1), fontSize = 13.sp)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = onDismissReview) { Text("Close", color = Color(0xFF8FC7FF)) } }
+        )
+    }
+
+    if (showHistory) {
+        AlertDialog(
+            onDismissRequest = onDismissHistory,
+            containerColor = Color(0xFF111722),
+            title = { Text("Version history", color = Color.White, fontWeight = FontWeight.Bold) },
+            text = {
+                if (historyEntries.isEmpty()) {
+                    Text("Saved versions will appear here after the first successful save.", color = Color(0xFFB8C4D2))
+                } else {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(historyEntries) { entry ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFF1B2634)).padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(entry.file.name.substringAfter('-', entry.file.name), color = Color.White, fontSize = 12.sp, maxLines = 1)
+                                    Text(entry.displayTime, color = Color(0xFF9BA8B8), fontSize = 11.sp)
+                                }
+                                TextButton(onClick = { onRestore(entry) }) { Text("Restore", color = Color(0xFF8FC7FF)) }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = onDismissHistory) { Text("Close", color = Color(0xFF8FC7FF)) } }
+        )
+    }
+
+    if (errorMessage != null) {
+        AlertDialog(
+            onDismissRequest = onDismissError,
+            containerColor = Color(0xFF111722),
+            title = { Text("Luo Word", color = Color.White) },
+            text = { Text(errorMessage, color = Color(0xFFD5DEE8)) },
+            confirmButton = { TextButton(onClick = onDismissError) { Text("OK", color = Color(0xFF8FC7FF)) } }
+        )
+    }
+}
+
+@Composable
+private fun LuoWordEmptyState(onOpen: () -> Unit, onScan: () -> Unit, onOcr: () -> Unit) {
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            modifier = Modifier.size(86.dp).clip(RoundedCornerShape(28.dp))
+                .background(Color(0xFF151D28))
+                .border(1.dp, Color(0xFF53667C), RoundedCornerShape(28.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Rounded.Description, contentDescription = null, tint = Color(0xFF8FC7FF), modifier = Modifier.size(43.dp))
+        }
+        Spacer(Modifier.height(18.dp))
+        Text("Your document workspace", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "Open a PDF, Word file, spreadsheet, presentation, image or supported attachment.",
+            color = Color(0xFF9BA8B8),
+            fontSize = 13.sp,
+            lineHeight = 19.sp
+        )
+        Spacer(Modifier.height(20.dp))
+        Button(onClick = onOpen, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF315F91), contentColor = Color.White)) {
+            Icon(Icons.Rounded.FolderOpen, contentDescription = null)
+            Text("  Open document")
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onScan, colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDCEBFA))) {
+                Icon(Icons.Rounded.DocumentScanner, contentDescription = null, modifier = Modifier.size(17.dp))
+                Text(" Scan")
+            }
+            OutlinedButton(onClick = onOcr, colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDCEBFA))) {
+                Text(" OCR")
+            }
+        }
+    }
+}
+
+@Composable
+private fun LuoWordTag(label: String) {
+    Text(
+        label,
+        modifier = Modifier.clip(CircleShape).background(Color(0xFF172333))
+            .border(1.dp, Color(0xFF40536B), CircleShape).padding(horizontal = 10.dp, vertical = 5.dp),
+        color = Color(0xFFC9DDF2),
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Medium
+    )
+}
+
+@Composable
+private fun LuoWordToolButton(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    disabled: Boolean,
+    primary: Boolean = false
+) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = !disabled,
+        shape = RoundedCornerShape(13.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, if (primary) Color(0xFF5E91C5) else Color(0xFF3A485B)),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = if (primary) Color(0xFF244B73) else Color(0xFF111923),
+            contentColor = Color(0xFFE1ECF8),
+            disabledContentColor = Color(0xFF667384)
+        ),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 7.dp)
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(15.dp))
+        Text(" " + label, fontSize = 11.sp)
+    }
+}

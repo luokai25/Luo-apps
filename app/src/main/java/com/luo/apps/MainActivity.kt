@@ -44,7 +44,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.DocumentScanner
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -132,7 +132,7 @@ private enum class LuoApp(val title: String, val icon: ImageVector) {
     Share("Luo Share", Icons.Rounded.Share),
     Calculator("Luo Calculator", Icons.Rounded.Calculate),
     Code("Luo Code", Icons.Rounded.Code),
-    Scanner("Luo Scanner", Icons.Rounded.DocumentScanner)
+    Word("Luo Word", Icons.Rounded.Description)
 }
 
 class MainActivity : ComponentActivity() {
@@ -191,7 +191,7 @@ class MainActivity : ComponentActivity() {
             LuoApp.Share -> LuoShareActivity::class.java
             LuoApp.Calculator -> LuoCalculatorActivity::class.java
             LuoApp.Code -> LuoCodeActivity::class.java
-            LuoApp.Scanner -> LuoScannerActivity::class.java
+            LuoApp.Word -> LuoWordActivity::class.java
         }
         if (app != LuoApp.Settings && AppLockPrefs.isEnabled(this)) {
             startActivity(Intent(this, AppLockActivity::class.java).putExtra(AppLockActivity.EXTRA_TARGET, target.simpleName))

@@ -1,0 +1,34 @@
+package com.luo.apps
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LuoWordReviewParserTest {
+    @Test
+    fun summarizesAdditionsRemovalsAndFormattingRevisions() {
+        val changes = LuoWordReviewParser.parse(
+            """{"version":3,"ops":[{"op":"insertText","text":"New paragraph"},{"op":"deleteText","text":"Old paragraph"},{"op":"format","text":"bold"}]}""",
+            null
+        )
+
+        assertEquals(3, changes.size)
+        assertEquals("Addition", changes[0].title)
+        assertEquals("New paragraph", changes[0].detail)
+        assertEquals("Removal", changes[1].title)
+        assertEquals("Old paragraph", changes[1].detail)
+        assertEquals("Revision", changes[2].title)
+    }
+
+    @Test
+    fun includesPdfAnnotationMarksInReview() {
+        val changes = LuoWordReviewParser.parse(
+            null,
+            """{"version":1,"annotations":[{"type":"highlight","page":2}]}"""
+        )
+
+        assertEquals(1, changes.size)
+        assertEquals("PDF annotation", changes.single().title)
+        assertTrue(changes.single().detail.contains("page 3"))
+    }
+}

@@ -104,6 +104,8 @@ dependencies {
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("androidx.webkit:webkit:1.12.1")
+    // MPL-2.0 native document engine: OOXML/ODF editing, PDF markup/page operations and previews.
+    implementation("app.opendocument:odr-core-android:7.15.1")
     // Apache-2.0 PDFBox Android fork with additional parser hardening.
     implementation("com.dineshdev:pdfbox-android:2.0.27.1")
     implementation("io.coil-kt:coil-compose:2.7.0")

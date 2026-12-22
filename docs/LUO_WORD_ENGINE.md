@@ -1,0 +1,39 @@
+# Luo Word — document engine
+
+Luo Word replaces the standalone Luo Scanner launcher entry. Scanning and OCR remain available as tools inside the document workspace.
+
+## Engine and rendering
+
+The Android app integrates OpenDocument.core 7.15.1 through its MPL-2.0 Android AAR. Luo Word renders documents into an app-private offline workspace and hosts those generated pages in a WebView with JavaScript enabled only for the engine's own editor. File access, content access, mixed content and external document resources are disabled.
+
+The engine's own editing model supplies selection-aware editing, contextual formatting controls, local undo/redo, and format-specific save operations. Luo Word asks the engine to use document fonts and embed available font resources in the generated preview. If a source font is unavailable or not embedded, the renderer may use a metric-compatible substitute; exact visual fidelity cannot be promised for missing fonts or unsupported format features.
+
+## Current format capability matrix
+
+| Format | Current Luo Word capability |
+|---|---|
+| PDF | View, highlight, underline, freehand ink, rotate/insert/remove/reorder pages, export annotations and page changes. Existing PDF text/image objects are not yet semantically editable. |
+| DOCX | Edit supported paragraphs, runs, lists, tables, images and comments; preserve supported styles; save DOCX. |
+| PPTX | Edit supported slide text and objects, insert/remove/reorder supported slides, save PPTX. Theme/layout fidelity remains format-dependent. |
+| XLSX | Edit supported cells and formulas, formatting, rows/columns and sheets; recalculate and save XLSX. |
+| ODT / ODS / ODP | OpenDocument editing and saving for supported text, sheet and presentation structures. |
+| DOC / XLS / PPT | Preview/read-only compatibility. The legacy binary formats are not editable/savable in this engine version. |
+| TXT / Markdown / CSV | Editable and savable, subject to the format's structure. |
+| RTF / JSON / XML | Read-only preview. |
+| Images | Image preview. |
+| ZIP / RAR / TAR / GZIP | Archive listing/preview. |
+| Audio / video | Supported media preview where the engine can decode the attachment. |
+| HTML | Not yet decoded by this engine integration; a dedicated safe HTML adapter is still required. |
+
+The engine reports concrete file capabilities at runtime. A format being recognized is not treated as proof that it can be edited or saved.
+
+## Review, history and export
+
+- The Review panel summarizes the live edit operation log and PDF annotation marks as additions, removals and revisions. This is an app-level review summary, not native Microsoft Word Track Changes markup.
+- Version history stores local snapshots before a successful save, with a 12-version and 96 MB retention ceiling per document identity. Restore opens the selected snapshot as the current working copy.
+- Export Preview opens the exact bytes produced by the save pipeline in a read-only Luo Word session.
+- Save applies the engine's operation envelope to a fresh copy of the last saved source. The live editor log is committed only after the selected destination has been written successfully, so a cancelled or failed export can be retried without replaying changes twice.
+
+## Explicit remaining gaps
+
+This first integrated engine milestone does not claim full PDF text/object editing or permanent redaction. PDF markups are annotations, not redactions; covering text with a black annotation must never be described as secure redaction. A dedicated permanent-redaction pipeline is still required. HTML editing, native tracked-changes markup, and some legacy Office editing also remain outside the current engine's verified capability set.
