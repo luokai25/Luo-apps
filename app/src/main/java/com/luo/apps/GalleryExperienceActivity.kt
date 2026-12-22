@@ -17,6 +17,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -375,8 +376,8 @@ private fun readGalleryMemories(context: Context): List<GalleryMemory> {
     val found = mutableListOf<GalleryMemory>()
     val columns = arrayOf(
         MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATE_ADDED,
-        MediaStore.MediaColumns.DATE_TAKEN, MediaStore.MediaColumns.MIME_TYPE, MediaStore.MediaColumns.SIZE,
-        MediaStore.MediaColumns.WIDTH, MediaStore.MediaColumns.HEIGHT, MediaStore.MediaColumns.BUCKET_DISPLAY_NAME,
+        "datetaken", MediaStore.MediaColumns.MIME_TYPE, MediaStore.MediaColumns.SIZE,
+        MediaStore.MediaColumns.WIDTH, MediaStore.MediaColumns.HEIGHT, "bucket_display_name",
         MediaStore.MediaColumns.RELATIVE_PATH
     )
     val sources = listOf(
