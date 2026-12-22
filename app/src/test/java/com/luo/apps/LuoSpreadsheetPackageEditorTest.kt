@@ -102,6 +102,21 @@ class LuoSpreadsheetPackageEditorTest {
             .getAttributeNS(tableNs, "field-number"))
     }
 
+    @Test fun persistsMultipleOdsFilterValuesAsOneValueSet() {
+        val operations = JSONObject().put("ops", JSONArray().put(JSONObject()
+            .put("type","filter").put("range","A1:B3").put("column","B")
+            .put("values", JSONArray().put("Open").put("Pending"))))
+        val result = LuoSpreadsheetPackageEditor.apply(ods(), "ods", operations.toString())
+        val content = parse(unzip(result).getValue("content.xml"))
+        val condition = content.getElementsByTagNameNS(tableNs, "filter-condition").item(0) as org.w3c.dom.Element
+        assertEquals("Open", condition.getAttributeNS(tableNs, "value"))
+        assertEquals("text", condition.getAttributeNS(tableNs, "data-type"))
+        val values = condition.getElementsByTagNameNS(tableNs, "filter-set-item")
+        assertEquals(2, values.length)
+        assertEquals("Open", (values.item(0) as org.w3c.dom.Element).getAttributeNS(tableNs, "value"))
+        assertEquals("Pending", (values.item(1) as org.w3c.dom.Element).getAttributeNS(tableNs, "value"))
+    }
+
     @Test fun sortsOdsRowsAfterExpandingRepeatedRowsAndCells() {
         val content = """<office:document-content xmlns:office="$officeNs" xmlns:table="$tableNs" xmlns:text="$textNs">
           <office:body><office:spreadsheet><table:table table:name="Sheet1">
