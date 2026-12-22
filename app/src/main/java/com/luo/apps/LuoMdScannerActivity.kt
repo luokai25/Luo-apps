@@ -735,7 +735,13 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
             Icon(Icons.Rounded.Description, null, tint = MdBlue, modifier = Modifier.size(25.dp))
         }
 
-        when (route) {
+        androidx.compose.animation.Crossfade(
+            targetState = route,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            label = "liquid-paper-workspace"
+        ) { activeRoute ->
+            Column(Modifier.fillMaxSize()) {
+                when (activeRoute) {
             LuoMdScannerRoute.Home -> {
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -1465,6 +1471,8 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                             status = "Page removed. Remaining pages were kept in order."
                         })
                     }
+                }
+            }
                 }
             }
         }
