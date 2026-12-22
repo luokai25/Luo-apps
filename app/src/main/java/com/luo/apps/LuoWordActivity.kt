@@ -10,6 +10,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.util.Base64
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -136,6 +137,9 @@ class LuoWordActivity : ComponentActivity() {
                     errorMessage = "Select at least two PDFs to merge."
                 }
             }
+            val imageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri != null) insertImage(uri)
+            }
 
             LuoWordScreen(
                 session = activeSession,
@@ -200,6 +204,7 @@ class LuoWordActivity : ComponentActivity() {
                 },
                 onDismissInputDialog = { inputDialogAction = null; inputDraft = "" },
                 onEditorAction = { action -> performEditorAction(action) },
+                onInsertImage = { imageLauncher.launch(arrayOf("image/png", "image/jpeg", "image/gif")) },
                 onConfirmRedaction = { confirmRedactionSave() },
                 onCancelRedaction = { cancelRedactionSave() },
                 onPreview = { previewExport() },
@@ -258,6 +263,36 @@ class LuoWordActivity : ComponentActivity() {
                 previous?.close()
             } catch (error: Throwable) {
                 errorMessage = error.message ?: "The document could not be opened."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    private fun insertImage(uri: Uri) {
+        lifecycleScope.launch {
+            busy = true
+            errorMessage = null
+            try {
+                val image = withContext(Dispatchers.IO) {
+                    val type = contentResolver.getType(uri)
+                        ?.lowercase()
+                        ?.takeIf { it in setOf("image/png", "image/jpeg", "image/gif") }
+                        ?: throw IllegalArgumentException("Luo Word currently inserts PNG, JPEG and GIF images.")
+                    val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: throw IllegalArgumentException("Android could not read the selected image.")
+                    require(bytes.isNotEmpty() && bytes.size <= 10 * 1024 * 1024) {
+                        "Choose an image smaller than 10 MB."
+                    }
+                    type to Base64.encodeToString(bytes, Base64.NO_WRAP)
+                }
+                val type = JSONObject.quote(image.first)
+                val data = JSONObject.quote(image.second)
+                runPageScript(
+                    "window.luoWordActions && window.luoWordActions.run('insertImage',{data:$data,type:$type,width:'8cm'})"
+                )
+            } catch (error: Throwable) {
+                errorMessage = error.message ?: "The image could not be inserted."
             } finally {
                 busy = false
             }
@@ -729,6 +764,7 @@ private fun LuoWordScreen(
     onConfirmInputDialog: () -> Unit,
     onDismissInputDialog: () -> Unit,
     onEditorAction: (String) -> Unit,
+    onInsertImage: () -> Unit,
     onConfirmRedaction: () -> Unit,
     onCancelRedaction: () -> Unit,
     onPreview: () -> Unit,
@@ -912,6 +948,7 @@ private fun LuoWordScreen(
                                 LuoWordToolButton("Delete selection", Icons.Rounded.Delete, { onEditorAction("delete") }, busy)
                                 LuoWordToolButton("Replace", Icons.Rounded.Create, onOpenReplace, busy)
                                 LuoWordToolButton("Comment", Icons.Rounded.RateReview, onOpenComment, busy)
+                                LuoWordToolButton("Insert image", Icons.Rounded.Description, onInsertImage, busy)
                             }
                             if (session.canEdit && !session.isPdf && !session.isCodeText &&
                                 session.extension in setOf("docx", "doc", "odt", "rtf", "txt", "md", "markdown")) {
