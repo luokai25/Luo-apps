@@ -625,7 +625,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
         markdownSaveJob?.cancel()
         isProcessing = true
         progress = 0
-        status = if (useArabicOcr) "Preparing offline Arabic + English recognition…" else "Preparing fast English recognition…"
+        status = if (useArabicOcr) "Preparing offline Arabic + English recognition…" else "Preparing fast OCR with offline fallback…"
         val snapshot = pages.toList()
         val selectedArabicOcr = useArabicOcr
         scope.launch {
@@ -673,9 +673,25 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                         }
                     } else {
                         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                        var fallbackTess: TessBaseAPI? = null
+                        var mlKitUnavailable = false
+                        var usedOfflineFallback = false
+
+                        fun recognizeWithOfflineFallback(uri: Uri): String {
+                            val tess = fallbackTess ?: TessBaseAPI().also { candidate ->
+                                val dataPath = prepareLuoTesseractData(context)
+                                if (!candidate.init(dataPath, "ara+eng")) {
+                                    candidate.recycle()
+                                    throw IOException("Offline Arabic + English OCR could not be initialized.")
+                                }
+                                fallbackTess = candidate
+                            }
+                            return recognizeLuoTesseractPage(context, tess, uri)
+                        }
+
                         try {
                             snapshot.forEachIndexed { index, uri ->
-                                val extracted = runCatching {
+                                val fastText = if (mlKitUnavailable) null else runCatching {
                                     val bitmap = decodeLuoScannerBitmap(context, uri)
                                     try {
                                         val image = InputImage.fromBitmap(bitmap, 0)
@@ -683,17 +699,27 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                                     } finally {
                                         bitmap.recycle()
                                     }
+                                }.onFailure {
+                                    // The Play Services model may still be downloading, or
+                                    // Google Play Services may be unavailable on this device.
+                                    mlKitUnavailable = true
+                                }.getOrNull()?.takeIf { it.isNotBlank() }
+
+                                val extracted = fastText ?: runCatching {
+                                    usedOfflineFallback = true
+                                    recognizeWithOfflineFallback(uri)
                                 }.getOrElse {
                                     failedPageNumbers += index + 1
                                     null
                                 }
+
                                 if (extracted.isNullOrBlank() && index + 1 !in failedPageNumbers) {
                                     failedPageNumbers += index + 1
                                 }
                                 val reviewedText = extracted?.let { text ->
                                     val fingerprint = text.lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "")
                                     val previousPage = if (fingerprint.length >= 60) seenPageFingerprints.putIfAbsent(fingerprint, index + 1) else null
-                                    if (previousPage != null) "[Possible duplicate content — matches page $previousPage]\n$text" else text
+                                    if (previousPage != null) "[Possible duplicate content — matches page $previousPage]\\n$text" else text
                                 }
                                 pageTexts += reviewedText
                                 saveLuoScannerPageCheckpoint(context, index + 1, reviewedText, activeDocumentId)
@@ -701,11 +727,17 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                                 withContext(Dispatchers.Main) {
                                     progress = index + 1
                                     markdown = checkpoint
-                                    status = "Reading page ${index + 1} of ${snapshot.size}…"
+                                    status = if (usedOfflineFallback) {
+                                        "Reading page \${index + 1} of \${snapshot.size} with offline Arabic + English fallback…"
+                                    } else {
+                                        "Reading page \${index + 1} of \${snapshot.size} with fast OCR…"
+                                    }
                                 }
                             }
                         } finally {
                             recognizer.close()
+                            fallbackTess?.recycle()
+                        }
                         }
                     }
                     buildLuoMarkdown(pageTexts) to failedPageNumbers.toList()
@@ -717,7 +749,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                 withContext(Dispatchers.IO) { saveLuoScannerSession(context, snapshot, finalMarkdown) }
                 markdown = finalMarkdown
                 status = if (failedPageNumbers.isEmpty()) {
-                    "Finished. Review and edit the extracted text before exporting."
+                    if (usedOfflineFallback) "Finished. Some pages used offline Arabic + English fallback; review the extracted text before exporting." else "Finished. Review and edit the extracted text before exporting."
                 } else {
                     "Finished with OCR errors on page(s): ${failedPageNumbers.joinToString()}. Those pages are marked in the Markdown."
                 }
