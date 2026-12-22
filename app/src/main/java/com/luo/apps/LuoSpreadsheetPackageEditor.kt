@@ -344,7 +344,9 @@ internal object LuoSpreadsheetPackageEditor {
     }
 
     private fun filterOds(doc: Document, table: Element, op: Op) {
-        require(op.header && op.values.size == 1) { "OpenDocument filtering currently supports one exact filter value per column." }
+        require(op.header && op.values.isNotEmpty() && op.values.size <= 100) {
+            "OpenDocument filtering requires a header row and between 1 and 100 selected values."
+        }
         val spreadsheet = elements(doc, OFFICE, "spreadsheet").firstOrNull() ?: error("ODS spreadsheet root is missing.")
         val ranges = children(spreadsheet).firstOrNull { it.namespaceURI == TABLE && it.localName == "database-ranges" }
             ?: doc.createElementNS(TABLE, "table:database-ranges").also(spreadsheet::appendChild)
@@ -370,10 +372,22 @@ internal object LuoSpreadsheetPackageEditor {
         val fieldNumber = (op.column - op.range.c1).toString()
         children(filter).filter { it.namespaceURI == TABLE && it.localName == "filter-condition" &&
             it.getAttributeNS(TABLE, "field-number") == fieldNumber }.forEach { filter.removeChild(it) }
+        val selectedValues = op.values.distinct()
+        require(selectedValues.all { it.length <= 255 && it.none { ch -> ch == '\u0000' } }) {
+            "OpenDocument filter values must be 255 characters or fewer."
+        }
         val condition = doc.createElementNS(TABLE, "table:filter-condition")
         condition.setAttributeNS(TABLE, "table:field-number", fieldNumber)
         condition.setAttributeNS(TABLE, "table:operator", "=")
-        condition.setAttributeNS(TABLE, "table:value", op.values.single())
+        condition.setAttributeNS(TABLE, "table:value", selectedValues.first())
+        condition.setAttributeNS(TABLE, "table:data-type", "text")
+        if (selectedValues.size > 1) {
+            selectedValues.forEach { value ->
+                val item = doc.createElementNS(TABLE, "table:filter-set-item")
+                item.setAttributeNS(TABLE, "table:value", value)
+                condition.appendChild(item)
+            }
+        }
         filter.appendChild(condition)
     }
 
