@@ -55,5 +55,48 @@ class LuoDocumentWorkspaceTest {
         assertTrue(evidence.none { it.text.contains("Later material") })
     }
 
+
+    @Test
+    fun extractiveAnswerReturnsCitedPageAndMatchStrength() {
+        val markdown = """
+            # Page 1
+            Introduction.
+            # Page 2
+            Payment is due by 2026-12-31. The total is EGP 1,250.
+        """.trimIndent()
+        val answer = LuoDocumentWorkspace.answerFromDocument(markdown, "What is the payment deadline?")
+        assertTrue(answer != null)
+        assertTrue(answer!!.text.contains("2026-12-31"))
+        assertTrue(answer.sources.any { it.page == 2 })
+        assertTrue(answer.confidence in 35..92)
+        assertTrue(!answer.isSummary)
+    }
+
+    @Test
+    fun chapterSummaryStaysInsideRequestedChapter() {
+        val markdown = """
+            # Page 1
+            General introduction.
+            # Chapter 3
+            The report describes the project goals.
+            The team completed the first milestone.
+            # Chapter 4
+            Later material is not part of chapter three.
+        """.trimIndent()
+        val answer = LuoDocumentWorkspace.answerFromDocument(markdown, "Summarize chapter three")
+        assertTrue(answer != null)
+        assertTrue(answer!!.isSummary)
+        assertTrue(answer.text.contains("project goals"))
+        assertTrue(!answer.text.contains("Later material"))
+    }
+
+    @Test
+    fun unsupportedQuestionDoesNotProduceAnInventedAnswer() {
+        val answer = LuoDocumentWorkspace.answerFromDocument(
+            "# Page 1\\nThis report discusses a payment deadline.",
+            "What is the author's phone number?"
+        )
+        assertTrue(answer == null)
+    }
 }
 
