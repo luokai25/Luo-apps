@@ -268,10 +268,9 @@ internal object LuoSpreadsheetPackageEditor {
     }
 
     private fun sortOds(table: Element, op: Op, workbookHasFormulas: Boolean) {
+        expandRepeatedOdsRows(table)
         val rows = children(table).filter { it.namespaceURI == TABLE && it.localName == "table-row" }
-        require(rows.none { it.hasAttributeNS(TABLE, "number-rows-repeated") && it.getAttributeNS(TABLE, "number-rows-repeated") != "1" }) {
-            "Expand repeated OpenDocument rows before sorting."
-        }
+        rows.forEach(::expandRepeatedOdsCells)
         require(!workbookHasFormulas) {
             "Sorting is paused for OpenDocument workbooks with formulas until cross-sheet references can be relocated safely."
         }
@@ -299,11 +298,42 @@ internal object LuoSpreadsheetPackageEditor {
         result.forEach { if (anchor == null) table.appendChild(it) else table.insertBefore(it, anchor) }
     }
 
+    private fun expandRepeatedOdsRows(table: Element) {
+        val rows = children(table).filter { it.namespaceURI == TABLE && it.localName == "table-row" }
+        var expanded = rows.size
+        rows.forEach { row ->
+            val count = row.getAttributeNS(TABLE, "number-rows-repeated").toIntOrNull() ?: 1
+            require(count in 1..100_000 && expanded + count - 1 <= 100_000) {
+                "This OpenDocument sheet has too many repeated rows to sort safely."
+            }
+            row.removeAttributeNS(TABLE, "number-rows-repeated")
+            repeat(count - 1) {
+                val clone = row.cloneNode(true) as Element
+                table.insertBefore(clone, row.nextSibling)
+                expanded++
+            }
+        }
+    }
+
+    private fun expandRepeatedOdsCells(row: Element) {
+        val cells = children(row).filter { it.namespaceURI == TABLE && it.localName in setOf("table-cell", "covered-table-cell") }
+        var expanded = cells.size
+        cells.forEach { cell ->
+            val count = cell.getAttributeNS(TABLE, "number-columns-repeated").toIntOrNull() ?: 1
+            require(count in 1..16_384 && expanded + count - 1 <= 16_384) {
+                "This OpenDocument row has too many repeated cells to sort safely."
+            }
+            cell.removeAttributeNS(TABLE, "number-columns-repeated")
+            repeat(count - 1) {
+                val clone = cell.cloneNode(true) as Element
+                row.insertBefore(clone, cell.nextSibling)
+                expanded++
+            }
+        }
+    }
+
     private fun odsValue(row: Element, column: Int): String {
         val cells = children(row).filter { it.namespaceURI == TABLE && it.localName in setOf("table-cell", "covered-table-cell") }
-        require(cells.none { it.hasAttributeNS(TABLE, "number-columns-repeated") && it.getAttributeNS(TABLE, "number-columns-repeated") != "1" }) {
-            "Expand repeated OpenDocument cells before sorting."
-        }
         val cell = cells.getOrNull(column) ?: return ""
         return when (cell.getAttributeNS(OFFICE, "value-type")) {
             "float", "currency", "percentage" -> cell.getAttributeNS(OFFICE, "value")
