@@ -673,9 +673,13 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                             tess.recycle()
                         }
                     } else {
-                        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                        // Play Services may be absent on some Android builds. In that
+                        // case skip ML Kit entirely and use the bundled offline OCR.
+                        val recognizer = runCatching {
+                            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                        }.getOrNull()
                         var fallbackTess: TessBaseAPI? = null
-                        var mlKitUnavailable = false
+                        var mlKitUnavailable = recognizer == null
 
                         fun recognizeWithOfflineFallback(uri: Uri): String {
                             val tess = fallbackTess ?: TessBaseAPI().also { candidate ->
@@ -691,7 +695,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
 
                         try {
                             snapshot.forEachIndexed { index, uri ->
-                                val fastText = if (mlKitUnavailable) null else runCatching {
+                                val fastText = if (mlKitUnavailable || recognizer == null) null else runCatching {
                                     val bitmap = decodeLuoScannerBitmap(context, uri)
                                     try {
                                         val image = InputImage.fromBitmap(bitmap, 0)
@@ -735,7 +739,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                                 }
                             }
                         } finally {
-                            recognizer.close()
+                            recognizer?.close()
                             fallbackTess?.recycle()
                         }
                     }
