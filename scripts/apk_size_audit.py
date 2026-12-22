@@ -29,7 +29,7 @@ def human_bytes(value: int) -> str:
 
 
 def classify_entry(name: str) -> str:
-    if re.fullmatch(r"classes\\d*\\.dex", name):
+    if re.fullmatch(r"classes\d*\.dex", name):
         return "DEX"
     if name == "resources.arsc":
         return "Resource table"
@@ -85,7 +85,7 @@ def audit_apk(path: Path) -> dict[str, Any]:
                 "apk_bytes": path.stat().st_size,
                 "sha256": file_sha256(path),
                 "entries": len(entries),
-                "dex_count": sum(1 for entry in entries if re.fullmatch(r"classes\\d*\\.dex", entry.filename)),
+                "dex_count": sum(1 for entry in entries if re.fullmatch(r"classes\d*\.dex", entry.filename)),
                 "native_count": sum(1 for entry in entries if entry.filename.startswith("lib/") and entry.filename.endswith(".so")),
                 "compressed_payload": sum(entry.compress_size for entry in entries),
                 "uncompressed_payload": sum(entry.file_size for entry in entries),
@@ -120,7 +120,7 @@ def render_report(results: list[dict[str, Any]]) -> str:
         if result["apk_bytes"] > SIZE_WARNING_BYTES:
             lines.extend(["", f"> Size warning: APK exceeds {human_bytes(SIZE_WARNING_BYTES)}."])
     lines.append("")
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def main() -> int:
