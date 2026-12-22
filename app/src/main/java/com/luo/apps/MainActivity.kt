@@ -1,5 +1,6 @@
 package com.luo.apps
 
+import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -47,7 +48,7 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -137,7 +138,7 @@ internal fun luoLauncherPositions(count: Int): List<LuoLauncherPosition> {
     return result
 }
 
-private enum class LuoApp(val title: String, val icon: ImageVector) {
+internal enum class LuoApp(val title: String, val icon: ImageVector) {
     Gallery("Luo Gallery", Icons.Rounded.PhotoLibrary),
     Camera("Luo Camera", Icons.Rounded.CameraAlt),
     Music("Luo Music", Icons.Rounded.GraphicEq),
@@ -154,7 +155,27 @@ private enum class LuoApp(val title: String, val icon: ImageVector) {
     Share("Luo Share", Icons.Rounded.Share),
     Calculator("Luo Calculator", Icons.Rounded.Calculate),
     Code("Luo Code", Icons.Rounded.Code),
-    Word("Luo Word", Icons.Rounded.AutoStories)
+    Scanner("Luo MD Scanner", Icons.Rounded.DocumentScanner)
+}
+
+internal fun luoLauncherTarget(app: LuoApp): Class<out Activity> = when (app) {
+    LuoApp.Gallery -> GalleryActivity::class.java
+    LuoApp.Camera -> CameraActivity::class.java
+    LuoApp.Music -> MusicActivity::class.java
+    LuoApp.Notes -> NotesActivity::class.java
+    LuoApp.Settings -> SettingsActivity::class.java
+    LuoApp.Files -> FilesActivity::class.java
+    LuoApp.Planner -> PlannerActivity::class.java
+    LuoApp.Recorder -> RecorderActivity::class.java
+    LuoApp.Network -> NetworkActivity::class.java
+    LuoApp.Ai -> LuoAiActivity::class.java
+    LuoApp.Browser -> BrowserActivity::class.java
+    LuoApp.Mail -> MailActivity::class.java
+    LuoApp.Paint -> LuoPaintStudioActivity::class.java
+    LuoApp.Share -> LuoShareActivity::class.java
+    LuoApp.Calculator -> LuoCalculatorActivity::class.java
+    LuoApp.Code -> LuoCodeActivity::class.java
+    LuoApp.Scanner -> LuoScannerActivity::class.java
 }
 
 class MainActivity : ComponentActivity() {
@@ -196,25 +217,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openApp(app: LuoApp) {
-        val target = when (app) {
-            LuoApp.Gallery -> GalleryActivity::class.java
-            LuoApp.Camera -> CameraActivity::class.java
-            LuoApp.Music -> MusicActivity::class.java
-            LuoApp.Notes -> NotesActivity::class.java
-            LuoApp.Settings -> SettingsActivity::class.java
-            LuoApp.Files -> FilesActivity::class.java
-            LuoApp.Planner -> PlannerActivity::class.java
-            LuoApp.Recorder -> RecorderActivity::class.java
-            LuoApp.Network -> NetworkActivity::class.java
-            LuoApp.Ai -> LuoAiActivity::class.java
-            LuoApp.Browser -> BrowserActivity::class.java
-            LuoApp.Mail -> MailActivity::class.java
-            LuoApp.Paint -> LuoPaintStudioActivity::class.java
-            LuoApp.Share -> LuoShareActivity::class.java
-            LuoApp.Calculator -> LuoCalculatorActivity::class.java
-            LuoApp.Code -> LuoCodeActivity::class.java
-            LuoApp.Word -> LuoWordActivity::class.java
-        }
+        val target = luoLauncherTarget(app)
         if (app != LuoApp.Settings && AppLockPrefs.isEnabled(this)) {
             startActivity(Intent(this, AppLockActivity::class.java).putExtra(AppLockActivity.EXTRA_TARGET, target.simpleName))
         } else {
@@ -269,7 +272,7 @@ private enum class LuoLauncherSpace(val label: String) {
 
 private fun launcherCategory(item: LuoLauncherItem): String = when (item.builtIn) {
     LuoApp.Gallery, LuoApp.Camera, LuoApp.Music, LuoApp.Paint -> "Create"
-    LuoApp.Notes, LuoApp.Files, LuoApp.Planner, LuoApp.Recorder, LuoApp.Word, LuoApp.Calculator -> "Work"
+    LuoApp.Notes, LuoApp.Files, LuoApp.Planner, LuoApp.Recorder, LuoApp.Scanner, LuoApp.Calculator -> "Work"
     LuoApp.Network, LuoApp.Browser, LuoApp.Mail, LuoApp.Share -> "Connect"
     LuoApp.Settings, LuoApp.Ai, LuoApp.Code -> "System"
     null -> "Installed"
@@ -682,12 +685,6 @@ private fun AppOrb(
                         modifier = Modifier.size(size * 0.50f).clip(CircleShape)
                     )
                     app.builtIn == LuoApp.Ai -> LuoAiAvatar(Modifier.size(size * 0.48f))
-                    app.builtIn == LuoApp.Word -> Image(
-                        painter = painterResource(R.drawable.ic_luo_word),
-                        contentDescription = app.title,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(size * 0.50f)
-                    )
                     else -> Icon(
                         app.icon,
                         contentDescription = app.title,
