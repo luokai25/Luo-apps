@@ -33,6 +33,25 @@ class LuoWordReviewParserTest {
     }
 
     @Test
+    fun distinguishesPdfTextReplacementAndTypographyRevision() {
+        val changes = LuoWordReviewParser.parse(
+            null,
+            null,
+            """[
+              {"page":0,"selectedText":"Old title","replacementText":"New title"},
+              {"page":1,"selectedText":"Bold heading","replacementText":"Bold heading","fontFamily":"Arial","fontSizeRatio":0.03}
+            ]"""
+        )
+
+        assertEquals(2, changes.size)
+        assertEquals("PDF text replacement", changes[0].title)
+        assertTrue(changes[0].detail.contains("Old title"))
+        assertTrue(changes[0].detail.contains("New title"))
+        assertEquals("PDF typography revision", changes[1].title)
+        assertTrue(changes[1].detail.contains("Arial"))
+    }
+
+    @Test
     fun includesPendingPermanentRedactionsInReview() {
         val changes = LuoWordReviewParser.parse(
             null,

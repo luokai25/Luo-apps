@@ -4,10 +4,10 @@ import java.io.File
 import java.util.zip.ZipFile
 
 internal object LuoWordMediaPreview {
-    val imageExtensions = setOf("png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff", "heic", "avif", "svg")
+    val imageExtensions = setOf("png", "jpg", "jpeg", "webp", "bmp", "gif", "svg")
     val audioExtensions = setOf("mp3", "m4a", "aac", "ogg", "oga", "wav", "flac", "opus")
     val videoExtensions = setOf("mp4", "m4v", "mov", "3gp", "webm", "mkv", "avi")
-    val archiveExtensions = setOf("zip", "jar", "apk", "rar", "7z", "tar", "gz", "tgz")
+    val archiveExtensions = setOf("zip", "jar", "apk", "7z")
 
     fun isMedia(extension: String): Boolean =
         extension in imageExtensions || extension in audioExtensions || extension in videoExtensions

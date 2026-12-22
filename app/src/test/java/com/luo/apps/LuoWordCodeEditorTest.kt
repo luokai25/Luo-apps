@@ -17,6 +17,14 @@ class LuoWordCodeEditorTest {
     }
 
     @Test
+    fun supportsMarkdownSourceEditingWithoutRewritingFormatting() {
+        val source = "# Luo Word\n\n**Bold** and *italic* text.\n- First\n- Second"
+        assertTrue(LuoWordCodeEditor.supportedExtensions.contains("md"))
+        assertTrue(LuoWordCodeEditor.supportedExtensions.contains("markdown"))
+        assertEquals(source, LuoWordCodeEditor.export("md", source).toString(Charsets.UTF_8))
+    }
+
+    @Test
     fun acceptsWellFormedXml() {
         val source = "<?xml version=\"1.0\"?><root><item id=\"1\"/></root>"
         assertEquals(source, LuoWordCodeEditor.export("xml", source).toString(Charsets.UTF_8))

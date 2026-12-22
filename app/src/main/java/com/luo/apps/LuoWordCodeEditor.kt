@@ -7,7 +7,7 @@ import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 
 internal object LuoWordCodeEditor {
-    val supportedExtensions = setOf("html", "htm", "xml", "json", "rtf")
+    val supportedExtensions = setOf("html", "htm", "xml", "json", "rtf", "md", "markdown")
 
     val html = """
         <!doctype html>
@@ -87,7 +87,7 @@ internal object LuoWordCodeEditor {
               if (history.length > 100) history.shift();
               historyIndex = history.length - 1;
               updateLines();
-              if (format === "html" || format === "htm") renderPreview();
+              if (format === "html" || format === "htm" || format === "md" || format === "markdown") renderPreview();
               status.textContent = "Unsaved source changes";
             }
             function safeHtml(value) {
@@ -110,9 +110,41 @@ internal object LuoWordCodeEditor {
               return "<!doctype html><html><head><meta charset='utf-8'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:;\">" +
                 safeStyles + "</head><body>" + parsed.body.innerHTML + "</body></html>";
             }
+            function safeMarkdown(value) {
+              function escapeText(text) {
+                return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+              }
+              function inline(text) {
+                return escapeText(text)
+                  .replace(/`([^`]+)`/g, "<code>$1</code>")
+                  .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+                  .replace(/\*(.+?)\*/g, "<em>$1</em>");
+              }
+              var output = [];
+              var inList = false;
+              String(value).split(/\r?\n/).forEach(function (line) {
+                var heading = /^(#{1,6})\s+(.+)$/.exec(line);
+                var item = /^\s*[-*+]\s+(.+)$/.exec(line);
+                if (heading) {
+                  if (inList) { output.push("</ul>"); inList = false; }
+                  var level = heading[1].length;
+                  output.push("<h" + level + ">" + inline(heading[2]) + "</h" + level + ">");
+                } else if (item) {
+                  if (!inList) { output.push("<ul>"); inList = true; }
+                  output.push("<li>" + inline(item[1]) + "</li>");
+                } else {
+                  if (inList) { output.push("</ul>"); inList = false; }
+                  if (line.trim()) output.push("<p>" + inline(line) + "</p>");
+                }
+              });
+              if (inList) output.push("</ul>");
+              return "<!doctype html><html><head><meta charset='utf-8'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline';\"><style>" +
+                "body{font:15px/1.65 system-ui,sans-serif;color:#202a37;padding:24px;max-width:900px;margin:auto}h1,h2,h3{line-height:1.2}code{background:#edf1f5;padding:2px 5px;border-radius:4px}li{margin:5px 0}" +
+                "</style></head><body>" + output.join("") + "</body></html>";
+            }
             function renderPreview() {
-              if (format !== "html" && format !== "htm") return;
-              previewFrame.srcdoc = safeHtml(source.value);
+              if (format === "html" || format === "htm") previewFrame.srcdoc = safeHtml(source.value);
+              else if (format === "md" || format === "markdown") previewFrame.srcdoc = safeMarkdown(source.value);
             }
             function togglePreview(show) {
               var visible = typeof show === "boolean" ? show : previewPane.classList.contains("hidden");
@@ -157,13 +189,13 @@ internal object LuoWordCodeEditor {
               setFormat: function (value) {
                 format = String(value || "txt").toLowerCase();
                 document.getElementById("format").textContent = format;
-                previewButton.classList.toggle("hidden", format !== "html" && format !== "htm");
+                previewButton.classList.toggle("hidden", format !== "html" && format !== "htm" && format !== "md" && format !== "markdown");
                 renderPreview();
               },
               setReadOnly: function (value) {
                 source.readOnly = !!value;
                 document.getElementById("validate").classList.toggle("hidden", !!value);
-                if (value && (format === "html" || format === "htm")) togglePreview(true);
+                if (value && (format === "html" || format === "htm" || format === "md" || format === "markdown")) togglePreview(true);
               },
               undo: function () {
                 if (historyIndex <= 0) return;

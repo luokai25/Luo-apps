@@ -168,7 +168,9 @@ internal object LuoPdfRedactionOverlay {
             if (!selected) return false;
             if (selected.error) throw new Error(selected.error);
             if (selected.right - selected.left < 0.002 || selected.bottom - selected.top < 0.002) return false;
-            selected.replacementText = replacementText === undefined ? null : String(replacementText).slice(0, 4000);
+            selected.replacementText = replacementText === undefined || replacementText === null
+              ? null
+              : String(replacementText).slice(0, 4000);
             marks.push(selected);
             persist();
             redraw();

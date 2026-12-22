@@ -315,6 +315,12 @@ class LuoWordActivity : ComponentActivity() {
             "bold" -> "window.luoWordActions && window.luoWordActions.toggle('bold')"
             "italic" -> "window.luoWordActions && window.luoWordActions.toggle('italic')"
             "underline" -> "window.luoWordActions && window.luoWordActions.toggle('underline')"
+            "strike" -> "window.luoWordActions && window.luoWordActions.toggle('strikethrough')"
+            "superscript" -> "window.luoWordActions && window.luoWordActions.toggle('superscript')"
+            "subscript" -> "window.luoWordActions && window.luoWordActions.toggle('subscript')"
+            "highlight-text" -> "window.luoWordActions && window.luoWordActions.format({highlight:'#fff176'})"
+            "align-justify" -> "window.luoWordActions && window.luoWordActions.format({align:'justify'})"
+            "cell-fill" -> "window.luoWordActions && window.luoWordActions.format({fill:'#eaf2ff'})"
             "font-12" -> "window.luoWordActions && window.luoWordActions.format({size:'12pt'})"
             "font-16" -> "window.luoWordActions && window.luoWordActions.format({size:'16pt'})"
             "font-20" -> "window.luoWordActions && window.luoWordActions.format({size:'20pt'})"
@@ -345,6 +351,11 @@ class LuoWordActivity : ComponentActivity() {
             "delete-columns" -> "window.luoWordActions && window.luoWordActions.run('deleteColumns',{})"
             "insert-slide" -> "window.luoWordActions && window.luoWordActions.run('insertSlide',{})"
             "delete-slide" -> "window.luoWordActions && window.luoWordActions.run('removeSlide',{})"
+            "move-slide-left" -> "window.luoWordActions && window.luoWordActions.run('moveSlide',{index:Math.max(0,$pageIndex-1)})"
+            "move-slide-right" -> "window.luoWordActions && window.luoWordActions.run('moveSlide',{index:$pageIndex+1})"
+            "insert-textbox" -> "window.luoWordActions && window.luoWordActions.run('insertTextBox',{width:'8cm',height:'2cm'})"
+            "move-sheet-left" -> "window.luoWordActions && window.luoWordActions.run('moveSheet',{index:0})"
+            "move-sheet-right" -> "window.luoWordActions && window.luoWordActions.run('moveSheet',{index:Math.max(0,odr.editing.sheetNames().length-1)})"
             "remove-table" -> "window.luoWordActions && window.luoWordActions.run('removeTable',{})"
             else -> return
         }
@@ -707,11 +718,31 @@ internal object LuoWordReviewParser {
                 val redactions = JSONArray(redactionsJson)
                 for (index in 0 until redactions.length()) {
                     val mark = redactions.optJSONObject(index) ?: continue
-                    changes += LuoWordChange(
-                        "Pending permanent redaction",
-                        "Blackout area on page " + (mark.optInt("page", 0) + 1),
-                        "redaction"
-                    )
+                    val pageLabel = "page " + (mark.optInt("page", 0) + 1)
+                    val replacement = mark.optString("replacementText", "")
+                    val selected = mark.optString("selectedText", "")
+                    when {
+                        replacement.isNotEmpty() && replacement == selected -> {
+                            val font = mark.optString("fontFamily", "original font")
+                            val size = mark.optDouble("fontSizeRatio", Double.NaN)
+                            changes += LuoWordChange(
+                                "PDF typography revision",
+                                "Restyled selected text on $pageLabel · $font" +
+                                    if (size.isFinite()) " · ${(size * 100).toInt()}% of page width" else "",
+                                "pdf-format"
+                            )
+                        }
+                        replacement.isNotEmpty() -> changes += LuoWordChange(
+                            "PDF text replacement",
+                            (selected.take(70) + " → " + replacement.take(90) + " · " + pageLabel),
+                            "pdf-replace"
+                        )
+                        else -> changes += LuoWordChange(
+                            "Pending permanent redaction",
+                            if (selected.isNotEmpty()) "Removed selected text on $pageLabel" else "Blackout area on $pageLabel",
+                            "redaction"
+                        )
+                    }
                 }
             }
         }
@@ -951,6 +982,10 @@ private fun LuoWordScreen(
                                 LuoWordToolButton("Bold", Icons.Rounded.Create, { onEditorAction("bold") }, busy)
                                 LuoWordToolButton("Italic", Icons.Rounded.Create, { onEditorAction("italic") }, busy)
                                 LuoWordToolButton("Underline", Icons.Rounded.Description, { onEditorAction("underline") }, busy)
+                                LuoWordToolButton("Strike", Icons.Rounded.Create, { onEditorAction("strike") }, busy)
+                                LuoWordToolButton("Highlight text", Icons.Rounded.Highlight, { onEditorAction("highlight-text") }, busy)
+                                LuoWordToolButton("Super", Icons.Rounded.Create, { onEditorAction("superscript") }, busy)
+                                LuoWordToolButton("Sub", Icons.Rounded.Create, { onEditorAction("subscript") }, busy)
                                 LuoWordToolButton("12 pt", Icons.Rounded.Create, { onEditorAction("font-12") }, busy)
                                 LuoWordToolButton("16 pt", Icons.Rounded.Create, { onEditorAction("font-16") }, busy)
                                 LuoWordToolButton("20 pt", Icons.Rounded.Create, { onEditorAction("font-20") }, busy)
@@ -961,6 +996,7 @@ private fun LuoWordScreen(
                                 LuoWordToolButton("Left", Icons.Rounded.ChevronLeft, { onEditorAction("align-left") }, busy)
                                 LuoWordToolButton("Center", Icons.Rounded.Description, { onEditorAction("align-center") }, busy)
                                 LuoWordToolButton("Right", Icons.Rounded.ChevronRight, { onEditorAction("align-right") }, busy)
+                                LuoWordToolButton("Justify", Icons.Rounded.Description, { onEditorAction("align-justify") }, busy)
                                 LuoWordToolButton("Delete selection", Icons.Rounded.Delete, { onEditorAction("delete") }, busy)
                                 LuoWordToolButton("Replace", Icons.Rounded.Create, onOpenReplace, busy)
                                 LuoWordToolButton("Comment", Icons.Rounded.RateReview, onOpenComment, busy)
@@ -983,11 +1019,17 @@ private fun LuoWordScreen(
                                 LuoWordToolButton("Delete columns", Icons.Rounded.Delete, { onEditorAction("delete-columns") }, busy)
                                 LuoWordToolButton("New sheet", Icons.Rounded.Description, { onEditorAction("insert-sheet") }, busy)
                                 LuoWordToolButton("Remove sheet", Icons.Rounded.Delete, { onEditorAction("delete-sheet") }, busy)
+                                LuoWordToolButton("Move sheet first", Icons.Rounded.ChevronLeft, { onEditorAction("move-sheet-left") }, busy)
+                                LuoWordToolButton("Move sheet last", Icons.Rounded.ChevronRight, { onEditorAction("move-sheet-right") }, busy)
+                                LuoWordToolButton("Cell fill", Icons.Rounded.Highlight, { onEditorAction("cell-fill") }, busy)
                             }
                             if (session.canEdit && !session.isPdf && !session.isCodeText &&
                                 session.extension in setOf("pptx", "ppt", "odp")) {
                                 LuoWordToolButton("New slide", Icons.Rounded.Description, { onEditorAction("insert-slide") }, busy)
                                 LuoWordToolButton("Remove slide", Icons.Rounded.Delete, { onEditorAction("delete-slide") }, busy)
+                                LuoWordToolButton("Move slide left", Icons.Rounded.ChevronLeft, { onEditorAction("move-slide-left") }, busy)
+                                LuoWordToolButton("Move slide right", Icons.Rounded.ChevronRight, { onEditorAction("move-slide-right") }, busy)
+                                LuoWordToolButton("Text box", Icons.Rounded.Create, { onEditorAction("insert-textbox") }, busy)
                             }
                             if (session.canAnnotate) {
                                 LuoWordToolButton("Bold text", Icons.Rounded.Create, { onEditorAction("pdf-bold") }, busy)
