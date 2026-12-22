@@ -636,6 +636,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                     val pageTexts = mutableListOf<String?>()
                     val failedPageNumbers = mutableListOf<Int>()
                     val seenPageFingerprints = mutableMapOf<String, Int>()
+                    var usedOfflineFallback = false
                     if (selectedArabicOcr) {
                         val dataPath = prepareLuoTesseractData(context)
                         val tess = TessBaseAPI()
@@ -675,7 +676,6 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
                         var fallbackTess: TessBaseAPI? = null
                         var mlKitUnavailable = false
-                        var usedOfflineFallback = false
 
                         fun recognizeWithOfflineFallback(uri: Uri): String {
                             val tess = fallbackTess ?: TessBaseAPI().also { candidate ->
@@ -738,13 +738,12 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                             recognizer.close()
                             fallbackTess?.recycle()
                         }
-                        }
                     }
-                    buildLuoMarkdown(pageTexts) to failedPageNumbers.toList()
+                    Triple(buildLuoMarkdown(pageTexts), failedPageNumbers.toList(), usedOfflineFallback)
                 }
             }
             if (result.isSuccess) {
-                val (extracted, failedPageNumbers) = result.getOrThrow()
+                val (extracted, failedPageNumbers, usedOfflineFallback) = result.getOrThrow()
                 val finalMarkdown = extracted.trim()
                 withContext(Dispatchers.IO) { saveLuoScannerSession(context, snapshot, finalMarkdown) }
                 markdown = finalMarkdown
