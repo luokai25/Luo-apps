@@ -15,6 +15,7 @@ import javax.xml.transform.stream.StreamResult
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 import org.w3c.dom.Node
+import kotlin.math.roundToInt
 
 internal data class LuoWordLayoutSettings(
     val marginTopMm: Double? = null,
@@ -422,7 +423,7 @@ internal object LuoWordDocxLayoutEditor {
 
     private fun pointsToTwips(value: Double): Int = (value * 20.0).toInt()
 
-    private fun millimetersToTwips(value: Double): Int = (value * 1440.0 / 25.4).toInt()
+    private fun millimetersToTwips(value: Double): Int = (value * 1440.0 / 25.4).roundToInt()
 
     private fun newRelationshipsDocument(): Document {
         val doc = newDocument()
