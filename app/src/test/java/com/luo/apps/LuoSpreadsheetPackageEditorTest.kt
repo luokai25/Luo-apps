@@ -39,6 +39,22 @@ class LuoSpreadsheetPackageEditorTest {
         assertEquals(0, parse(unzip(cleared).getValue("xl/worksheets/sheet1.xml")).getElementsByTagNameNS(ns,"autoFilter").length)
     }
 
+    @Test fun clearingOneXlsxColumnFilterPreservesOtherColumnFilters() {
+        val filtered = LuoSpreadsheetPackageEditor.apply(xlsx(), "xlsx",
+            JSONObject().put("ops", JSONArray()
+                .put(JSONObject().put("type","filter").put("range","A1:B3").put("column","B").put("value","Open"))
+                .put(JSONObject().put("type","filter").put("range","A1:B3").put("column","A").put("value","Alpha"))).toString())
+        val cleared = LuoSpreadsheetPackageEditor.apply(filtered, "xlsx",
+            JSONObject().put("ops", JSONArray().put(JSONObject().put("type","clearFilter")
+                .put("range","A1:B3").put("column","B"))).toString())
+        val sheet = parse(unzip(cleared).getValue("xl/worksheets/sheet1.xml"))
+        val columns = sheet.getElementsByTagNameNS(ns, "filterColumn")
+        assertEquals(1, columns.length)
+        assertEquals("0", (columns.item(0) as org.w3c.dom.Element).getAttribute("colId"))
+        assertEquals("Alpha", sheet.getElementsByTagNameNS(ns, "filter").item(0).attributes
+            .getNamedItem("val").nodeValue)
+    }
+
     @Test fun sortsOdsRowsAndWritesDatabaseFilter() {
         val ops = JSONObject().put("ops", JSONArray()
             .put(JSONObject().put("type","sort").put("range","A1:B3").put("column","B"))

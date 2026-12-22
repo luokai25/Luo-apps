@@ -89,8 +89,9 @@ class LuoWordDocxLayoutTest {
         )
         val clearedParts = unzip(cleared)
         val document = parse(clearedParts.getValue("word/document.xml"))
-        assertEquals(1, document.getElementsByTagNameNS(wordNs, "headerReference").length)
-        assertEquals(1, document.getElementsByTagNameNS(wordNs, "footerReference").length)
+        val sectionCount = document.getElementsByTagNameNS(wordNs, "sectPr").length
+        assertEquals(sectionCount, document.getElementsByTagNameNS(wordNs, "headerReference").length)
+        assertEquals(sectionCount, document.getElementsByTagNameNS(wordNs, "footerReference").length)
         val headerPath = clearedParts.keys.first { it.startsWith("word/header") && it.endsWith(".xml") }
         val footerPath = clearedParts.keys.first { it.startsWith("word/footer") && it.endsWith(".xml") }
         val header = parse(clearedParts.getValue(headerPath))

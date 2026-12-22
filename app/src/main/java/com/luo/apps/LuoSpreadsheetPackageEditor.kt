@@ -79,8 +79,8 @@ internal object LuoSpreadsheetPackageEditor {
         require(!workbookHasFormulas) {
             "Sorting is paused for workbooks with formulas on any sheet until cross-sheet formula references can be relocated safely."
         }
-        require(elements(doc, MAIN, "mergeCell").none { overlaps(op.range, parseRange(it.getAttribute("ref"))) }) {
-            "Unmerge cells inside the selected range before sorting."
+        require(elements(doc, MAIN, "mergeCell").isEmpty()) {
+            "Sorting is paused for worksheets containing merged cells until merged references can be relocated safely."
         }
         val rows = children(data).filter { it.namespaceURI == MAIN && it.localName == "row" }
         val selected = rows.filter { (it.getAttribute("r").toIntOrNull() ?: -1) in op.range.r1..op.range.r2 }
@@ -194,8 +194,15 @@ internal object LuoSpreadsheetPackageEditor {
         require(rows.none { it.hasAttributeNS(TABLE, "number-rows-repeated") && it.getAttributeNS(TABLE, "number-rows-repeated") != "1" }) {
             "Expand repeated OpenDocument rows before sorting."
         }
-        require(rows.none { elements(it, TABLE, "table-cell").any { cell -> cell.hasAttributeNS(TABLE, "formula") } }) {
-            "Sorting is paused for OpenDocument sheets with formulas until formula-safe row relocation is available."
+        require(!workbookHasFormulas) {
+            "Sorting is paused for OpenDocument workbooks with formulas until cross-sheet references can be relocated safely."
+        }
+        require(elements(table, TABLE, "covered-table-cell").isEmpty() &&
+            elements(table, TABLE, "table-cell").none { cell ->
+                (cell.getAttributeNS(TABLE, "number-columns-spanned").toIntOrNull() ?: 1) > 1 ||
+                    (cell.getAttributeNS(TABLE, "number-rows-spanned").toIntOrNull() ?: 1) > 1
+            }) {
+            "Sorting is paused for OpenDocument sheets containing merged cells."
         }
         val start = op.range.r1 - 1
         val end = op.range.r2 - 1
