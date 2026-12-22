@@ -46,6 +46,7 @@ import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -1372,17 +1373,40 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             )
             var imageOffsetX by remember(item.uri) { mutableFloatStateOf(0f) }
             var imageOffsetY by remember(item.uri) { mutableFloatStateOf(0f) }
-            val imageTransformState = rememberTransformableState { zoomChange, panChange, _ ->
-                imageScale = (imageScale * zoomChange).coerceIn(1f, 5f)
-                if (imageScale > 1f) {
-                    imageOffsetX += panChange.x
-                    imageOffsetY += panChange.y
+            val imageTransformState = rememberTransformableState { zoomChange, panChange, rotationChange ->
+                if (zoomChange < 0.90f && imageScale <= 1.03f && !item.video) {
+                    slideshowActive = false
+                    selected = null
+                    gridColumns = (gridColumns + 1).coerceAtMost(6)
                 } else {
-                    imageOffsetX = 0f
-                    imageOffsetY = 0f
+                    imageScale = (imageScale * zoomChange).coerceIn(1f, 5f)
+                    if (imageScale > 1f) {
+                        imageOffsetX += panChange.x
+                        imageOffsetY += panChange.y
+                    } else {
+                        imageOffsetX = 0f
+                        imageOffsetY = 0f
+                    }
+                }
+                rotationBrowseAccumulator += rotationChange
+                if (kotlin.math.abs(rotationBrowseAccumulator) >= 24f && imageScale <= 1.05f && visible.isNotEmpty()) {
+                    val current = visible.indexOfFirst { it.uri == item.uri }
+                    val step = if (rotationBrowseAccumulator > 0f) 1 else -1
+                    val next = (current + step).coerceIn(0, visible.lastIndex)
+                    if (current >= 0) {
+                        slideshowActive = false
+                        selected = visible[next]
+                    }
+                    rotationBrowseAccumulator = 0f
                 }
             }
             var showDetails by remember(item.uri) { mutableStateOf(false) }
+            var gestureDragging by remember(item.uri) { mutableStateOf(false) }
+            var gestureDragPosition by remember(item.uri) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+            var showVaultDropConfirmation by remember(item.uri) { mutableStateOf(false) }
+            var showPeopleDropDialog by remember(item.uri) { mutableStateOf(false) }
+            var peopleDropDraft by remember(item.uri) { mutableStateOf("") }
+            var rotationBrowseAccumulator by remember(item.uri) { mutableFloatStateOf(0f) }
             var mediaDetails by remember(item.uri) { mutableStateOf<GalleryMediaDetails?>(null) }
             LaunchedEffect(item.uri, showDetails) {
                 if (showDetails && mediaDetails == null) {
@@ -1554,6 +1578,9 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                     val horizontalSwipe = !multiTouch &&
                                         kotlin.math.abs(totalX) > 80.dp.toPx() &&
                                         kotlin.math.abs(totalX) > kotlin.math.abs(totalY) * 1.25f
+                                    val verticalSwipe = !multiTouch &&
+                                        kotlin.math.abs(totalY) > 86.dp.toPx() &&
+                                        kotlin.math.abs(totalY) > kotlin.math.abs(totalX) * 1.2f
                                     if (horizontalSwipe && imageScale <= 1.01f) {
                                         val currentIndex = visible.indexOfFirst { it.uri == item.uri }
                                         if (currentIndex >= 0) {
@@ -1562,12 +1589,23 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                                 slideshowActive = false
                                                 selected = visible[nextIndex]
                                             } else {
-                                                Toast.makeText(
-                                                    context,
-                                                    if (totalX < 0f) "You're at the last item" else "You're at the first item",
-                                                    Toast.LENGTH_SHORT
-                                                ).show()
+                                                Toast.makeText(context, if (totalX < 0f) "You're at the last item" else "You're at the first item", Toast.LENGTH_SHORT).show()
                                             }
+                                        }
+                                    } else if (verticalSwipe && imageScale <= 1.01f) {
+                                        if (down.position.x >= size.width * 0.82f) {
+                                            val currentIndex = visible.indexOfFirst { it.uri == item.uri }
+                                            val nextIndex = (currentIndex + if (totalY < 0f) 1 else -1).takeIf { currentIndex >= 0 && it in visible.indices }
+                                            if (nextIndex != null) {
+                                                slideshowActive = false
+                                                selected = visible[nextIndex]
+                                            }
+                                        } else if (totalY < 0f) {
+                                            showDetails = true
+                                            viewerChromeVisible = true
+                                        } else {
+                                            slideshowActive = false
+                                            selected = null
                                         }
                                     }
                                 }
@@ -1606,6 +1644,24 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                         }
                                         .transformable(imageTransformState)
                                         .pointerInput(mediaUri) {
+                                            detectDragGesturesAfterLongPress(
+                                                onDragStart = { gestureDragging = true; gestureDragPosition = it },
+                                                onDrag = { change, _ -> gestureDragPosition = change.position; change.consume() },
+                                                onDragEnd = {
+                                                    when (galleryGestureDropTarget(gestureDragPosition.x, gestureDragPosition.y, size.width.toFloat(), size.height.toFloat())) {
+                                                        GalleryGestureDropTarget.GROUP -> { selectedUris = setOf(item.uri.toString()); showCollectionDialog = true }
+                                                        GalleryGestureDropTarget.FAVORITES -> toggleFavorite(item.uri)
+                                                        GalleryGestureDropTarget.ALBUMS -> { selectedUris = setOf(item.uri.toString()); showCollectionDialog = true }
+                                                        GalleryGestureDropTarget.VAULT -> showVaultDropConfirmation = true
+                                                        GalleryGestureDropTarget.PEOPLE -> showPeopleDropDialog = true
+                                                        null -> Unit
+                                                    }
+                                                    gestureDragging = false
+                                                },
+                                                onDragCancel = { gestureDragging = false }
+                                            )
+                                        }
+                                        .pointerInput(mediaUri) {
                                             detectTapGestures(
                                                 onTap = { viewerChromeVisible = !viewerChromeVisible },
                                                 onDoubleTap = {
@@ -1619,6 +1675,29 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                             })
                                         }
                                 )
+                            }
+                        }
+                    }
+                    if (gestureDragging) {
+                        Row(
+                            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                                .background(Color(0xE6101721), RoundedCornerShape(22.dp))
+                                .border(1.dp, Color(0x668CCBFF), RoundedCornerShape(22.dp))
+                                .padding(horizontal = 5.dp, vertical = 9.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            listOf("Group", "Favorite", "Album", "Vault", "Person").forEach { target ->
+                                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                                    Icon(when (target) {
+                                        "Group" -> Icons.Rounded.Collections
+                                        "Favorite" -> Icons.Rounded.Star
+                                        "Album" -> Icons.Rounded.Folder
+                                        "Vault" -> Icons.Rounded.Lock
+                                        else -> Icons.Rounded.Person
+                                    }, contentDescription = target, tint = Color(0xFFB9DDFB), modifier = Modifier.size(21.dp))
+                                    Text(target, color = Color.White, fontSize = 9.sp)
+                                }
                             }
                         }
                     }
@@ -1712,6 +1791,38 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                         }
                     }
                 }
+            }
+            if (showVaultDropConfirmation) {
+                AlertDialog(
+                    onDismissRequest = { showVaultDropConfirmation = false },
+                    containerColor = Color(0xFF171D27),
+                    title = { Text("Secure this memory?", color = GallerySilver) },
+                    text = { Text("Luo Vault will open its secure import flow. The original gallery item is not deleted by this gesture.", color = GalleryMuted) },
+                    confirmButton = { TextButton(onClick = { showVaultDropConfirmation = false; VaultIntents.openUris(context, listOf(item.uri)) }) { Text("Continue to Vault", color = Color(0xFF9BCBEE)) } },
+                    dismissButton = { TextButton(onClick = { showVaultDropConfirmation = false }) { Text("Cancel") } }
+                )
+            }
+            if (showPeopleDropDialog) {
+                AlertDialog(
+                    onDismissRequest = { showPeopleDropDialog = false },
+                    containerColor = Color(0xFF171D27),
+                    title = { Text("Tag a person", color = GallerySilver) },
+                    text = {
+                        Column {
+                            Text("Enter a name or nickname. This manual tag stays on this device.", color = GalleryMuted, fontSize = 12.sp)
+                            OutlinedTextField(value = peopleDropDraft, onValueChange = { peopleDropDraft = it.take(48) }, singleLine = true, placeholder = { Text("Person's name") })
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(enabled = peopleDropDraft.isNotBlank(), onClick = {
+                            saveGalleryGesturePersonTag(context, item.uri.toString(), peopleDropDraft)
+                            peopleDropDraft = ""
+                            showPeopleDropDialog = false
+                            Toast.makeText(context, "Person tag saved on this device", Toast.LENGTH_SHORT).show()
+                        }) { Text("Save tag", color = Color(0xFF9BCBEE)) }
+                    },
+                    dismissButton = { TextButton(onClick = { showPeopleDropDialog = false }) { Text("Cancel") } }
+                )
             }
             if (showDetails) {
                 androidx.compose.ui.window.Dialog(
