@@ -330,7 +330,7 @@ internal object LuoSpreadsheetPackageEditor {
         val formulaUpdates = elements(table, TABLE, "table-cell")
             .filter { it.hasAttributeNS(TABLE, "formula") }
             .map { cell ->
-                val rowIndex = rows.indexOf(cell.parentNode)
+                val rowIndex = (cell.parentNode as? Element)?.let { rows.indexOf(it) } ?: -1
                 val moved = rowIndex >= 0 && rowIndex + 1 in movedRows
                 cell to rewriteOdsFormula(cell.getAttributeNS(TABLE, "formula"), rowMap, moved)
             }
