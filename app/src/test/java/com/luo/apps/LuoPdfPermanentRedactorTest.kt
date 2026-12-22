@@ -18,6 +18,21 @@ class LuoPdfPermanentRedactorTest {
         assertEquals(0.7f, marks.single().bottom, 0.0001f)
     }
 
+    @Test
+    fun parsesReplacementTextAndInheritedTypography() {
+        val mark = LuoPdfPermanentRedactor.parseMarks(
+            """[{"page":0,"left":0.1,"top":0.2,"right":0.8,"bottom":0.3,"replacementText":"Updated title","fontSizeRatio":0.03,"textColor":"rgb(20, 30, 40)","fontFamily":"Arial, sans-serif","bold":true,"italic":true}]""",
+            null
+        ).single()
+
+        assertEquals("Updated title", mark.replacementText)
+        assertEquals(0.03f, mark.fontSizeRatio, 0.0001f)
+        assertEquals("rgb(20, 30, 40)", mark.textColor)
+        assertEquals("Arial, sans-serif", mark.fontFamily)
+        assertEquals(true, mark.bold)
+        assertEquals(true, mark.italic)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun refusesRedactionOnRemovedPage() {
         LuoPdfPermanentRedactor.parseMarks(

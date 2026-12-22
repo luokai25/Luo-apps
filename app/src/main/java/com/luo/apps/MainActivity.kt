@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -134,7 +135,7 @@ private enum class LuoApp(val title: String, val icon: ImageVector) {
     Share("Luo Share", Icons.Rounded.Share),
     Calculator("Luo Calculator", Icons.Rounded.Calculate),
     Code("Luo Code", Icons.Rounded.Code),
-    Word("Luo Word", Icons.Rounded.Description)
+    Word("Luo Word", Icons.Rounded.AutoStories)
 }
 
 class MainActivity : ComponentActivity() {

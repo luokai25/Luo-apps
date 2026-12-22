@@ -7,6 +7,7 @@ internal object LuoPdfRedactionOverlay {
           var enabled = false;
           var marks = [];
           var drawing = null;
+          var savedSelectionRange = null;
           var sessionId = window.location.pathname.split("/")[2] || "default";
           var sessionKey = "luo-redactions:" + sessionId;
           try { marks = JSON.parse(window.localStorage.getItem(sessionKey) || "[]"); } catch (error) { marks = []; }
@@ -115,6 +116,66 @@ internal object LuoPdfRedactionOverlay {
             redraw();
           }
 
+          function captureSelection() {
+            var selection = window.getSelection();
+            var range = selection && !selection.isCollapsed && selection.rangeCount
+              ? selection.getRangeAt(0)
+              : savedSelectionRange;
+            if (!range) return null;
+            var rects = Array.from(range.getClientRects()).filter(function (rect) {
+              return rect.width > 1 && rect.height > 1;
+            });
+            if (!rects.length) return null;
+            var groups = {};
+            rects.forEach(function (rect) {
+              var hit = pageAt(rect.left + rect.width / 2, rect.top + rect.height / 2);
+              if (!hit) return;
+              if (!groups[hit.page]) groups[hit.page] = { page: hit.page, rect: hit.rect, rects: [] };
+              groups[hit.page].rects.push(rect);
+            });
+            var pageIds = Object.keys(groups);
+            if (pageIds.length !== 1) {
+              return { error: "Select text on one page at a time for a permanent edit." };
+            }
+            var group = groups[pageIds[0]];
+            var left = Math.min.apply(null, group.rects.map(function (rect) { return rect.left; }));
+            var top = Math.min.apply(null, group.rects.map(function (rect) { return rect.top; }));
+            var right = Math.max.apply(null, group.rects.map(function (rect) { return rect.right; }));
+            var bottom = Math.max.apply(null, group.rects.map(function (rect) { return rect.bottom; }));
+            var element = range.startContainer.nodeType === 1
+              ? range.startContainer
+              : range.startContainer.parentElement;
+            var style = element ? getComputedStyle(element) : null;
+            return {
+              page: group.page,
+              left: clamp((left - group.rect.left) / group.rect.width),
+              top: clamp((top - group.rect.top) / group.rect.height),
+              right: clamp((right - group.rect.left) / group.rect.width),
+              bottom: clamp((bottom - group.rect.top) / group.rect.height),
+              replacementText: null,
+              fontSizeRatio: style ? parseFloat(style.fontSize) / group.rect.width : 0.02,
+              textColor: style ? style.color : "rgb(0, 0, 0)",
+              fontFamily: style ? style.fontFamily : "sans-serif",
+              bold: style ? (style.fontWeight === "bold" || Number(style.fontWeight) >= 600) : false,
+              italic: style ? style.fontStyle.indexOf("italic") !== -1 : false,
+              selectedText: range.toString()
+            };
+          }
+
+          function addSelection(replacementText) {
+            var selected = captureSelection();
+            if (!selected) return false;
+            if (selected.error) throw new Error(selected.error);
+            if (selected.right - selected.left < 0.002 || selected.bottom - selected.top < 0.002) return false;
+            selected.replacementText = replacementText === undefined ? null : String(replacementText).slice(0, 4000);
+            marks.push(selected);
+            persist();
+            redraw();
+            if (window.getSelection) window.getSelection().removeAllRanges();
+            savedSelectionRange = null;
+            return true;
+          }
+
           function currentPageIndex() {
             var visible = Array.from(document.querySelectorAll("[data-odr-space]"));
             if (!visible.length || !window.odr || !odr.annotation) return -1;
@@ -135,6 +196,12 @@ internal object LuoPdfRedactionOverlay {
             return order.findIndex(function (item) { return Number(item.page) === sourceId; });
           }
 
+          document.addEventListener("selectionchange", function () {
+            var selection = window.getSelection();
+            if (selection && !selection.isCollapsed && selection.rangeCount) {
+              savedSelectionRange = selection.getRangeAt(0).cloneRange();
+            }
+          });
           document.addEventListener("pointerdown", down, true);
           document.addEventListener("pointermove", move, true);
           document.addEventListener("pointerup", up, true);
@@ -162,7 +229,13 @@ internal object LuoPdfRedactionOverlay {
             clear: function () { marks = []; drawing = null; persist(); redraw(); },
             count: function () { return marks.length; },
             enabled: function () { return enabled; },
-            currentPageIndex: currentPageIndex
+            currentPageIndex: currentPageIndex,
+            selection: function () { return JSON.stringify(captureSelection()); },
+            removeSelection: function () { return addSelection(null); },
+            replaceSelection: function (text) {
+              if (!String(text || "").length) return false;
+              return addSelection(String(text));
+            }
           };
           redraw();
         })();

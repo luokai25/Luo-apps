@@ -8,6 +8,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
@@ -24,7 +25,13 @@ internal data class LuoPdfRedactionMark(
     val left: Float,
     val top: Float,
     val right: Float,
-    val bottom: Float
+    val bottom: Float,
+    val replacementText: String? = null,
+    val fontSizeRatio: Float = 0.02f,
+    val textColor: String = "#111111",
+    val fontFamily: String = "sans-serif",
+    val bold: Boolean = false,
+    val italic: Boolean = false
 )
 
 internal object LuoPdfPermanentRedactor {
@@ -67,7 +74,26 @@ internal object LuoPdfPermanentRedactor {
                 val x1 = maxOf(left, right).coerceIn(0f, 1f)
                 val y1 = maxOf(top, bottom).coerceIn(0f, 1f)
                 require(x1 - x0 >= 0.002f && y1 - y0 >= 0.002f) { "A redaction area is too small or empty." }
-                add(LuoPdfRedactionMark(outputPage, x0, y0, x1, y1))
+                val replacement = if (item.has("replacementText") && !item.isNull("replacementText")) {
+                    item.optString("replacementText").take(4000)
+                } else null
+                val fontRatio = item.optDouble("fontSizeRatio", 0.02).toFloat()
+                    .takeIf { it.isFinite() }?.coerceIn(0.004f, 0.12f) ?: 0.02f
+                add(
+                    LuoPdfRedactionMark(
+                        pageIndex = outputPage,
+                        left = x0,
+                        top = y0,
+                        right = x1,
+                        bottom = y1,
+                        replacementText = replacement,
+                        fontSizeRatio = fontRatio,
+                        textColor = item.optString("textColor", "#111111").take(64),
+                        fontFamily = item.optString("fontFamily", "sans-serif").take(120),
+                        bold = item.optBoolean("bold", false),
+                        italic = item.optBoolean("italic", false)
+                    )
+                )
             }
         }
     }
@@ -93,6 +119,45 @@ internal object LuoPdfPermanentRedactor {
         } finally {
             input.delete()
             output.delete()
+        }
+    }
+
+    private fun parseCssColor(value: String): Int {
+        val trimmed = value.trim()
+        if (trimmed.matches(Regex("#[0-9a-fA-F]{6}"))) {
+            return runCatching { Color.parseColor(trimmed) }.getOrDefault(Color.BLACK)
+        }
+        val channels = Regex("\\d+").findAll(trimmed).take(3).mapNotNull { it.value.toIntOrNull() }.toList()
+        return if (channels.size == 3) Color.rgb(
+            channels[0].coerceIn(0, 255),
+            channels[1].coerceIn(0, 255),
+            channels[2].coerceIn(0, 255)
+        ) else Color.BLACK
+    }
+
+    private fun drawWrappedText(canvas: Canvas, text: String, box: RectF, paint: Paint) {
+        val padding = maxOf(2f, paint.textSize * 0.12f)
+        val availableWidth = (box.width() - padding * 2).coerceAtLeast(1f)
+        val lineHeight = paint.fontMetrics.bottom - paint.fontMetrics.top
+        val words = text.replace("\\r", "").split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val lines = mutableListOf<String>()
+        var line = StringBuilder()
+        words.forEach { word ->
+            val candidate = if (line.isEmpty()) word else "$line $word"
+            if (line.isNotEmpty() && paint.measureText(candidate) > availableWidth) {
+                lines += line.toString()
+                line = StringBuilder(word)
+            } else {
+                line = StringBuilder(candidate)
+            }
+        }
+        if (line.isNotEmpty()) lines += line.toString()
+        var baseline = box.top + padding - paint.fontMetrics.top
+        lines.take(12).forEach { value ->
+            if (baseline + paint.fontMetrics.bottom <= box.bottom + lineHeight) {
+                canvas.drawText(value, box.left + padding, baseline, paint)
+                baseline += lineHeight
+            }
         }
     }
 
@@ -152,15 +217,24 @@ internal object LuoPdfPermanentRedactor {
                                 marksByPage[pageIndex].orEmpty().forEach { mark ->
                                     val padX = maxOf(2f, bitmapWidth * 0.002f)
                                     val padY = maxOf(2f, bitmapHeight * 0.002f)
-                                    canvas.drawRect(
-                                        RectF(
-                                            (mark.left * bitmapWidth - padX).coerceAtLeast(0f),
-                                            (mark.top * bitmapHeight - padY).coerceAtLeast(0f),
-                                            (mark.right * bitmapWidth + padX).coerceAtMost(bitmapWidth.toFloat()),
-                                            (mark.bottom * bitmapHeight + padY).coerceAtMost(bitmapHeight.toFloat())
-                                        ),
-                                        redactionPaint
+                                    val box = RectF(
+                                        (mark.left * bitmapWidth - padX).coerceAtLeast(0f),
+                                        (mark.top * bitmapHeight - padY).coerceAtLeast(0f),
+                                        (mark.right * bitmapWidth + padX).coerceAtMost(bitmapWidth.toFloat()),
+                                        (mark.bottom * bitmapHeight + padY).coerceAtMost(bitmapHeight.toFloat())
                                     )
+                                    redactionPaint.color = if (mark.replacementText == null) Color.BLACK else Color.WHITE
+                                    canvas.drawRect(box, redactionPaint)
+                                    mark.replacementText?.let { replacement ->
+                                        val style = (if (mark.bold) Typeface.BOLD else Typeface.NORMAL) or
+                                            (if (mark.italic) Typeface.ITALIC else Typeface.NORMAL)
+                                        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                            color = parseCssColor(mark.textColor)
+                                            textSize = (mark.fontSizeRatio * bitmapWidth).coerceIn(6f, 120f)
+                                            typeface = Typeface.create(mark.fontFamily.substringBefore(',').trim().trim('"', '\''), style)
+                                        }
+                                        drawWrappedText(canvas, replacement, box, textPaint)
+                                    }
                                 }
 
                                 val pageInfo = PdfDocument.PageInfo.Builder(sourceWidth, sourceHeight, pageIndex + 1).create()

@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -58,6 +59,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -107,6 +109,8 @@ class LuoWordActivity : ComponentActivity() {
     private var showHistory by mutableStateOf(false)
     private var showRedactionWarning by mutableStateOf(false)
     private var showSignaturePad by mutableStateOf(false)
+    private var inputDialogAction by mutableStateOf<String?>(null)
+    private var inputDraft by mutableStateOf("")
     private var pendingSaveAction: (() -> Unit)? = null
     private var pendingMergeUris: List<Uri> = emptyList()
     private var reviewChanges by mutableStateOf<List<LuoWordChange>>(emptyList())
@@ -143,6 +147,8 @@ class LuoWordActivity : ComponentActivity() {
                 showHistory = showHistory,
                 showRedactionWarning = showRedactionWarning,
                 showSignaturePad = showSignaturePad,
+                inputDialogAction = inputDialogAction,
+                inputDraft = inputDraft,
                 historyEntries = historyEntries,
                 onOpen = { openLauncher.launch(arrayOf("*/*")) },
                 onScan = { startActivity(Intent(this, DocumentScanActivity::class.java)) },
@@ -167,6 +173,33 @@ class LuoWordActivity : ComponentActivity() {
                     showSignaturePad = false
                 },
                 onDismissSignature = { showSignaturePad = false },
+                onInputDialogValueChange = { inputDraft = it },
+                onOpenComment = { inputDraft = ""; inputDialogAction = "comment" },
+                onOpenReplace = {
+                    inputDraft = ""
+                    inputDialogAction = if (activeSession?.isPdf == true) "pdf-replace" else "replace"
+                },
+                onConfirmInputDialog = {
+                    val value = inputDraft
+                    when (inputDialogAction) {
+                        "comment" -> {
+                            val encoded = JSONObject.quote(value)
+                            runPageScript("window.luoWordActions && window.luoWordActions.insertComment($encoded, 'Luo')")
+                        }
+                        "replace" -> {
+                            val encoded = JSONObject.quote(value)
+                            runPageScript("window.luoWordActions && window.luoWordActions.replace($encoded)")
+                        }
+                        "pdf-replace" -> {
+                            val encoded = JSONObject.quote(value)
+                            runPageScript("window.luoRedaction && window.luoRedaction.replaceSelection($encoded)")
+                        }
+                    }
+                    inputDialogAction = null
+                    inputDraft = ""
+                },
+                onDismissInputDialog = { inputDialogAction = null; inputDraft = "" },
+                onEditorAction = { action -> performEditorAction(action) },
                 onConfirmRedaction = { confirmRedactionSave() },
                 onCancelRedaction = { cancelRedactionSave() },
                 onPreview = { previewExport() },
@@ -229,6 +262,42 @@ class LuoWordActivity : ComponentActivity() {
                 busy = false
             }
         }
+    }
+
+    private fun performEditorAction(action: String) {
+        val script = when (action) {
+            "bold" -> "window.luoWordActions && window.luoWordActions.toggle('bold')"
+            "italic" -> "window.luoWordActions && window.luoWordActions.toggle('italic')"
+            "underline" -> "window.luoWordActions && window.luoWordActions.toggle('underline')"
+            "font-12" -> "window.luoWordActions && window.luoWordActions.format({size:'12pt'})"
+            "font-16" -> "window.luoWordActions && window.luoWordActions.format({size:'16pt'})"
+            "font-20" -> "window.luoWordActions && window.luoWordActions.format({size:'20pt'})"
+            "font-arial" -> "window.luoWordActions && window.luoWordActions.format({font:'Arial'})"
+            "font-georgia" -> "window.luoWordActions && window.luoWordActions.format({font:'Georgia'})"
+            "color-blue" -> "window.luoWordActions && window.luoWordActions.format({color:'#2878c8'})"
+            "color-black" -> "window.luoWordActions && window.luoWordActions.format({color:'#111111'})"
+            "align-left" -> "window.luoWordActions && window.luoWordActions.format({align:'left'})"
+            "align-center" -> "window.luoWordActions && window.luoWordActions.format({align:'center'})"
+            "align-right" -> "window.luoWordActions && window.luoWordActions.format({align:'right'})"
+            "delete" -> "window.luoWordActions && window.luoWordActions.deleteSelection()"
+            "pdf-remove-selection" -> "window.luoRedaction && window.luoRedaction.removeSelection()"
+            "insert-table" -> "window.luoWordActions && window.luoWordActions.run('insertTable',{rows:2,columns:2})"
+            "insert-table-row" -> "window.luoWordActions && window.luoWordActions.run('insertTableRow',{count:1})"
+            "delete-table-row" -> "window.luoWordActions && window.luoWordActions.run('removeTableRow',{})"
+            "insert-table-column" -> "window.luoWordActions && window.luoWordActions.run('insertTableColumn',{count:1})"
+            "delete-table-column" -> "window.luoWordActions && window.luoWordActions.run('removeTableColumn',{})"
+            "insert-sheet" -> "window.luoWordActions && window.luoWordActions.run('insertSheet',{})"
+            "delete-sheet" -> "window.luoWordActions && window.luoWordActions.run('removeSheet',{})"
+            "insert-row" -> "window.luoWordActions && window.luoWordActions.run('insertRows','above')"
+            "delete-rows" -> "window.luoWordActions && window.luoWordActions.run('deleteRows',{})"
+            "insert-columns" -> "window.luoWordActions && window.luoWordActions.run('insertColumns','left')"
+            "delete-columns" -> "window.luoWordActions && window.luoWordActions.run('deleteColumns',{})"
+            "insert-slide" -> "window.luoWordActions && window.luoWordActions.run('insertSlide',{})"
+            "delete-slide" -> "window.luoWordActions && window.luoWordActions.run('removeSlide',{})"
+            "remove-table" -> "window.luoWordActions && window.luoWordActions.run('removeTable',{})"
+            else -> return
+        }
+        runPageScript(script)
     }
 
     private fun applySignature(strokes: List<List<Float>>) {
@@ -640,6 +709,8 @@ private fun LuoWordScreen(
     showHistory: Boolean,
     showRedactionWarning: Boolean,
     showSignaturePad: Boolean,
+    inputDialogAction: String?,
+    inputDraft: String,
     historyEntries: List<LuoWordHistoryEntry>,
     onOpen: () -> Unit,
     onScan: () -> Unit,
@@ -652,6 +723,12 @@ private fun LuoWordScreen(
     onSignature: () -> Unit,
     onSaveSignature: (List<List<Float>>) -> Unit,
     onDismissSignature: () -> Unit,
+    onInputDialogValueChange: (String) -> Unit,
+    onOpenComment: () -> Unit,
+    onOpenReplace: () -> Unit,
+    onConfirmInputDialog: () -> Unit,
+    onDismissInputDialog: () -> Unit,
+    onEditorAction: (String) -> Unit,
     onConfirmRedaction: () -> Unit,
     onCancelRedaction: () -> Unit,
     onPreview: () -> Unit,
@@ -771,6 +848,9 @@ private fun LuoWordScreen(
                                             }
 
                                             override fun onPageFinished(view: WebView, url: String?) {
+                                                if (session.canEdit && !session.isCodeText && !session.isPdf) {
+                                                    view.evaluateJavascript(LuoWordEditingBridge.installScript, null)
+                                                }
                                                 if (session.isPdf) {
                                                     view.evaluateJavascript(LuoPdfRedactionOverlay.installScript, null)
                                                 }
@@ -815,6 +895,47 @@ private fun LuoWordScreen(
                         ) {
                             LuoWordToolButton("Undo", Icons.Rounded.Undo, onUndo, busy)
                             LuoWordToolButton("Redo", Icons.Rounded.Redo, onRedo, busy)
+                            if (session.canEdit && !session.isPdf && !session.isCodeText) {
+                                LuoWordToolButton("Bold", Icons.Rounded.Create, { onEditorAction("bold") }, busy)
+                                LuoWordToolButton("Italic", Icons.Rounded.Create, { onEditorAction("italic") }, busy)
+                                LuoWordToolButton("Underline", Icons.Rounded.Description, { onEditorAction("underline") }, busy)
+                                LuoWordToolButton("12 pt", Icons.Rounded.Create, { onEditorAction("font-12") }, busy)
+                                LuoWordToolButton("16 pt", Icons.Rounded.Create, { onEditorAction("font-16") }, busy)
+                                LuoWordToolButton("20 pt", Icons.Rounded.Create, { onEditorAction("font-20") }, busy)
+                                LuoWordToolButton("Arial", Icons.Rounded.Create, { onEditorAction("font-arial") }, busy)
+                                LuoWordToolButton("Georgia", Icons.Rounded.Create, { onEditorAction("font-georgia") }, busy)
+                                LuoWordToolButton("Blue", Icons.Rounded.Create, { onEditorAction("color-blue") }, busy)
+                                LuoWordToolButton("Black", Icons.Rounded.Create, { onEditorAction("color-black") }, busy)
+                                LuoWordToolButton("Left", Icons.Rounded.ChevronLeft, { onEditorAction("align-left") }, busy)
+                                LuoWordToolButton("Center", Icons.Rounded.Description, { onEditorAction("align-center") }, busy)
+                                LuoWordToolButton("Right", Icons.Rounded.ChevronRight, { onEditorAction("align-right") }, busy)
+                                LuoWordToolButton("Delete selection", Icons.Rounded.Delete, { onEditorAction("delete") }, busy)
+                                LuoWordToolButton("Replace", Icons.Rounded.Create, onOpenReplace, busy)
+                                LuoWordToolButton("Comment", Icons.Rounded.RateReview, onOpenComment, busy)
+                            }
+                            if (session.canEdit && !session.isPdf && !session.isCodeText &&
+                                session.extension in setOf("docx", "doc", "odt", "rtf", "txt", "md", "markdown")) {
+                                LuoWordToolButton("Insert table", Icons.Rounded.Description, { onEditorAction("insert-table") }, busy)
+                                LuoWordToolButton("Add row", Icons.Rounded.ChevronRight, { onEditorAction("insert-table-row") }, busy)
+                                LuoWordToolButton("Remove row", Icons.Rounded.Delete, { onEditorAction("delete-table-row") }, busy)
+                                LuoWordToolButton("Add column", Icons.Rounded.ChevronRight, { onEditorAction("insert-table-column") }, busy)
+                                LuoWordToolButton("Remove column", Icons.Rounded.Delete, { onEditorAction("delete-table-column") }, busy)
+                                LuoWordToolButton("Remove table", Icons.Rounded.Delete, { onEditorAction("remove-table") }, busy)
+                            }
+                            if (session.canEdit && !session.isPdf && !session.isCodeText &&
+                                session.extension in setOf("xlsx", "xls", "ods", "csv")) {
+                                LuoWordToolButton("Insert row", Icons.Rounded.ChevronRight, { onEditorAction("insert-row") }, busy)
+                                LuoWordToolButton("Delete rows", Icons.Rounded.Delete, { onEditorAction("delete-rows") }, busy)
+                                LuoWordToolButton("Insert column", Icons.Rounded.ChevronRight, { onEditorAction("insert-columns") }, busy)
+                                LuoWordToolButton("Delete columns", Icons.Rounded.Delete, { onEditorAction("delete-columns") }, busy)
+                                LuoWordToolButton("New sheet", Icons.Rounded.Description, { onEditorAction("insert-sheet") }, busy)
+                                LuoWordToolButton("Remove sheet", Icons.Rounded.Delete, { onEditorAction("delete-sheet") }, busy)
+                            }
+                            if (session.canEdit && !session.isPdf && !session.isCodeText &&
+                                session.extension in setOf("pptx", "ppt", "odp")) {
+                                LuoWordToolButton("New slide", Icons.Rounded.Description, { onEditorAction("insert-slide") }, busy)
+                                LuoWordToolButton("Remove slide", Icons.Rounded.Delete, { onEditorAction("delete-slide") }, busy)
+                            }
                             if (session.canAnnotate) {
                                 LuoWordToolButton("Highlight", Icons.Rounded.Highlight, onHighlight, busy)
                                 LuoWordToolButton("Underline", Icons.Rounded.Description, onUnderline, busy)
@@ -824,7 +945,9 @@ private fun LuoWordScreen(
                                 LuoWordToolButton("Move left", Icons.Rounded.ChevronLeft, onMovePageBack, busy)
                                 LuoWordToolButton("Move right", Icons.Rounded.ChevronRight, onMovePageForward, busy)
                                 LuoWordToolButton("Remove page", Icons.Rounded.ChevronLeft, onRemovePage, busy)
-                                LuoWordToolButton("Redact", Icons.Rounded.Delete, onRedact, busy)
+                                LuoWordToolButton("Remove selected", Icons.Rounded.Delete, { onEditorAction("pdf-remove-selection") }, busy)
+                                LuoWordToolButton("Replace selected", Icons.Rounded.Create, onOpenReplace, busy)
+                                LuoWordToolButton("Redact area", Icons.Rounded.Delete, onRedact, busy)
                                 LuoWordToolButton("Clear marks", Icons.Rounded.Clear, onClearRedactions, busy)
                                 LuoWordToolButton("Signature", Icons.Rounded.Create, onSignature, busy)
                                 LuoWordToolButton("Merge PDFs", Icons.Rounded.FolderOpen, onMerge, busy)
@@ -887,6 +1010,33 @@ private fun LuoWordScreen(
         LuoSignaturePadDialog(
             onDismiss = onDismissSignature,
             onSave = onSaveSignature
+        )
+    }
+
+    if (inputDialogAction != null) {
+        val title = if (inputDialogAction == "comment") "Add document comment" else "Replace selected content"
+        val label = if (inputDialogAction == "comment") "Comment" else "Replacement text"
+        AlertDialog(
+            onDismissRequest = onDismissInputDialog,
+            containerColor = Color(0xFF111722),
+            title = { Text(title, color = Color.White, fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = inputDraft,
+                    onValueChange = onInputDialogValueChange,
+                    label = { Text(label) },
+                    minLines = 2,
+                    maxLines = 5
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = onConfirmInputDialog, enabled = inputDraft.isNotBlank()) {
+                    Text(if (inputDialogAction == "comment") "Add comment" else "Replace", color = Color(0xFF8FC7FF))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissInputDialog) { Text("Cancel", color = Color(0xFFB8C4D2)) }
+            }
         )
     }
 
