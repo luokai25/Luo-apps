@@ -134,7 +134,9 @@ tasks.matching { it.name == "stripReleaseDebugSymbols" }.configureEach {
 
         odrLibraries.forEach { library ->
             providers.exec {
-                commandLine(llvmStrip.absolutePath, "--strip-debug", library.absolutePath)
+                // Drop DWARF plus non-runtime static symbols; llvm-strip preserves the
+            // dynamic symbol table used by JNI name-based method resolution.
+            commandLine(llvmStrip.absolutePath, "--strip-debug", "--strip-unneeded", library.absolutePath)
             }.result.get().assertNormalExitValue()
             check(library.length() < 32L * 1024L * 1024L) {
                 "ODR native library still contains unexpected debug data after stripping: ${library.length()} bytes"
