@@ -46,6 +46,30 @@ class LuoWordDocxTrackChangesTest {
     }
 
     @Test
+    fun recordsDeletionWhenTheLastParagraphIsRemoved() {
+        val original = docx(listOf("Only paragraph"))
+        val edited = docx(emptyList())
+        val result = unzip(LuoWordDocxTrackChanges.apply(original, edited))
+        val document = parse(result.getValue("word/document.xml"))
+        assertEquals(1, document.getElementsByTagNameNS(wordNs, "del").length)
+        assertEquals("Only paragraph", document.getElementsByTagNameNS(wordNs, "delText").item(0).textContent)
+        val body = document.getElementsByTagNameNS(wordNs, "body").item(0) as org.w3c.dom.Element
+        val children = (0 until body.childNodes.length).map { body.childNodes.item(it) }
+            .filterIsInstance<org.w3c.dom.Element>()
+        assertTrue(children.indexOfFirst { it.localName == "p" } < children.indexOfFirst { it.localName == "sectPr" })
+    }
+
+    @Test
+    fun recordsInsertionIntoPreviouslyEmptyDocumentBody() {
+        val original = docx(emptyList())
+        val edited = docx(listOf("First paragraph"))
+        val result = unzip(LuoWordDocxTrackChanges.apply(original, edited))
+        val document = parse(result.getValue("word/document.xml"))
+        assertEquals(1, document.getElementsByTagNameNS(wordNs, "ins").length)
+        assertTrue(document.getElementsByTagNameNS(wordNs, "t").item(0).textContent == "First paragraph")
+    }
+
+    @Test
     fun preservesParagraphAndRunFormattingInsideRevisionWrappers() {
         val source = docx(listOf("Old"))
         val edited = docx(listOf("New"))
