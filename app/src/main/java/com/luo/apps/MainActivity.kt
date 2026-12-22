@@ -301,12 +301,14 @@ private fun LuoHome(
                     horizontalArrangement=Arrangement.spacedBy(9.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     items(items=filtered,key={it.stableKey}) { app ->
                         var menu by remember(app.stableKey) { mutableStateOf(false) }
+                        val itemInteraction = remember(app.stableKey) { MutableInteractionSource() }
                         Column(Modifier.fillMaxWidth().heightIn(min=80.dp)
-                            .combinedClickable(onClick={app.builtIn?.let(onOpen) ?: app.moduleId?.let(onOpenModule)},
+                            .combinedClickable(interactionSource=itemInteraction, indication=null,
+                                onClick={app.builtIn?.let(onOpen) ?: app.moduleId?.let(onOpenModule)},
                                 onLongClick={menu=true}).padding(vertical=2.dp),
                             horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)) {
                             Box {
-                                AppOrb(app,56.dp)
+                                AppOrb(app,56.dp,itemInteraction)
                                 DropdownMenu(expanded=menu,onDismissRequest={menu=false}) {
                                     DropdownMenuItem(text={Text("Open app")},onClick={
                                         menu=false; app.builtIn?.let(onOpen) ?: app.moduleId?.let(onOpenModule)
@@ -347,8 +349,7 @@ private fun LuoHome(
 }
 
 @Composable
-private fun AppOrb(app: LuoLauncherItem, size: androidx.compose.ui.unit.Dp) {
-    val interaction=remember { MutableInteractionSource() }
+private fun AppOrb(app: LuoLauncherItem, size: androidx.compose.ui.unit.Dp, interaction: MutableInteractionSource) {
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if(pressed) .955f else 1f, spring(dampingRatio=.48f,stiffness=520f),label="orb-press")
     Box(Modifier.size(size).graphicsLayer { scaleX=scale; scaleY=scale; cameraDistance=12f*density },
