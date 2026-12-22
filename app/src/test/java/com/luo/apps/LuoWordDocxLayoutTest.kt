@@ -166,7 +166,7 @@ class LuoWordDocxLayoutTest {
         val xml = entries.getValue("word/document.xml").toString(Charsets.UTF_8)
             .replaceFirst("<w:sectPr>", "<w:bidi/><w:sectPr>")
             .replace("<w:r><w:t>Original paragraph</w:t></w:r>",
-                "<w:r><w:rPr><w:rFonts w:ascii="Arial" w:cs="Traditional Arabic"/><w:bCs/><w:iCs/><w:szCs w:val="28"/><w:rtl/></w:rPr><w:t>مرحبا بالعالم</w:t></w:r>")
+                "<w:r><w:rPr><w:rFonts w:ascii=\"Arial\" w:cs=\"Traditional Arabic\"/><w:bCs/><w:iCs/><w:szCs w:val=\"28\"/><w:rtl/></w:rPr><w:t>مرحبا بالعالم</w:t></w:r>")
         entries["word/document.xml"] = xml.toByteArray(Charsets.UTF_8)
         val result = LuoWordDocxLayoutEditor.apply(zip(entries), LuoWordLayoutSettings(paragraphAfterPt = 9.0))
         val document = parse(unzip(result).getValue("word/document.xml"))
