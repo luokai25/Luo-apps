@@ -134,7 +134,7 @@ class LuoSpreadsheetPackageEditorTest {
         val withCrossSheetReference = xlsx(true).let { bytes ->
             val entries = unzip(bytes).toMutableMap()
             val xml = entries.getValue("xl/worksheets/sheet1.xml").toString(Charsets.UTF_8)
-                .replace("<f>IF(A3=&quot;A3&quot;,$A$3,0)</f>", "<f>Other!A3</f>")
+                .replace("<f>IF(A3=&quot;A3&quot;,\$A\$3,0)</f>", "<f>Other!A3</f>")
             entries["xl/worksheets/sheet1.xml"] = xml.toByteArray()
             zip(entries.mapValues { it.value.toString(Charsets.UTF_8) })
         }
