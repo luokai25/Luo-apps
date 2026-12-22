@@ -95,6 +95,19 @@ private data class LuoLauncherItem(
 
 internal data class LuoLauncherPosition(val x: Float, val y: Float, val ring: Int)
 
+internal data class LuoLauncherOrbitSlot(val ring: Int, val index: Int, val count: Int)
+
+/** Assigns every app to a deterministic inner (8) or outer orbit slot. */
+internal fun luoLauncherOrbitSlot(slot: Int, appCount: Int): LuoLauncherOrbitSlot? {
+    if (appCount <= 0 || slot !in 0 until appCount) return null
+    val innerCount = minOf(8, appCount)
+    return if (slot < innerCount) {
+        LuoLauncherOrbitSlot(ring = 0, index = slot, count = innerCount)
+    } else {
+        LuoLauncherOrbitSlot(ring = 1, index = slot - innerCount, count = appCount - innerCount)
+    }
+}
+
 /** Maps each vertical row to exactly four consecutive launcher entries. */
 internal fun luoWaveAppIndex(row: Int, column: Int, appCount: Int): Int? =
     if (appCount <= 0) null else Math.floorMod(row * 4 + column, appCount)
@@ -348,10 +361,10 @@ private fun LuoHome(
                             val outerRx = (launcherWidth * 0.41f).coerceAtLeast(132.dp)
                             val outerRy = (launcherHeight * 0.36f).coerceAtLeast(174.dp)
                             for (slot in 0 until count) {
-                                val innerCount = minOf(8, count)
-                                val ring = if (slot < innerCount) 0 else 1
-                                val ringIndex = if (ring == 0) slot else slot - innerCount
-                                val ringCount = if (ring == 0) innerCount else count - innerCount
+                                val orbitSlot = luoLauncherOrbitSlot(slot, count) ?: continue
+                                val ring = orbitSlot.ring
+                                val ringIndex = orbitSlot.index
+                                val ringCount = orbitSlot.count
                                 val rx = if (ring == 0) innerRx else outerRx
                                 val ry = if (ring == 0) innerRy else outerRy
                                 val app = apps[Math.floorMod(slot + rotation, apps.size)]
@@ -368,7 +381,8 @@ private fun LuoHome(
                                 }, horizontalAlignment = Alignment.CenterHorizontally) {
                                     AppOrb(app, 58.dp, phase, slot.toFloat(), depth,
                                         onClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            app.builtIn?.let(onOpen) ?: app.moduleId?.let(onOpenModule) })
+                                            app.builtIn?.let(onOpen) ?: app.moduleId?.let(onOpenModule) },
+                                        onLongClick = { selectedModule = modules.firstOrNull { it.id == app.moduleId } })
                                 }
                             }
                             Surface(Modifier.align(Alignment.Center).size(104.dp)
