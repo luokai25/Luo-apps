@@ -15,6 +15,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -299,7 +300,16 @@ private fun TimelinePanel(groups: List<Pair<String, List<GalleryMemory>>>, zoom:
                 }
             }
         }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(13.dp), contentPadding = PaddingValues(bottom = 22.dp)) {
+        LazyColumn(
+            modifier = Modifier.pointerInput(zoom) {
+                detectTransformGestures { _, _, zoomChange, _ ->
+                    if (zoomChange < 0.92f) onZoom((zoom + 1).coerceAtMost(2))
+                    else if (zoomChange > 1.08f) onZoom((zoom - 1).coerceAtLeast(0))
+                }
+            },
+            verticalArrangement = Arrangement.spacedBy(13.dp),
+            contentPadding = PaddingValues(bottom = 22.dp)
+        ) {
             groups.forEach { pair ->
                 item(key = "date-" + pair.first) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {

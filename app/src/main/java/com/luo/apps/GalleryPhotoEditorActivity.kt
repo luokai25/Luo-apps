@@ -20,6 +20,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -507,11 +509,19 @@ private fun LuoEditorScreen(
     var recipeName by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var compareOriginal by remember { mutableStateOf(false) }
+    var gestureActiveParameter by remember { mutableIntStateOf(0) }
+    var gestureParameterHint by remember { mutableStateOf<String?>(null) }
+    var canvasScale by remember(source) { mutableFloatStateOf(1f) }
+    var canvasOffset by remember(source) { mutableStateOf(Offset.Zero) }
     var error by remember { mutableStateOf<String?>(null) }
     val history = remember { mutableStateListOf(EditState()) }
     var historyIndex by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val canvasTransformState = rememberTransformableState { zoomChange, panChange, _ ->
+        canvasScale = (canvasScale * zoomChange).coerceIn(1f, 5f)
+        if (canvasScale > 1f) canvasOffset += panChange else canvasOffset = Offset.Zero
+    }
 
     fun pushEdit(next: EditState) {
         edit = next
@@ -566,6 +576,7 @@ private fun LuoEditorScreen(
 
         Box(
             Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(26.dp)).background(Color(0xFF171B22))
+                .transformable(canvasTransformState)
                 .pointerInput(edit.cropRatio, bitmap) {
                     if (edit.cropRatio != null && bitmap != null) {
                         detectDragGestures(
@@ -592,10 +603,34 @@ private fun LuoEditorScreen(
                     }
                 }
                 .pointerInput(compareOriginal) {
-                    detectTapGestures(onPress = {
-                        compareOriginal = true
-                        try { tryAwaitRelease() } finally { compareOriginal = false }
-                    })
+                    detectTapGestures(
+                        onDoubleTap = { canvasScale = 1f; canvasOffset = Offset.Zero },
+                        onPress = {
+                            compareOriginal = true
+                            try { tryAwaitRelease() } finally { compareOriginal = false }
+                        }
+                    )
+                }
+                .pointerInput(edit.cropRatio, gestureActiveParameter, bitmap) {
+                    if (edit.cropRatio == null && bitmap != null) {
+                        detectDragGestures(
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                if (kotlin.math.abs(dragAmount.x) > kotlin.math.abs(dragAmount.y) * 1.2f) {
+                                    if (kotlin.math.abs(dragAmount.x) > 9.dp.toPx()) {
+                                        gestureActiveParameter = (gestureActiveParameter + if (dragAmount.x < 0f) 1 else -1).floorMod(9)
+                                        gestureParameterHint = galleryGestureParameterName(gestureActiveParameter)
+                                    }
+                                } else {
+                                    val delta = (-dragAmount.y / size.height.coerceAtLeast(1))
+                                    edit = applyGalleryGestureParameter(edit, gestureActiveParameter, delta)
+                                    gestureParameterHint = "${galleryGestureParameterName(gestureActiveParameter)} · ${"%.2f".format(java.util.Locale.US, galleryGestureParameterValue(edit, gestureActiveParameter))}"
+                                }
+                            },
+                            onDragEnd = { pushEdit(edit); gestureParameterHint = null },
+                            onDragCancel = { gestureParameterHint = null }
+                        )
+                    }
                 },
             contentAlignment = Alignment.Center
         ) {
@@ -606,7 +641,13 @@ private fun LuoEditorScreen(
                     bitmap = image.asImageBitmap(),
                     contentDescription = "Image being edited",
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize().padding(12.dp).graphicsLayer(rotationZ = if (compareOriginal) 0f else edit.rotation)
+                    modifier = Modifier.fillMaxSize().padding(12.dp).graphicsLayer {
+                        rotationZ = if (compareOriginal) 0f else edit.rotation
+                        scaleX = canvasScale
+                        scaleY = canvasScale
+                        translationX = canvasOffset.x
+                        translationY = canvasOffset.y
+                    }
                 )
                 edit.cropRatio?.takeIf { !compareOriginal }?.let { ratio ->
                     Canvas(Modifier.fillMaxSize().padding(12.dp)) {
@@ -651,6 +692,11 @@ private fun LuoEditorScreen(
                 }
             } else if (error != null) Text(error!!, color = EditorMuted)
             else CircularProgressIndicator(color = EditorSilver)
+            if (gestureParameterHint != null && !compareOriginal) {
+                Text(gestureParameterHint!!, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)
+                        .background(Color(0xD9151D28), RoundedCornerShape(18.dp)).padding(horizontal = 12.dp, vertical = 7.dp))
+            }
             if (compareOriginal && bitmap != null) {
                 Text("ORIGINAL", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.align(Alignment.TopEnd).padding(16.dp).background(Color(0xAA090B0F), RoundedCornerShape(20.dp)).padding(horizontal = 10.dp, vertical = 6.dp))

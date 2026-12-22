@@ -1,18 +1,18 @@
 # Luo Gallery Gesture-First Interaction System
 
-## Implemented in this update
-- Horizontal swipe advances or returns through visible media.
-- Upward swipe opens media details; downward swipe dismisses to the collection.
-- Right-edge vertical swipe browses the stack without dismissing the viewer.
-- Pinch-in at fit scale returns to the surrounding collection; pinch-out and two-finger pan remain canvas transforms.
-- Two-finger twist browses adjacent photos when near fit scale.
-- Long-press drag reveals a transient five-zone dock: Group, Favorite, Album, Vault and Person.
-- Favorite toggles locally; Group/Album opens the existing collection assignment flow; Vault requires confirmation before secure import; Person opens manual local tagging.
-- Drops outside the dock are cancelled. The original is never deleted by a gesture.
-- Existing filmstrip and accessible controls remain available.
+## Implemented
+- Viewer horizontal swipes move to adjacent visible media.
+- Upward swipe opens media details; downward swipe returns to the collection.
+- Right-edge vertical swipe browses the stack; diagonal flick reveals contextual actions.
+- Pinch-in at fit scale returns to the surrounding collection; pinch-out and two-finger pan zoom/move the image.
+- Two-finger twist browses adjacent photos near fit scale.
+- Long-press drag reveals transient Group, Favorite, Album, Vault and Person drop zones. Favorites toggles; Group/Album opens collection assignment; Vault requires confirmation; Person opens manual local tagging. Drops outside the dock cancel.
+- Living Gallery timeline responds to pinch gestures to move between year, month and day scales.
+- Photo Studio preview supports pinch zoom, two-finger pan, double-tap fit reset, horizontal parameter selection and vertical parameter adjustment. A transient value indicator follows the active adjustment; press-and-hold compares with the original.
+- Existing buttons, sliders, filmstrip and other accessibility alternatives remain available.
 
-## Gesture arbitration
-Multi-touch is excluded from single-finger swipes. Horizontal/vertical thresholds require directional dominance. Zoomed image panning takes precedence over viewer dismissal. Vault actions require explicit confirmation.
+## Safety and gesture arbitration
+Multi-touch is excluded from single-finger navigation. Directional dominance thresholds reduce accidental diagonal triggers. Zoomed image panning takes precedence over dismiss. Sensitive Vault movement requires confirmation and never deletes the original. People labels are manual and local.
 
-## Next implementation layer
-The main grid already supports pinch density changes. Full continuous year/month/day pinch transitions, physical fan/scatter layouts, true collection edge-navigation, direct-edit parameter gestures, and cross-device gesture tuning require dedicated gesture arenas and device testing; they are not represented as complete by this update.
+## Remaining work
+The grid's true physical photo fan, freeform scatter/gather, collection-edge navigation dock, full three-finger undo/redo, and direct mask-brush gestures still need dedicated interaction surfaces and device validation. The current update does not claim these as complete.

@@ -1575,10 +1575,10 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                         }
                                     } while (event.changes.any { it.pressed })
 
-                                    val horizontalSwipe = !multiTouch &&
+                                    val horizontalSwipe = !multiTouch && !gestureDragging &&
                                         kotlin.math.abs(totalX) > 80.dp.toPx() &&
                                         kotlin.math.abs(totalX) > kotlin.math.abs(totalY) * 1.25f
-                                    val verticalSwipe = !multiTouch &&
+                                    val verticalSwipe = !multiTouch && !gestureDragging &&
                                         kotlin.math.abs(totalY) > 86.dp.toPx() &&
                                         kotlin.math.abs(totalY) > kotlin.math.abs(totalX) * 1.2f
                                     if (horizontalSwipe && imageScale <= 1.01f) {
@@ -1607,6 +1607,12 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                             slideshowActive = false
                                             selected = null
                                         }
+                                    } else if (!multiTouch && !gestureDragging && imageScale <= 1.01f &&
+                                        kotlin.math.abs(totalX) > 72.dp.toPx() &&
+                                        kotlin.math.abs(totalY) > 72.dp.toPx()) {
+                                        // A deliberate diagonal flick reveals the contextual action surface.
+                                        showMediaMenu = true
+                                        viewerChromeVisible = true
                                     }
                                 }
                             },
