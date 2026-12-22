@@ -185,7 +185,8 @@ dependencies {
     // Tesseract 5.5.1 Android binding for bundled offline Arabic + English OCR.
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
     // Pure-Java JavaScript interpreter for restricted in-app code execution (no Java bridge).
-    implementation("org.mozilla:rhino:1.7.15")
+    // Embedded interpreter only: runtime artifact omits Rhino shell/debugger tooling.
+    implementation("org.mozilla:rhino-runtime:1.7.15.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     androidTestImplementation("androidx.test:runner:1.6.2")
