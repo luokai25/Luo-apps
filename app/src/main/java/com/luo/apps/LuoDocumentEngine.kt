@@ -21,6 +21,7 @@ internal data class LuoWordPage(val name: String, val relativePath: String)
 internal class LuoWordSession(
     val id: String,
     val historyKey: String,
+    var originalUri: Uri?,
     val fileName: String,
     val extension: String,
     val sourceFile: File,
@@ -123,7 +124,8 @@ internal object LuoDocumentEngine {
         uri: Uri,
         displayName: String,
         historyKey: String,
-        readOnlyPreview: Boolean = false
+        readOnlyPreview: Boolean = false,
+        originalUri: Uri? = null
     ): LuoWordSession {
         val root = createSessionRoot(context)
         val extension = extensionOf(displayName)
@@ -132,7 +134,7 @@ internal object LuoDocumentEngine {
             val input = context.contentResolver.openInputStream(uri)
                 ?: throw IllegalArgumentException("Android could not open this document.")
             input.use { copyBounded(it, source) }
-            return openPrepared(root, source, displayName, historyKey, readOnlyPreview)
+            return openPrepared(root, source, displayName, historyKey, readOnlyPreview, uri)
         } catch (error: Throwable) {
             root.deleteRecursively()
             throw error
@@ -153,7 +155,7 @@ internal object LuoDocumentEngine {
             require(file.isFile) { "The selected document is no longer available." }
             require(file.length() <= MAX_DOCUMENT_BYTES) { "This document is larger than Luo Word's 128 MB mobile import limit." }
             file.inputStream().use { copyBounded(it, source) }
-            return openPrepared(root, source, displayName, historyKey, readOnlyPreview)
+            return openPrepared(root, source, displayName, historyKey, readOnlyPreview, originalUri)
         } catch (error: Throwable) {
             root.deleteRecursively()
             throw error
@@ -165,7 +167,8 @@ internal object LuoDocumentEngine {
         source: File,
         displayName: String,
         historyKey: String,
-        readOnlyPreview: Boolean
+        readOnlyPreview: Boolean,
+        originalUri: Uri?
     ): LuoWordSession {
         var decoded: DecodedFile? = null
         var document: Document? = null
@@ -199,8 +202,9 @@ internal object LuoDocumentEngine {
             val canAnnotate = !readOnlyPreview && pdfFile?.isAnnotatable() == true
 
             val config = HtmlConfig().apply {
-                editable = canEdit
+                editable = canEdit || canAnnotate
                 embedImages = true
+                textDocumentMargin = true
                 allowExternalContent = false
                 pageBorders = true
                 textDocumentPagination = true
@@ -228,6 +232,7 @@ internal object LuoDocumentEngine {
             return LuoWordSession(
                 id = root.name,
                 historyKey = historyKey,
+                originalUri = originalUri,
                 fileName = displayName,
                 extension = extensionOf(displayName),
                 sourceFile = source,

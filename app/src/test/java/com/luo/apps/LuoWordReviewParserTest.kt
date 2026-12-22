@@ -31,4 +31,17 @@ class LuoWordReviewParserTest {
         assertEquals("PDF annotation", changes.single().title)
         assertTrue(changes.single().detail.contains("page 3"))
     }
+
+    @Test
+    fun includesPendingPermanentRedactionsInReview() {
+        val changes = LuoWordReviewParser.parse(
+            null,
+            null,
+            """[{"page":1,"left":0.1,"top":0.2,"right":0.5,"bottom":0.4}]"""
+        )
+
+        assertEquals(1, changes.size)
+        assertEquals("Pending permanent redaction", changes.single().title)
+        assertEquals("Blackout area on page 2", changes.single().detail)
+    }
 }

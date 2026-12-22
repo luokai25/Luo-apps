@@ -9,13 +9,15 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import org.json.JSONObject
+import java.util.zip.ZipFile
 
 data class ReleaseInfo(
     val version: String,
     val notes: String,
     val downloadUrl: String,
     val expectedDigest: String?,
-    val checksumUrl: String?
+    val checksumUrl: String?,
+    val expectedAbi: String? = null
 )
 
 object UpdateManager {
@@ -44,33 +46,31 @@ object UpdateManager {
             if (compareVersions(tag, current) <= 0) return null
 
             val assets = release.optJSONArray("assets") ?: return null
-            val apkExpectedName = "Luo-Apps-$tag.apk"
-            var apkUrl: String? = null
-            var digest: String? = null
-            var checksumUrl: String? = null
-            var fallbackApk: String? = null
-            var fallbackDigest: String? = null
+            val assetsByName = mutableMapOf<String, JSONObject>()
             for (index in 0 until assets.length()) {
                 val asset = assets.optJSONObject(index) ?: continue
-                val name = asset.optString("name")
-                val url = asset.optString("browser_download_url")
-                if (name.equals(apkExpectedName, ignoreCase = true)) {
-                    apkUrl = url
-                    digest = asset.optString("digest").takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:")
-                } else if (name.endsWith(".apk", ignoreCase = true) && fallbackApk == null) {
-                    fallbackApk = url
-                    fallbackDigest = asset.optString("digest").takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:")
-                } else if (name.equals("$apkExpectedName.sha256", ignoreCase = true) ||
-                    name.equals("Luo-Apps-$tag.apk.sha256", ignoreCase = true)) {
-                    checksumUrl = url
-                }
+                assetsByName[asset.optString("name").lowercase()] = asset
             }
-            if (apkUrl == null) {
-                apkUrl = fallbackApk
-                digest = fallbackDigest
+
+            val selected = Build.SUPPORTED_ABIS.firstNotNullOfOrNull { abi ->
+                assetsByName["luo-apps-$tag-$abi.apk"]?.let { abi to it }
             }
-            if (apkUrl.isNullOrBlank()) error("The latest release does not contain a Luo Apps APK")
-            return ReleaseInfo(tag, release.optString("body"), apkUrl, digest, checksumUrl)
+            val universal = assetsByName["luo-apps-$tag.apk"]
+            val selectedAbi = selected?.first
+            val selectedAsset = selected?.second ?: universal
+                ?: error("The latest release does not contain an APK compatible with this device.")
+            val apkUrl = selectedAsset.optString("browser_download_url")
+            if (apkUrl.isBlank()) error("The latest release APK has no download URL.")
+            val digest = selectedAsset.optString("digest")
+                .takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:")
+            val checksumName = if (selectedAbi != null) {
+                "luo-apps-$tag-$selectedAbi.apk.sha256"
+            } else {
+                "luo-apps-$tag.apk.sha256"
+            }
+            val checksumUrl = assetsByName[checksumName]?.optString("browser_download_url")
+                ?.takeIf { it.isNotBlank() }
+            return ReleaseInfo(tag, release.optString("body"), apkUrl, digest, checksumUrl, selectedAbi)
         } finally {
             connection.disconnect()
         }
@@ -82,8 +82,13 @@ object UpdateManager {
         val folder = File(context.filesDir, "updates").apply {
             if (!exists() && !mkdirs()) error("Cannot create the update download folder")
         }
-        val target = File(folder, "Luo-Apps-${release.version}.apk")
-        val temporary = File(folder, "Luo-Apps-${release.version}.apk.part")
+        val assetName = if (release.expectedAbi == null) {
+            "Luo-Apps-${release.version}.apk"
+        } else {
+            "Luo-Apps-${release.version}-${release.expectedAbi}.apk"
+        }
+        val target = File(folder, assetName)
+        val temporary = File(folder, "$assetName.part")
         if (temporary.exists() && !temporary.delete()) {
             error("Cannot clear an incomplete previous download")
         }
@@ -135,7 +140,7 @@ object UpdateManager {
                 error("APK integrity verification failed. The incomplete download was rejected.")
             }
 
-            verifyPackage(context, temporary, release.version)
+            verifyPackage(context, temporary, release.version, release.expectedAbi)
             if (target.exists() && !target.delete()) error("Cannot replace the previous update file")
             if (!temporary.renameTo(target)) {
                 temporary.copyTo(target, overwrite = true)
@@ -167,7 +172,15 @@ object UpdateManager {
         }
     }
 
-    private fun verifyPackage(context: Context, apk: File, expectedVersion: String) {
+    private fun verifyPackage(context: Context, apk: File, expectedVersion: String, expectedAbi: String?) {
+        if (expectedAbi != null) {
+            val containsCompatibleNativeCode = ZipFile(apk).use { zip ->
+                zip.entries().asSequence().any { it.name.startsWith("lib/$expectedAbi/") }
+            }
+            if (!containsCompatibleNativeCode) {
+                error("The downloaded APK does not contain native libraries for $expectedAbi.")
+            }
+        }
         val archiveFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
         val info = context.packageManager.getPackageArchiveInfo(apk.absolutePath, archiveFlags)
             ?: error("The downloaded file is not a valid Android package")

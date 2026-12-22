@@ -15,6 +15,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.documentfile.provider.DocumentFile
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -37,6 +38,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
@@ -101,6 +104,9 @@ class LuoWordActivity : ComponentActivity() {
     private var pageIndex by mutableStateOf(0)
     private var showReview by mutableStateOf(false)
     private var showHistory by mutableStateOf(false)
+    private var showRedactionWarning by mutableStateOf(false)
+    private var pendingSaveAction: (() -> Unit)? = null
+    private var pendingMergeUris: List<Uri> = emptyList()
     private var reviewChanges by mutableStateOf<List<LuoWordChange>>(emptyList())
     private var historyEntries by mutableStateOf<List<LuoWordHistoryEntry>>(emptyList())
 
@@ -113,6 +119,17 @@ class LuoWordActivity : ComponentActivity() {
             val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
                 if (uri != null) saveToUri(uri)
             }
+            val mergeSaveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+                if (uri != null) saveMergedPdfs(uri)
+            }
+            val mergeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+                if (uris.size >= 2) {
+                    pendingMergeUris = uris
+                    mergeSaveLauncher.launch("Luo-merged.pdf")
+                } else if (uris.isNotEmpty()) {
+                    errorMessage = "Select at least two PDFs to merge."
+                }
+            }
 
             LuoWordScreen(
                 session = activeSession,
@@ -122,11 +139,27 @@ class LuoWordActivity : ComponentActivity() {
                 showReview = showReview,
                 reviewChanges = reviewChanges,
                 showHistory = showHistory,
+                showRedactionWarning = showRedactionWarning,
                 historyEntries = historyEntries,
                 onOpen = { openLauncher.launch(arrayOf("*/*")) },
                 onScan = { startActivity(Intent(this, DocumentScanActivity::class.java)) },
                 onOcr = { startActivity(Intent(this, LuoScannerActivity::class.java)) },
-                onSave = { activeSession?.takeIf { it.canSave }?.let { saveLauncher.launch(it.fileName) } },
+                onSave = {
+                    requestSave {
+                        activeSession?.takeIf { it.canSave }?.let { session ->
+                            val original = session.originalUri
+                            if (original != null) saveToUri(original) else saveLauncher.launch(session.fileName)
+                        }
+                    }
+                },
+                onSaveCopy = {
+                    requestSave { activeSession?.takeIf { it.canSave }?.let { saveLauncher.launch(it.fileName) } }
+                },
+                onMerge = { mergeLauncher.launch(arrayOf("application/pdf")) },
+                onRedact = { runPageScript("window.luoRedaction && window.luoRedaction.toggle()") },
+                onClearRedactions = { runPageScript("window.luoRedaction && window.luoRedaction.clear()") },
+                onConfirmRedaction = { confirmRedactionSave() },
+                onCancelRedaction = { cancelRedactionSave() },
                 onPreview = { previewExport() },
                 onReview = { openReview() },
                 onHistory = { openHistory() },
@@ -135,16 +168,16 @@ class LuoWordActivity : ComponentActivity() {
                 onDismissHistory = { showHistory = false },
                 onDismissError = { errorMessage = null },
                 onPageChange = { pageIndex = it.coerceIn(0, (activeSession?.pages?.size ?: 1) - 1) },
-                onUndo = { runPageScript("window.odr && odr.editing && odr.editing.undo()") },
-                onRedo = { runPageScript("window.odr && odr.editing && odr.editing.redo()") },
+                onUndo = { runPageScript("(function(){if(window.odr&&odr.editing){odr.editing.undo();}else if(window.odr&&odr.annotation){odr.annotation.undo();}})()") },
+                onRedo = { runPageScript("(function(){if(window.odr&&odr.editing){odr.editing.redo();}else if(window.odr&&odr.annotation){odr.annotation.redo();}})()") },
                 onHighlight = { runPageScript("window.odr && odr.annotation && odr.annotation.press('highlight')") },
                 onUnderline = { runPageScript("window.odr && odr.annotation && odr.annotation.press('underline')") },
                 onInk = { runPageScript("window.odr && odr.annotation && odr.annotation.press('ink')") },
-                onRotatePage = { runPageScript("window.odr && odr.annotation && odr.annotation.rotatePage($pageIndex, 90)") },
-                onRemovePage = { runPageScript("window.odr && odr.annotation && odr.annotation.removePage($pageIndex)") },
-                onInsertPage = { runPageScript("window.odr && odr.annotation && odr.annotation.insertPage($pageIndex + 1)") },
-                onMovePageBack = { runPageScript("window.odr && odr.annotation && odr.annotation.movePage($pageIndex, Math.max(0, $pageIndex - 1))") },
-                onMovePageForward = { runPageScript("window.odr && odr.annotation && odr.annotation.movePage($pageIndex, Math.min(odr.annotation.getPages().length - 1, $pageIndex + 1))") },
+                onRotatePage = { runPageScript("(function(){var i=window.luoRedaction?window.luoRedaction.currentPageIndex():-1;if(i>=0)odr.annotation.rotatePage(i,90);})()") },
+                onRemovePage = { runPageScript("(function(){var i=window.luoRedaction?window.luoRedaction.currentPageIndex():-1;if(i>=0)odr.annotation.removePage(i);})()") },
+                onInsertPage = { runPageScript("(function(){var i=window.luoRedaction?window.luoRedaction.currentPageIndex():-1;if(i>=0)odr.annotation.insertPage(i+1);})()") },
+                onMovePageBack = { runPageScript("(function(){var i=window.luoRedaction?window.luoRedaction.currentPageIndex():-1;if(i>0)odr.annotation.movePage(i,i-1);})()") },
+                onMovePageForward = { runPageScript("(function(){var i=window.luoRedaction?window.luoRedaction.currentPageIndex():-1;var p=odr.annotation.getPages();if(i>=0&&i<p.length-1)odr.annotation.movePage(i,i+1);})()") },
                 onWebViewReady = { activeWebView = it }
             )
         }
@@ -166,8 +199,8 @@ class LuoWordActivity : ComponentActivity() {
         openDocumentTask { LuoDocumentEngine.openUri(this@LuoWordActivity, uri, name, key) }
     }
 
-    private fun openFile(file: File, name: String, key: String, readOnly: Boolean) {
-        openDocumentTask { LuoDocumentEngine.openFile(this@LuoWordActivity, file, name, key, readOnly) }
+    private fun openFile(file: File, name: String, key: String, readOnly: Boolean, originalUri: Uri? = null) {
+        openDocumentTask { LuoDocumentEngine.openFile(this@LuoWordActivity, file, name, key, readOnly, originalUri) }
     }
 
     private fun openDocumentTask(create: suspend () -> LuoWordSession) {
@@ -189,17 +222,65 @@ class LuoWordActivity : ComponentActivity() {
         }
     }
 
+    private fun requestSave(saveAction: () -> Unit) {
+        val session = activeSession ?: return
+        if (!session.isPdf) {
+            saveAction()
+            return
+        }
+        lifecycleScope.launch {
+            busy = true
+            try {
+                val redactions = readPageValue("window.luoRedaction ? window.luoRedaction.get() : null")
+                val hasRedactions = !redactions.isNullOrBlank() && redactions != "null" &&
+                    runCatching { JSONArray(redactions).length() > 0 }.getOrDefault(false)
+                if (hasRedactions) {
+                    pendingSaveAction = saveAction
+                    showRedactionWarning = true
+                } else {
+                    saveAction()
+                }
+            } catch (error: Throwable) {
+                errorMessage = error.message ?: "The PDF redaction marks could not be checked."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    private fun confirmRedactionSave() {
+        val action = pendingSaveAction
+        pendingSaveAction = null
+        showRedactionWarning = false
+        action?.invoke()
+    }
+
+    private fun cancelRedactionSave() {
+        pendingSaveAction = null
+        showRedactionWarning = false
+    }
+
     private fun saveToUri(uri: Uri) {
         val session = activeSession ?: return
         lifecycleScope.launch {
             busy = true
             errorMessage = null
             try {
-                val operations = readPageValue("window.odr && odr.editing ? JSON.stringify(odr.editing.getOperations()) : null")
+                val operations = if (session.canEdit) {
+                    readPageValue("window.odr && odr.editing ? JSON.stringify(odr.editing.getOperations()) : null")
+                } else null
                 val annotations = if (session.isPdf) {
                     readPageValue("window.odr && odr.annotation ? JSON.stringify(odr.annotation.getAnnotations()) : null")
                 } else null
-                val bytes = withContext(Dispatchers.IO) { session.exportBytes(operations, annotations) }
+                val redactions = if (session.isPdf) {
+                    readPageValue("window.luoRedaction ? window.luoRedaction.get() : null")
+                } else null
+                val rawBytes = withContext(Dispatchers.IO) { session.exportBytes(operations, annotations) }
+                val bytes = if (session.isPdf) {
+                    withContext(Dispatchers.IO) {
+                        LuoPdfPermanentRedactor.redact(this@LuoWordActivity, rawBytes, redactions, annotations)
+                    }
+                } else rawBytes
 
                 withContext(Dispatchers.IO) {
                     val output = contentResolver.openOutputStream(uri, "wt")
@@ -208,10 +289,17 @@ class LuoWordActivity : ComponentActivity() {
                     LuoWordHistoryStore.capture(this@LuoWordActivity, session.historyKey, session.sourceFile, session.fileName)
                     session.replaceSource(bytes)
                 }
+                session.originalUri = uri
 
                 if (session.isPdf) {
                     val replacement = withContext(Dispatchers.IO) {
-                        LuoDocumentEngine.openFile(this@LuoWordActivity, session.sourceFile, session.fileName, session.historyKey)
+                        LuoDocumentEngine.openFile(
+                            this@LuoWordActivity,
+                            session.sourceFile,
+                            session.fileName,
+                            session.historyKey,
+                            originalUri = uri
+                        )
                     }
                     activeSession = replacement
                     pageIndex = pageIndex.coerceIn(0, replacement.pages.lastIndex)
@@ -229,17 +317,53 @@ class LuoWordActivity : ComponentActivity() {
         }
     }
 
+    private fun saveMergedPdfs(destinationUri: Uri) {
+        val uris = pendingMergeUris
+        pendingMergeUris = emptyList()
+        if (uris.size < 2) return
+        lifecycleScope.launch {
+            busy = true
+            try {
+                val sources = uris.map { uri ->
+                    DocumentFile.fromSingleUri(this@LuoWordActivity, uri)
+                        ?: throw IllegalArgumentException("One of the selected PDFs is unavailable.")
+                }
+                val destination = DocumentFile.fromSingleUri(this@LuoWordActivity, destinationUri)
+                    ?: throw IllegalArgumentException("The merged PDF destination is unavailable.")
+                val result = withContext(Dispatchers.IO) {
+                    performLuoPdfTool(this@LuoWordActivity, sources, destination, "MERGE", "")
+                }
+                Toast.makeText(this@LuoWordActivity, result, Toast.LENGTH_LONG).show()
+                openUri(destinationUri)
+            } catch (error: Throwable) {
+                errorMessage = error.message ?: "The PDFs could not be merged."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     private fun previewExport() {
         val session = activeSession ?: return
         lifecycleScope.launch {
             busy = true
             errorMessage = null
             try {
-                val operations = readPageValue("window.odr && odr.editing ? JSON.stringify(odr.editing.getOperations()) : null")
+                val operations = if (session.canEdit) {
+                    readPageValue("window.odr && odr.editing ? JSON.stringify(odr.editing.getOperations()) : null")
+                } else null
                 val annotations = if (session.isPdf) {
                     readPageValue("window.odr && odr.annotation ? JSON.stringify(odr.annotation.getAnnotations()) : null")
                 } else null
-                val bytes = withContext(Dispatchers.IO) { session.exportBytes(operations, annotations) }
+                val redactions = if (session.isPdf) {
+                    readPageValue("window.luoRedaction ? window.luoRedaction.get() : null")
+                } else null
+                val rawBytes = withContext(Dispatchers.IO) { session.exportBytes(operations, annotations) }
+                val bytes = if (session.isPdf) {
+                    withContext(Dispatchers.IO) {
+                        LuoPdfPermanentRedactor.redact(this@LuoWordActivity, rawBytes, redactions, annotations)
+                    }
+                } else rawBytes
                 val previewFile = withContext(Dispatchers.IO) {
                     File(cacheDir, "luoword-preview-" + System.currentTimeMillis() + "." + session.extension).apply {
                         writeBytes(bytes)
@@ -263,11 +387,16 @@ class LuoWordActivity : ComponentActivity() {
         val session = activeSession ?: return
         lifecycleScope.launch {
             try {
-                val operations = readPageValue("window.odr && odr.editing ? JSON.stringify(odr.editing.getOperations()) : null")
+                val operations = if (session.canEdit) {
+                    readPageValue("window.odr && odr.editing ? JSON.stringify(odr.editing.getOperations()) : null")
+                } else null
                 val annotations = if (session.isPdf) {
                     readPageValue("window.odr && odr.annotation ? JSON.stringify(odr.annotation.getAnnotations()) : null")
                 } else null
-                reviewChanges = LuoWordReviewParser.parse(operations, annotations)
+                val redactions = if (session.isPdf) {
+                    readPageValue("window.luoRedaction ? window.luoRedaction.get() : null")
+                } else null
+                reviewChanges = LuoWordReviewParser.parse(operations, annotations, redactions)
                 showReview = true
             } catch (error: Throwable) {
                 errorMessage = error.message ?: "Review information could not be loaded."
@@ -291,7 +420,13 @@ class LuoWordActivity : ComponentActivity() {
                     LuoWordHistoryStore.capture(this@LuoWordActivity, current.historyKey, current.sourceFile, current.fileName)
                 }
                 val restored = withContext(Dispatchers.IO) {
-                    LuoDocumentEngine.openFile(this@LuoWordActivity, entry.file, current.fileName, current.historyKey)
+                    LuoDocumentEngine.openFile(
+                        this@LuoWordActivity,
+                        entry.file,
+                        current.fileName,
+                        current.historyKey,
+                        originalUri = current.originalUri
+                    )
                 }
                 activeSession = restored
                 pageIndex = 0
@@ -366,7 +501,7 @@ class LuoWordActivity : ComponentActivity() {
 internal data class LuoWordChange(val title: String, val detail: String, val kind: String)
 
 internal object LuoWordReviewParser {
-    fun parse(operationsJson: String?, annotationsJson: String?): List<LuoWordChange> {
+    fun parse(operationsJson: String?, annotationsJson: String?, redactionsJson: String? = null): List<LuoWordChange> {
         val changes = mutableListOf<LuoWordChange>()
         if (!operationsJson.isNullOrBlank() && operationsJson != "null") {
             runCatching {
@@ -406,6 +541,19 @@ internal object LuoWordReviewParser {
                         "PDF annotation",
                         annotation.optString("type", "Mark") + " on page " + (annotation.optInt("page", 0) + 1),
                         "annotation"
+                    )
+                }
+            }
+        }
+        if (!redactionsJson.isNullOrBlank() && redactionsJson != "null") {
+            runCatching {
+                val redactions = JSONArray(redactionsJson)
+                for (index in 0 until redactions.length()) {
+                    val mark = redactions.optJSONObject(index) ?: continue
+                    changes += LuoWordChange(
+                        "Pending permanent redaction",
+                        "Blackout area on page " + (mark.optInt("page", 0) + 1),
+                        "redaction"
                     )
                 }
             }
@@ -453,11 +601,18 @@ private fun LuoWordScreen(
     showReview: Boolean,
     reviewChanges: List<LuoWordChange>,
     showHistory: Boolean,
+    showRedactionWarning: Boolean,
     historyEntries: List<LuoWordHistoryEntry>,
     onOpen: () -> Unit,
     onScan: () -> Unit,
     onOcr: () -> Unit,
     onSave: () -> Unit,
+    onSaveCopy: () -> Unit,
+    onMerge: () -> Unit,
+    onRedact: () -> Unit,
+    onClearRedactions: () -> Unit,
+    onConfirmRedaction: () -> Unit,
+    onCancelRedaction: () -> Unit,
     onPreview: () -> Unit,
     onReview: () -> Unit,
     onHistory: () -> Unit,
@@ -573,6 +728,12 @@ private fun LuoWordScreen(
                                                 return assetLoader.shouldInterceptRequest(target)
                                                     ?: WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(byteArrayOf()))
                                             }
+
+                                            override fun onPageFinished(view: WebView, url: String?) {
+                                                if (session.isPdf) {
+                                                    view.evaluateJavascript(LuoPdfRedactionOverlay.installScript, null)
+                                                }
+                                            }
                                         }
                                         tag = session.pageUrl(pageIndex)
                                         loadUrl(session.pageUrl(pageIndex))
@@ -601,7 +762,7 @@ private fun LuoWordScreen(
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (session.canEdit) {
+                        if (session.canEdit || session.canAnnotate) {
                             LuoWordToolButton("Undo", Icons.Rounded.Undo, onUndo, busy)
                             LuoWordToolButton("Redo", Icons.Rounded.Redo, onRedo, busy)
                         }
@@ -614,10 +775,14 @@ private fun LuoWordScreen(
                             LuoWordToolButton("Move left", Icons.Rounded.ChevronLeft, onMovePageBack, busy)
                             LuoWordToolButton("Move right", Icons.Rounded.ChevronRight, onMovePageForward, busy)
                             LuoWordToolButton("Remove page", Icons.Rounded.ChevronLeft, onRemovePage, busy)
+                            LuoWordToolButton("Redact", Icons.Rounded.Delete, onRedact, busy)
+                            LuoWordToolButton("Clear marks", Icons.Rounded.Clear, onClearRedactions, busy)
+                            LuoWordToolButton("Merge PDFs", Icons.Rounded.FolderOpen, onMerge, busy)
                         }
                         LuoWordToolButton("Review", Icons.Rounded.RateReview, onReview, busy)
                         LuoWordToolButton("History", Icons.Rounded.History, onHistory, busy)
                         LuoWordToolButton("Preview", Icons.Rounded.Preview, onPreview, busy || !session.canSave)
+                        LuoWordToolButton("Save copy", Icons.Rounded.Save, onSaveCopy, busy || !session.canSave)
                         LuoWordToolButton("Save", Icons.Rounded.Save, onSave, busy || !session.canSave, primary = true)
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -652,6 +817,26 @@ private fun LuoWordScreen(
                 }
             }
         }
+    }
+
+    if (showRedactionWarning) {
+        AlertDialog(
+            onDismissRequest = onCancelRedaction,
+            containerColor = Color(0xFF111722),
+            title = { Text("Permanent PDF redaction", color = Color.White, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "The black areas will be burned into the PDF pages. The exported file is rasterized, removing the original text layer, links, forms, attachments and hidden page content. This cannot be undone in the redacted copy. Luo Word keeps the pre-redaction source in local version history.",
+                    color = Color(0xFFD5DEE8)
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = onConfirmRedaction) { Text("Continue", color = Color(0xFF8FC7FF)) }
+            },
+            dismissButton = {
+                TextButton(onClick = onCancelRedaction) { Text("Cancel", color = Color(0xFFB8C4D2)) }
+            }
+        )
     }
 
     if (showReview) {

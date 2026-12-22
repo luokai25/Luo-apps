@@ -28,6 +28,7 @@ val buildLuoMailNative by tasks.registering(Exec::class) {
 val appVersionName = System.getenv("LUO_VERSION_NAME") ?: System.getenv("GITHUB_REF_NAME")?.removePrefix("v") ?: "1.0.0"
 val versionParts = appVersionName.split(".", "-", "+").take(3).map { it.toIntOrNull() ?: 0 }
 val appVersionCode = (versionParts.getOrElse(0) { 0 } * 1_000_000) + (versionParts.getOrElse(1) { 0 } * 1_000) + versionParts.getOrElse(2) { 0 }
+val enableLuoAbiSplits = providers.gradleProperty("luoAbiSplits").orNull == "true"
 
 android {
     val releaseStorePath = System.getenv("LUO_KEYSTORE_PATH")
@@ -59,6 +60,14 @@ android {
         val searchApiBaseUrl = System.getenv("LUO_SEARCH_API_BASE_URL") ?: ""
         val escapedSearchApiBaseUrl = searchApiBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")
         buildConfigField("String", "LUO_SEARCH_API_BASE_URL", "\"$escapedSearchApiBaseUrl\"")
+    }
+    splits {
+        abi {
+            isEnable = enableLuoAbiSplits
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = false
+        }
     }
     sourceSets.getByName("main").jniLibs.srcDir(luoMailNativeOutput)
     buildFeatures {

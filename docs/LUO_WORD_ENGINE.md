@@ -12,7 +12,7 @@ The engine's own editing model supplies selection-aware editing, contextual form
 
 | Format | Current Luo Word capability |
 |---|---|
-| PDF | View, highlight, underline, freehand ink, rotate/insert/remove/reorder pages, export annotations and page changes. Existing PDF text/image objects are not yet semantically editable. |
+| PDF | View, highlight, underline, freehand ink, rotate/insert/remove/reorder pages, merge PDFs, and permanently redact selected page regions. Permanent redaction rasterizes the final pages into a new PDF so the original text layer and hidden objects are not retained. Existing PDF text/image objects are not yet semantically editable. |
 | DOCX | Edit supported paragraphs, runs, lists, tables, images and comments; preserve supported styles; save DOCX. |
 | PPTX | Edit supported slide text and objects, insert/remove/reorder supported slides, save PPTX. Theme/layout fidelity remains format-dependent. |
 | XLSX | Edit supported cells and formulas, formatting, rows/columns and sheets; recalculate and save XLSX. |
@@ -36,4 +36,4 @@ The engine reports concrete file capabilities at runtime. A format being recogni
 
 ## Explicit remaining gaps
 
-This first integrated engine milestone does not claim full PDF text/object editing or permanent redaction. PDF markups are annotations, not redactions; covering text with a black annotation must never be described as secure redaction. A dedicated permanent-redaction pipeline is still required. HTML editing, native tracked-changes markup, and some legacy Office editing also remain outside the current engine's verified capability set.
+Permanent PDF redaction is implemented as a destructive raster export: black regions are burned into page pixels and the output contains no selectable source text layer, links, forms, attachments or hidden page objects. The pre-redaction source is captured in local version history before replacement. The redacted output is not a substitute for semantic editing: existing PDF text and image objects still cannot be individually edited or repositioned as native objects. HTML editing, native Microsoft Word Track Changes markup, and some legacy Office editing also remain outside the current engine's verified capability set.
