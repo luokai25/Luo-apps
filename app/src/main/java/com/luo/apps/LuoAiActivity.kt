@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.withContext
 
 class LuoAiActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -36,6 +37,7 @@ class LuoAiActivity : ComponentActivity() {
                         "Camera" -> CameraActivity::class.java
                         "Music" -> MusicActivity::class.java
                         "Files" -> FilesActivity::class.java
+                        "Scanner" -> LuoScannerActivity::class.java
                         "Recorder" -> RecorderActivity::class.java
                         "Planner" -> PlannerActivity::class.java
                         "Network" -> NetworkActivity::class.java
@@ -95,6 +97,7 @@ private fun LuoAiScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         LuoAiAction("Open Gallery", "Photos, videos and albums", Icons.Rounded.PhotoLibrary, "Gallery"),
         LuoAiAction("Open Camera", "Capture a photo or video", Icons.Rounded.CameraAlt, "Camera"),
         LuoAiAction("Browse files", "Find, preview and organize", Icons.Rounded.FolderOpen, "Files"),
+        LuoAiAction("Search documents", "Ask questions about scanned pages", Icons.Rounded.DocumentScanner, "Scanner"),
         LuoAiAction("Play music", "Your local audio library", Icons.Rounded.GraphicEq, "Music"),
         LuoAiAction("Record audio", "Capture a voice note", Icons.Rounded.Mic, "Recorder"),
         LuoAiAction("Plan your day", "Tasks and calendar", Icons.Rounded.CalendarMonth, "Planner"),
@@ -106,7 +109,15 @@ private fun LuoAiScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         LuoAiAction("Open Luo Mail", "Drafts and attachments", Icons.Rounded.Email, "Mail"),
         LuoAiAction("Create artwork", "Digital drawing and painting", Icons.Rounded.Brush, "Paint")
     )
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val linkedDocumentId = remember(context) { (context as? android.app.Activity)?.intent?.getStringExtra(LuoDocumentWorkspace.EXTRA_DOCUMENT_ID) }
+    var linkedDocument by remember { mutableStateOf<LuoScannerDocument?>(null) }
+    var documentQuestion by remember { mutableStateOf("") }
+    var documentEvidence by remember { mutableStateOf<List<LuoDocumentWorkspace.Evidence>>(emptyList()) }
     var commandText by remember { mutableStateOf("") }
+    LaunchedEffect(linkedDocumentId) {
+        linkedDocument = linkedDocumentId?.let { id -> withContext(kotlinx.coroutines.Dispatchers.IO) { LuoScannerLibrary.load(context).firstOrNull { it.id == id } } }
+    }
     val commandMatches = remember(commandText) { LuoAiCommandRouter.matchingRoutes(commandText) }
     val directRoute = remember(commandText) { LuoAiCommandRouter.route(commandText) }
     val pulse = rememberInfiniteTransition(label = "luoAssistant")
@@ -130,6 +141,46 @@ private fun LuoAiScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 15.dp)) {
                         Box(Modifier.size(6.dp).background(Color(0xFF91E5B8), CircleShape))
                         Text("Works on this device · No LLM · No cloud chat", color = Color(0xFFA8B6C8), fontSize = 9.sp, modifier = Modifier.padding(start = 7.dp))
+                    }
+                }
+            }
+            if (linkedDocument != null) {
+                val document = linkedDocument!!
+                LuoGlassPanel(Modifier.fillMaxWidth().padding(top = 17.dp), radius = 21.dp, subtle = true) {
+                    Column(Modifier.padding(15.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Description, null, tint = Color(0xFF9FCBFF), modifier = Modifier.size(20.dp))
+                            Column(Modifier.weight(1f).padding(start = 9.dp)) {
+                                Text("ASK YOUR DOCUMENT", color = Color(0xFF9FCBFF), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                                Text(document.title, color = Color(0xFFF2F6FC), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            }
+                            Text(document.pages.size.toString() + " pages", color = Color(0xFFA8B6C8), fontSize = 10.sp)
+                        }
+                        Text("Answers are extracted only from this document. Every result points to a page when the OCR text includes page headings.", color = Color(0xFFA8B6C8), fontSize = 10.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 8.dp))
+                        OutlinedTextField(
+                            value = documentQuestion,
+                            onValueChange = { documentQuestion = it; documentEvidence = emptyList() },
+                            modifier = Modifier.fillMaxWidth().padding(top = 9.dp),
+                            placeholder = { Text("e.g. What is the payment deadline?", fontSize = 11.sp) },
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color(0xFFF2F6FC), unfocusedTextColor = Color(0xFFF2F6FC), focusedBorderColor = Color(0xFF83B9F4), unfocusedBorderColor = Color(0x336D7179))
+                        )
+                        Button(onClick = { documentEvidence = LuoDocumentWorkspace.findEvidence(document.markdown, documentQuestion) }, enabled = documentQuestion.isNotBlank(), modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                            Icon(Icons.Rounded.Search, null)
+                            Text("Find answers in this document")
+                        }
+                        if (documentQuestion.isNotBlank() && documentEvidence.isEmpty()) {
+                            Text("No answer has been verified yet. Run a search to see matching source passages.", color = Color(0xFFA8B6C8), fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
+                        }
+                        documentEvidence.forEach { evidence ->
+                            Surface(color = Color(0x55232F40), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(top = 7.dp)) {
+                                Column(Modifier.padding(10.dp)) {
+                                    Text(evidence.page?.let { "SOURCE · PAGE " + it } ?: "SOURCE · OCR LINE " + evidence.line, color = Color(0xFF9FCBFF), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                    Text(evidence.text, color = Color(0xFFE6EDF7), fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 4.dp))
+                                }
+                            }
+                        }
+                        if (documentEvidence.isNotEmpty()) Text("These are source excerpts, not generated conclusions. Verify dates, totals and legal details against the scan.", color = Color(0xFFFFD78A), fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
                     }
                 }
             }

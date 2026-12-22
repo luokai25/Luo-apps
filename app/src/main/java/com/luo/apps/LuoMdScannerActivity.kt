@@ -16,6 +16,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -36,6 +37,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -71,6 +74,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -120,7 +124,7 @@ class LuoScannerActivity : ComponentActivity() {
     }
 }
 
-private enum class LuoMdScannerRoute { Home, Library, Pages, Editor, Insights, Export, Settings, PageDetail }
+private enum class LuoMdScannerRoute { Home, Library, Pages, Editor, Insights, History, Tools, Export, Settings, PageDetail }
 
 private const val MD_SCANNER_PREFS = "luo_md_scanner_session"
 private const val MD_SCANNER_PAGES_KEY = "pages"
@@ -289,10 +293,13 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
     var librarySearch by remember { mutableStateOf("") }
     var libraryFolder by remember { mutableStateOf("General") }
     var libraryView by remember { mutableStateOf("all") }
+    var showReminderApproval by remember { mutableStateOf(false) }
+    var reminderTitle by remember { mutableStateOf("Review " + documentTitle) }
 
     LaunchedEffect(Unit) {
         val prefs = context.getSharedPreferences(MD_SCANNER_PREFS, Context.MODE_PRIVATE)
-        val restoreDocumentId = prefs.getString("active_document_id", "default") ?: "default"
+        val requestedDocumentId = (context as? LuoScannerActivity)?.intent?.getStringExtra(LuoDocumentWorkspace.EXTRA_DOCUMENT_ID)
+        val restoreDocumentId = requestedDocumentId ?: (prefs.getString("active_document_id", "default") ?: "default")
         val restored = withContext(Dispatchers.IO) { loadLuoScannerSession(context, restoreDocumentId) }
         val stored = withContext(Dispatchers.IO) { LuoScannerLibrary.load(context) }
         if (stored.isEmpty()) {
@@ -308,7 +315,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
             withContext(Dispatchers.IO) { LuoScannerLibrary.save(context, documents.toList()) }
         } else {
             documents.addAll(stored)
-            val requestedId = prefs.getString("active_document_id", null)
+            val requestedId = requestedDocumentId ?: prefs.getString("active_document_id", null)
             val active = stored.firstOrNull { it.id == requestedId && !it.trashed }
                 ?: stored.filterNot { it.trashed }.maxByOrNull { it.updatedAt }
             if (active != null) {
@@ -474,6 +481,34 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
     }
 
     var pendingExportFormat by remember { mutableStateOf("md") }
+    var showSecureExportDialog by remember { mutableStateOf(false) }
+    var secureExportPassword by remember { mutableStateOf("") }
+    var secureExportConfirm by remember { mutableStateOf("") }
+    val saveSecureExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { destination ->
+        if (destination != null) {
+            val password = secureExportPassword.toCharArray()
+            val document = markdown
+            val title = documentTitle
+            val count = pages.size
+            scope.launch {
+                val saved = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val plain = LuoScannerExporter.export(pendingExportFormat, title, document, count)
+                        val encrypted = LuoScannerSecureExport.encrypt(plain, password)
+                        context.contentResolver.openOutputStream(destination, "wt")?.use { it.write(encrypted) }
+                            ?: throw IOException("Could not open the selected secure-export destination.")
+                    }
+                }
+                status = if (saved.isSuccess) "Password-protected .luosec export created. Keep the password safe; it cannot be recovered."
+                    else "Secure export failed: " + (saved.exceptionOrNull()?.message ?: "unknown error")
+                secureExportPassword = ""
+                secureExportConfirm = ""
+            }
+        } else {
+            secureExportPassword = ""
+            secureExportConfirm = ""
+        }
+    }
     val saveExport = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("*/*")
     ) { destination ->
@@ -672,13 +707,15 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
         LuoMdScannerRoute.Library -> "Document library"
         LuoMdScannerRoute.Pages -> "Pages"
         LuoMdScannerRoute.Editor -> "Markdown editor"
-        LuoMdScannerRoute.Insights -> "Document insights"
+        LuoMdScannerRoute.Insights -> "Document intelligence"
+        LuoMdScannerRoute.History -> "Version history"
+        LuoMdScannerRoute.Tools -> "Professional tools"
         LuoMdScannerRoute.Export -> "Export document"
         LuoMdScannerRoute.Settings -> "Scanner settings"
         LuoMdScannerRoute.PageDetail -> "Page " + (selectedPageIndex + 1)
     }
 
-    Column(Modifier.fillMaxSize().background(MdBg)) {
+    Column(Modifier.fillMaxSize().background(MdBg).animateContentSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(Modifier.size(42.dp).clickable {
                 if (route == LuoMdScannerRoute.Home) onClose()
@@ -701,11 +738,33 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
             LuoMdScannerRoute.Home -> {
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Surface(color = MdPanel, shape = RoundedCornerShape(26.dp), modifier = Modifier.fillMaxWidth()) {
+                    Surface(
+                        color = Color(0xFF111722),
+                        shape = RoundedCornerShape(28.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x5582B9FF)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("YOUR DOCUMENT WORKSPACE", color = MdBlue, fontSize = 10.sp, letterSpacing = 1.5.sp)
-                            Text("Scan it. Read it. Own the text.", color = MdText, fontSize = 25.sp, fontWeight = FontWeight.SemiBold, lineHeight = 31.sp)
-                            Text("Turn camera pages and existing photos into editable Markdown — with offline Arabic and English OCR.", color = MdMuted, fontSize = 13.sp, lineHeight = 19.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("LIQUID PAPER STUDIO", color = MdBlue, fontSize = 10.sp, letterSpacing = 1.7.sp, modifier = Modifier.weight(1f))
+                                Surface(color = Color(0x332E5D8E), shape = RoundedCornerShape(30.dp)) {
+                                    Text("PRIVATE WORKSPACE", color = MdBlue, fontSize = 8.sp, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
+                                }
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Scan it. Read it. Own the text.", color = MdText, fontSize = 25.sp, fontWeight = FontWeight.SemiBold, lineHeight = 31.sp)
+                                    Text("Turn camera pages and existing photos into editable Markdown — with offline Arabic and English OCR.", color = MdMuted, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 6.dp))
+                                }
+                                Surface(color = Color(0xFFE8EDF4), shape = RoundedCornerShape(13.dp), modifier = Modifier.size(width = 76.dp, height = 96.dp)) {
+                                    Column(Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Box(Modifier.fillMaxWidth().height(4.dp).background(Color(0xFF82B9FF), RoundedCornerShape(4.dp)))
+                                        repeat(5) { index -> Box(Modifier.fillMaxWidth(if (index == 2) 0.62f else 0.92f).height(3.dp).background(Color(0xFF9AA6B6), RoundedCornerShape(4.dp))) }
+                                        Spacer(Modifier.weight(1f))
+                                        Text("LUO", color = Color(0xFF253348), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
                             OutlinedTextField(value = documentTitle, onValueChange = {
                                 documentTitle = it.take(80)
                                 context.getSharedPreferences(MD_SCANNER_PREFS, Context.MODE_PRIVATE).edit().putString("document_title", documentTitle).apply()
@@ -726,7 +785,17 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                     }
                     MdAction(Icons.Rounded.FolderOpen, "Open document library", Modifier.fillMaxWidth(), enabled = !isProcessing, onClick = { persistCurrentDocument(); route = LuoMdScannerRoute.Library })
                     MdAction(Icons.Rounded.DocumentScanner, "Professional Scan Studio", Modifier.fillMaxWidth(), enabled = !isProcessing, onClick = ::openAdvancedScanStudio)
-                    MdAction(Icons.Rounded.TextSnippet, "Extracted text insights", Modifier.fillMaxWidth(), enabled = markdown.isNotBlank(), onClick = { route = LuoMdScannerRoute.Insights })
+                    MdAction(Icons.Rounded.TextSnippet, "Document intelligence", Modifier.fillMaxWidth(), enabled = markdown.isNotBlank(), onClick = { route = LuoMdScannerRoute.Insights })
+                    MdAction(Icons.Rounded.AutoAwesome, "Ask this document in Luo AI", Modifier.fillMaxWidth(), enabled = markdown.isNotBlank(), onClick = {
+                        persistCurrentDocument()
+                        context.startActivity(LuoDocumentWorkspace.openInAi(context, activeDocumentId))
+                    })
+                    MdAction(Icons.Rounded.History, "Document time machine", Modifier.fillMaxWidth(), enabled = activeDocumentId.isNotBlank(), onClick = { persistCurrentDocument(); route = LuoMdScannerRoute.History })
+                    MdAction(Icons.Rounded.Construction, "Professional document tools", Modifier.fillMaxWidth(), onClick = { route = LuoMdScannerRoute.Tools })
+                    MdAction(Icons.Rounded.FolderOpen, "Open visual collection in Luo Files", Modifier.fillMaxWidth(), onClick = {
+                        persistCurrentDocument()
+                        context.startActivity(Intent(context, FilesActivity::class.java).putExtra(LuoDocumentWorkspace.EXTRA_DOCUMENT_ID, activeDocumentId))
+                    })
                     Text("QUICK ACTIONS", color = MdMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         MdAction(Icons.Rounded.CameraAlt, "Scan page", Modifier.weight(1f), enabled = !isProcessing, onClick = {
@@ -798,11 +867,19 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                             else -> !document.trashed && !document.archived
                         }
                         categoryMatches && (librarySearch.isBlank() || document.title.contains(librarySearch, true) ||
-                            document.markdown.contains(librarySearch, true) || document.folder.contains(librarySearch, true))
+                            document.markdown.contains(librarySearch, true) || document.folder.contains(librarySearch, true) ||
+                            document.tags.any { it.contains(librarySearch, true) })
                     }.sortedByDescending { it.updatedAt }
                     if (visibleDocuments.isEmpty()) {
                         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Text("No matching documents. Create one or change the library filter.", color = MdMuted, fontSize = 13.sp)
+                            Surface(color = MdPanel, shape = RoundedCornerShape(24.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x3382B9FF))) {
+                                Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                    Icon(Icons.Rounded.AutoStories, null, tint = MdBlue, modifier = Modifier.size(42.dp))
+                                    Text("Your paper library starts here", color = MdText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Create a document or scan your first page. Collections, tags and revision history will appear here.", color = MdMuted, fontSize = 12.sp)
+                                    TextButtonLike("Create first document") { createLibraryDocument() }
+                                }
+                            }
                         }
                     } else {
                         LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -810,7 +887,19 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                                 Surface(color = MdPanel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                                     Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Column(Modifier.weight(1f).clickable(enabled = !document.trashed) { openLibraryDocument(document) }) {
+                                            Surface(color = Color(0xFFE8EDF4), shape = RoundedCornerShape(9.dp), modifier = Modifier.size(width = 48.dp, height = 62.dp)) {
+                                                if (document.pages.isNotEmpty()) {
+                                                    AsyncImage(model = document.pageUris().firstOrNull(), contentDescription = "Document page preview", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                                } else {
+                                                    Column(Modifier.padding(7.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                        Box(Modifier.fillMaxWidth().height(3.dp).background(Color(0xFF82B9FF), RoundedCornerShape(3.dp)))
+                                                        repeat(4) { Box(Modifier.fillMaxWidth(if (it == 2) 0.58f else 0.9f).height(2.dp).background(Color(0xFF9AA6B6), RoundedCornerShape(2.dp))) }
+                                                        Spacer(Modifier.weight(1f))
+                                                        Text("LUO", color = Color(0xFF253348), fontSize = 7.sp, fontWeight = FontWeight.Bold)
+                                                    }
+                                                }
+                                            }
+                                            Column(Modifier.weight(1f).padding(horizontal = 10.dp).clickable(enabled = !document.trashed) { openLibraryDocument(document) }) {
                                                 Text(document.title, color = MdText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                                                 Text("${document.folder} · ${document.pages.size} pages · ${document.markdown.trim().split(Regex("\\s+")).count { it.isNotBlank() }} words", color = MdMuted, fontSize = 11.sp)
                                             }
@@ -1053,13 +1142,167 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("ON-DEVICE TEXT ANALYSIS", color = MdBlue, fontSize = 10.sp, letterSpacing = 1.4.sp)
                             Text("Key details found in the current OCR text", color = MdText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                            Text("Pattern-based suggestions only. Verify every result against the original scan.", color = MdMuted, fontSize = 12.sp, lineHeight = 18.sp)
+                            Text("Pattern-based suggestions only. Confidence labels describe rule strength, not calibrated probabilities. Verify every result against the original scan.", color = MdMuted, fontSize = 12.sp, lineHeight = 18.sp)
                         }
                     }
-                    LuoScannerInsightSection("DATES", extractedInsights.dates)
-                    LuoScannerInsightSection("POSSIBLE NAMES", extractedInsights.names)
-                    LuoScannerInsightSection("NUMBERS", extractedInsights.numbers)
+                    LuoScannerInsightSection("DATES · STRONG PATTERN MATCH", extractedInsights.dates)
+                    LuoScannerInsightSection("POSSIBLE NAMES · MEDIUM PATTERN MATCH", extractedInsights.names)
+                    LuoScannerInsightSection("NUMBERS · LOW CONTEXT CONFIDENCE", extractedInsights.numbers)
                     LuoScannerInsightSection("FREQUENT TERMS", extractedInsights.keyTerms)
+                    LuoScannerInsightSection("POSSIBLE ADDRESSES · MEDIUM PATTERN MATCH", extractedInsights.addresses)
+                    LuoScannerInsightSection("POSSIBLE AMOUNTS · STRONG CURRENCY PATTERN", extractedInsights.amounts)
+                    LuoScannerInsightSection("TABLE ROWS · STRUCTURE MATCH", extractedInsights.tableRows)
+                    Surface(color = MdPanel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("SCAN-TO-ACTION SUGGESTIONS", color = MdBlue, fontSize = 10.sp, letterSpacing = 1.2.sp)
+                            Text("Detected: " + extractedInsights.documentType, color = MdText, fontWeight = FontWeight.SemiBold)
+                            if (extractedInsights.amounts.isNotEmpty()) Text("Possible totals: " + extractedInsights.amounts.take(4).joinToString(", "), color = MdMuted, fontSize = 11.sp)
+                            if (extractedInsights.dates.isNotEmpty()) Text("Dates to verify: " + extractedInsights.dates.take(4).joinToString(", "), color = MdMuted, fontSize = 11.sp)
+                            Text("Suggestions never create tasks or move files without your approval.", color = MdMuted, fontSize = 10.sp)
+                            OutlinedButton(onClick = { reminderTitle = "Review " + documentTitle; showReminderApproval = true }, modifier = Modifier.fillMaxWidth()) {
+                                Icon(Icons.Rounded.NotificationsActive, null)
+                                Spacer(Modifier.width(7.dp))
+                                Text("Create a reminder in Luo Planner")
+                            }
+                            OutlinedButton(onClick = {
+                                val index = documents.indexOfFirst { it.id == activeDocumentId }
+                                if (index >= 0) {
+                                    val detectedTag = extractedInsights.documentType.lowercase().replace(" ", "-")
+                                    documents[index] = documents[index].copy(tags = (documents[index].tags + detectedTag).distinct())
+                                    LuoScannerLibrary.save(context, documents.toList())
+                                    status = "Added the suggested " + detectedTag + " tag."
+                                }
+                            }, modifier = Modifier.fillMaxWidth()) {
+                                Icon(Icons.Rounded.Label, null)
+                                Spacer(Modifier.width(7.dp))
+                                Text("Organize with detected document type")
+                            }
+                        }
+                    }
+                    Text("DOCUMENT TYPE: " + extractedInsights.documentType + " · heuristic confidence " + extractedInsights.typeConfidence + "%", color = MdBlue, fontSize = 12.sp)
+                    MdAction(Icons.Rounded.AutoAwesome, "Ask Luo AI with page references", Modifier.fillMaxWidth(), onClick = {
+                        persistCurrentDocument()
+                        context.startActivity(LuoDocumentWorkspace.openInAi(context, activeDocumentId))
+                    })
+                    MdAction(Icons.Rounded.History, "Compare or restore versions", Modifier.fillMaxWidth(), onClick = { persistCurrentDocument(); route = LuoMdScannerRoute.History })
+                    MdAction(Icons.Rounded.Lock, "Encrypt OCR text in Luo Vault", Modifier.fillMaxWidth(), enabled = markdown.isNotBlank(), onClick = {
+                        persistCurrentDocument()
+                        VaultIntents.openText(context, documentTitle, markdown)
+                    })
+                    MdAction(Icons.Rounded.Lock, "Encrypt original pages in Luo Vault", Modifier.fillMaxWidth(), enabled = pages.isNotEmpty(), onClick = {
+                        persistCurrentDocument()
+                        VaultIntents.openUris(context, pages.toList())
+                    })
+                }
+            }
+
+            LuoMdScannerRoute.History -> {
+                val versions = LuoScannerVersionStore.load(context, activeDocumentId)
+                var compareVersionId by remember(activeDocumentId) { mutableStateOf<String?>(null) }
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("DOCUMENT TIME MACHINE", color = MdBlue, fontSize = 10.sp, letterSpacing = 1.4.sp)
+                    Text("The original scan pages are never overwritten. Saved versions preserve extracted text and page references.", color = MdMuted, fontSize = 12.sp)
+                    if (versions.isEmpty()) Text("No earlier versions yet. A checkpoint is saved when a document changes.", color = MdMuted)
+                    versions.forEach { version ->
+                        Surface(color = MdPanel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Text(version.title, color = MdText, fontWeight = FontWeight.SemiBold)
+                                Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(version.createdAt)), color = MdMuted, fontSize = 10.sp)
+                                Text(version.markdown.take(240), color = MdText, fontSize = 11.sp, maxLines = 4)
+                                if (compareVersionId == version.id) {
+                                    val diff = LuoDocumentWorkspace.compareMarkdown(version.markdown, markdown)
+                                    Surface(color = Color(0xFF0D131D), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text("CHANGES · PREVIOUS → CURRENT", color = MdBlue, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                            if (diff.isEmpty()) Text("No line-level text changes.", color = MdMuted, fontSize = 11.sp)
+                                            diff.forEach { line ->
+                                                Text(line.prefix + " " + line.text, color = if (line.prefix == "+") Color(0xFF9FE5C1) else Color(0xFFFFA4A4), fontSize = 10.sp, lineHeight = 14.sp)
+                                            }
+                                        }
+                                    }
+                                }
+                                MdAction(Icons.Rounded.CompareArrows, if (compareVersionId == version.id) "Hide comparison" else "Compare with current", Modifier.fillMaxWidth(), onClick = {
+                                    compareVersionId = if (compareVersionId == version.id) null else version.id
+                                })
+                                MdAction(Icons.Rounded.Restore, "Restore this version", Modifier.fillMaxWidth(), onClick = {
+                                    val restored = LuoScannerVersionStore.restore(LuoScannerDocument(activeDocumentId, documentTitle, libraryFolder, markdown, pages.map(Uri::toString)), version)
+                                    documentTitle = restored.title
+                                    markdown = restored.markdown
+                                    libraryFolder = restored.folder
+                                    pages.clear()
+                                    pages.addAll(restored.pageUris().filter { uri -> runCatching { context.contentResolver.openInputStream(uri)?.use { true } ?: false }.getOrDefault(false) }.take(MD_SCANNER_MAX_PAGES))
+                                    persistCurrentDocument()
+                                    status = "Earlier version restored."
+                                    route = LuoMdScannerRoute.Home
+                                })
+                            }
+                        }
+                    }
+                }
+            }
+
+            LuoMdScannerRoute.Tools -> {
+                var redactValue by remember(activeDocumentId) { mutableStateOf("") }
+                var annotationValue by remember(activeDocumentId) { mutableStateOf("") }
+                var signatureValue by remember(activeDocumentId) { mutableStateOf("") }
+                var stampValue by remember(activeDocumentId) { mutableStateOf("REVIEWED") }
+                var watermarkValue by remember(activeDocumentId) { mutableStateOf("CONFIDENTIAL") }
+                var tagValue by remember(activeDocumentId) { mutableStateOf("") }
+                var formName by remember(activeDocumentId) { mutableStateOf("") }
+                var formDate by remember(activeDocumentId) { mutableStateOf("") }
+                var formReference by remember(activeDocumentId) { mutableStateOf("") }
+                var formNotes by remember(activeDocumentId) { mutableStateOf("") }
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Edits below affect the editable document layer. Original scan files remain unchanged.", color = MdMuted, fontSize = 12.sp)
+                    OutlinedTextField(redactValue, { redactValue = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Exact text to redact") }, singleLine = true)
+                    MdAction(Icons.Rounded.VisibilityOff, "Redact from extracted text", Modifier.fillMaxWidth(), enabled = redactValue.isNotBlank() && markdown.contains(redactValue), onClick = {
+                        markdown = markdown.replace(redactValue, "[REDACTED]")
+                        redactValue = ""
+                        status = "Text redacted in the editable layer. Visually redact source pages before sharing."
+                    })
+                    OutlinedTextField(annotationValue, { annotationValue = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Annotation") })
+                    MdAction(Icons.Rounded.EditNote, "Add annotation", Modifier.fillMaxWidth(), enabled = annotationValue.isNotBlank(), onClick = {
+                        markdown += "
+
+> **Annotation:** " + annotationValue.trim()
+                        annotationValue = ""
+                    })
+                    OutlinedTextField(stampValue, { stampValue = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Stamp") })
+                    MdAction(Icons.Rounded.Approval, "Add stamp", Modifier.fillMaxWidth(), onClick = { markdown += "
+
+> **[" + stampValue.trim().uppercase() + "]**" })
+                    OutlinedTextField(signatureValue, { signatureValue = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Typed signature") })
+                    MdAction(Icons.Rounded.Draw, "Insert typed signature", Modifier.fillMaxWidth(), enabled = signatureValue.isNotBlank(), onClick = {
+                        markdown += "
+
+---
+**Signed:** " + signatureValue.trim() + "
+**Date:** " + java.text.DateFormat.getDateInstance().format(java.util.Date())
+                        signatureValue = ""
+                        status = "Typed signature inserted; this is not a cryptographically verified e-signature."
+                    })
+                    OutlinedTextField(watermarkValue, { watermarkValue = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Watermark") })
+                    MdAction(Icons.Rounded.WaterDrop, "Add watermark label", Modifier.fillMaxWidth(), onClick = { markdown = "> *" + watermarkValue.trim().uppercase() + "*
+
+" + markdown })
+                    MdAction(Icons.Rounded.FormatListNumbered, "Insert page-number markers", Modifier.fillMaxWidth(), enabled = pages.isNotEmpty(), onClick = {
+                        markdown += "
+
+" + pages.indices.joinToString("
+") { i -> "> Page " + (i + 1) + " / " + pages.size }
+                    })
+                    Text("FORM FILLING", color = MdBlue, fontSize = 10.sp, letterSpacing = 1.2.sp)
+                    OutlinedTextField(formName, { formName = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
+                    OutlinedTextField(formDate, { formDate = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Date") }, singleLine = true)
+                    OutlinedTextField(formReference, { formReference = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Reference") }, singleLine = true)
+                    OutlinedTextField(formNotes, { formNotes = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Notes") }, minLines = 2)
+                    MdAction(Icons.Rounded.Assignment, "Insert completed form into document", Modifier.fillMaxWidth(), onClick = {
+                        markdown += "\n\n## Form\n\n- **Name:** " + formName.trim() + "\n- **Date:** " + formDate.trim() + "\n- **Reference:** " + formReference.trim() + "\n- **Notes:** " + formNotes.trim() + "\n"
+                        formName = ""
+                        formDate = ""
+                        formReference = ""
+                        formNotes = ""
+                    })
                 }
             }
 
@@ -1077,6 +1320,12 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                             listOf("md" to "Markdown (.md)", "pdf" to "PDF (.pdf)", "docx" to "Word (.docx)", "txt" to "Plain text (.txt)", "html" to "HTML (.html)", "json" to "JSON (.json)").forEach { (format, label) ->
                                 MdAction(Icons.Rounded.SaveAlt, label, Modifier.fillMaxWidth(), enabled = markdown.isNotBlank() && !isProcessing, onClick = { exportAs(format) })
                             }
+                            MdAction(Icons.Rounded.Lock, "Password-protected secure export (.luosec)", Modifier.fillMaxWidth(), enabled = markdown.isNotBlank() && !isProcessing, onClick = {
+                                pendingExportFormat = "pdf"
+                                secureExportPassword = ""
+                                secureExportConfirm = ""
+                                showSecureExportDialog = true
+                            })
                             if (LuoScannerExporter.hasTables(markdown)) {
                                 MdAction(Icons.Rounded.SaveAlt, "CSV table (.csv)", Modifier.fillMaxWidth(), enabled = !isProcessing, onClick = { exportAs("csv") })
                             }
@@ -1121,7 +1370,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                     }
                     Surface(color = Color(0xFF101722), shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("LUO MD SCANNER", color = MdText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text("LUO SCANNER", color = MdText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                             Text("Private, on-device document-to-Markdown workspace.", color = MdMuted, fontSize = 12.sp)
                             Text("Recognition is performed page by page to keep memory use controlled on Android devices.", color = MdMuted, fontSize = 11.sp)
                         }
@@ -1185,6 +1434,55 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                     }
                 }
             }
+        }
+
+        if (showSecureExportDialog) {
+            AlertDialog(
+                onDismissRequest = { showSecureExportDialog = false; secureExportPassword = ""; secureExportConfirm = "" },
+                title = { Text("Protect this export with a password") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("The PDF uses AES-256-GCM encryption. Luo cannot recover a forgotten password.", color = MdMuted, fontSize = 12.sp)
+                        OutlinedTextField(secureExportPassword, { secureExportPassword = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Password · at least 10 characters") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                        OutlinedTextField(secureExportConfirm, { secureExportConfirm = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Confirm password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                        if (secureExportConfirm.isNotEmpty() && secureExportPassword != secureExportConfirm) Text("Passwords do not match.", color = Color(0xFFFFA0A0), fontSize = 11.sp)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showSecureExportDialog = false
+                        val safeName = documentTitle.trim().ifBlank { "Luo-Document" }.replace(Regex("[^A-Za-z0-9_-]+"), "-")
+                        saveSecureExport.launch(safeName + ".luosec")
+                    }, enabled = secureExportPassword.length >= 10 && secureExportPassword == secureExportConfirm) { Text("Choose save location") }
+                },
+                dismissButton = { TextButton(onClick = { showSecureExportDialog = false; secureExportPassword = ""; secureExportConfirm = "" }) { Text("Cancel") } }
+            )
+        }
+        if (showReminderApproval) {
+            AlertDialog(
+                onDismissRequest = { showReminderApproval = false },
+                title = { Text("Create a Planner reminder?") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("This creates a task in Luo Planner only after you approve it.", color = MdMuted)
+                        OutlinedTextField(reminderTitle, { reminderTitle = it }, label = { Text("Reminder title") }, singleLine = true)
+                        Text("Suggested due date: tomorrow. You can change it in Luo Planner.", color = MdMuted, fontSize = 11.sp)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val title = reminderTitle.trim().ifBlank { "Review " + documentTitle }
+                        val detail = "From Luo Scanner: " + documentTitle + "\nVerify extracted dates and amounts against the original document."
+                        val due = System.currentTimeMillis() + 24L * 60L * 60L * 1000L
+                        context.startActivity(Intent(context, PlannerActivity::class.java)
+                            .putExtra(LuoPlannerDocumentBridge.EXTRA_TASK_TITLE, title)
+                            .putExtra(LuoPlannerDocumentBridge.EXTRA_TASK_DETAIL, detail)
+                            .putExtra(LuoPlannerDocumentBridge.EXTRA_TASK_DUE, due))
+                        showReminderApproval = false
+                    }) { Text("Create reminder") }
+                },
+                dismissButton = { TextButton(onClick = { showReminderApproval = false }) { Text("Cancel") } }
+            )
         }
 
         Row(Modifier.fillMaxWidth().background(Color(0xFF0D1118)).padding(horizontal = 8.dp, vertical = 7.dp),

@@ -1,0 +1,153 @@
+package com.luo.apps
+
+import android.content.Context
+import android.content.Intent
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+internal object LuoDocumentWorkspace {
+    const val EXTRA_DOCUMENT_ID = "com.luo.apps.extra.SCANNER_DOCUMENT_ID"
+
+    data class Evidence(val page: Int?, val line: Int, val text: String, val score: Int)
+    data class DiffLine(val prefix: String, val text: String)
+
+    fun compareMarkdown(previous: String, current: String, limit: Int = 120): List<DiffLine> {
+        val oldLines = previous.lines()
+        val newLines = current.lines()
+        val oldSet = oldLines.toSet()
+        val newSet = newLines.toSet()
+        val removed = oldLines.filter { it !in newSet }.map { DiffLine("−", it) }
+        val added = newLines.filter { it !in oldSet }.map { DiffLine("+", it) }
+        return (removed + added).take(limit)
+    }
+
+    fun openInAi(context: Context, documentId: String): Intent =
+        Intent(context, LuoAiActivity::class.java).putExtra(EXTRA_DOCUMENT_ID, documentId)
+
+    fun openInScanner(context: Context, documentId: String): Intent =
+        Intent(context, LuoScannerActivity::class.java).putExtra(EXTRA_DOCUMENT_ID, documentId)
+
+    /**
+     * Returns only literal source lines matching the user's terms. It never invents an answer.
+     * Page labels are read from the OCR Markdown headings when present.
+     */
+    fun findEvidence(markdown: String, question: String, limit: Int = 8): List<Evidence> {
+        val normalizedQuestion = question.lowercase()
+        val stopWords = setOf("what", "when", "where", "which", "who", "how", "is", "are", "was", "were", "the", "a", "an", "to", "of", "in", "on", "for", "me", "my", "please", "summarize", "summary", "tell", "show")
+        val terms = Regex("[\\p{L}\\p{N}]{2,}")
+            .findAll(normalizedQuestion)
+            .map { it.value }
+            .filterNot { it in stopWords }
+            .flatMap { term ->
+                when (term) {
+                    "payment" -> listOf("payment", "payable", "paid", "invoice")
+                    "deadline", "due" -> listOf("deadline", "due", "expiry", "expires", "pay by")
+                    "amount", "total" -> listOf("amount", "total", "balance", "subtotal")
+                    "three" -> listOf("three", "3")
+                    else -> listOf(term)
+                }
+            }
+            .distinct()
+            .take(18)
+            .toList()
+        val expanded = if (normalizedQuestion.contains("chapter three") || normalizedQuestion.contains("chapter 3")) terms + listOf("chapter three", "chapter 3") else terms
+        if (expanded.isEmpty()) return emptyList()
+        var page: Int? = null
+        return markdown.lines().mapIndexedNotNull { index, raw ->
+            val heading = Regex("(?i)^#+\\s*page\\s+(\\d+)").find(raw.trim())
+            if (heading != null) page = heading.groupValues[1].toIntOrNull()
+            val normalized = raw.lowercase()
+            val score = expanded.count { term -> normalized.contains(term) }
+            if (score == 0 || raw.isBlank() || raw.startsWith("#")) null
+            else Evidence(page, index + 1, raw.trim().take(420), score)
+        }.sortedWith(compareByDescending<Evidence> { it.score }.thenBy { it.line }).take(limit)
+    }
+}
+
+internal data class LuoScannerVersion(
+    val id: String,
+    val title: String,
+    val markdown: String,
+    val pages: List<String>,
+    val createdAt: Long,
+    val tags: List<String> = emptyList(),
+    val folder: String = "General"
+)
+
+internal object LuoScannerVersionStore {
+    private const val MAX_VERSIONS = 200
+
+    private fun file(context: Context, documentId: String) =
+        File(File(context.filesDir, "luo-scanner-versions"), "$documentId.json")
+
+    fun load(context: Context, documentId: String): List<LuoScannerVersion> = runCatching {
+        val target = file(context, documentId)
+        if (!target.exists()) return emptyList()
+        val array = JSONArray(target.readText(Charsets.UTF_8))
+        (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val pageArray = item.optJSONArray("pages") ?: JSONArray()
+            LuoScannerVersion(
+                id = item.optString("id"),
+                title = item.optString("title", "Untitled document"),
+                markdown = item.optString("markdown", ""),
+                pages = (0 until pageArray.length()).mapNotNull { pageArray.optString(it).takeIf(String::isNotBlank) },
+                createdAt = item.optLong("createdAt"),
+                tags = (item.optJSONArray("tags")?.let { tags -> (0 until tags.length()).mapNotNull { tags.optString(it).takeIf(String::isNotBlank) } } ?: emptyList()),
+                folder = item.optString("folder", "General")
+            )
+        }.sortedByDescending { it.createdAt }
+    }.getOrDefault(emptyList())
+
+    /** Store the previous state only when content actually changes; keep a bounded history. */
+    fun captureBeforeChange(context: Context, previous: LuoScannerDocument, next: LuoScannerDocument) {
+        if (previous.title == next.title && previous.folder == next.folder && previous.tags == next.tags && previous.markdown == next.markdown && previous.pages == next.pages) return
+        val history = load(context, previous.id).toMutableList()
+        val newest = history.firstOrNull()
+        if (newest?.title == previous.title && newest.folder == previous.folder && newest.tags == previous.tags &&
+            newest.markdown == previous.markdown && newest.pages == previous.pages) return
+        history.add(0, LuoScannerVersion(
+            id = java.util.UUID.randomUUID().toString(),
+            title = previous.title,
+            markdown = previous.markdown,
+            pages = previous.pages,
+            createdAt = System.currentTimeMillis(),
+            tags = previous.tags,
+            folder = previous.folder
+        ))
+        val directory = file(context, previous.id).parentFile ?: return
+        if (!directory.exists() && !directory.mkdirs()) return
+        val target = file(context, previous.id)
+        val temp = File(directory, target.name + ".tmp")
+        val array = JSONArray()
+        history.take(MAX_VERSIONS).forEach { version ->
+            array.put(JSONObject()
+                .put("id", version.id)
+                .put("title", version.title)
+                .put("markdown", version.markdown)
+                .put("pages", JSONArray(version.pages))
+                .put("createdAt", version.createdAt)
+                .put("tags", JSONArray(version.tags))
+                .put("folder", version.folder))
+        }
+        runCatching {
+            temp.writeText(array.toString(), Charsets.UTF_8)
+            if (!temp.renameTo(target)) {
+                temp.copyTo(target, overwrite = true)
+                temp.delete()
+            }
+        }
+    }
+
+    fun restore(document: LuoScannerDocument, version: LuoScannerVersion): LuoScannerDocument =
+        document.copy(
+            title = version.title,
+            markdown = version.markdown,
+            pages = version.pages,
+            tags = version.tags,
+            folder = version.folder,
+            updatedAt = System.currentTimeMillis()
+        )
+}
+

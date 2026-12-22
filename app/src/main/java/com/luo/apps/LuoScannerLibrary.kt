@@ -16,7 +16,8 @@ internal data class LuoScannerDocument(
     val favorite: Boolean = false,
     val archived: Boolean = false,
     val trashed: Boolean = false,
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val tags: List<String> = emptyList()
 ) {
     fun pageUris(): List<Uri> = pages.map(Uri::parse)
 }
@@ -38,12 +39,19 @@ internal object LuoScannerLibrary {
                 favorite = item.optBoolean("favorite"),
                 archived = item.optBoolean("archived"),
                 trashed = item.optBoolean("trashed"),
-                updatedAt = item.optLong("updatedAt", 0L)
+                updatedAt = item.optLong("updatedAt", 0L),
+                tags = (item.optJSONArray("tags")?.let { tags -> (0 until tags.length()).mapNotNull { tags.optString(it).takeIf(String::isNotBlank) } } ?: emptyList())
             )
         }
     }.getOrDefault(emptyList())
 
     fun save(context: Context, documents: List<LuoScannerDocument>) {
+        val previousById = load(context).associateBy { it.id }
+        documents.forEach { next ->
+            previousById[next.id]?.let { previous ->
+                LuoScannerVersionStore.captureBeforeChange(context, previous, next)
+            }
+        }
         val array = JSONArray()
         documents.forEach { doc ->
             array.put(JSONObject()
@@ -55,7 +63,8 @@ internal object LuoScannerLibrary {
                 .put("favorite", doc.favorite)
                 .put("archived", doc.archived)
                 .put("trashed", doc.trashed)
-                .put("updatedAt", doc.updatedAt))
+                .put("updatedAt", doc.updatedAt)
+                .put("tags", JSONArray(doc.tags)))
         }
         val target = file(context)
         val temporary = File(context.filesDir, "luo-scanner-library.tmp")

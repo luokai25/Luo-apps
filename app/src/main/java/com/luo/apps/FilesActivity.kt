@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
@@ -332,6 +333,10 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     var batchRenameStart by remember { mutableStateOf("1") }
     var batchRenameWidth by remember { mutableStateOf("2") }
     var previewTarget by remember { mutableStateOf<DocumentFile?>(null) }
+    var secureExportTarget by remember { mutableStateOf<DocumentFile?>(null) }
+    var secureExportPassword by remember { mutableStateOf("") }
+    var secureExportError by remember { mutableStateOf<String?>(null) }
+    var secureExportBusy by remember { mutableStateOf(false) }
     var previewText by remember { mutableStateOf<String?>(null) }
     var previewLoading by remember { mutableStateOf(false) }
     var pdfPreview by remember { mutableStateOf<PdfPreviewState?>(null) }
@@ -369,6 +374,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     var convertFormat by remember { mutableStateOf("jpg") }
     var convertQuality by remember { mutableFloatStateOf(90f) }
     var refresh by remember { mutableIntStateOf(0) }
+    var scannerDocuments by remember { mutableStateOf<List<LuoScannerDocument>>(emptyList()) }
     val scope = rememberCoroutineScope()
     DisposableEffect(Unit) {
         onDispose {
@@ -503,6 +509,12 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
         }
     }
 
+    LaunchedEffect(refresh) {
+        scannerDocuments = withContext(Dispatchers.IO) {
+            LuoScannerLibrary.load(context).filterNot { it.trashed || it.archived }.sortedByDescending { it.updatedAt }
+        }
+    }
+
     LaunchedEffect(rootUri, currentUri, refresh) {
         val root = rootUri
         if (root != null) {
@@ -556,6 +568,14 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
         recentFiles = (listOf(uriKey) + recentFiles.filterNot { it == uriKey }).take(100)
         prefs.edit().putStringSet("recent_files", recentFiles.toSet()).apply()
         val extension = row.name.substringAfterLast('.', "").lowercase()
+        if (extension == "luosec") {
+            previewTarget = null
+            secureExportTarget = row.file
+            secureExportPassword = ""
+            secureExportError = null
+            return
+        }
+        secureExportTarget = null
         val mime = resolveFileMimeType(row.file.type, row.name)
         val image = extension in imageExtensions || mime.startsWith("image/")
         val textFile = extension in textExtensions || mime.startsWith("text/")
@@ -646,6 +666,76 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                 }
                 IconButton(onClick = { requestBroadAccess() }) { Icon(Icons.Rounded.LockOpen, "Storage access", tint = if (broadAccess) Color(0xFF8DDBB0) else FilesSilver) }
                 IconButton(onClick = { chooseFolder.launch(rootUri) }) { Icon(Icons.Rounded.FolderOpen, "Choose folder", tint = FilesSilver) }
+            }
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                color = Color(0xAA171D27),
+                shape = RoundedCornerShape(22.dp),
+                border = BorderStroke(1.dp, Color(0x3382B9FF))
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.AutoStories, null, tint = Color(0xFF82B9FF), modifier = Modifier.size(22.dp))
+                        Column(Modifier.weight(1f).padding(start = 9.dp)) {
+                            Text("LUO DOCUMENT COLLECTIONS", color = FilesSilver, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                            Text(scannerDocuments.size.toString() + " active documents · synced with Luo Scanner", color = FilesMuted, fontSize = 10.sp)
+                        }
+                        TextButton(onClick = { context.startActivity(Intent(context, LuoScannerActivity::class.java)) }) { Text("Open") }
+                    }
+                    if (scannerDocuments.isEmpty()) {
+                        Text("Scanned documents, tags, smart groups and timelines will appear here.", color = FilesMuted, fontSize = 11.sp)
+                    } else {
+                        val collections = scannerDocuments.map { it.folder }.distinct().take(8)
+                        val smartTags = scannerDocuments.flatMap { it.tags }.distinct().take(8)
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            collections.forEach { collection ->
+                                AssistChip(onClick = {
+                                    val first = scannerDocuments.firstOrNull { it.folder == collection }
+                                    if (first != null) context.startActivity(LuoDocumentWorkspace.openInScanner(context, first.id))
+                                }, label = { Text(collection) }, leadingIcon = { Icon(Icons.Rounded.Folder, null) })
+                            }
+                            smartTags.forEach { tag ->
+                                AssistChip(onClick = {
+                                    val first = scannerDocuments.firstOrNull { tag in it.tags }
+                                    if (first != null) context.startActivity(LuoDocumentWorkspace.openInScanner(context, first.id))
+                                }, label = { Text("#" + tag) }, leadingIcon = { Icon(Icons.Rounded.Label, null) })
+                            }
+                        }
+                        scannerDocuments.take(4).forEach { doc ->
+                            Row(
+                                Modifier.fillMaxWidth().clickable { context.startActivity(LuoDocumentWorkspace.openInScanner(context, doc.id)) }.padding(vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.Description, null, tint = Color(0xFFB7D7FF), modifier = Modifier.size(19.dp))
+                                Column(Modifier.weight(1f).padding(horizontal = 9.dp)) {
+                                    Text(doc.title, color = FilesSilver, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                                    Text(doc.folder + " · " + doc.pages.size + " pages" + if (doc.tags.isEmpty()) "" else " · " + doc.tags.take(3).joinToString(", "), color = FilesMuted, fontSize = 9.sp, maxLines = 1)
+                                    Text("Timeline · " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(doc.updatedAt)), color = FilesMuted, fontSize = 8.sp)
+                                    val related = scannerDocuments.filter { other ->
+                                        other.id != doc.id && (other.folder == doc.folder || other.tags.intersect(doc.tags.toSet()).isNotEmpty())
+                                    }.take(2)
+                                    if (related.isNotEmpty()) Text("Related · " + related.joinToString(", ") { it.title }, color = Color(0xFF9FCBFF), fontSize = 8.sp, maxLines = 1)
+                                }
+                                IconButton(onClick = { context.startActivity(LuoDocumentWorkspace.openInAi(context, doc.id)) }) {
+                                    Icon(Icons.Rounded.AutoAwesome, "Ask Luo AI", tint = Color(0xFF82B9FF))
+                                }
+                            }
+                        }
+                        val duplicates = scannerDocuments.groupBy { it.markdown.trim().lowercase() }.values.filter { it.size > 1 && it.first().markdown.isNotBlank() }.flatten()
+                        if (duplicates.isNotEmpty()) Text("Possible duplicate documents: " + duplicates.map { it.title }.distinct().take(3).joinToString(", "), color = Color(0xFFFFD78A), fontSize = 10.sp)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { context.startActivity(Intent(context, LuoScannerActivity::class.java)) }, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Rounded.DocumentScanner, null); Spacer(Modifier.width(5.dp)); Text("Scan")
+                        }
+                        OutlinedButton(onClick = {
+                            val target = scannerDocuments.firstOrNull()
+                            if (target != null) context.startActivity(LuoDocumentWorkspace.openInAi(context, target.id))
+                        }, enabled = scannerDocuments.isNotEmpty(), modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Rounded.AutoAwesome, null); Spacer(Modifier.width(5.dp)); Text("Ask AI")
+                        }
+                    }
+                }
             }
             if (rootUri == null) {
                 Spacer(Modifier.height(24.dp))
@@ -984,6 +1074,72 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                 }) { Text("Copy") }
             },
             dismissButton = { TextButton(onClick = { hashDialog = null }) { Text("Close") } }
+        )
+    }
+    if (secureExportTarget != null) {
+        val secureTarget = secureExportTarget!!
+        AlertDialog(
+            onDismissRequest = { if (!secureExportBusy) { secureExportTarget = null; secureExportPassword = ""; secureExportError = null } },
+            title = { Text("Open password-protected Luo export") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(secureTarget.name ?: "Luo secure document", color = FilesSilver, fontSize = 12.sp)
+                    Text("The file is decrypted locally. The password is never sent to a server.", color = FilesMuted, fontSize = 11.sp)
+                    OutlinedTextField(
+                        value = secureExportPassword,
+                        onValueChange = { secureExportPassword = it; secureExportError = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Export password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true
+                    )
+                    secureExportError?.let { Text(it, color = Color(0xFFFFA0A0), fontSize = 11.sp) }
+                    if (secureExportBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !secureExportBusy && secureExportPassword.isNotEmpty(), onClick = {
+                    val password = secureExportPassword.toCharArray()
+                    secureExportBusy = true
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val encrypted = context.contentResolver.openInputStream(secureTarget.uri)?.use { input ->
+                                    val output = java.io.ByteArrayOutputStream()
+                                    val buffer = ByteArray(64 * 1024)
+                                    var total = 0L
+                                    while (true) {
+                                        val read = input.read(buffer)
+                                        if (read < 0) break
+                                        total += read
+                                        require(total <= 200L * 1024L * 1024L) { "Secure export exceeds the 200 MB open limit." }
+                                        output.write(buffer, 0, read)
+                                    }
+                                    output.toByteArray()
+                                } ?: error("Could not read the secure export.")
+                                val plain = LuoScannerSecureExport.decrypt(encrypted, password)
+                                val directory = File(context.cacheDir, "luo-secure-previews").apply { check(exists() || mkdirs()) }
+                                directory.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 60L * 60L * 1000L }?.forEach { it.delete() }
+                                val output = File.createTempFile("luo-secure-", ".pdf", directory)
+                                output.writeBytes(plain)
+                                output
+                            }
+                        }
+                        secureExportBusy = false
+                        result.onSuccess { file ->
+                            secureExportTarget = null
+                            secureExportPassword = ""
+                            val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".provider", file)
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/pdf").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                            }.onFailure { Toast.makeText(context, "Decrypted securely, but no PDF viewer could open it: " + (it.localizedMessage ?: "viewer unavailable"), Toast.LENGTH_LONG).show() }
+                        }.onFailure {
+                            secureExportError = it.localizedMessage ?: "Unable to decrypt this export."
+                        }
+                    }
+                }) { Text(if (secureExportBusy) "Opening…" else "Decrypt & open") }
+            },
+            dismissButton = { TextButton(enabled = !secureExportBusy, onClick = { secureExportTarget = null; secureExportPassword = ""; secureExportError = null }) { Text("Cancel") } }
         )
     }
     if (editorOpen && editorTarget != null) {

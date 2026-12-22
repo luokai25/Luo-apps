@@ -47,6 +47,12 @@ private val PlannerMuted = Color(0xFFA3ADBA)
 
 private data class LuoTask(val id: String, val title: String, val detail: String, val due: Long, val priority: Int, val done: Boolean, val created: Long, val repeat: Int = 0)
 
+internal object LuoPlannerDocumentBridge {
+    const val EXTRA_TASK_TITLE = "com.luo.apps.planner.DOCUMENT_TASK_TITLE"
+    const val EXTRA_TASK_DETAIL = "com.luo.apps.planner.DOCUMENT_TASK_DETAIL"
+    const val EXTRA_TASK_DUE = "com.luo.apps.planner.DOCUMENT_TASK_DUE"
+}
+
 private class PlannerStore(context: Context) : SQLiteOpenHelper(context, "luo_planner.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE tasks (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL, due INTEGER NOT NULL, priority INTEGER NOT NULL, done INTEGER NOT NULL, created INTEGER NOT NULL, repeat_rule INTEGER NOT NULL DEFAULT 0)")
@@ -77,6 +83,25 @@ class PlannerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = PlannerStore(this)
+        if (savedInstanceState == null) {
+            val suggestedTitle = intent.getStringExtra(LuoPlannerDocumentBridge.EXTRA_TASK_TITLE).orEmpty().trim()
+            if (suggestedTitle.isNotBlank()) {
+                val now = System.currentTimeMillis()
+                store.save(LuoTask(
+                    UUID.randomUUID().toString(),
+                    suggestedTitle.take(120),
+                    intent.getStringExtra(LuoPlannerDocumentBridge.EXTRA_TASK_DETAIL).orEmpty().take(1200),
+                    intent.getLongExtra(LuoPlannerDocumentBridge.EXTRA_TASK_DUE, now + 24L * 60L * 60L * 1000L),
+                    1,
+                    false,
+                    now
+                ))
+                intent.removeExtra(LuoPlannerDocumentBridge.EXTRA_TASK_TITLE)
+                intent.removeExtra(LuoPlannerDocumentBridge.EXTRA_TASK_DETAIL)
+                intent.removeExtra(LuoPlannerDocumentBridge.EXTRA_TASK_DUE)
+                Toast.makeText(this, "Reminder added from Luo Scanner.", Toast.LENGTH_SHORT).show()
+            }
+        }
         setContent { MaterialTheme(colorScheme = darkColorScheme(background = PlannerBg, surface = Color(0xFF171B22), primary = PlannerSilver)) { LuoPlannerScreen(store) { finish() } } }
     }
     override fun onDestroy() { if (::store.isInitialized) store.close(); super.onDestroy() }

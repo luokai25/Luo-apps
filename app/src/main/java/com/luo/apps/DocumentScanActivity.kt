@@ -20,6 +20,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.*
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.Preview
@@ -333,6 +334,14 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit, handoffMode: Boolean, onS
         }
     }
 
+    val guideTransition = rememberInfiniteTransition(label = "liquidScanGuide")
+    val guidePosition by guideTransition.animateFloat(
+        initialValue = 0.12f,
+        targetValue = 0.88f,
+        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Reverse),
+        label = "scanGuidePosition"
+    )
+
     Column(Modifier.fillMaxSize().background(ScanBg).statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { if (!saving) { currentBitmap?.recycle(); pages.forEach { runCatching { it.recycle() } }; onClose() } }, enabled = !saving && !processing && !previewBusy) { Icon(Icons.Rounded.ArrowBack, "Back", tint = ScanText) }
@@ -344,8 +353,29 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit, handoffMode: Boolean, onS
         }
         if (currentBitmap == null) {
             Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(ComposeColor(0xFF121720)), contentAlignment = Alignment.Center) {
-                if (permitted) AndroidView(factory = { ctx -> PreviewView(ctx).also { it.scaleType = PreviewView.ScaleType.FILL_CENTER; previewView = it } }, modifier = Modifier.fillMaxSize())
-                else Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (permitted) {
+                    AndroidView(factory = { ctx -> PreviewView(ctx).also { it.scaleType = PreviewView.ScaleType.FILL_CENTER; previewView = it } }, modifier = Modifier.fillMaxSize())
+                    Canvas(Modifier.fillMaxSize()) {
+                        val left = size.width * 0.12f
+                        val right = size.width * 0.88f
+                        val top = size.height * 0.10f
+                        val bottom = size.height * 0.90f
+                        val arm = size.width * 0.09f
+                        val color = ComposeColor(0xFF82B9FF)
+                        val stroke = 3.dp.toPx()
+                        drawLine(color, Offset(left, top), Offset(left + arm, top), stroke)
+                        drawLine(color, Offset(left, top), Offset(left, top + arm), stroke)
+                        drawLine(color, Offset(right, top), Offset(right - arm, top), stroke)
+                        drawLine(color, Offset(right, top), Offset(right, top + arm), stroke)
+                        drawLine(color, Offset(left, bottom), Offset(left + arm, bottom), stroke)
+                        drawLine(color, Offset(left, bottom), Offset(left, bottom - arm), stroke)
+                        drawLine(color, Offset(right, bottom), Offset(right - arm, bottom), stroke)
+                        drawLine(color, Offset(right, bottom), Offset(right, bottom - arm), stroke)
+                        val scanY = size.height * guidePosition
+                        drawLine(ComposeColor(0x6682B9FF), Offset(left, scanY), Offset(right, scanY), 5.dp.toPx())
+                        drawLine(ComposeColor(0xFFB7D7FF), Offset(left, scanY), Offset(right, scanY), 1.dp.toPx())
+                    }
+                } else Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Rounded.CameraAlt, null, tint = ScanMuted, modifier = Modifier.size(48.dp))
                     Text("Camera access is needed to scan", color = ScanText, modifier = Modifier.padding(12.dp))
                     Button(onClick = { permission.launch(android.Manifest.permission.CAMERA) }) { Text("Allow camera") }
