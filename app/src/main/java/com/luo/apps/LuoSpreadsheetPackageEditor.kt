@@ -61,6 +61,7 @@ internal object LuoSpreadsheetPackageEditor {
                 ?: error("Worksheet relationship is missing.")
             resolvePath("xl/workbook.xml", target)
         }
+        var requiresRecalculation = false
         for (i in 0 until ops.length()) {
             val op = parseOp(ops.getJSONObject(i))
             require(op.sheet in sheets.indices) { "The selected worksheet no longer exists." }
@@ -73,11 +74,22 @@ internal object LuoSpreadsheetPackageEditor {
                 otherPath != path && entries[otherPath]?.let { parse(it).getElementsByTagNameNS(MAIN, "f").length > 0 } == true
             }
             when (op.type) {
-                "sort" -> sortXlsx(sheet, op, shared, formulasOnOtherSheets)
+                "sort" -> {
+                    sortXlsx(sheet, op, shared, formulasOnOtherSheets)
+                    if (elements(sheet, MAIN, "f").isNotEmpty()) requiresRecalculation = true
+                }
                 "filter" -> filterXlsx(sheet, op)
                 "clearFilter" -> clearXlsxFilter(sheet, op)
             }
             entries[path] = serialize(sheet)
+        }
+        if (requiresRecalculation) {
+            val calcPr = elements(workbook, MAIN, "calcPr").firstOrNull()
+                ?: workbook.createElementNS(MAIN, "calcPr").also { workbook.documentElement.appendChild(it) }
+            calcPr.setAttribute("fullCalcOnLoad", "1")
+            calcPr.setAttribute("forceFullCalc", "1")
+            calcPr.setAttribute("calcMode", "auto")
+            entries["xl/workbook.xml"] = serialize(workbook)
         }
     }
 
