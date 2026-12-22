@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -44,6 +45,20 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -62,7 +77,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val Ink = Color(0xFF08090C)
-private val Silver = Color(0xFFE8EDF5)
+private val Silver = Color(0xFFF0F1F4)
+private val Muted = Color(0xFF9299A4)
+private val UpperInk = Color(0xFF11141A)
+private val OrbGraphite = Color(0xFF555B64)
+private val SilverEdge = Color(0xFF858C96)
+private val SilverHighlight = Color(0xFFAEB4BD)
 
 private data class LuoLauncherItem(
     val title: String,
@@ -172,17 +192,49 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun LuoTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = darkColorScheme(
-            background = Ink,
-            surface = Color(0xFF171A20),
-            primary = Silver,
-            onBackground = Silver,
-            onSurface = Silver
-        ),
-        content = content
+        colorScheme = darkColorScheme(background = Ink, surface = Color(0xFF15191F),
+            primary = SilverHighlight, onBackground = Silver, onSurface = Silver),
+        typography = Typography(
+            headlineMedium = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, letterSpacing = 3.sp),
+            titleMedium = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium),
+            bodyMedium = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal),
+            bodySmall = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal)
+        ), content = content
     )
 }
 
+@Composable
+private fun OdinBlackness(modifier: Modifier = Modifier) {
+    val motion = rememberInfiniteTransition(label = "odin-current")
+    val phase by motion.animateFloat(0f, 1f, infiniteRepeatable(tween(14000)), label = "storm")
+    Canvas(modifier) {
+        drawRect(Brush.verticalGradient(listOf(UpperInk, Ink, Color(0xFF050609))))
+        val w = size.width; val h = size.height
+        repeat(6) { i ->
+            val left = i % 2 == 0
+            val edge = if (left) 0f else w
+            val sign = if (left) 1f else -1f
+            val y = h * (0.08f + i * 0.145f)
+            val drift = (phase + i * 0.19f) % 1f
+            val path = Path().apply {
+                moveTo(edge, y)
+                cubicTo(edge + sign*w*0.10f, y+h*0.055f,
+                    edge + sign*w*(0.025f+drift*0.045f), y+h*0.18f,
+                    edge + sign*w*(0.13f+drift*0.07f), y+h*0.26f)
+            }
+            drawPath(path, Color(0xFFB7C2D0).copy(alpha=0.018f+drift*0.025f),
+                style=Stroke(width=1.1.dp.toPx()))
+            val branch = Path().apply {
+                moveTo(edge+sign*w*0.025f,y+h*0.18f)
+                lineTo(edge+sign*w*0.075f,y+h*0.215f)
+                lineTo(edge+sign*w*0.055f,y+h*0.255f)
+            }
+            drawPath(branch, Color(0xFFD1D9E2).copy(alpha=0.018f+drift*0.02f),
+                style=Stroke(width=0.7.dp.toPx()))
+        }
+        drawRect(Brush.horizontalGradient(listOf(Color.Black.copy(alpha=.32f), Color.Transparent, Color.Black.copy(alpha=.32f))))
+    }
+}
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LuoHome(
@@ -191,159 +243,136 @@ private fun LuoHome(
     onOpenModule: (String) -> Unit,
     onDeleteModule: (String) -> Unit
 ) {
-    val haptics = LocalHapticFeedback.current
     val context = LocalContext.current
     var selectedModule by remember { mutableStateOf<LuoAppModuleManifest?>(null) }
     var confirmUninstall by remember { mutableStateOf<LuoAppModuleManifest?>(null) }
     var searchQuery by remember { mutableStateOf("") }
-
-    // Built-ins retain their familiar order; installed modules are appended alphabetically.
-    // There is no launcher-side app limit. LazyVerticalGrid composes visible cells only.
     val apps = remember(modules, context) {
-        LuoApp.entries.map { app ->
-            LuoLauncherItem(app.title, app.icon, builtIn = app, stableKey = "builtin:${app.name}")
-        } + modules.sortedBy { it.name.lowercase(java.util.Locale.ROOT) }.map { module ->
-            LuoLauncherItem(module.name, Icons.Rounded.Apps, moduleId = module.id,
-                moduleIconFile = LuoAppModuleStore.iconFile(context, module), stableKey = "module:${module.id}")
-        }
-    }
-    val filteredApps = remember(apps, searchQuery) {
-        val query = searchQuery.trim().lowercase(java.util.Locale.ROOT)
-        if (query.isEmpty()) apps else apps.filter { it.title.lowercase(java.util.Locale.ROOT).contains(query) }
-    }
-
-    Column(
-        modifier = Modifier.fillMaxSize()
-            .background(Brush.linearGradient(listOf(Color(0xFF202630), Ink, Color(0xFF0B0D11))))
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("LUO", color = Silver, fontSize = 23.sp, letterSpacing = 4.sp)
-                Text(if (apps.size == 1) "1 app" else "${apps.size} apps",
-                    color = Silver.copy(alpha = 0.62f), fontSize = 12.sp)
+        LuoApp.entries.map { LuoLauncherItem(it.title, it.icon, builtIn=it, stableKey="builtin:${it.name}") } +
+            modules.sortedBy { it.name.lowercase(java.util.Locale.ROOT) }.map {
+                LuoLauncherItem(it.name, Icons.Rounded.Apps, moduleId=it.id,
+                    moduleIconFile=LuoAppModuleStore.iconFile(context,it), stableKey="module:${it.id}")
             }
-            Surface(shape = RoundedCornerShape(50), color = Color(0x24FFFFFF),
-                border = BorderStroke(1.dp, Color(0x44FFFFFF))) {
-                Text("ANCIENT", modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
-                    color = Silver.copy(alpha = 0.78f), fontSize = 10.sp, letterSpacing = 1.5.sp)
-            }
-        }
-
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            placeholder = { Text("Search apps", color = Silver.copy(alpha = 0.48f)) },
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = Silver.copy(alpha = 0.72f)) },
-            trailingIcon = {
-                if (searchQuery.isNotEmpty()) IconButton(onClick = { searchQuery = "" }) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Clear search", tint = Silver)
-                }
-            },
-            shape = RoundedCornerShape(18.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = Silver, unfocusedTextColor = Silver,
-                focusedBorderColor = Color(0x88FFFFFF), unfocusedBorderColor = Color(0x33FFFFFF),
-                cursorColor = Silver, focusedContainerColor = Color(0x18FFFFFF),
-                unfocusedContainerColor = Color(0x12FFFFFF)
-            )
-        )
-
-        if (filteredApps.isEmpty()) {
-            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Rounded.SearchOff, contentDescription = null,
-                        tint = Silver.copy(alpha = 0.48f), modifier = Modifier.size(38.dp))
-                    Text("No apps found", color = Silver, fontSize = 15.sp)
-                    Text("Try another name", color = Silver.copy(alpha = 0.58f), fontSize = 12.sp)
+    }
+    val filtered = remember(apps,searchQuery) {
+        val q=searchQuery.trim().lowercase(java.util.Locale.ROOT)
+        if(q.isEmpty()) apps else apps.filter { it.title.lowercase(java.util.Locale.ROOT).contains(q) }
+    }
+    Box(Modifier.fillMaxSize()) {
+        OdinBlackness(Modifier.fillMaxSize())
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal=16.dp, vertical=12.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement=Arrangement.spacedBy(0.dp)) {
+                    Text("LUO", color=Silver, fontSize=25.sp, letterSpacing=5.sp,
+                        fontFamily=FontFamily.SansSerif, fontWeight=FontWeight.Medium)
+                    Text("${apps.size} apps", color=Muted, fontSize=11.sp)
                 }
             }
-        } else {
-            BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                val columns = luoAncientLauncherColumnCount(maxWidth.value)
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(columns),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 3.dp, bottom = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(items = filteredApps, key = { it.stableKey }) { app ->
-                        Column(
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp)
-                                .combinedClickable(
-                                    onClick = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        app.builtIn?.let(onOpen) ?: app.moduleId?.let(onOpenModule)
-                                    },
-                                    onLongClick = { selectedModule = modules.firstOrNull { it.id == app.moduleId } }
-                                ).padding(horizontal = 2.dp, vertical = 3.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            AppOrb(app, 58.dp)
-                            Text(app.title.removePrefix("Luo "), color = Silver.copy(alpha = 0.92f),
-                                fontSize = 10.sp, lineHeight = 12.sp, maxLines = 2,
-                                textAlign = TextAlign.Center,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Surface(Modifier.fillMaxWidth(), shape=RoundedCornerShape(17.dp),
+                color=Color(0xFF11151B).copy(alpha=.96f),
+                border=BorderStroke(.7.dp, Color(0xFF4B535E).copy(alpha=.48f)), shadowElevation=2.dp) {
+                Row(Modifier.height(53.dp).padding(horizontal=14.dp),
+                    verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(11.dp)) {
+                    Icon(Icons.Rounded.Search, null, tint=Muted, modifier=Modifier.size(21.dp))
+                    androidx.compose.foundation.text.BasicTextField(
+                        value=searchQuery, onValueChange={searchQuery=it}, modifier=Modifier.weight(1f),
+                        singleLine=true, textStyle=androidx.compose.ui.text.TextStyle(color=Silver,fontSize=15.sp,fontFamily=FontFamily.SansSerif),
+                        cursorBrush=Brush.verticalGradient(listOf(SilverHighlight,SilverEdge)),
+                        decorationBox={ inner -> Box { if(searchQuery.isEmpty()) Text("Search apps",color=Muted,fontSize=15.sp); inner() } }
+                    )
+                    if(searchQuery.isNotEmpty()) IconButton(onClick={searchQuery=""},modifier=Modifier.size(28.dp)) {
+                        Icon(Icons.Rounded.Close,"Clear search",tint=Muted,modifier=Modifier.size(18.dp))
+                    }
+                }
+            }
+            if(filtered.isEmpty()) {
+                Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center) {
+                    Column(horizontalAlignment=Alignment.CenterHorizontally) {
+                        Icon(Icons.Rounded.SearchOff,null,tint=Muted,modifier=Modifier.size(34.dp))
+                        Text("No apps found",color=Silver,fontSize=14.sp)
+                        Text("Try another name",color=Muted,fontSize=11.sp)
+                    }
+                }
+            } else BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val cols=if(maxWidth<430.dp) 4 else luoAncientLauncherColumnCount(maxWidth.value,82f,12f)
+                LazyVerticalGrid(columns=GridCells.Fixed(cols),modifier=Modifier.fillMaxSize(),
+                    contentPadding=PaddingValues(top=6.dp,bottom=16.dp),
+                    horizontalArrangement=Arrangement.spacedBy(9.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    items(items=filtered,key={it.stableKey}) { app ->
+                        var menu by remember(app.stableKey) { mutableStateOf(false) }
+                        Column(Modifier.fillMaxWidth().heightIn(min=80.dp)
+                            .combinedClickable(onClick={app.builtIn?.let(onOpen) ?: app.moduleId?.let(onOpenModule)},
+                                onLongClick={menu=true}).padding(vertical=2.dp),
+                            horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                            Box {
+                                AppOrb(app,56.dp)
+                                DropdownMenu(expanded=menu,onDismissRequest={menu=false}) {
+                                    DropdownMenuItem(text={Text("Open app")},onClick={
+                                        menu=false; app.builtIn?.let(onOpen) ?: app.moduleId?.let(onOpenModule)
+                                    })
+                                    if(app.moduleId!=null) DropdownMenuItem(text={Text("App details")},onClick={
+                                        menu=false; selectedModule=modules.firstOrNull{it.id==app.moduleId}
+                                    })
+                                }
+                            }
+                            Text(app.title.removePrefix("Luo "),color=Silver.copy(alpha=.94f),fontSize=10.5.sp,
+                                lineHeight=12.sp,fontWeight=FontWeight.Medium,maxLines=2,textAlign=TextAlign.Center,
+                                overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         }
                     }
                 }
             }
         }
     }
-
     selectedModule?.let { module ->
-        AlertDialog(onDismissRequest = { selectedModule = null }, title = { Text(module.name) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Version " + module.version, color = MaterialTheme.colorScheme.primary)
-                    if (module.description.isNotBlank()) Text(module.description)
-                    Text("Installed inside Luo Apps. Long-press an app icon to manage it.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            },
-            confirmButton = { TextButton(onClick = { selectedModule = null; confirmUninstall = module }) {
-                Text("Uninstall", color = MaterialTheme.colorScheme.error)
-            } },
-            dismissButton = { TextButton(onClick = { selectedModule = null }) { Text("Close") } })
+        AlertDialog(onDismissRequest={selectedModule=null},title={Text(module.name)},
+            text={Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
+                Text("Version "+module.version,color=MaterialTheme.colorScheme.primary)
+                if(module.description.isNotBlank()) Text(module.description)
+                Text("Installed inside Luo Apps. Long-press an app icon to manage it.",
+                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }},
+            confirmButton={TextButton(onClick={selectedModule=null;confirmUninstall=module}){
+                Text("Uninstall",color=MaterialTheme.colorScheme.error)}},
+            dismissButton={TextButton(onClick={selectedModule=null}){Text("Close")}})
     }
     confirmUninstall?.let { module ->
-        AlertDialog(onDismissRequest = { confirmUninstall = null }, title = { Text("Uninstall " + module.name + "?") },
-            text = { Text("This removes the installed copy from Luo Apps. Your original project files in Luo Code will not be deleted.") },
-            confirmButton = { TextButton(onClick = {
-                val id = module.id
-                confirmUninstall = null
-                onDeleteModule(id)
-            }) { Text("Uninstall", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { confirmUninstall = null }) { Text("Keep app") } })
+        AlertDialog(onDismissRequest={confirmUninstall=null},title={Text("Uninstall "+module.name+"?")},
+            text={Text("This removes the installed copy from Luo Apps. Your original project files in Luo Code will not be deleted.")},
+            confirmButton={TextButton(onClick={val id=module.id;confirmUninstall=null;onDeleteModule(id)}){
+                Text("Uninstall",color=MaterialTheme.colorScheme.error)}},
+            dismissButton={TextButton(onClick={confirmUninstall=null}){Text("Keep app")}})
     }
 }
 
 @Composable
 private fun AppOrb(app: LuoLauncherItem, size: androidx.compose.ui.unit.Dp) {
-    Surface(
-        modifier = Modifier.size(size),
-        shape = CircleShape,
-        color = Color(0x2EFFFFFF),
-        border = BorderStroke(1.dp, Color(0x66FFFFFF)),
-        shadowElevation = 18.dp
-    ) {
-        Box(
-            Modifier.background(Brush.linearGradient(listOf(Color(0x55FFFFFF), Color(0x08000000)))),
-            contentAlignment = Alignment.Center
-        ) {
-            if (app.moduleIconFile?.exists() == true) {
-                AsyncImage(model = app.moduleIconFile, contentDescription = app.title,
-                    contentScale = ContentScale.Fit, modifier = Modifier.size(size * 0.58f))
-            } else {
-                Icon(app.icon, contentDescription = app.title, tint = Silver, modifier = Modifier.size(size * 0.37f))
+    val interaction=remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if(pressed) .955f else 1f, spring(dampingRatio=.48f,stiffness=520f),label="orb-press")
+    Box(Modifier.size(size).graphicsLayer { scaleX=scale; scaleY=scale; cameraDistance=12f*density },
+        contentAlignment=Alignment.Center) {
+        Box(Modifier.fillMaxSize().shadow(11.dp,CircleShape,ambientColor=Color.Black,spotColor=Color.Black)
+            .clip(CircleShape).background(Brush.verticalGradient(listOf(SilverHighlight,SilverEdge,Color(0xFF303640),Color(0xFF15191F))))) {
+            Box(Modifier.fillMaxSize().padding(1.4.dp).clip(CircleShape)
+                .background(Brush.verticalGradient(listOf(Color(0xFF747C86),OrbGraphite,Color(0xFF414750),Color(0xFF242930))))) {
+                Box(Modifier.fillMaxSize().padding(1.dp).clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(Color(0xFF68707A),OrbGraphite,Color(0xFF383E47))))) {
+                    Box(Modifier.fillMaxWidth().fillMaxHeight(.36f).align(Alignment.TopCenter)
+                        .background(Brush.verticalGradient(listOf(Color.White.copy(alpha=.16f),Color.Transparent))))
+                    if(app.moduleIconFile?.exists()==true) AsyncImage(model=app.moduleIconFile,contentDescription=app.title,
+                        contentScale=ContentScale.Fit,modifier=Modifier.align(Alignment.Center).size(size*.48f))
+                    else {
+                        Icon(app.icon,app.title,tint=Color(0xFF252A31),
+                            modifier=Modifier.align(Alignment.Center).offset(x=.7.dp,y=1.4.dp).size(size*.40f))
+                        Icon(app.icon,app.title,tint=Color(0xFFE5E9EE),
+                            modifier=Modifier.align(Alignment.Center).offset(x=(-.3).dp,y=(-.5).dp).size(size*.40f))
+                    }
+                }
             }
         }
+        Box(Modifier.fillMaxSize().padding(2.dp).clip(CircleShape)
+            .background(Brush.verticalGradient(listOf(Color.White.copy(alpha=.10f),Color.Transparent,Color.Black.copy(alpha=.13f)))))
     }
 }
