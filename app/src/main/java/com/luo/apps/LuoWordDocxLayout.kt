@@ -134,8 +134,8 @@ internal object LuoWordDocxLayoutEditor {
             if (settings.pageWidthMm != null || settings.pageHeightMm != null || settings.pageOrientation != null) {
                 val size = directChild(section, W, "pgSz")
                     ?: document.createElementNS(W, "w:pgSz").also { insertSectionProperty(section, it) }
-                settings.pageWidthMm?.let { size.setAttributeNS(W, "w:w", pointsToTwips(it * 72.0 / 25.4).toString()) }
-                settings.pageHeightMm?.let { size.setAttributeNS(W, "w:h", pointsToTwips(it * 72.0 / 25.4).toString()) }
+                settings.pageWidthMm?.let { size.setAttributeNS(W, "w:w", millimetersToTwips(it).toString()) }
+                settings.pageHeightMm?.let { size.setAttributeNS(W, "w:h", millimetersToTwips(it).toString()) }
                 settings.pageOrientation?.let { orientation ->
                     val width = size.getAttributeNS(W, "w").toIntOrNull()
                     val height = size.getAttributeNS(W, "h").toIntOrNull()
@@ -421,6 +421,8 @@ internal object LuoWordDocxLayoutEditor {
     }
 
     private fun pointsToTwips(value: Double): Int = (value * 20.0).toInt()
+
+    private fun millimetersToTwips(value: Double): Int = (value * 1440.0 / 25.4).toInt()
 
     private fun newRelationshipsDocument(): Document {
         val doc = newDocument()
