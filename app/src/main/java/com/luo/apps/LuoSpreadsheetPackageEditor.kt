@@ -130,7 +130,7 @@ internal object LuoSpreadsheetPackageEditor {
         }
     }
 
-    private val formulaCellReference = Regex("(?<![A-Za-z0-9_.])\\$?([A-Za-z]{1,3})\\$?([1-9][0-9]{0,6})(?![A-Za-z0-9_])")
+    private val formulaCellReference = Regex("(?<![A-Za-z0-9_.])\\$?([A-Za-z]{1,3})\\$?([1-9][0-9]{0,6})(?![A-Za-z0-9_(])")
 
     private fun isRelocatableFormula(expression: String): Boolean {
         var quoted = false
