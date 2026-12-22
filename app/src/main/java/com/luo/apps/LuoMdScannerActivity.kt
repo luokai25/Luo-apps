@@ -337,6 +337,11 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
             status = if (markdown.isNotBlank()) "Restored ${pages.size} saved page(s) and recovered OCR text."
                 else "Restored ${pages.size} saved page(s)."
         }
+        val requestedPageNumber = (context as? LuoScannerActivity)?.intent?.getIntExtra(LuoDocumentWorkspace.EXTRA_PAGE_NUMBER, -1) ?: -1
+        if (requestedPageNumber in 1..pages.size) {
+            selectedPageIndex = requestedPageNumber - 1
+            route = LuoMdScannerRoute.PageDetail
+        }
     }
 
     fun persistCurrentDocument() {
