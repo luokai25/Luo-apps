@@ -114,6 +114,7 @@ private fun LuoAiScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     var linkedDocument by remember { mutableStateOf<LuoScannerDocument?>(null) }
     var documentQuestion by remember { mutableStateOf("") }
     var documentEvidence by remember { mutableStateOf<List<LuoDocumentWorkspace.Evidence>>(emptyList()) }
+    var documentAnswer by remember { mutableStateOf<LuoDocumentWorkspace.Answer?>(null) }
     var commandText by remember { mutableStateOf("") }
     LaunchedEffect(linkedDocumentId) {
         linkedDocument = linkedDocumentId?.let { id -> withContext(kotlinx.coroutines.Dispatchers.IO) { LuoScannerLibrary.load(context).firstOrNull { it.id == id } } }
@@ -159,15 +160,27 @@ private fun LuoAiScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                         Text("Answers are extracted only from this document. Every result points to a page when the OCR text includes page headings.", color = Color(0xFFA8B6C8), fontSize = 10.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 8.dp))
                         OutlinedTextField(
                             value = documentQuestion,
-                            onValueChange = { documentQuestion = it; documentEvidence = emptyList() },
+                            onValueChange = { documentQuestion = it; documentEvidence = emptyList(); documentAnswer = null },
                             modifier = Modifier.fillMaxWidth().padding(top = 9.dp),
                             placeholder = { Text("e.g. What is the payment deadline?", fontSize = 11.sp) },
                             singleLine = true,
                             colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color(0xFFF2F6FC), unfocusedTextColor = Color(0xFFF2F6FC), focusedBorderColor = Color(0xFF83B9F4), unfocusedBorderColor = Color(0x336D7179))
                         )
-                        Button(onClick = { documentEvidence = LuoDocumentWorkspace.findEvidence(document.markdown, documentQuestion) }, enabled = documentQuestion.isNotBlank(), modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                        Button(onClick = {
+                            documentAnswer = LuoDocumentWorkspace.answerFromDocument(document.markdown, documentQuestion)
+                            documentEvidence = documentAnswer?.sources.orEmpty()
+                        }, enabled = documentQuestion.isNotBlank(), modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                             Icon(Icons.Rounded.Search, null)
-                            Text("Find answers in this document")
+                            Text("Answer from source pages")
+                        }
+                        documentAnswer?.let { answer ->
+                            Surface(color = Color(0x6630445D), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                                Column(Modifier.padding(11.dp)) {
+                                    Text(if (answer.isSummary) "EXTRACTIVE SUMMARY" else "SOURCE-BASED ANSWER", color = Color(0xFF9FCBFF), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                    Text(answer.text, color = Color(0xFFF2F6FC), fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 5.dp))
+                                    Text("Heuristic match strength: ${answer.confidence}% · ${answer.sources.size} cited passage(s). This is not a calibrated probability.", color = Color(0xFFA8B6C8), fontSize = 9.sp, modifier = Modifier.padding(top = 6.dp))
+                                }
+                            }
                         }
                         if (documentQuestion.isNotBlank() && documentEvidence.isEmpty()) {
                             Text("No answer has been verified yet. Run a search to see matching source passages.", color = Color(0xFFA8B6C8), fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
