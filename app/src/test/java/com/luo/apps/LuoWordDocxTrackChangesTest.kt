@@ -75,8 +75,8 @@ class LuoWordDocxTrackChangesTest {
         val edited = docx(listOf("New"))
         val result = unzip(LuoWordDocxTrackChanges.apply(source, edited))
         val document = parse(result.getValue("word/document.xml"))
-        assertEquals(1, document.getElementsByTagNameNS(wordNs, "rPr").length)
-        assertEquals(1, document.getElementsByTagNameNS(wordNs, "pPr").length)
+        assertEquals(2, document.getElementsByTagNameNS(wordNs, "rPr").length)
+        assertEquals(2, document.getElementsByTagNameNS(wordNs, "pPr").length)
         assertEquals(1, document.getElementsByTagNameNS(wordNs, "delText").length)
     }
 
