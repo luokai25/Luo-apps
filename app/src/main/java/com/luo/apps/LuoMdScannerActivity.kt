@@ -1543,8 +1543,8 @@ private fun LuoScannerInsightSection(
                 Text("No matches detected.", color = MdMuted, fontSize = 12.sp)
             } else values.forEach { value ->
                 var currentPage: Int? = null
-                val sourceLine = markdown.lines().firstOrNull { line ->
-                    val heading = Regex("(?i)^\\\\s*#+\\\\s*page\\\\s+(\\\\d+)").find(line.trim())
+                markdown.lines().firstOrNull { line ->
+                    val heading = Regex("(?i)^\\s*#+\\s*page\\s+(\\d+)").find(line.trim())
                     if (heading != null) currentPage = heading.groupValues[1].toIntOrNull()
                     line.contains(value, ignoreCase = true)
                 }
