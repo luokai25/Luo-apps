@@ -496,6 +496,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
 
     var pendingExportFormat by remember { mutableStateOf("md") }
     var showSecureExportDialog by remember { mutableStateOf(false) }
+    var secureExportRequested by remember { mutableStateOf(false) }
     var secureExportPassword by remember { mutableStateOf("") }
     var secureExportConfirm by remember { mutableStateOf("") }
     val saveSecureExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { destination ->
@@ -550,14 +551,22 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
 
     fun exportAs(format: String) {
         pendingExportFormat = format
+        secureExportRequested = false
         showExportPreview = true
     }
 
     fun savePreparedExport() {
         if (!showExportPreview || markdown.isBlank()) return
+        showExportPreview = false
+        if (secureExportRequested) {
+            secureExportRequested = false
+            secureExportPassword = ""
+            secureExportConfirm = ""
+            showSecureExportDialog = true
+            return
+        }
         val extension = pendingExportFormat.lowercase()
         val safeName = documentTitle.trim().ifBlank { "Luo-Scan" }.replace(Regex("[^A-Za-z0-9_-]+"), "-")
-        showExportPreview = false
         saveExport.launch("$safeName.$extension")
     }
 
@@ -1457,7 +1466,8 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                                 pendingExportFormat = "pdf"
                                 secureExportPassword = ""
                                 secureExportConfirm = ""
-                                showSecureExportDialog = true
+                                secureExportRequested = true
+                                showExportPreview = true
                             })
                             if (LuoScannerExporter.hasTables(markdown)) {
                                 MdAction(Icons.Rounded.Visibility, "Preview · CSV table (.csv)", Modifier.fillMaxWidth(), enabled = !isProcessing, onClick = { exportAs("csv") })
@@ -1482,7 +1492,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                         Button(onClick = ::savePreparedExport, enabled = !isProcessing, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = MdBlue, contentColor = Color(0xFF08111D))) {
                             Icon(Icons.Rounded.SaveAlt, null)
                             Spacer(Modifier.width(8.dp))
-                            Text("Save ${pendingExportFormat.uppercase()}")
+                            Text(if (secureExportRequested) "Continue to password protection" else "Save ${pendingExportFormat.uppercase()}")
                         }
                     } else {
                         Text("PROFESSIONAL EXPORT PREVIEW", color = MdMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
