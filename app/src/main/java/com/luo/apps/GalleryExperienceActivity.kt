@@ -333,9 +333,18 @@ private fun StudioPanel(context: Context, memories: List<GalleryMemory>, presets
         }
         Spacer(Modifier.height(8.dp))
         StudioAction("Luo Paint", "Open the layered creative canvas", Icons.Rounded.Brush, Modifier.fillMaxWidth()) {
-            chosen?.let { context.startActivity(Intent(context, LuoPaintActivity::class.java)
-                .putExtra(LuoPaintActivity.EXTRA_SOURCE_IMAGE_URI, it.uri.toString())
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
+            chosen?.let { memory ->
+                val paintIntent = if (AppLockPrefs.isEnabled(context)) {
+                    Intent(context, AppLockActivity::class.java)
+                        .putExtra(AppLockActivity.EXTRA_TARGET, "LuoPaintActivity")
+                        .putExtra(LuoPaintActivity.EXTRA_SOURCE_IMAGE_URI, memory.uri.toString())
+                } else {
+                    Intent(context, LuoPaintActivity::class.java)
+                        .putExtra(LuoPaintActivity.EXTRA_SOURCE_IMAGE_URI, memory.uri.toString())
+                }
+                paintIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                context.startActivity(paintIntent)
+            }
         }
         Spacer(Modifier.height(8.dp))
         StudioAction("Private collection · Luo Vault", "Encrypted storage and recovery", Icons.Rounded.Lock, Modifier.fillMaxWidth()) {
