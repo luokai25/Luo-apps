@@ -587,6 +587,14 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                             }
                         )
                         DropdownMenuItem(
+                            text = { Text("Living Gallery · Memory Universe") },
+                            leadingIcon = { Icon(Icons.Rounded.AutoAwesome, null) },
+                            onClick = {
+                                showGalleryMenu = false
+                                context.startActivity(Intent(context, GalleryExperienceActivity::class.java))
+                            }
+                        )
+                        DropdownMenuItem(
                             text = { Text("Video projects") },
                             leadingIcon = { Icon(Icons.Rounded.Movie, null) },
                             onClick = {

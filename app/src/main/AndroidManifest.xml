@@ -110,6 +110,7 @@
                 <data android:mimeType="video/*" />
             </intent-filter>
         </activity>
+        <activity android:name=".GalleryExperienceActivity" android:exported="false" />
         <activity android:name=".GalleryPhotoEditorActivity" android:exported="false" />
         <activity android:name=".GalleryVideoEditorActivity" android:exported="false" />
         <activity android:name=".GalleryVideoProjectLibraryActivity" android:exported="false" />
