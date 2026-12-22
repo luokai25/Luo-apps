@@ -135,7 +135,7 @@ class LuoSpreadsheetPackageEditorTest {
 
     @Test fun sortsFormulaRowsAndRelocatesRelativeAndAbsoluteReferences() {
         val result = LuoSpreadsheetPackageEditor.apply(xlsx(true), "xlsx",
-            JSONObject().put("ops", JSONArray().put(JSONObject().put("type","sort").put("range","A1:C3").put("column","B"))).toString())
+            JSONObject().put("ops", JSONArray().put(JSONObject().put("type","sort").put("range","A1:C3").put("column","A"))).toString())
         val sheet = parse(unzip(result).getValue("xl/worksheets/sheet1.xml"))
         val formulaCell = sheet.getElementsByTagNameNS(ns, "c").let { cells ->
             (0 until cells.length).map { cells.item(it) as org.w3c.dom.Element }
@@ -154,7 +154,7 @@ class LuoSpreadsheetPackageEditorTest {
         }
         try {
             LuoSpreadsheetPackageEditor.apply(withCrossSheetReference, "xlsx",
-                JSONObject().put("ops", JSONArray().put(JSONObject().put("type","sort").put("range","A1:C3").put("column","B"))).toString())
+                JSONObject().put("ops", JSONArray().put(JSONObject().put("type","sort").put("range","A1:C3").put("column","A"))).toString())
             throw AssertionError("Cross-sheet formulas must be rejected.")
         } catch (expected: IllegalArgumentException) {
             assertTrue(expected.message.orEmpty().contains("cross-sheet"))
