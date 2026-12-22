@@ -41,6 +41,8 @@ internal fun LuoWordLayoutDialog(
     var pageNumbers by remember(initial) { mutableStateOf(initial?.pageNumbers ?: false) }
     var trackChanges by remember(initial) { mutableStateOf(initial?.trackChanges ?: false) }
     var revisionAuthor by remember(initial) { mutableStateOf(initial?.revisionAuthor ?: "Luo Word") }
+    var clearHeader by remember(initial) { mutableStateOf(initial?.clearHeader ?: false) }
+    var clearFooter by remember(initial) { mutableStateOf(initial?.clearFooter ?: false) }
     var sectionIndex by remember(initial) { mutableStateOf(initial?.sectionIndex?.toString().orEmpty()) }
     var paragraphIndex by remember(initial) { mutableStateOf(initial?.paragraphIndex?.toString().orEmpty()) }
     var pageWidth by remember(initial) { mutableStateOf(initial?.pageWidthMm?.toString().orEmpty()) }
@@ -99,8 +101,16 @@ internal fun LuoWordLayoutDialog(
                     Text("Prevent widow/orphan lines", color = Color(0xFFE4EAF1))
                 }
                 Text("Header and footer", color = Color(0xFF8FC7FF))
-                OutlinedTextField(header, { header = it }, label = { Text("Header text") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(footer, { footer = it }, label = { Text("Footer text") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(header, { header = it }, label = { Text("Header text (document-wide)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = clearHeader, onCheckedChange = { clearHeader = it })
+                    Text("Remove Luo-managed header", color = Color(0xFFE4EAF1))
+                }
+                OutlinedTextField(footer, { footer = it }, label = { Text("Footer text (document-wide)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = clearFooter, onCheckedChange = { clearFooter = it })
+                    Text("Remove Luo-managed footer", color = Color(0xFFE4EAF1))
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = pageNumbers, onCheckedChange = { pageNumbers = it })
                     Text("Automatic page number in footer", color = Color(0xFFE4EAF1))
@@ -138,6 +148,8 @@ internal fun LuoWordLayoutDialog(
                         pageNumbers = pageNumbers,
                         trackChanges = trackChanges,
                         revisionAuthor = revisionAuthor,
+                        clearHeader = clearHeader,
+                        clearFooter = clearFooter,
                         sectionIndex = index(sectionIndex, "Section number"),
                         paragraphIndex = index(paragraphIndex, "Paragraph number"),
                         pageWidthMm = number(pageWidth, "Page width"),

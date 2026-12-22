@@ -71,6 +71,35 @@ class LuoWordDocxLayoutTest {
     }
 
     @Test
+    fun preservesManagedHeaderAndFooterWhenOtherLayoutFieldsAreEdited() {
+        val withHeader = LuoWordDocxLayoutEditor.apply(
+            minimalDocx(),
+            LuoWordLayoutSettings(headerText = "Quarterly", footerText = "Internal", pageNumbers = true)
+        )
+        val spacingOnly = LuoWordDocxLayoutEditor.apply(
+            withHeader,
+            LuoWordLayoutSettings(paragraphAfterPt = 8.0)
+        )
+        val preserved = unzip(spacingOnly)
+        assertTrue(preserved.keys.any { it.startsWith("word/header") && it.endsWith(".xml") })
+        assertTrue(preserved.keys.any { it.startsWith("word/footer") && it.endsWith(".xml") })
+        val cleared = LuoWordDocxLayoutEditor.apply(
+            spacingOnly,
+            LuoWordLayoutSettings(clearHeader = true, clearFooter = true)
+        )
+        val clearedParts = unzip(cleared)
+        val document = parse(clearedParts.getValue("word/document.xml"))
+        assertEquals(1, document.getElementsByTagNameNS(wordNs, "headerReference").length)
+        assertEquals(1, document.getElementsByTagNameNS(wordNs, "footerReference").length)
+        val headerPath = clearedParts.keys.first { it.startsWith("word/header") && it.endsWith(".xml") }
+        val footerPath = clearedParts.keys.first { it.startsWith("word/footer") && it.endsWith(".xml") }
+        val header = parse(clearedParts.getValue(headerPath))
+        val footer = parse(clearedParts.getValue(footerPath))
+        assertEquals(0, header.getElementsByTagNameNS(wordNs, "bookmarkStart").length)
+        assertEquals(0, footer.getElementsByTagNameNS(wordNs, "bookmarkStart").length)
+    }
+
+    @Test
     fun appliesIndependentSectionAndParagraphLayoutControls() {
         val result = LuoWordDocxLayoutEditor.apply(
             minimalDocx(),

@@ -382,6 +382,9 @@ class LuoWordActivity : ComponentActivity() {
                 "sheet-filter" -> {
                     require(parts.size == 3) { "Use range,column,value1;value2 (example A1:D20,B,Open)." }
                     val values = parts[2].split(';').map { it.trim() }
+                    if (activeSession?.extension == "ods") {
+                        require(values.size == 1) { "ODS filters currently support one exact value per column." }
+                    }
                     require(values.all { it.length <= 255 }) { "Filter values must be 255 characters or fewer." }
                     JSONObject().put("type", "filter").put("range", parts[0].trim())
                         .put("column", parts[1].trim()).put("hasHeader", true).put("values", JSONArray(values))
@@ -1343,7 +1346,7 @@ private fun LuoWordScreen(
             "text-color", "pdf-text-color" -> "Hex color (e.g. #2878C8)"
             "pdf-transform-image" -> "dx,dy,scaleX,scaleY in PDF points"
             "sheet-sort" -> "A1 range,column,asc|desc"
-            "sheet-filter" -> "A1 range,column,value1;value2"
+            "sheet-filter" -> if (session?.extension == "ods") "A1 range,column,exact value" else "A1 range,column,value1;value2"
             "sheet-clear-filter" -> "A1 range[,column]"
             else -> "Replacement text"
         }

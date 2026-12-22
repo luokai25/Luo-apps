@@ -42,13 +42,21 @@ class LuoSpreadsheetPackageEditorTest {
     @Test fun sortsOdsRowsAndWritesDatabaseFilter() {
         val ops = JSONObject().put("ops", JSONArray()
             .put(JSONObject().put("type","sort").put("range","A1:B3").put("column","B"))
-            .put(JSONObject().put("type","filter").put("range","A1:B3").put("column","B").put("value","Open")))
+            .put(JSONObject().put("type","filter").put("range","A1:B3").put("column","B").put("value","Open"))
+            .put(JSONObject().put("type","filter").put("range","A1:B3").put("column","A").put("value","Alpha")))
         val result = LuoSpreadsheetPackageEditor.apply(ods(), "ods", ops.toString())
         val content = parse(unzip(result).getValue("content.xml"))
         val rows = content.getElementsByTagNameNS(tableNs,"table-row")
         assertTrue(rows.item(1).textContent.contains("Beta"))
         assertEquals(1, content.getElementsByTagNameNS(tableNs,"database-range").length)
-        assertEquals(1, content.getElementsByTagNameNS(tableNs,"filter-condition").length)
+        assertEquals(2, content.getElementsByTagNameNS(tableNs,"filter-condition").length)
+        val cleared = LuoSpreadsheetPackageEditor.apply(result, "ods",
+            JSONObject().put("ops", JSONArray().put(JSONObject().put("type","clearFilter")
+                .put("range","A1:B3").put("column","B"))).toString())
+        val remaining = parse(unzip(cleared).getValue("content.xml"))
+        assertEquals(1, remaining.getElementsByTagNameNS(tableNs,"filter-condition").length)
+        assertEquals("0", (remaining.getElementsByTagNameNS(tableNs,"filter-condition").item(0) as org.w3c.dom.Element)
+            .getAttributeNS(tableNs, "field-number"))
     }
 
     @Test fun refusesFormulaSortInsteadOfSilentlyChangingReferences() {

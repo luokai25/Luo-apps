@@ -92,7 +92,7 @@ internal object LuoPdfNativeEditor {
         val input = File(context.cacheDir, "luo-pdf-native-in-${System.nanoTime()}.pdf")
         val output = File(context.cacheDir, "luo-pdf-native-out-${System.nanoTime()}.pdf")
         try {
-            FileOutputStream(input).use { it.write(sourceBytes); it.fd.sync() }
+            FileOutputStream(input).use { it.write(sourceBytes) }
             PDDocument.load(input, MemoryUsageSetting.setupTempFileOnly()).use { document ->
                 val pageCount = document.numberOfPages
                 (textEdits.map { it.page } + imageEdits.map { it.page }).distinct().forEach { pageIndex ->
@@ -100,13 +100,13 @@ internal object LuoPdfNativeEditor {
                     val page = document.getPage(pageIndex)
                     val pageText = textEdits.filter { it.page == pageIndex }.toMutableList()
                     val pageImages = imageEdits.filter { it.page == pageIndex }
-                    applyImageReplacements(document, page, pageImages)
-                    rewriteContentStream(document, page, pageText, pageImages.filter { it.action != "replace" })
+                    val replacementNames = applyImageReplacements(document, page, pageImages)
+                    rewriteContentStream(document, page, pageText, pageImages, replacementNames)
                     require(pageText.isEmpty()) {
                         "Some selected text could not be matched to a single native PDF text run. Select a shorter text run and try again."
                     }
                 }
-                FileOutputStream(output).use { document.save(it); it.fd.sync() }
+                FileOutputStream(output).use { document.save(it) }
             }
             return output.readBytes()
         } finally {
@@ -139,30 +139,28 @@ internal object LuoPdfNativeEditor {
         }
     }
 
-    private fun applyImageReplacements(document: PDDocument, page: PDPage, edits: List<ImageEdit>) {
-        if (edits.none { it.action == "replace" }) return
+    private fun applyImageReplacements(document: PDDocument, page: PDPage, edits: List<ImageEdit>): Map<Int, COSName> {
+        if (edits.none { it.action == "replace" }) return emptyMap()
         val resources = page.resources ?: throw IllegalArgumentException("This PDF page has no image resources.")
-        val names = resources.xObjectNames.filter { name ->
-            runCatching { resources.getXObject(name) is PDImageXObject }.getOrDefault(false)
-        }
+        val names = linkedMapOf<Int, COSName>()
         edits.filter { it.action == "replace" }.forEach { edit ->
-            val name = names.getOrNull(edit.imageIndex)
-                ?: throw IllegalArgumentException("The selected PDF image is no longer available.")
             val bytes = edit.imageBytes ?: throw IllegalArgumentException("Replacement image data is missing.")
-            resources.put(name, PDImageXObject.createFromByteArray(document, bytes, "Luo Word replacement"))
+            val image = PDImageXObject.createFromByteArray(document, bytes, "Luo Word replacement")
+            names[edit.imageIndex] = resources.add(image)
         }
+        return names
     }
 
-    private fun rewriteContentStream(document: PDDocument, page: PDPage, textEdits: MutableList<TextEdit>, imageEdits: List<ImageEdit>) {
+    private fun rewriteContentStream(
+        document: PDDocument,
+        page: PDPage,
+        textEdits: MutableList<TextEdit>,
+        imageEdits: List<ImageEdit>,
+        replacementNames: Map<Int, COSName>
+    ) {
         if (textEdits.isEmpty() && imageEdits.isEmpty()) return
         val resources = page.resources
-        val imageNames = resources?.xObjectNames?.filter { name ->
-            runCatching { resources.getXObject(name) is PDImageXObject }.getOrDefault(false)
-        }.orEmpty()
-        val imageTargets = imageEdits.associateBy { edit ->
-            imageNames.getOrNull(edit.imageIndex)?.name
-                ?: throw IllegalArgumentException("The selected PDF image is no longer available.")
-        }
+        val imageTargets = imageEdits.associateBy { it.imageIndex }
         val parser = PDFStreamParser(page)
         parser.parse()
         fun countMatches(base: COSBase, selected: String): Int = when (base) {
@@ -193,7 +191,7 @@ internal object LuoPdfNativeEditor {
         val operands = mutableListOf<COSBase>()
         var activeFont: PDFont? = null
         val fontStack = mutableListOf<PDFont?>()
-        val imageOccurrences = mutableMapOf<String, Int>()
+        var imageInvocationIndex = 0
         val appliedImages = mutableSetOf<ImageEdit>()
         var changed = false
 
@@ -242,18 +240,23 @@ internal object LuoPdfNativeEditor {
                     operands[operands.lastIndex] = rewriteText(operands.last())
                 }
                 if (name == "Do" && operands.isNotEmpty()) {
-                    val objectName = (operands.lastOrNull() as? COSName)?.name
-                    if (objectName != null) {
-                        val image = runCatching { resources?.getXObject(COSName.getPDFName(objectName)) }.getOrNull()
-                        if (image is PDImageXObject) {
-                            val occurrence = imageOccurrences.getOrDefault(objectName, 0)
-                            imageOccurrences[objectName] = occurrence + 1
-                            val edit = imageTargets[objectName]
-                            if (edit != null && (edit.action == "delete" || edit.action == "transform") &&
-                                occurrence == 0
-                            ) {
-                                if (edit.action == "transform") {
-                                    appliedImages += edit
+                    val objectName = operands.lastOrNull() as? COSName
+                    val image = objectName?.let { name ->
+                        runCatching { resources?.getXObject(name) }.getOrNull()
+                    }
+                    if (image is PDImageXObject) {
+                        val edit = imageTargets[imageInvocationIndex]
+                        val invocation = imageInvocationIndex++
+                        if (edit != null) {
+                            appliedImages += edit
+                            when (edit.action) {
+                                "replace" -> {
+                                    val replacementName = replacementNames[invocation]
+                                        ?: throw IllegalArgumentException("The replacement PDF image could not be prepared.")
+                                    operands[operands.lastIndex] = replacementName
+                                    changed = true
+                                }
+                                "transform" -> {
                                     outputTokens += Operator.getOperator("q")
                                     outputTokens += COSFloat(edit.scaleX)
                                     outputTokens += COSFloat(0f)
@@ -269,10 +272,11 @@ internal object LuoPdfNativeEditor {
                                     operands.clear()
                                     continue
                                 }
-                                appliedImages += edit
-                                changed = true
-                                operands.clear()
-                                continue
+                                "delete" -> {
+                                    changed = true
+                                    operands.clear()
+                                    continue
+                                }
                             }
                         }
                     }

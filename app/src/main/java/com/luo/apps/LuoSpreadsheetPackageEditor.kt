@@ -183,7 +183,7 @@ internal object LuoSpreadsheetPackageEditor {
             when (op.type) {
                 "sort" -> sortOds(table, op, workbookHasFormulas)
                 "filter" -> filterOds(content, table, op)
-                "clearFilter" -> clearOds(content, table)
+                "clearFilter" -> clearOds(content, table, op)
             }
         }
         entries["content.xml"] = serialize(content)
@@ -241,24 +241,51 @@ internal object LuoSpreadsheetPackageEditor {
         }
         val startCell = "$" + colName(op.range.c1) + "$" + op.range.r1
         val endCell = "$" + colName(op.range.c2) + "$" + op.range.r2
-        range.setAttributeNS(TABLE, "table:target-range-address", "$" + sheetName + "." + startCell + ":" + endCell)
+        val newAddress = "$" + sheetName + "." + startCell + ":" + endCell
+        val existingAddress = range.getAttributeNS(TABLE, "target-range-address")
+        val existingFilter = children(range).firstOrNull { it.namespaceURI == TABLE && it.localName == "filter" }
+        if (existingAddress.isNotBlank() && existingAddress != newAddress) {
+            existingFilter?.let(range::removeChild)
+        }
+        range.setAttributeNS(TABLE, "table:target-range-address", newAddress)
         range.setAttributeNS(TABLE, "table:contains-header", "true")
         range.setAttributeNS(TABLE, "table:display-filter-buttons", "true")
-        children(range).filter { it.namespaceURI == TABLE && it.localName == "filter" }.forEach { range.removeChild(it) }
-        val filter = doc.createElementNS(TABLE, "table:filter")
+        val filter = if (existingAddress == newAddress && existingFilter != null) existingFilter
+            else doc.createElementNS(TABLE, "table:filter").also { range.appendChild(it) }
+        val fieldNumber = (op.column - op.range.c1).toString()
+        children(filter).filter { it.namespaceURI == TABLE && it.localName == "filter-condition" &&
+            it.getAttributeNS(TABLE, "field-number") == fieldNumber }.forEach { filter.removeChild(it) }
         val condition = doc.createElementNS(TABLE, "table:filter-condition")
-        condition.setAttributeNS(TABLE, "table:field-number", (op.column - op.range.c1).toString())
+        condition.setAttributeNS(TABLE, "table:field-number", fieldNumber)
         condition.setAttributeNS(TABLE, "table:operator", "=")
         condition.setAttributeNS(TABLE, "table:value", op.values.single())
-        filter.appendChild(condition); range.appendChild(filter)
+        filter.appendChild(condition)
     }
 
-    private fun clearOds(doc: Document, table: Element) {
+    private fun clearOds(doc: Document, table: Element, op: Op) {
         val spreadsheet = elements(doc, OFFICE, "spreadsheet").firstOrNull() ?: return
         val ranges = children(spreadsheet).firstOrNull { it.namespaceURI == TABLE && it.localName == "database-ranges" } ?: return
         val safeName = "LuoWordFilter_" + table.getAttributeNS(TABLE, "name").replace(Regex("[^A-Za-z0-9_]"), "_")
-        children(ranges).filter { it.namespaceURI == TABLE && it.localName == "database-range" &&
-            it.getAttributeNS(TABLE, "name") == safeName }.forEach { ranges.removeChild(it) }
+        val range = children(ranges).firstOrNull { it.namespaceURI == TABLE && it.localName == "database-range" &&
+            it.getAttributeNS(TABLE, "name") == safeName } ?: return
+        if (op.column < 0) {
+            ranges.removeChild(range)
+            return
+        }
+        val sheetName = table.getAttributeNS(TABLE, "name")
+        val expectedAddress = "$" + sheetName + ".$" + colName(op.range.c1) + "$" + op.range.r1 +
+            ":$" + colName(op.range.c2) + "$" + op.range.r2
+        if (range.getAttributeNS(TABLE, "target-range-address") != expectedAddress) {
+            ranges.removeChild(range)
+            return
+        }
+        val fieldNumber = (op.column - op.range.c1).toString()
+        val filter = children(range).firstOrNull { it.namespaceURI == TABLE && it.localName == "filter" } ?: return
+        children(filter).filter { it.namespaceURI == TABLE && it.localName == "filter-condition" &&
+            it.getAttributeNS(TABLE, "field-number") == fieldNumber }.forEach { filter.removeChild(it) }
+        if (children(filter).none { it.namespaceURI == TABLE && it.localName == "filter-condition" }) {
+            ranges.removeChild(range)
+        }
     }
 
     private fun parseOp(json: JSONObject): Op {

@@ -57,9 +57,13 @@ class LuoPdfNativeEditorInstrumentedTest {
             file.writeBytes(result)
             PDDocument.load(file).use { document ->
                 val resources = document.getPage(0).resources
-                val image = resources.xObjectNames.mapNotNull { resources.getXObject(it) as? com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject }.first()
-                val decoded = image.image
-                try { assertEquals(Color.GREEN, decoded.getPixel(0, 0)) } finally { decoded.recycle() }
+                val containsReplacement = resources.xObjectNames.mapNotNull {
+                    resources.getXObject(it) as? com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
+                }.any { image ->
+                    val decoded = image.image
+                    try { decoded.getPixel(0, 0) == Color.GREEN } finally { decoded.recycle() }
+                }
+                assertTrue(containsReplacement)
             }
         } finally { file.delete() }
     }
@@ -72,7 +76,10 @@ class LuoPdfNativeEditorInstrumentedTest {
         val transform = JSONArray().put(JSONObject().put("page",0).put("imageIndex",0).put("nativeImageEdit",true)
             .put("action","transform").put("dx",10).put("dy",8).put("scaleX",1.2).put("scaleY",1.2)).toString()
         val names = operatorNames(LuoPdfNativeEditor.apply(context, source, transform))
-        assertTrue(names.containsAll(listOf("q","cm","Do","Q")))
+        assertTrue(names.count { it == "q" } >= 2)
+        assertTrue(names.count { it == "cm" } >= 2)
+        assertTrue(names.count { it == "Q" } >= 2)
+        assertEquals(1, names.count { it == "Do" })
         assertTrue(extract(LuoPdfNativeEditor.apply(context, source, transform)).contains("ORIGINAL"))
     }
 

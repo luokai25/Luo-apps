@@ -29,6 +29,8 @@ internal data class LuoWordLayoutSettings(
     val pageNumbers: Boolean = false,
     val trackChanges: Boolean = false,
     val revisionAuthor: String = "Luo Word",
+    val clearHeader: Boolean = false,
+    val clearFooter: Boolean = false,
     val sectionIndex: Int? = null,
     val paragraphIndex: Int? = null,
     val pageWidthMm: Double? = null,
@@ -55,6 +57,9 @@ internal data class LuoWordLayoutSettings(
         listOf(pageWidthMm, pageHeightMm).filterNotNull().forEach {
             require(it in 50.0..500.0) { "Page dimensions must be between 50 and 500 mm." }
         }
+        require((pageWidthMm == null) == (pageHeightMm == null)) {
+            "Enter both page width and page height together."
+        }
         require(pageOrientation == null || pageOrientation in setOf("portrait", "landscape")) {
             "Page orientation must be portrait or landscape."
         }
@@ -67,6 +72,13 @@ internal data class LuoWordLayoutSettings(
         require(sectionIndex == null || sectionIndex in 1..100) { "Section number must be between 1 and 100." }
         require(paragraphIndex == null || paragraphIndex in 1..50_000) { "Paragraph number must be between 1 and 50000." }
         require(revisionAuthor.isNotBlank() && revisionAuthor.length <= 80) { "Track Changes author must be 1–80 characters." }
+        require(!clearHeader || headerText.isEmpty()) { "Enter header text or choose to remove the header, not both." }
+        require(!clearFooter || (footerText.isEmpty() && !pageNumbers)) {
+            "Enter footer text/page numbering or choose to remove the footer, not both."
+        }
+        require(sectionIndex == null || (headerText.isEmpty() && footerText.isEmpty() && !pageNumbers && !clearHeader && !clearFooter)) {
+            "Header/footer text, removal and page numbering are document-wide. Clear the section number to change them."
+        }
         require(headerText.length <= 300 && footerText.length <= 300) {
             "Header and footer text must be 300 characters or fewer."
         }
@@ -109,12 +121,16 @@ internal object LuoWordDocxLayoutEditor {
         }
         val targetSections = settings.sectionIndex?.let { listOf(sections[it - 1]) } ?: sections
         targetSections.forEach { section ->
-            val pageMargins = directChild(section, W, "pgMar")
-                ?: document.createElementNS(W, "w:pgMar").also { insertSectionProperty(section, it) }
-            setMm(pageMargins, "top", settings.marginTopMm)
-            setMm(pageMargins, "right", settings.marginRightMm)
-            setMm(pageMargins, "bottom", settings.marginBottomMm)
-            setMm(pageMargins, "left", settings.marginLeftMm)
+            if (settings.marginTopMm != null || settings.marginRightMm != null ||
+                settings.marginBottomMm != null || settings.marginLeftMm != null
+            ) {
+                val pageMargins = directChild(section, W, "pgMar")
+                    ?: document.createElementNS(W, "w:pgMar").also { insertSectionProperty(section, it) }
+                setMm(pageMargins, "top", settings.marginTopMm)
+                setMm(pageMargins, "right", settings.marginRightMm)
+                setMm(pageMargins, "bottom", settings.marginBottomMm)
+                setMm(pageMargins, "left", settings.marginLeftMm)
+            }
             if (settings.pageWidthMm != null || settings.pageHeightMm != null || settings.pageOrientation != null) {
                 val size = directChild(section, W, "pgSz")
                     ?: document.createElementNS(W, "w:pgSz").also { insertSectionProperty(section, it) }
@@ -204,7 +220,7 @@ internal object LuoWordDocxLayoutEditor {
             replaceManagedParagraph(header, "LuoWordHeader", settings.headerText, false)
             entries[headerPart.path] = serialize(header)
             targetSections.forEach { setSectionReference(document, it, "headerReference", headerPart.relationshipId) }
-        } else {
+        } else if (settings.clearHeader && settings.sectionIndex == null) {
             removeManagedContent(entries, rels, HEADER_TYPE, "LuoWordHeader")
         }
 
@@ -213,7 +229,7 @@ internal object LuoWordDocxLayoutEditor {
             replaceManagedParagraph(footer, "LuoWordFooter", settings.footerText, settings.pageNumbers)
             entries[footerPart.path] = serialize(footer)
             targetSections.forEach { setSectionReference(document, it, "footerReference", footerPart.relationshipId) }
-        } else {
+        } else if (settings.clearFooter && settings.sectionIndex == null) {
             removeManagedContent(entries, rels, FOOTER_TYPE, "LuoWordFooter")
         }
 
