@@ -40,7 +40,7 @@ class LuoWordDocxTrackChangesTest {
             val parts = unzip(docx(listOf(text))).toMutableMap()
             val xml = parts.getValue("word/document.xml").toString(Charsets.UTF_8)
                 .replace("<w:pPr>", "<w:pPr><w:bidi/>")
-                .replace("<w:rPr>", "<w:rPr><w:rFonts w:cs=\"Traditional Arabic\"/><w:szCs w:val=\"28\"/><w:bCs/><w:iCs/><w:rtl/>")
+                .replace("<w:rPr><w:b/></w:rPr>", "<w:rPr><w:rFonts w:cs=\"Traditional Arabic\"/><w:b/><w:bCs/><w:i/><w:iCs/><w:szCs w:val=\"28\"/><w:rtl/></w:rPr>")
             parts["word/document.xml"] = xml.toByteArray(Charsets.UTF_8)
             return zip(parts)
         }
