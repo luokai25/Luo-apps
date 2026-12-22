@@ -162,6 +162,7 @@ class AppLockActivity : FragmentActivity() {
         unlocked = true
         val target = when (intent.getStringExtra(EXTRA_TARGET)) {
             "GalleryActivity" -> GalleryActivity::class.java
+            "GalleryExperienceActivity" -> GalleryExperienceActivity::class.java
             "CameraActivity" -> CameraActivity::class.java
             "MusicActivity" -> MusicActivity::class.java
             "NotesActivity" -> NotesActivity::class.java
