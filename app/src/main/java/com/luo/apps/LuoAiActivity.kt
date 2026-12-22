@@ -186,7 +186,16 @@ private fun LuoAiScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                             Text("No answer has been verified yet. Run a search to see matching source passages.", color = Color(0xFFA8B6C8), fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
                         }
                         documentEvidence.forEach { evidence ->
-                            Surface(color = Color(0x55232F40), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(top = 7.dp)) {
+                            Surface(
+                                color = Color(0x55232F40),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth().padding(top = 7.dp)
+                                    .clickable(enabled = evidence.page != null) {
+                                        evidence.page?.let { pageNumber ->
+                                            context.startActivity(LuoDocumentWorkspace.openInScanner(context, document.id, pageNumber))
+                                        }
+                                    }
+                            ) {
                                 Column(Modifier.padding(10.dp)) {
                                     Text(evidence.page?.let { "SOURCE · PAGE " + it } ?: "SOURCE · OCR LINE " + evidence.line, color = Color(0xFF9FCBFF), fontSize = 9.sp, fontWeight = FontWeight.Bold)
                                     Text(evidence.text, color = Color(0xFFE6EDF7), fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 4.dp))
