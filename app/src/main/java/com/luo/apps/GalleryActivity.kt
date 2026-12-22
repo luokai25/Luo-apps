@@ -1387,6 +1387,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             )
             var imageOffsetX by remember(item.uri) { mutableFloatStateOf(0f) }
             var imageOffsetY by remember(item.uri) { mutableFloatStateOf(0f) }
+            var rotationBrowseAccumulator by remember(item.uri) { mutableFloatStateOf(0f) }
             val imageTransformState = rememberTransformableState { zoomChange, panChange, rotationChange ->
                 if (zoomChange < 0.90f && imageScale <= 1.03f && !item.video) {
                     slideshowActive = false
@@ -1421,7 +1422,6 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             var showVaultDropConfirmation by remember(item.uri) { mutableStateOf(false) }
             var showPeopleDropDialog by remember(item.uri) { mutableStateOf(false) }
             var peopleDropDraft by remember(item.uri) { mutableStateOf("") }
-            var rotationBrowseAccumulator by remember(item.uri) { mutableFloatStateOf(0f) }
             var mediaDetails by remember(item.uri) { mutableStateOf<GalleryMediaDetails?>(null) }
             LaunchedEffect(item.uri, showDetails) {
                 if (showDetails && mediaDetails == null) {
@@ -1711,7 +1711,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                     }
                     if (gestureDragging) {
                         Row(
-                            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                            Modifier.align(Alignment.CenterHorizontally).fillMaxWidth()
                                 .background(Color(0xE6101721), RoundedCornerShape(22.dp))
                                 .border(1.dp, Color(0x668CCBFF), RoundedCornerShape(22.dp))
                                 .padding(horizontal = 5.dp, vertical = 9.dp),
