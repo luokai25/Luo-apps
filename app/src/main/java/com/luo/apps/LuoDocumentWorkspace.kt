@@ -38,14 +38,60 @@ internal object LuoDocumentWorkspace {
         )
     }
 
-    fun compareMarkdown(previous: String, current: String, limit: Int = 120): List<DiffLine> {
+    /**
+     * Ordered line diff using an LCS table. Context lines are retained so additions and
+     * removals appear at their actual position instead of being grouped by operation.
+     * The bounded matrix keeps large OCR documents from allocating unbounded memory.
+     */
+    fun compareMarkdown(previous: String, current: String, limit: Int = 240): List<DiffLine> {
         val oldLines = previous.lines()
         val newLines = current.lines()
-        val oldSet = oldLines.toSet()
-        val newSet = newLines.toSet()
-        val removed = oldLines.filter { it !in newSet }.map { DiffLine("−", it) }
-        val added = newLines.filter { it !in oldSet }.map { DiffLine("+", it) }
-        return (removed + added).take(limit)
+        if (oldLines == newLines) return emptyList()
+        val prefix = oldLines.zip(newLines).takeWhile { it.first == it.second }.size
+        val suffix = oldLines.asReversed().zip(newLines.asReversed())
+            .takeWhile { it.first == it.second }.size.coerceAtMost(minOf(oldLines.size, newLines.size) - prefix)
+        val oldMiddle = oldLines.subList(prefix, oldLines.size - suffix)
+        val newMiddle = newLines.subList(prefix, newLines.size - suffix)
+        val result = ArrayList<DiffLine>()
+        if (prefix > 0) result += DiffLine(" ", oldLines[prefix - 1])
+        val cells = oldMiddle.size.toLong() * newMiddle.size.toLong()
+        if (cells <= 4_000_000L) {
+            val columns = newMiddle.size + 1
+            val table = IntArray((oldMiddle.size + 1) * columns)
+            for (i in oldMiddle.size - 1 downTo 0) {
+                for (j in newMiddle.size - 1 downTo 0) {
+                    val index = i * columns + j
+                    table[index] = if (oldMiddle[i] == newMiddle[j]) {
+                        1 + table[(i + 1) * columns + j + 1]
+                    } else {
+                        maxOf(table[(i + 1) * columns + j], table[i * columns + j + 1])
+                    }
+                }
+            }
+            var i = 0
+            var j = 0
+            while (i < oldMiddle.size || j < newMiddle.size) {
+                when {
+                    i < oldMiddle.size && j < newMiddle.size && oldMiddle[i] == newMiddle[j] -> {
+                        result += DiffLine(" ", oldMiddle[i]); i++; j++
+                    }
+                    i < oldMiddle.size && (j >= newMiddle.size ||
+                        table[(i + 1) * columns + j] >= table[i * columns + j + 1]) -> {
+                        result += DiffLine("−", oldMiddle[i]); i++
+                    }
+                    j < newMiddle.size -> {
+                        result += DiffLine("+", newMiddle[j]); j++
+                    }
+                }
+                if (result.size >= limit) break
+            }
+        } else {
+            // For exceptionally large edits, preserve sequence and bound work/memory.
+            oldMiddle.take(limit / 2).forEach { result += DiffLine("−", it) }
+            newMiddle.take(limit - result.size).forEach { result += DiffLine("+", it) }
+        }
+        if (suffix > 0 && result.size < limit) result += DiffLine(" ", oldLines.last())
+        return result.take(limit)
     }
 
     fun openInAi(context: Context, documentId: String): Intent =
