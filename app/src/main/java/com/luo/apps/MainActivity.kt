@@ -358,8 +358,8 @@ private fun LuoHome(
                                 val angle = (slot.toFloat() / count.coerceAtLeast(1) * Math.PI * 2.0).toFloat() + phase * 0.035f
                                 val depth = (kotlin.math.sin(angle) + 1f) * 0.5f
                                 Column(Modifier.offset(
-                                    x = launcherWidth / 2 + kotlin.math.cos(angle) * rx - 34.dp,
-                                    y = launcherHeight * 0.52f + kotlin.math.sin(angle) * ry - 42.dp
+                                    x = kotlin.math.cos(angle) * rx - 34.dp,
+                                    y = kotlin.math.sin(angle) * ry - 42.dp
                                 ).width(68.dp).graphicsLayer {
                                     translationY = if (calm) 0f else kotlin.math.sin(phase + slot) * 2.4f
                                     val scale = (0.82f + depth * 0.18f) * coreScale
