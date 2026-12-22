@@ -164,7 +164,7 @@ class LuoWordDocxLayoutTest {
         val source = minimalDocx()
         val entries = unzip(source).toMutableMap()
         val xml = entries.getValue("word/document.xml").toString(Charsets.UTF_8)
-            .replace("<w:sectPr>", "<w:bidi/><w:sectPr>")
+            .replaceFirst("<w:sectPr>", "<w:bidi/><w:sectPr>")
             .replace("<w:r><w:t>Original paragraph</w:t></w:r>",
                 "<w:r><w:rPr><w:rtl/></w:rPr><w:t>مرحبا بالعالم</w:t></w:r>")
         entries["word/document.xml"] = xml.toByteArray(Charsets.UTF_8)
