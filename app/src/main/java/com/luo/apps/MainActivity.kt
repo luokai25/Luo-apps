@@ -705,8 +705,8 @@ private fun LuoSpatialIcon(
                                 contentDescription = app.title,
                                 tint = Color(0xFFE8F0FA),
                                 modifier = Modifier.size(32.dp).graphicsLayer {
-                                    translationZ = 5f * density
-                                    shadowElevation = 4f * density
+                                    translationZ = 5f * density.density
+                                    shadowElevation = 4f * density.density
                                 }
                             )
                         }
