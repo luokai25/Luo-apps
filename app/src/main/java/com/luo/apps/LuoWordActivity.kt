@@ -199,6 +199,8 @@ class LuoWordActivity : ComponentActivity() {
                             val encoded = JSONObject.quote(value)
                             runPageScript("window.luoRedaction && window.luoRedaction.replaceSelection($encoded)")
                         }
+                        "font-size", "font-family", "text-color",
+                        "pdf-font-size", "pdf-font-family", "pdf-text-color" -> applyCustomFormat(inputDialogAction.orEmpty(), value)
                     }
                     inputDialogAction = null
                     inputDraft = ""
@@ -338,6 +340,12 @@ class LuoWordActivity : ComponentActivity() {
             "pdf-12pt" -> "window.luoRedaction && window.luoRedaction.formatSelection({sizePt:12})"
             "pdf-blue" -> "window.luoRedaction && window.luoRedaction.formatSelection({color:'#2878c8'})"
             "pdf-arial" -> "window.luoRedaction && window.luoRedaction.formatSelection({fontFamily:'Arial'})"
+            "custom-font-size" -> { inputDraft = ""; inputDialogAction = "font-size"; return }
+            "custom-font-family" -> { inputDraft = ""; inputDialogAction = "font-family"; return }
+            "custom-text-color" -> { inputDraft = ""; inputDialogAction = "text-color"; return }
+            "pdf-custom-font-size" -> { inputDraft = ""; inputDialogAction = "pdf-font-size"; return }
+            "pdf-custom-font-family" -> { inputDraft = ""; inputDialogAction = "pdf-font-family"; return }
+            "pdf-custom-text-color" -> { inputDraft = ""; inputDialogAction = "pdf-text-color"; return }
             "insert-table" -> "window.luoWordActions && window.luoWordActions.run('insertTable',{rows:2,columns:2})"
             "insert-table-row" -> "window.luoWordActions && window.luoWordActions.run('insertTableRow',{count:1})"
             "delete-table-row" -> "window.luoWordActions && window.luoWordActions.run('removeTableRow',{})"
@@ -360,6 +368,48 @@ class LuoWordActivity : ComponentActivity() {
             else -> return
         }
         runPageScript(script)
+    }
+
+    private fun applyCustomFormat(action: String, rawValue: String) {
+        val value = rawValue.trim()
+        try {
+            when (action) {
+                "font-size" -> {
+                    val size = value.removeSuffix("pt").toFloatOrNull()
+                        ?: throw IllegalArgumentException("Enter a font size such as 11, 12 or 14.")
+                    require(size in 4f..200f) { "Font size must be between 4 pt and 200 pt." }
+                    runPageScript("window.luoWordActions && window.luoWordActions.format({size:'" + size + "pt'})")
+                }
+                "font-family" -> {
+                    require(value.length in 1..80 && value.none { it == '\\n' || it == '\\r' }) {
+                        "Enter a font family name (up to 80 characters)."
+                    }
+                    runPageScript("window.luoWordActions && window.luoWordActions.format({font:" + JSONObject.quote(value) + "})")
+                }
+                "text-color" -> {
+                    require(value.matches(Regex("^#[0-9a-fA-F]{6}$"))) { "Use a six-digit color such as #2878C8." }
+                    runPageScript("window.luoWordActions && window.luoWordActions.format({color:" + JSONObject.quote(value) + "})")
+                }
+                "pdf-font-size" -> {
+                    val size = value.removeSuffix("pt").toFloatOrNull()
+                        ?: throw IllegalArgumentException("Enter a PDF font size such as 11, 12 or 14.")
+                    require(size in 4f..96f) { "PDF replacement text must be between 4 pt and 96 pt." }
+                    runPageScript("window.luoRedaction && window.luoRedaction.formatSelection({sizePt:$size})")
+                }
+                "pdf-font-family" -> {
+                    require(value.length in 1..80 && value.none { it == '\\n' || it == '\\r' }) {
+                        "Enter a font family name (up to 80 characters)."
+                    }
+                    runPageScript("window.luoRedaction && window.luoRedaction.formatSelection({fontFamily:" + JSONObject.quote(value) + "})")
+                }
+                "pdf-text-color" -> {
+                    require(value.matches(Regex("^#[0-9a-fA-F]{6}$"))) { "Use a six-digit color such as #2878C8." }
+                    runPageScript("window.luoRedaction && window.luoRedaction.formatSelection({color:" + JSONObject.quote(value) + "})")
+                }
+            }
+        } catch (error: IllegalArgumentException) {
+            errorMessage = error.message ?: "The formatting value is invalid."
+        }
     }
 
     private fun applySignature(strokes: List<List<Float>>) {
@@ -989,6 +1039,9 @@ private fun LuoWordScreen(
                                 LuoWordToolButton("12 pt", Icons.Rounded.Create, { onEditorAction("font-12") }, busy)
                                 LuoWordToolButton("16 pt", Icons.Rounded.Create, { onEditorAction("font-16") }, busy)
                                 LuoWordToolButton("20 pt", Icons.Rounded.Create, { onEditorAction("font-20") }, busy)
+                                LuoWordToolButton("Custom size", Icons.Rounded.Create, { onEditorAction("custom-font-size") }, busy)
+                                LuoWordToolButton("Custom font", Icons.Rounded.Create, { onEditorAction("custom-font-family") }, busy)
+                                LuoWordToolButton("Custom color", Icons.Rounded.Highlight, { onEditorAction("custom-text-color") }, busy)
                                 LuoWordToolButton("Arial", Icons.Rounded.Create, { onEditorAction("font-arial") }, busy)
                                 LuoWordToolButton("Georgia", Icons.Rounded.Create, { onEditorAction("font-georgia") }, busy)
                                 LuoWordToolButton("Blue", Icons.Rounded.Create, { onEditorAction("color-blue") }, busy)
@@ -1035,6 +1088,9 @@ private fun LuoWordScreen(
                                 LuoWordToolButton("Bold text", Icons.Rounded.Create, { onEditorAction("pdf-bold") }, busy)
                                 LuoWordToolButton("Italic text", Icons.Rounded.Create, { onEditorAction("pdf-italic") }, busy)
                                 LuoWordToolButton("12 pt", Icons.Rounded.Create, { onEditorAction("pdf-12pt") }, busy)
+                                LuoWordToolButton("Custom size", Icons.Rounded.Create, { onEditorAction("pdf-custom-font-size") }, busy)
+                                LuoWordToolButton("Custom font", Icons.Rounded.Create, { onEditorAction("pdf-custom-font-family") }, busy)
+                                LuoWordToolButton("Custom color", Icons.Rounded.Highlight, { onEditorAction("pdf-custom-text-color") }, busy)
                                 LuoWordToolButton("Blue text", Icons.Rounded.Create, { onEditorAction("pdf-blue") }, busy)
                                 LuoWordToolButton("Arial", Icons.Rounded.Create, { onEditorAction("pdf-arial") }, busy)
                                 LuoWordToolButton("Highlight", Icons.Rounded.Highlight, onHighlight, busy)
@@ -1114,8 +1170,20 @@ private fun LuoWordScreen(
     }
 
     if (inputDialogAction != null) {
-        val title = if (inputDialogAction == "comment") "Add document comment" else "Replace selected content"
-        val label = if (inputDialogAction == "comment") "Comment" else "Replacement text"
+        val title = when (inputDialogAction) {
+            "comment" -> "Add document comment"
+            "font-size", "pdf-font-size" -> "Set exact font size"
+            "font-family", "pdf-font-family" -> "Set font family"
+            "text-color", "pdf-text-color" -> "Set text color"
+            else -> "Replace selected content"
+        }
+        val label = when (inputDialogAction) {
+            "comment" -> "Comment"
+            "font-size", "pdf-font-size" -> "Font size in points (e.g. 12)"
+            "font-family", "pdf-font-family" -> "Font family (e.g. Arial)"
+            "text-color", "pdf-text-color" -> "Hex color (e.g. #2878C8)"
+            else -> "Replacement text"
+        }
         AlertDialog(
             onDismissRequest = onDismissInputDialog,
             containerColor = Color(0xFF111722),
@@ -1131,7 +1199,14 @@ private fun LuoWordScreen(
             },
             confirmButton = {
                 TextButton(onClick = onConfirmInputDialog, enabled = inputDraft.isNotBlank()) {
-                    Text(if (inputDialogAction == "comment") "Add comment" else "Replace", color = Color(0xFF8FC7FF))
+                    Text(
+                        when (inputDialogAction) {
+                            "comment" -> "Add comment"
+                            "font-size", "font-family", "text-color", "pdf-font-size", "pdf-font-family", "pdf-text-color" -> "Apply"
+                            else -> "Replace"
+                        },
+                        color = Color(0xFF8FC7FF)
+                    )
                 }
             },
             dismissButton = {
