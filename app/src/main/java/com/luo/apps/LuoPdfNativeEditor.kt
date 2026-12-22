@@ -77,7 +77,11 @@ internal object LuoPdfNativeEditor {
                 require(!selected.contains('\n') && !selected.contains('\r')) {
                     "Select one PDF text run at a time. Multi-line text replacement needs a separate layout operation."
                 }
-                val nativeFormat = mark.optBoolean("nativeFormat")
+                val nativeFormat = mark.optBoolean("nativeFormat") ||
+                    (mark.has("fontSizeRatio") && kotlin.math.abs(mark.optDouble("fontSizeRatio", 0.02) - 0.02) > 0.0001) ||
+                    mark.optString("textColor", "#111111") != "#111111" ||
+                    mark.optString("fontFamily", "sans-serif") != "sans-serif" ||
+                    mark.optBoolean("bold") || mark.optBoolean("italic")
                 textEdits += TextEdit(
                     page, selected, replacement,
                     fontSizeRatio = if (nativeFormat) mark.optDouble("fontSizeRatio", Double.NaN).toFloat()
