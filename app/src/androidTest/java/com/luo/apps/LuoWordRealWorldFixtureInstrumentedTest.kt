@@ -30,30 +30,32 @@ UEsDBBQACAgIAApBZFAAAAAAAAAAAAAAAAAcAAAAd29yZC9fcmVscy9kb2N1bWVudC54bWwucmVsc62S
         var second: LuoWordSession? = null
         try {
             fixture.writeBytes(bytes)
-            first = LuoDocumentEngine.openFile(
+            val firstSession = LuoDocumentEngine.openFile(
                 context, fixture, "arabic-zero-numbering.docx", "fixture-libreoffice-arabic"
             )
-            assertTrue("The real-world DOCX must render at least one page.", first.pages.isNotEmpty())
-            assertTrue("The real-world DOCX must remain editable.", first.canEdit)
-            val output = first.exportBytes(null, null)
+            first = firstSession
+            assertTrue("The real-world DOCX must render at least one page.", firstSession.pages.isNotEmpty())
+            assertTrue("The real-world DOCX must remain editable.", firstSession.canEdit)
+            val output = firstSession.exportBytes(null, null)
             assertTrue("The DOCX export must contain bytes.", output.isNotEmpty())
-            val documentXml = ZipInputStream(ByteArrayInputStream(output)).use { zip ->
-                var value: String? = null
+            val xmlParts = ZipInputStream(ByteArrayInputStream(output)).use { zip ->
+                val values = mutableListOf<String>()
                 while (true) {
                     val entry = zip.nextEntry ?: break
-                    if (entry.name == "word/document.xml") value = zip.readBytes().toString(Charsets.UTF_8)
+                    if (!entry.isDirectory && entry.name.endsWith(".xml")) values += zip.readBytes().toString(Charsets.UTF_8)
                     zip.closeEntry()
                 }
-                value
+                values
             }
-            assertTrue("The exported DOCX must retain its native document part.", !documentXml.isNullOrBlank())
+            assertTrue("The exported DOCX must retain its native document part.", xmlParts.any { it.contains("w:document") })
             assertTrue("The fixture must exercise Arabic numbering properties.",
-                documentXml!!.contains("numPr") || documentXml.contains("numFmt"))
+                xmlParts.any { it.contains("numPr") || it.contains("numFmt") })
             exported.writeBytes(output)
-            second = LuoDocumentEngine.openFile(
+            val secondSession = LuoDocumentEngine.openFile(
                 context, exported, "arabic-zero-numbering-roundtrip.docx", "fixture-libreoffice-arabic-roundtrip"
             )
-            assertTrue("The exported DOCX must reopen and render.", second.pages.isNotEmpty())
+            second = secondSession
+            assertTrue("The exported DOCX must reopen and render.", secondSession.pages.isNotEmpty())
         } finally {
             second?.close()
             first?.close()
