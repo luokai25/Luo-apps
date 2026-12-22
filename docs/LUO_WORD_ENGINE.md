@@ -19,11 +19,13 @@ The engine's own editing model supplies selection-aware editing, contextual form
 | ODT / ODS / ODP | OpenDocument editing and saving for supported text, sheet and presentation structures. |
 | DOC / XLS / PPT | Preview/read-only compatibility. The legacy binary formats are not editable/savable in this engine version. |
 | TXT / Markdown / CSV | Editable and savable, subject to the format's structure. |
-| RTF / JSON / XML | Read-only preview. |
+| RTF | Editable source mode with RTF header validation; not yet a rich-text WYSIWYG adapter. |
+| JSON / XML | Editable source mode with syntax validation and secure XML parsing. |
+| HTML | Editable source mode with a sandboxed preview; scripts and remote resources are blocked. |
 | Images | Image preview. |
 | ZIP / RAR / TAR / GZIP | Archive listing/preview. |
 | Audio / video | Supported media preview where the engine can decode the attachment. |
-| HTML | Not yet decoded by this engine integration; a dedicated safe HTML adapter is still required. |
+
 
 The engine reports concrete file capabilities at runtime. A format being recognized is not treated as proof that it can be edited or saved.
 
@@ -36,4 +38,4 @@ The engine reports concrete file capabilities at runtime. A format being recogni
 
 ## Explicit remaining gaps
 
-Permanent PDF redaction is implemented as a destructive raster export: black regions are burned into page pixels and the output contains no selectable source text layer, links, forms, attachments or hidden page objects. Redaction marks persist while navigating the PDF's separate HTML page views. The pre-redaction source is captured in local version history before replacement. PDF signatures can be drawn in Luo Word and placed as PDF stamp annotations. The redacted output is not a substitute for semantic editing: existing PDF text and image objects still cannot be individually edited or repositioned as native objects. HTML editing, native Microsoft Word Track Changes markup, and some legacy Office editing also remain outside the current engine's verified capability set.
+Permanent PDF redaction is implemented as a destructive raster export: black regions are burned into page pixels and the output contains no selectable source text layer, links, forms, attachments or hidden page objects. Redaction marks persist while navigating the PDF's separate HTML page views. The pre-redaction source is captured in local version history before replacement. PDF signatures can be drawn in Luo Word and placed as PDF stamp annotations. The redacted output is not a substitute for semantic editing: existing PDF text and image objects still cannot be individually edited or repositioned as native objects. Native Microsoft Word Track Changes markup, semantic editing of existing PDF text/image objects, and some legacy Office editing remain outside the current engine's verified capability set. RTF editing is source-mode rather than full WYSIWYG.

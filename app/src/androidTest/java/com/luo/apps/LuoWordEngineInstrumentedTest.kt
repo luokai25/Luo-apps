@@ -56,7 +56,8 @@ class LuoWordEngineInstrumentedTest {
 
     private fun createSamplePdf(): File {
         val file = File(context.cacheDir, "luoword-sample-${System.nanoTime()}.pdf")
-        PdfDocument().use { document ->
+        val document = PdfDocument()
+        try {
             val page = document.startPage(PdfDocument.PageInfo.Builder(400, 500, 1).create())
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.BLACK
@@ -65,6 +66,8 @@ class LuoWordEngineInstrumentedTest {
             page.canvas.drawText("CONFIDENTIAL CONTENT", 24f, 120f, paint)
             document.finishPage(page)
             FileOutputStream(file).use { document.writeTo(it) }
+        } finally {
+            document.close()
         }
         return file
     }

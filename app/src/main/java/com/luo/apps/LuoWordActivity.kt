@@ -177,8 +177,8 @@ class LuoWordActivity : ComponentActivity() {
                 onDismissHistory = { showHistory = false },
                 onDismissError = { errorMessage = null },
                 onPageChange = { pageIndex = it.coerceIn(0, (activeSession?.pages?.size ?: 1) - 1) },
-                onUndo = { runPageScript("(function(){if(window.odr&&odr.editing){odr.editing.undo();}else if(window.odr&&odr.annotation){odr.annotation.undo();}})()") },
-                onRedo = { runPageScript("(function(){if(window.odr&&odr.editing){odr.editing.redo();}else if(window.odr&&odr.annotation){odr.annotation.redo();}})()") },
+                onUndo = { runPageScript("(function(){if(window.luoCodeEditor){window.luoCodeEditor.undo();}else if(window.odr&&odr.editing){odr.editing.undo();}else if(window.odr&&odr.annotation){odr.annotation.undo();}})()") },
+                onRedo = { runPageScript("(function(){if(window.luoCodeEditor){window.luoCodeEditor.redo();}else if(window.odr&&odr.editing){odr.editing.redo();}else if(window.odr&&odr.annotation){odr.annotation.redo();}})()") },
                 onHighlight = { runPageScript("window.odr && odr.annotation && odr.annotation.press('highlight')") },
                 onUnderline = { runPageScript("window.odr && odr.annotation && odr.annotation.press('underline')") },
                 onInk = { runPageScript("window.odr && odr.annotation && odr.annotation.press('ink')") },
@@ -288,8 +288,11 @@ class LuoWordActivity : ComponentActivity() {
             busy = true
             errorMessage = null
             try {
-                val operations = if (session.canEdit) {
+                val operations = if (session.canEdit && !session.isCodeText) {
                     readPageValue("window.odr && odr.editing ? JSON.stringify(odr.editing.getOperations()) : null")
+                } else null
+                val editedText = if (session.isCodeText) {
+                    readPageValue("window.luoCodeEditor ? window.luoCodeEditor.getText() : null")
                 } else null
                 val annotations = if (session.isPdf) {
                     readPageValue("window.odr && odr.annotation ? JSON.stringify(odr.annotation.getAnnotations()) : null")
@@ -297,7 +300,7 @@ class LuoWordActivity : ComponentActivity() {
                 val redactions = if (session.isPdf) {
                     readPageValue("window.luoRedaction ? window.luoRedaction.get() : null")
                 } else null
-                val rawBytes = withContext(Dispatchers.IO) { session.exportBytes(operations, annotations) }
+                val rawBytes = withContext(Dispatchers.IO) { session.exportBytes(operations, annotations, editedText) }
                 val bytes = if (session.isPdf) {
                     withContext(Dispatchers.IO) {
                         LuoPdfPermanentRedactor.redact(this@LuoWordActivity, rawBytes, redactions, annotations)
@@ -326,6 +329,8 @@ class LuoWordActivity : ComponentActivity() {
                     activeSession = replacement
                     pageIndex = pageIndex.coerceIn(0, replacement.pages.lastIndex)
                     session.close()
+                } else if (session.isCodeText) {
+                    runPageScript("window.luoCodeEditor && window.luoCodeEditor.committed()")
                 } else {
                     runPageScript("window.odr && odr.editing && odr.editing.committed()")
                 }
@@ -371,8 +376,11 @@ class LuoWordActivity : ComponentActivity() {
             busy = true
             errorMessage = null
             try {
-                val operations = if (session.canEdit) {
+                val operations = if (session.canEdit && !session.isCodeText) {
                     readPageValue("window.odr && odr.editing ? JSON.stringify(odr.editing.getOperations()) : null")
+                } else null
+                val editedText = if (session.isCodeText) {
+                    readPageValue("window.luoCodeEditor ? window.luoCodeEditor.getText() : null")
                 } else null
                 val annotations = if (session.isPdf) {
                     readPageValue("window.odr && odr.annotation ? JSON.stringify(odr.annotation.getAnnotations()) : null")
@@ -380,7 +388,7 @@ class LuoWordActivity : ComponentActivity() {
                 val redactions = if (session.isPdf) {
                     readPageValue("window.luoRedaction ? window.luoRedaction.get() : null")
                 } else null
-                val rawBytes = withContext(Dispatchers.IO) { session.exportBytes(operations, annotations) }
+                val rawBytes = withContext(Dispatchers.IO) { session.exportBytes(operations, annotations, editedText) }
                 val bytes = if (session.isPdf) {
                     withContext(Dispatchers.IO) {
                         LuoPdfPermanentRedactor.redact(this@LuoWordActivity, rawBytes, redactions, annotations)
@@ -409,16 +417,23 @@ class LuoWordActivity : ComponentActivity() {
         val session = activeSession ?: return
         lifecycleScope.launch {
             try {
-                val operations = if (session.canEdit) {
-                    readPageValue("window.odr && odr.editing ? JSON.stringify(odr.editing.getOperations()) : null")
-                } else null
-                val annotations = if (session.isPdf) {
-                    readPageValue("window.odr && odr.annotation ? JSON.stringify(odr.annotation.getAnnotations()) : null")
-                } else null
-                val redactions = if (session.isPdf) {
-                    readPageValue("window.luoRedaction ? window.luoRedaction.get() : null")
-                } else null
-                reviewChanges = LuoWordReviewParser.parse(operations, annotations, redactions)
+                if (session.isCodeText) {
+                    val editedText = readPageValue("window.luoCodeEditor ? window.luoCodeEditor.getText() : null")
+                    reviewChanges = if (editedText != null && editedText != session.codeText) {
+                        listOf(LuoWordChange("Source changes", "The source text differs from the saved version.", "edit"))
+                    } else emptyList()
+                } else {
+                    val operations = if (session.canEdit) {
+                        readPageValue("window.odr && odr.editing ? JSON.stringify(odr.editing.getOperations()) : null")
+                    } else null
+                    val annotations = if (session.isPdf) {
+                        readPageValue("window.odr && odr.annotation ? JSON.stringify(odr.annotation.getAnnotations()) : null")
+                    } else null
+                    val redactions = if (session.isPdf) {
+                        readPageValue("window.luoRedaction ? window.luoRedaction.get() : null")
+                    } else null
+                    reviewChanges = LuoWordReviewParser.parse(operations, annotations, redactions)
+                }
                 showReview = true
             } catch (error: Throwable) {
                 errorMessage = error.message ?: "Review information could not be loaded."
@@ -758,6 +773,15 @@ private fun LuoWordScreen(
                                             override fun onPageFinished(view: WebView, url: String?) {
                                                 if (session.isPdf) {
                                                     view.evaluateJavascript(LuoPdfRedactionOverlay.installScript, null)
+                                                }
+                                                if (session.isCodeText) {
+                                                    val format = JSONObject.quote(session.extension)
+                                                    val source = JSONObject.quote(session.codeText.orEmpty())
+                                                    val readOnly = session.readOnlyPreview
+                                                    view.evaluateJavascript(
+                                                        "window.luoCodeEditor.setFormat($format);window.luoCodeEditor.setText($source);window.luoCodeEditor.setReadOnly($readOnly);",
+                                                        null
+                                                    )
                                                 }
                                             }
                                         }

@@ -31,7 +31,9 @@ internal class LuoWordSession(
     val formatLabel: String,
     val canEdit: Boolean,
     val canAnnotate: Boolean,
-    val readOnlyPreview: Boolean
+    val readOnlyPreview: Boolean,
+    val isCodeText: Boolean = false,
+    var codeText: String? = null
 ) {
     val isPdf: Boolean get() = extension == "pdf"
     val canSave: Boolean get() = !readOnlyPreview && (canEdit || canAnnotate)
@@ -48,7 +50,10 @@ internal class LuoWordSession(
      * This makes a cancelled/failed export retry-safe: the live editor log is not consumed until
      * the destination write succeeds.
      */
-    fun exportBytes(operations: String?, annotations: String?): ByteArray {
+    fun exportBytes(operations: String?, annotations: String?, editedText: String? = null): ByteArray {
+        if (isCodeText) {
+            return LuoWordCodeEditor.export(extension, editedText ?: codeText.orEmpty())
+        }
         val decoded = Odr.open(sourceFile.absolutePath)
         var document: Document? = null
         var textFile: TextFile? = null
@@ -100,6 +105,7 @@ internal class LuoWordSession(
             output.fd.sync()
         }
         val current = sourceFile
+        if (isCodeText) codeText = bytes.toString(Charsets.UTF_8)
         if (current.exists() && !current.delete()) {
             temporary.delete()
             throw IllegalStateException("Could not replace the saved document snapshot.")
@@ -176,6 +182,30 @@ internal object LuoDocumentEngine {
         var pdfFile: PdfFile? = null
         var service: HtmlService? = null
         try {
+            val extension = extensionOf(displayName)
+            if (extension in LuoWordCodeEditor.supportedExtensions) {
+                val renderDirectory = File(root, "rendered").apply { mkdirs() }
+                File(renderDirectory, "editor.html").writeText(LuoWordCodeEditor.html, Charsets.UTF_8)
+                val sourceText = source.readText(Charsets.UTF_8)
+                return LuoWordSession(
+                    id = root.name,
+                    historyKey = historyKey,
+                    originalUri = originalUri,
+                    fileName = displayName,
+                    extension = extension,
+                    sourceFile = source,
+                    sessionRoot = root,
+                    renderDirectory = renderDirectory,
+                    pages = listOf(LuoWordPage("Source", "editor.html")),
+                    formatLabel = labelFor(displayName),
+                    canEdit = !readOnlyPreview,
+                    canAnnotate = false,
+                    readOnlyPreview = readOnlyPreview,
+                    isCodeText = true,
+                    codeText = sourceText
+                )
+            }
+
             decoded = Odr.open(source.absolutePath)
             val capabilities = decoded.capabilities()
             require(capabilities.translateHtml) {
@@ -303,6 +333,7 @@ internal object LuoDocumentEngine {
         "xlsx", "xls", "ods", "csv" -> "Spreadsheet"
         "pptx", "ppt", "odp" -> "Presentation"
         "txt", "md", "markdown" -> "Text document"
+        "html", "htm" -> "HTML document"
         "json" -> "JSON data"
         "xml" -> "XML document"
         "zip", "rar", "7z", "tar", "gz" -> "Archive"
