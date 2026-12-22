@@ -28,7 +28,8 @@ internal object LuoPdfNativeEditor {
         val selected: String,
         val replacement: String,
         val fontSizeRatio: Float? = null,
-        val textColor: String? = null
+        val textColor: String? = null,
+        val nativeFormat: Boolean = false
     )
     private data class TextGraphicsState(
         val font: PDFont?,
@@ -77,7 +78,8 @@ internal object LuoPdfNativeEditor {
                     page, selected, replacement,
                     fontSizeRatio = if (nativeFormat) mark.optDouble("fontSizeRatio", Double.NaN).toFloat()
                         .takeIf { it.isFinite() && it in 0.001f..0.5f } else null,
-                    textColor = if (nativeFormat) mark.optString("textColor").takeIf { it.matches(Regex("^#[0-9a-fA-F]{6}$")) } else null
+                    textColor = if (nativeFormat) mark.optString("textColor").takeIf { it.matches(Regex("^#[0-9a-fA-F]{6}$")) } else null,
+                    nativeFormat = nativeFormat
                 )
             }
             if (isNativeImage) {
@@ -197,6 +199,14 @@ internal object LuoPdfNativeEditor {
             }
             else -> 0
         }
+        fun countExactMatches(base: COSBase, selected: String): Int = when (base) {
+            is COSString -> if (base.string == selected) 1 else 0
+            is COSArray -> (0 until base.size()).sumOf { index ->
+                val item = base.getObject(index)
+                if (item is COSString && item.string == selected) 1 else 0
+            }
+            else -> 0
+        }
         textEdits.forEach { edit ->
             var pending: COSBase? = null
             var matches = 0
@@ -211,6 +221,14 @@ internal object LuoPdfNativeEditor {
             require(matches == 1) {
                 if (matches == 0) "The selected text is not one native PDF text run. Select a shorter phrase contained in one text run."
                 else "This phrase appears more than once on the page. Select a longer, unique phrase so Luo Word edits the intended occurrence."
+            }
+            if (edit.nativeFormat) {
+                val exactMatches = parser.tokens.sumOf { token ->
+                    if (token is COSBase) countExactMatches(token, edit.selected) else 0
+                }
+                require(exactMatches == 1) {
+                    "Native PDF size/color formatting must target one complete text run. Select the whole run; partial selections use the visual replacement tools."
+                }
             }
         }
         val outputTokens = mutableListOf<Any>()

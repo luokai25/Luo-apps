@@ -83,6 +83,21 @@ class LuoPdfNativeEditorInstrumentedTest {
         } finally { file.delete() }
     }
 
+    @Test fun refusesPartialTextRunNativeFormattingToAvoidChangingNeighboringGlyphs() {
+        PDFBoxResourceLoader.init(context)
+        val source = samplePdf()
+        val mark = JSONObject().put("page",0).put("selectedText","GIN")
+            .put("replacementText","GIN").put("nativeEdit",true).put("nativeFormat",true)
+            .put("fontSizeRatio",0.045)
+        try {
+            LuoPdfNativeEditor.apply(context, source, JSONArray().put(mark).toString())
+            throw AssertionError("Partial text-run formatting should be refused.")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("complete text run"))
+        }
+        assertTrue(extract(source).contains("ORIGINAL"))
+    }
+
     @Test fun usesRotatedVisiblePageWidthForNativeFontSizing() {
         PDFBoxResourceLoader.init(context)
         val source = samplePdf(rotation = 90)
