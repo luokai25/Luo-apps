@@ -266,8 +266,9 @@ internal object LuoPdfNativeEditor {
                     operands[operands.lastIndex] = rewriteText(operands.last())
                 }
                 val nativeStyle = appliedTextEdits.lastOrNull()
+                val visiblePageWidth = if (page.rotation % 180 != 0) page.cropBox.height else page.cropBox.width
                 val formattedSize = nativeStyle?.fontSizeRatio?.let { ratio ->
-                    (ratio * page.mediaBox.width).coerceIn(1f, 300f)
+                    (ratio * visiblePageWidth).coerceIn(1f, 300f)
                 }
                 val formattedColor = nativeStyle?.textColor?.let(::rgbComponents)
                 if (nativeStyle != null && (formattedSize != null || formattedColor != null)) {

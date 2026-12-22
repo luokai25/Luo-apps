@@ -75,6 +75,29 @@ class LuoPdfNativeEditorInstrumentedTest {
         } finally { file.delete() }
     }
 
+    @Test fun usesRotatedVisiblePageWidthForNativeFontSizing() {
+        PDFBoxResourceLoader.init(context)
+        val source = samplePdf(rotation = 90)
+        val mark = JSONObject().put("page",0).put("selectedText","ORIGINAL")
+            .put("replacementText","ORIGINAL").put("nativeEdit",true).put("nativeFormat",true)
+            .put("fontSizeRatio",0.045)
+        val changed = LuoPdfNativeEditor.apply(context, source, JSONArray().put(mark).toString())
+        val file = File(context.cacheDir,"luo-pdf-rotated-style-${System.nanoTime()}.pdf")
+        try {
+            file.writeBytes(changed)
+            PDDocument.load(file).use { document ->
+                val parser = PDFStreamParser(document.getPage(0))
+                parser.parse()
+                val tokens = parser.tokens
+                assertTrue(tokens.indices.any { i ->
+                    tokens[i] is Operator && (tokens[i] as Operator).name == "Tf" && i > 0 &&
+                        tokens[i - 1] is com.tom_roush.pdfbox.cos.COSFloat &&
+                        (tokens[i - 1] as com.tom_roush.pdfbox.cos.COSFloat).floatValue() in 22.4f..22.6f
+                })
+            }
+        } finally { file.delete() }
+    }
+
     @Test fun replacesImageXObjectBytesInTheOriginalPageResources() {
         PDFBoxResourceLoader.init(context)
         val source = samplePdf(true)
@@ -131,10 +154,10 @@ class LuoPdfNativeEditorInstrumentedTest {
         if (replacement == null) item.put("replacementText", JSONObject.NULL) else item.put("replacementText",replacement)
         return JSONArray().put(item).toString()
     }
-    private fun samplePdf(withImage: Boolean = false, duplicateText: Boolean = false): ByteArray {
+    private fun samplePdf(withImage: Boolean = false, duplicateText: Boolean = false, rotation: Int = 0): ByteArray {
         val doc = PDDocument()
         try {
-            val page = PDPage(PDRectangle(400f,500f)); doc.addPage(page)
+            val page = PDPage(PDRectangle(400f,500f)); page.rotation = rotation; doc.addPage(page)
             PDPageContentStream(doc,page).use { stream ->
                 stream.beginText(); stream.setFont(PDType1Font.HELVETICA,24f); stream.newLineAtOffset(30f,400f)
                 stream.showText("ORIGINAL"); stream.endText()
