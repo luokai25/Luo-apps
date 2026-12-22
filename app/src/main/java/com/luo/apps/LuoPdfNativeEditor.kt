@@ -272,8 +272,10 @@ internal object LuoPdfNativeEditor {
                 val formattedColor = nativeStyle?.textColor?.let(::rgbComponents)
                 if (nativeStyle != null && (formattedSize != null || formattedColor != null)) {
                     outputTokens += Operator.getOperator("q")
-                    if (formattedSize != null && activeFontName != null) {
-                        outputTokens += activeFontName!!
+                    if (formattedSize != null) {
+                        val fontName = activeFontName
+                            ?: throw IllegalArgumentException("The selected PDF text run has no editable font resource.")
+                        outputTokens += fontName
                         outputTokens += COSFloat(formattedSize)
                         outputTokens += Operator.getOperator("Tf")
                     }
