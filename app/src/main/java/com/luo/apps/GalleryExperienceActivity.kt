@@ -406,7 +406,6 @@ private fun readGalleryMemories(context: Context): List<GalleryMemory> {
                 val width = cursor.getColumnIndex(MediaStore.MediaColumns.WIDTH)
                 val height = cursor.getColumnIndex(MediaStore.MediaColumns.HEIGHT)
                 val album = cursor.getColumnIndex(MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
-                val path = cursor.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
                 while (cursor.moveToNext()) {
                     val takenMs = if (taken >= 0 && !cursor.isNull(taken)) cursor.getLong(taken) else 0L
                     val addedSec = if (added >= 0 && !cursor.isNull(added)) cursor.getLong(added) else 0L
@@ -414,7 +413,7 @@ private fun readGalleryMemories(context: Context): List<GalleryMemory> {
                     found += GalleryMemory(
                         ContentUris.withAppendedId(source.first, cursor.getLong(id)),
                         if (name >= 0) cursor.getString(name).orEmpty() else "Untitled",
-                        folder.ifBlank { if (path >= 0) cursor.getString(path).orEmpty() else "Unknown" },
+                        folder.ifBlank { "Unknown album" },
                         if (mime >= 0) cursor.getString(mime).orEmpty() else "",
                         if (takenMs > 0) takenMs / 1000L else addedSec,
                         if (size >= 0) cursor.getLong(size) else 0L,
