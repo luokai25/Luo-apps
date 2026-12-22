@@ -83,6 +83,38 @@ class LuoPdfNativeEditorInstrumentedTest {
         } finally { file.delete() }
     }
 
+    @Test fun appliesNativePdfFontFamilyBoldAndItalicToACompleteRun() {
+        PDFBoxResourceLoader.init(context)
+        val source = samplePdf()
+        val mark = JSONObject().put("page",0).put("selectedText","ORIGINAL")
+            .put("replacementText","ORIGINAL").put("nativeEdit",true).put("nativeFormat",true)
+            .put("fontFamily","Times New Roman").put("bold",true).put("italic",true)
+        val changed = LuoPdfNativeEditor.apply(context, source, JSONArray().put(mark).toString())
+        val file = File(context.cacheDir, "luo-pdf-native-font-" + System.nanoTime() + ".pdf")
+        try {
+            file.writeBytes(changed)
+            PDDocument.load(file).use { document ->
+                val parser = PDFStreamParser(document.getPage(0)); parser.parse()
+                val fontNames = parser.tokens.mapIndexedNotNull { index, token ->
+                    if (token is Operator && token.name == "Tf" && index >= 2)
+                        (parser.tokens[index - 2] as? com.tom_roush.pdfbox.cos.COSName)?.let { document.getPage(0).resources.getFont(it)?.name }
+                    else null
+                }
+                assertTrue("The selected text must use a native Times bold-italic font resource.",
+                    fontNames.any { it?.contains("Times-BoldItalic", ignoreCase = true) == true })
+                assertTrue(extract(changed).contains("ORIGINAL"))
+            }
+        } finally { file.delete() }
+    }
+
+    @Test fun replacesTextAcrossAdjacentStringsInsideOneTjArray() {
+        PDFBoxResourceLoader.init(context)
+        val source = samplePdfWithTextArray()
+        val changed = LuoPdfNativeEditor.apply(context, source, mark("ORIGINAL", "REPLACED"))
+        assertTrue(extract(changed).contains("REPLACED"))
+        assertFalse(extract(changed).contains("ORIGINAL"))
+    }
+
     @Test fun refusesPartialTextRunNativeFormattingToAvoidChangingNeighboringGlyphs() {
         PDFBoxResourceLoader.init(context)
         val source = samplePdf()
@@ -177,6 +209,30 @@ class LuoPdfNativeEditorInstrumentedTest {
         if (replacement == null) item.put("replacementText", JSONObject.NULL) else item.put("replacementText",replacement)
         return JSONArray().put(item).toString()
     }
+    private fun samplePdfWithTextArray(): ByteArray {
+        val document = PDDocument()
+        try {
+            val page = PDPage(PDRectangle(400f, 500f))
+            page.resources = PDResources()
+            document.addPage(page)
+            val fontName = page.resources.add(PDType1Font.HELVETICA)
+            val array = COSArray().apply {
+                add(COSString(PDType1Font.HELVETICA.encode("ORIG")))
+                add(COSString(PDType1Font.HELVETICA.encode("INAL")))
+            }
+            val tokens = listOf<Any>(
+                Operator.getOperator("BT"), fontName, com.tom_roush.pdfbox.cos.COSFloat(24f),
+                Operator.getOperator("Tf"), com.tom_roush.pdfbox.cos.COSFloat(30f),
+                com.tom_roush.pdfbox.cos.COSFloat(400f), Operator.getOperator("Td"),
+                array, Operator.getOperator("TJ"), Operator.getOperator("ET")
+            )
+            val stream = PDStream(document)
+            stream.createOutputStream(COSName.FLATE_DECODE).use { ContentStreamWriter(it).writeTokens(tokens) }
+            page.contents = stream
+            return ByteArrayOutputStream().use { document.save(it); it.toByteArray() }
+        } finally { document.close() }
+    }
+
     private fun samplePdf(withImage: Boolean = false, duplicateText: Boolean = false, rotation: Int = 0): ByteArray {
         val doc = PDDocument()
         try {
