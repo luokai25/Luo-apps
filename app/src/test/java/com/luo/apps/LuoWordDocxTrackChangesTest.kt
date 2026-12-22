@@ -50,7 +50,7 @@ class LuoWordDocxTrackChangesTest {
         val document = parse(result.getValue("word/document.xml"))
         assertEquals(1, document.getElementsByTagNameNS(wordNs, "ins").length)
         assertEquals(1, document.getElementsByTagNameNS(wordNs, "del").length)
-        assertEquals(1, document.getElementsByTagNameNS(wordNs, "bidi").length)
+        assertEquals(2, document.getElementsByTagNameNS(wordNs, "bidi").length)
         assertEquals(2, document.getElementsByTagNameNS(wordNs, "rtl").length)
         assertEquals(2, document.getElementsByTagNameNS(wordNs, "szCs").length)
         assertEquals(2, document.getElementsByTagNameNS(wordNs, "bCs").length)
