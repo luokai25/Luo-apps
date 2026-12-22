@@ -53,7 +53,11 @@ android {
         applicationId = "com.luo.apps"
         minSdk = 26
         targetSdk = 35
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        ndk {
+            if (!enableLuoAbiSplits) {
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+            }
+        }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = appVersionCode.coerceAtLeast(1)
         versionName = appVersionName
