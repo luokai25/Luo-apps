@@ -139,7 +139,7 @@ class LuoSpreadsheetPackageEditorTest {
     }
 
     private fun xlsx(formula: Boolean = false): ByteArray {
-        val formulaCell = if (formula) """<c r="C3"><f>IF(A3=&quot;A3&quot;,$A$3,0)</f><v>1</v></c>""" else ""
+        val formulaCell = if (formula) """<c r="C3"><f>IF(A3=&quot;A3&quot;,${'$'}A${'$'}3,0)</f><v>1</v></c>""" else ""
         val sheet = """<?xml version="1.0" encoding="UTF-8"?>
           <worksheet xmlns="$ns"><dimension ref="A1:B3"/><sheetData>
           <row r="1"><c r="A1" t="inlineStr"><is><t>Name</t></is></c><c r="B1" t="inlineStr"><is><t>Status</t></is></c></row>
