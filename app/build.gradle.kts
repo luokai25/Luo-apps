@@ -106,8 +106,8 @@ kotlin {
 /*
  * The ODR Android AAR currently ships libodr_jni.so with roughly 148 MB of
  * DWARF/debug-symbol sections. AGP's built-in strip task reports that it
- * cannot strip this prebuilt library, so strip only its non-runtime debug
- * sections after AGP has assembled the stripped-native-libs staging tree.
+ * cannot strip this prebuilt library, so remove its DWARF data and non-runtime
+ * static symbols after AGP has assembled the native-libs staging tree.
  * Keep this in the release pipeline; never mutate the dependency cache.
  */
 tasks.matching { it.name == "stripReleaseDebugSymbols" }.configureEach {
@@ -118,7 +118,7 @@ tasks.matching { it.name == "stripReleaseDebugSymbols" }.configureEach {
             System.getenv("ANDROID_SDK_ROOT")?.let { "$it/ndk/$androidNdkVersion" },
             System.getenv("ANDROID_HOME")?.let { "$it/ndk/$androidNdkVersion" }
         ).map(::file).firstOrNull { it.isDirectory }
-            ?: error("Android NDK $androidNdkVersion is required to strip release native debug symbols.")
+            ?: error("Android NDK $androidNdkVersion is required to strip release native symbols.")
         val llvmStrip = ndkHome.resolve("toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip")
         check(llvmStrip.isFile) { "NDK llvm-strip was not found at $llvmStrip" }
 
@@ -135,7 +135,7 @@ tasks.matching { it.name == "stripReleaseDebugSymbols" }.configureEach {
         odrLibraries.forEach { library ->
             providers.exec {
                 // Drop DWARF plus non-runtime static symbols; llvm-strip preserves the
-            // dynamic symbol table used by JNI name-based method resolution.
+                // dynamic symbol table used by JNI name-based method resolution.
             commandLine(llvmStrip.absolutePath, "--strip-debug", "--strip-unneeded", library.absolutePath)
             }.result.get().assertNormalExitValue()
             check(library.length() < 32L * 1024L * 1024L) {
