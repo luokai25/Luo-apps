@@ -101,6 +101,13 @@ class LuoPdfNativeEditorInstrumentedTest {
             file.writeBytes(changed)
             PDDocument.load(file).use { document ->
                 val parser = PDFStreamParser(document.getPage(0)); parser.parse()
+                val observedFonts = parser.tokens.mapIndexedNotNull { index, token ->
+                    if (token is Operator && token.name == "Tf" && index >= 2) {
+                        val resourceName = parser.tokens[index - 2] as? com.tom_roush.pdfbox.cos.COSName
+                        val font = resourceName?.let { document.getPage(0).resources.getFont(it) }
+                        font?.name
+                    } else null
+                }
                 val styledFontSizes = parser.tokens.mapIndexedNotNull { index, token ->
                     if (token is Operator && token.name == "Tf" && index >= 2) {
                         val font = (parser.tokens[index - 2] as? com.tom_roush.pdfbox.cos.COSName)
@@ -110,7 +117,7 @@ class LuoPdfNativeEditorInstrumentedTest {
                         } else null
                     } else null
                 }
-                assertTrue("The selected text must use a native Times bold-italic font resource.",
+                assertTrue("The selected text must use a native Times bold-italic font resource. Found: $observedFonts",
                     styledFontSizes.isNotEmpty())
                 assertTrue("Bold/italic changes must not reset the original 24 pt font size.",
                     styledFontSizes.any { it in 23.9f..24.1f })
