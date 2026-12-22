@@ -161,6 +161,15 @@ internal object LuoScannerExporter {
         val document = PdfDocument()
         val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.rgb(35, 42, 52); textSize = 11f; typeface = Typeface.create("sans-serif", Typeface.NORMAL) }
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.rgb(18, 32, 50); textSize = 20f; typeface = Typeface.create("sans-serif", Typeface.BOLD) }
+        val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.rgb(112, 122, 136)
+            textSize = 8f
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        }
+        val footerLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.rgb(218, 224, 232)
+            strokeWidth = 0.7f
+        }
         val pageWidth = 595
         val pageHeight = 842
         val margin = 48f
@@ -179,7 +188,12 @@ internal object LuoScannerExporter {
             }
         }
         fun finishPage() {
-            page?.let { document.finishPage(it) }
+            page?.let { current ->
+                val footerY = pageHeight - 28f
+                current.canvas.drawLine(margin, footerY - 13f, pageWidth - margin, footerY - 13f, footerLinePaint)
+                current.canvas.drawText("Luo Scanner  ·  Page $pageNumber", margin, footerY, footerPaint)
+                document.finishPage(current)
+            }
             page = null
         }
         fun drawLine(text: String, size: Float = 11f, bold: Boolean = false) {
