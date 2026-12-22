@@ -186,24 +186,31 @@ class LuoWordActivity : ComponentActivity() {
                 },
                 onConfirmInputDialog = {
                     val value = inputDraft
-                    when (inputDialogAction) {
+                    val shouldClose = when (inputDialogAction) {
                         "comment" -> {
                             val encoded = JSONObject.quote(value)
                             runPageScript("window.luoWordActions && window.luoWordActions.insertComment($encoded, 'Luo')")
+                            true
                         }
                         "replace" -> {
                             val encoded = JSONObject.quote(value)
                             runPageScript("window.luoWordActions && window.luoWordActions.replace($encoded)")
+                            true
                         }
                         "pdf-replace" -> {
                             val encoded = JSONObject.quote(value)
                             runPageScript("window.luoRedaction && window.luoRedaction.replaceSelection($encoded)")
+                            true
                         }
                         "font-size", "font-family", "text-color",
-                        "pdf-font-size", "pdf-font-family", "pdf-text-color" -> applyCustomFormat(inputDialogAction.orEmpty(), value)
+                        "pdf-font-size", "pdf-font-family", "pdf-text-color" ->
+                            applyCustomFormat(inputDialogAction.orEmpty(), value)
+                        else -> true
                     }
-                    inputDialogAction = null
-                    inputDraft = ""
+                    if (shouldClose) {
+                        inputDialogAction = null
+                        inputDraft = ""
+                    }
                 },
                 onDismissInputDialog = { inputDialogAction = null; inputDraft = "" },
                 onEditorAction = { action -> performEditorAction(action) },
@@ -370,7 +377,7 @@ class LuoWordActivity : ComponentActivity() {
         runPageScript(script)
     }
 
-    private fun applyCustomFormat(action: String, rawValue: String) {
+    private fun applyCustomFormat(action: String, rawValue: String): Boolean {
         val value = rawValue.trim()
         try {
             when (action) {
@@ -407,8 +414,10 @@ class LuoWordActivity : ComponentActivity() {
                     runPageScript("window.luoRedaction && window.luoRedaction.formatSelection({color:" + JSONObject.quote(value) + "})")
                 }
             }
+            return true
         } catch (error: IllegalArgumentException) {
             errorMessage = error.message ?: "The formatting value is invalid."
+            return false
         }
     }
 
