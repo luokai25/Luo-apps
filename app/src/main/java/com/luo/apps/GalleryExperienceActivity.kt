@@ -16,6 +16,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -147,6 +148,7 @@ private fun GalleryExperienceScreen(onBack: () -> Unit) {
     var tagText by remember { mutableStateOf("") }
     var eventTarget by remember { mutableStateOf<GalleryMemory?>(null) }
     var eventText by remember { mutableStateOf("") }
+    var edgeNavigationTravel by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(Unit) {
         memories = withContext(Dispatchers.IO) { readGalleryMemories(context) }
@@ -237,6 +239,25 @@ private fun GalleryExperienceScreen(onBack: () -> Unit) {
             }
         }
         if (message.isNotBlank()) Text(message, color = VisionMuted, fontSize = 10.sp, modifier = Modifier.padding(vertical = 6.dp))
+        Box(Modifier.fillMaxWidth().height(18.dp).pointerInput(section) {
+            detectDragGestures(
+                onDragStart = { edgeNavigationTravel = 0f },
+                onDrag = { change, amount ->
+                    edgeNavigationTravel += amount.x
+                    if (kotlin.math.abs(edgeNavigationTravel) >= 58.dp.toPx()) {
+                        val sections = listOf("Timeline", "Universe", "Intelligence", "Studio")
+                        val current = sections.indexOf(section).coerceAtLeast(0)
+                        section = sections[(current + if (edgeNavigationTravel < 0f) 1 else -1).coerceIn(0, sections.lastIndex)]
+                        edgeNavigationTravel = 0f
+                    }
+                    change.consume()
+                },
+                onDragEnd = { edgeNavigationTravel = 0f },
+                onDragCancel = { edgeNavigationTravel = 0f }
+            )
+        }, contentAlignment = Alignment.Center) {
+            Box(Modifier.width(42.dp).height(3.dp).clip(CircleShape).background(Color(0x668CCBFF)))
+        }
     }
     tagTarget?.let { target ->
         AlertDialog(

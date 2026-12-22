@@ -20,6 +20,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.horizontalScroll
@@ -612,6 +614,34 @@ private fun LuoEditorScreen(
                             try { tryAwaitRelease() } finally { compareOriginal = false }
                         }
                     )
+                }
+                .pointerInput(historyIndex, history.lastIndex) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        var maximumPointers = 1
+                        var totalHorizontalTravel = 0f
+                        do {
+                            val event = awaitPointerEvent()
+                            maximumPointers = maxOf(maximumPointers, event.changes.count { it.pressed })
+                            event.changes.forEach { change ->
+                                if (change.pressed) totalHorizontalTravel += change.position.x - change.previousPosition.x
+                            }
+                        } while (event.changes.any { it.pressed })
+                        if (maximumPointers >= 3 && kotlin.math.abs(totalHorizontalTravel) > 90.dp.toPx()) {
+                            if (totalHorizontalTravel < 0f && historyIndex > 0) {
+                                historyIndex--
+                                edit = history[historyIndex]
+                                gestureParameterHint = "Undo"
+                            } else if (totalHorizontalTravel > 0f && historyIndex < history.lastIndex) {
+                                historyIndex++
+                                edit = history[historyIndex]
+                                gestureParameterHint = "Redo"
+                            }
+                        } else if (maximumPointers >= 3) {
+                            gestureParameterHint = "Studio controls"
+                            scope.launch { delay(900); gestureParameterHint = null }
+                        }
+                    }
                 }
                 .pointerInput(source, edit.cropRatio, bitmap != null) {
                     if (currentEdit.cropRatio == null && bitmap != null) {

@@ -207,6 +207,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
     var swipedMediaKey by remember { mutableStateOf<String?>(null) }
     var gridColumns by remember { mutableIntStateOf(3) }
     var gridPinchAccumulator by remember { mutableFloatStateOf(1f) }
+    var scatterMode by remember { mutableStateOf(false) }
     val mediaGridState = rememberLazyGridState()
     val albumGridState = rememberLazyGridState()
     var deleteConfirmation by remember { mutableStateOf<GalleryEntry?>(null) }
@@ -1209,6 +1210,14 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                     gridColumns -= 1
                                     gridPinchAccumulator = 1f
                                 }
+                                gridPinchAccumulator >= 1.24f && gridColumns <= 2 -> {
+                                    scatterMode = true
+                                    gridPinchAccumulator = 1f
+                                }
+                                gridPinchAccumulator <= 0.81f && scatterMode -> {
+                                    scatterMode = false
+                                    gridPinchAccumulator = 1f
+                                }
                                 gridPinchAccumulator <= 0.81f && gridColumns < 6 -> {
                                     gridColumns += 1
                                     gridPinchAccumulator = 1f
@@ -1223,6 +1232,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                 modifier = Modifier.fillMaxWidth().padding(top = 13.dp, bottom = 5.dp))
                         }
                         items(dayItems, key = { it.uri.toString() }) { item ->
+                            val scatterIndex = dayItems.indexOfFirst { it.uri == item.uri }.coerceAtLeast(0)
                             val isSelected = item.uri.toString() in selectedUris
                             val selectionTint by animateColorAsState(
                                 targetValue = if (isSelected) Color(0x335EA8E8) else Color.Transparent,
@@ -1237,7 +1247,11 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                     } else selected = item
                                     swipedMediaKey = null
                                 },
-                                modifier = Modifier.fillMaxWidth().aspectRatio(1f).luoMotionGestures(
+                                modifier = Modifier.fillMaxWidth().aspectRatio(1f).graphicsLayer {
+                                    rotationZ = if (scatterMode) ((scatterIndex % 5) - 2) * 2.1f else 0f
+                                    translationX = if (scatterMode) ((scatterIndex % 3) - 1) * 5f else 0f
+                                    translationY = if (scatterMode) (scatterIndex % 2) * 4f else 0f
+                                }.luoMotionGestures(
                                     swipeDirections = setOf(LuoMotionSwipe.LEFT, LuoMotionSwipe.RIGHT),
                                     onSwipe = { direction ->
                                         swipedMediaKey = if (direction == LuoMotionSwipe.LEFT) item.uri.toString() else null
@@ -1403,6 +1417,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             var showDetails by remember(item.uri) { mutableStateOf(false) }
             var gestureDragging by remember(item.uri) { mutableStateOf(false) }
             var gestureDragPosition by remember(item.uri) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+            var activeGestureDropTarget by remember(item.uri) { mutableStateOf<GalleryGestureDropTarget?>(null) }
             var showVaultDropConfirmation by remember(item.uri) { mutableStateOf(false) }
             var showPeopleDropDialog by remember(item.uri) { mutableStateOf(false) }
             var peopleDropDraft by remember(item.uri) { mutableStateOf("") }
@@ -1641,20 +1656,29 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .graphicsLayer {
-                                            scaleX = animatedImageScale
-                                            scaleY = animatedImageScale
+                                            val liftScale = if (gestureDragging) 0.94f else 1f
+                                            scaleX = animatedImageScale * liftScale
+                                            scaleY = animatedImageScale * liftScale
+                                            rotationZ = if (gestureDragging && size.width > 0f) ((gestureDragPosition.x - size.width / 2f) / size.width * 12f).coerceIn(-6f, 6f) else 0f
+                                            shadowElevation = if (gestureDragging) 28f else 0f
                                             val maxPanX = (size.width * (animatedImageScale - 1f) / 2f).coerceAtLeast(0f)
                                             val maxPanY = (size.height * (animatedImageScale - 1f) / 2f).coerceAtLeast(0f)
-                                            translationX = imageOffsetX.coerceIn(-maxPanX, maxPanX)
-                                            translationY = imageOffsetY.coerceIn(-maxPanY, maxPanY)
+                                            val liftX = if (gestureDragging) (gestureDragPosition.x - size.width / 2f) * 0.12f else 0f
+                                            val liftY = if (gestureDragging) (gestureDragPosition.y - size.height / 2f) * 0.12f else 0f
+                                            translationX = imageOffsetX.coerceIn(-maxPanX, maxPanX) + liftX
+                                            translationY = imageOffsetY.coerceIn(-maxPanY, maxPanY) + liftY
                                         }
                                         .transformable(imageTransformState)
                                         .pointerInput(mediaUri) {
                                             detectDragGesturesAfterLongPress(
-                                                onDragStart = { gestureDragging = true; gestureDragPosition = it },
-                                                onDrag = { change, _ -> gestureDragPosition = change.position; change.consume() },
+                                                onDragStart = { gestureDragging = true; gestureDragPosition = it; activeGestureDropTarget = null },
+                                                onDrag = { change, _ ->
+                                                    gestureDragPosition = change.position
+                                                    activeGestureDropTarget = galleryGestureDropTarget(change.position.x, change.position.y, size.width.toFloat(), size.height.toFloat())
+                                                    change.consume()
+                                                },
                                                 onDragEnd = {
-                                                    when (galleryGestureDropTarget(gestureDragPosition.x, gestureDragPosition.y, size.width.toFloat(), size.height.toFloat())) {
+                                                    when (activeGestureDropTarget ?: galleryGestureDropTarget(gestureDragPosition.x, gestureDragPosition.y, size.width.toFloat(), size.height.toFloat())) {
                                                         GalleryGestureDropTarget.GROUP -> { selectedUris = setOf(item.uri.toString()); showCollectionDialog = true }
                                                         GalleryGestureDropTarget.FAVORITES -> toggleFavorite(item.uri)
                                                         GalleryGestureDropTarget.ALBUMS -> { selectedUris = setOf(item.uri.toString()); showCollectionDialog = true }
@@ -1663,8 +1687,9 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                                         null -> Unit
                                                     }
                                                     gestureDragging = false
+                                                    activeGestureDropTarget = null
                                                 },
-                                                onDragCancel = { gestureDragging = false }
+                                                onDragCancel = { gestureDragging = false; activeGestureDropTarget = null }
                                             )
                                         }
                                         .pointerInput(mediaUri) {
@@ -1703,6 +1728,14 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                         else -> Icons.Rounded.Person
                                     }, contentDescription = target, tint = Color(0xFFB9DDFB), modifier = Modifier.size(21.dp))
                                     Text(target, color = Color.White, fontSize = 9.sp)
+                                    val highlighted = when (target) {
+                                        "Group" -> activeGestureDropTarget == GalleryGestureDropTarget.GROUP
+                                        "Favorite" -> activeGestureDropTarget == GalleryGestureDropTarget.FAVORITES
+                                        "Album" -> activeGestureDropTarget == GalleryGestureDropTarget.ALBUMS
+                                        "Vault" -> activeGestureDropTarget == GalleryGestureDropTarget.VAULT
+                                        else -> activeGestureDropTarget == GalleryGestureDropTarget.PEOPLE
+                                    }
+                                    if (highlighted) Box(Modifier.padding(top = 3.dp).width(20.dp).height(2.dp).background(Color(0xFF8CCBFF), CircleShape))
                                 }
                             }
                         }
