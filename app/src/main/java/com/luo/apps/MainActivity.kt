@@ -226,15 +226,35 @@ private fun OdinBlackness(modifier: Modifier = Modifier) {
                     edge + sign*w*(0.025f+drift*0.045f), y+h*0.18f,
                     edge + sign*w*(0.13f+drift*0.07f), y+h*0.26f)
             }
-            drawPath(path, Color(0xFFB7C2D0).copy(alpha=0.018f+drift*0.025f),
-                style=Stroke(width=1.1.dp.toPx()))
-            val branch = Path().apply {
-                moveTo(edge+sign*w*0.025f,y+h*0.18f)
-                lineTo(edge+sign*w*0.075f,y+h*0.215f)
-                lineTo(edge+sign*w*0.055f,y+h*0.255f)
+            val currentAlpha = 0.028f + drift * 0.045f
+            // Broad, dim halo beneath a fine silver current gives the black glass depth.
+            drawPath(path, Color(0xFF9EADBF).copy(alpha=currentAlpha * 0.34f),
+                style=Stroke(width=5.5.dp.toPx()))
+            drawPath(path, Color(0xFFD5DEE9).copy(alpha=currentAlpha),
+                style=Stroke(width=0.85.dp.toPx()))
+            // Uneven forked discharges branch off the main current at different angles.
+            repeat(3) { forkIndex ->
+                val forkY = y + h * (0.105f + forkIndex * 0.052f)
+                val fork = Path().apply {
+                    moveTo(edge + sign*w*(0.035f + forkIndex*0.018f), forkY)
+                    lineTo(edge + sign*w*(0.085f + drift*0.025f), forkY + h*0.018f)
+                    lineTo(edge + sign*w*(0.066f + forkIndex*0.012f), forkY + h*0.047f)
+                    lineTo(edge + sign*w*(0.112f + drift*0.02f), forkY + h*0.071f)
+                }
+                drawPath(fork, Color(0xFFB9C7D7).copy(alpha=currentAlpha*0.56f),
+                    style=Stroke(width=0.65.dp.toPx()))
             }
-            drawPath(branch, Color(0xFFD1D9E2).copy(alpha=0.018f+drift*0.02f),
-                style=Stroke(width=0.7.dp.toPx()))
+            // A broken, angular pulse travels along the side current; it never crosses the app grid.
+            val pulseY = y + h * (0.13f + drift * 0.10f)
+            val pulse = Path().apply {
+                moveTo(edge + sign*w*0.018f, pulseY)
+                lineTo(edge + sign*w*0.052f, pulseY + h*0.012f)
+                lineTo(edge + sign*w*0.039f, pulseY + h*0.029f)
+                lineTo(edge + sign*w*0.092f, pulseY + h*0.044f)
+                lineTo(edge + sign*w*0.074f, pulseY + h*0.061f)
+            }
+            drawPath(pulse, Color(0xFFE0E6EF).copy(alpha=currentAlpha*0.68f),
+                style=Stroke(width=0.9.dp.toPx()))
         }
         drawRect(Brush.horizontalGradient(listOf(Color.Black.copy(alpha=.32f), Color.Transparent, Color.Black.copy(alpha=.32f))))
     }
