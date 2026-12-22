@@ -106,8 +106,9 @@ internal object LuoWordCodeEditor {
                   }
                 });
               });
-              return "<!doctype html><html><head><meta charset='utf-8'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:;\"></head><body>" +
-                parsed.body.innerHTML + "</body></html>";
+              var safeStyles = Array.from(parsed.head.querySelectorAll("style")).map(function (node) { return node.outerHTML; }).join("");
+              return "<!doctype html><html><head><meta charset='utf-8'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:;\">" +
+                safeStyles + "</head><body>" + parsed.body.innerHTML + "</body></html>";
             }
             function renderPreview() {
               if (format !== "html" && format !== "htm") return;

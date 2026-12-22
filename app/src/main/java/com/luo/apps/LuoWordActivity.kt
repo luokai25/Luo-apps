@@ -807,34 +807,47 @@ private fun LuoWordScreen(
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (session.canEdit || session.canAnnotate) {
+                    if (session.canEdit || session.canAnnotate) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             LuoWordToolButton("Undo", Icons.Rounded.Undo, onUndo, busy)
                             LuoWordToolButton("Redo", Icons.Rounded.Redo, onRedo, busy)
+                            if (session.canAnnotate) {
+                                LuoWordToolButton("Highlight", Icons.Rounded.Highlight, onHighlight, busy)
+                                LuoWordToolButton("Underline", Icons.Rounded.Description, onUnderline, busy)
+                                LuoWordToolButton("Draw", Icons.Rounded.RateReview, onInk, busy)
+                                LuoWordToolButton("Rotate", Icons.Rounded.ChevronRight, onRotatePage, busy)
+                                LuoWordToolButton("Insert page", Icons.Rounded.Description, onInsertPage, busy)
+                                LuoWordToolButton("Move left", Icons.Rounded.ChevronLeft, onMovePageBack, busy)
+                                LuoWordToolButton("Move right", Icons.Rounded.ChevronRight, onMovePageForward, busy)
+                                LuoWordToolButton("Remove page", Icons.Rounded.ChevronLeft, onRemovePage, busy)
+                                LuoWordToolButton("Redact", Icons.Rounded.Delete, onRedact, busy)
+                                LuoWordToolButton("Clear marks", Icons.Rounded.Clear, onClearRedactions, busy)
+                                LuoWordToolButton("Signature", Icons.Rounded.Create, onSignature, busy)
+                                LuoWordToolButton("Merge PDFs", Icons.Rounded.FolderOpen, onMerge, busy)
+                            }
+                            LuoWordToolButton("Review", Icons.Rounded.RateReview, onReview, busy)
+                            LuoWordToolButton("History", Icons.Rounded.History, onHistory, busy)
+                            LuoWordToolButton("Preview", Icons.Rounded.Preview, onPreview, busy || !session.canSave)
+                            LuoWordToolButton("Save copy", Icons.Rounded.Save, onSaveCopy, busy || !session.canSave)
+                            LuoWordToolButton("Save", Icons.Rounded.Save, onSave, busy || !session.canSave, primary = true)
                         }
-                        if (session.canAnnotate) {
-                            LuoWordToolButton("Highlight", Icons.Rounded.Highlight, onHighlight, busy)
-                            LuoWordToolButton("Underline", Icons.Rounded.Description, onUnderline, busy)
-                            LuoWordToolButton("Draw", Icons.Rounded.RateReview, onInk, busy)
-                            LuoWordToolButton("Rotate", Icons.Rounded.ChevronRight, onRotatePage, busy)
-                            LuoWordToolButton("Insert page", Icons.Rounded.Description, onInsertPage, busy)
-                            LuoWordToolButton("Move left", Icons.Rounded.ChevronLeft, onMovePageBack, busy)
-                            LuoWordToolButton("Move right", Icons.Rounded.ChevronRight, onMovePageForward, busy)
-                            LuoWordToolButton("Remove page", Icons.Rounded.ChevronLeft, onRemovePage, busy)
-                            LuoWordToolButton("Redact", Icons.Rounded.Delete, onRedact, busy)
-                            LuoWordToolButton("Clear marks", Icons.Rounded.Clear, onClearRedactions, busy)
-                            LuoWordToolButton("Signature", Icons.Rounded.Create, onSignature, busy)
-                            LuoWordToolButton("Merge PDFs", Icons.Rounded.FolderOpen, onMerge, busy)
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("PREVIEW ONLY", color = Color(0xFF8FC7FF), fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                "Viewing is available; editing is not supported for this format.",
+                                color = Color(0xFF9EACBD),
+                                fontSize = 12.sp
+                            )
                         }
-                        LuoWordToolButton("Review", Icons.Rounded.RateReview, onReview, busy)
-                        LuoWordToolButton("History", Icons.Rounded.History, onHistory, busy)
-                        LuoWordToolButton("Preview", Icons.Rounded.Preview, onPreview, busy || !session.canSave)
-                        LuoWordToolButton("Save copy", Icons.Rounded.Save, onSaveCopy, busy || !session.canSave)
-                        LuoWordToolButton("Save", Icons.Rounded.Save, onSave, busy || !session.canSave, primary = true)
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(

@@ -23,8 +23,9 @@ The engine's own editing model supplies selection-aware editing, contextual form
 | JSON / XML | Editable source mode with syntax validation and secure XML parsing. |
 | HTML | Editable source mode with a sandboxed preview; scripts and remote resources are blocked. |
 | Images | Image preview. |
-| ZIP / RAR / TAR / GZIP | Archive listing/preview. |
-| Audio / video | Supported media preview where the engine can decode the attachment. |
+| ZIP / JAR / APK | Local archive entry listing without extraction. |
+| RAR / 7z / TAR / GZIP | Safe metadata-only preview; archive extraction is not supported. |
+| Audio / video | Local HTML5 playback controls; actual codecs depend on Android WebView support. |
 
 
 The engine reports concrete file capabilities at runtime. A format being recognized is not treated as proof that it can be edited or saved.

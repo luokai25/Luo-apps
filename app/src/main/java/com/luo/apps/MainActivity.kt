@@ -16,6 +16,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -63,6 +64,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
@@ -564,6 +566,12 @@ private fun AppOrb(
                         modifier = Modifier.size(size * 0.50f).clip(CircleShape)
                     )
                     app.builtIn == LuoApp.Ai -> LuoAiAvatar(Modifier.size(size * 0.48f))
+                    app.builtIn == LuoApp.Word -> Image(
+                        painter = painterResource(R.drawable.ic_luo_word),
+                        contentDescription = app.title,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(size * 0.50f)
+                    )
                     else -> Icon(
                         app.icon,
                         contentDescription = app.title,

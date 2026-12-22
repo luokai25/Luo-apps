@@ -206,6 +206,52 @@ internal object LuoDocumentEngine {
                 )
             }
 
+            if (LuoWordMediaPreview.isMedia(extension)) {
+                val renderDirectory = File(root, "rendered").apply { mkdirs() }
+                File(renderDirectory, "media.html").writeText(
+                    LuoWordMediaPreview.mediaHtml(extension, displayName),
+                    Charsets.UTF_8
+                )
+                return LuoWordSession(
+                    id = root.name,
+                    historyKey = historyKey,
+                    originalUri = originalUri,
+                    fileName = displayName,
+                    extension = extension,
+                    sourceFile = source,
+                    sessionRoot = root,
+                    renderDirectory = renderDirectory,
+                    pages = listOf(LuoWordPage("Preview", "media.html")),
+                    formatLabel = labelFor(displayName),
+                    canEdit = false,
+                    canAnnotate = false,
+                    readOnlyPreview = true
+                )
+            }
+
+            if (LuoWordMediaPreview.isArchive(extension)) {
+                val renderDirectory = File(root, "rendered").apply { mkdirs() }
+                File(renderDirectory, "archive.html").writeText(
+                    LuoWordMediaPreview.archiveHtml(source, displayName),
+                    Charsets.UTF_8
+                )
+                return LuoWordSession(
+                    id = root.name,
+                    historyKey = historyKey,
+                    originalUri = originalUri,
+                    fileName = displayName,
+                    extension = extension,
+                    sourceFile = source,
+                    sessionRoot = root,
+                    renderDirectory = renderDirectory,
+                    pages = listOf(LuoWordPage("Archive", "archive.html")),
+                    formatLabel = labelFor(displayName),
+                    canEdit = false,
+                    canAnnotate = false,
+                    readOnlyPreview = true
+                )
+            }
+
             decoded = Odr.open(source.absolutePath)
             val capabilities = decoded.capabilities()
             require(capabilities.translateHtml) {
