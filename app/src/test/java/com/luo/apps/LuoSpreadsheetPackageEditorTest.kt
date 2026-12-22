@@ -88,6 +88,24 @@ class LuoSpreadsheetPackageEditorTest {
             .getAttributeNS(tableNs, "field-number"))
     }
 
+    @Test fun sortsOdsRowsAfterExpandingRepeatedRowsAndCells() {
+        val content = """<office:document-content xmlns:office="$officeNs" xmlns:table="$tableNs" xmlns:text="$textNs">
+          <office:body><office:spreadsheet><table:table table:name="Sheet1">
+          <table:table-row><table:table-cell><text:p>Name</text:p></table:table-cell><table:table-cell><text:p>Status</text:p></table:table-cell></table:table-row>
+          <table:table-row table:number-rows-repeated="2"><table:table-cell><text:p>Beta</text:p></table:table-cell><table:table-cell table:number-columns-repeated="2"><text:p>Closed</text:p></table:table-cell></table:table-row>
+          <table:table-row><table:table-cell><text:p>Alpha</text:p></table:table-cell><table:table-cell><text:p>Open</text:p></table:table-cell></table:table-row>
+          </table:table></office:spreadsheet></office:body></office:document-content>"""
+        val result = LuoSpreadsheetPackageEditor.apply(zip(mapOf("content.xml" to content)), "ods",
+            JSONObject().put("ops", JSONArray().put(JSONObject().put("type","sort").put("range","A1:B4").put("column","A"))).toString())
+        val sorted = parse(unzip(result).getValue("content.xml"))
+        val rows = sorted.getElementsByTagNameNS(tableNs, "table-row")
+        assertEquals(4, rows.length)
+        assertTrue(rows.item(1).textContent.contains("Alpha"))
+        assertTrue(rows.item(2).textContent.contains("Beta"))
+        assertTrue(rows.item(3).textContent.contains("Beta"))
+        assertEquals(0, sorted.getElementsByTagNameNS(tableNs, "covered-table-cell").length)
+    }
+
     @Test fun clearingOneOdsFilterPreservesOtherColumnCriteria() {
         val operations = JSONObject().put("ops", JSONArray()
             .put(JSONObject().put("type","filter").put("range","A1:B3").put("column","B").put("value","Open"))
@@ -116,7 +134,7 @@ class LuoSpreadsheetPackageEditorTest {
         val withCrossSheetReference = xlsx(true).let { bytes ->
             val entries = unzip(bytes).toMutableMap()
             val xml = entries.getValue("xl/worksheets/sheet1.xml").toString(Charsets.UTF_8)
-                .replace("<f>A3</f>", "<f>Other!A3</f>")
+                .replace("<f>IF(A3=&quot;A3&quot;,$A$3,0)</f>", "<f>Other!A3</f>")
             entries["xl/worksheets/sheet1.xml"] = xml.toByteArray()
             zip(entries.mapValues { it.value.toString(Charsets.UTF_8) })
         }
