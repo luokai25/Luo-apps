@@ -578,7 +578,7 @@ private fun decryptToCacheFile(context: Context, entry: VaultEntry): File {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, vaultKey(), GCMParameterSpec(128, iv))
             FileOutputStream(outputFile).use { out ->
-                AuthenticatedCipherInputStream(BufferedInputStream(raw), cipher).use { decrypted -> decrypted.copyTo(out, 64 * 1024) }
+                AuthenticatedAuthenticatedCipherInputStream(BufferedInputStream(raw), cipher).use { decrypted -> decrypted.copyTo(out, 64 * 1024) }
             }
         }
         return outputFile
@@ -605,7 +605,7 @@ private fun decryptToUri(context: Context, entry: VaultEntry, destination: Uri) 
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, vaultKey(), GCMParameterSpec(128, iv))
             FileOutputStream(verifiedPlaintext).use { plainOut ->
-                CipherInputStream(BufferedInputStream(raw), cipher).use { decrypted ->
+                AuthenticatedCipherInputStream(BufferedInputStream(raw), cipher).use { decrypted ->
                     decrypted.copyTo(plainOut, 64 * 1024)
                 }
             }
@@ -662,7 +662,7 @@ private fun createVaultEncryptedShare(context: Context, entry: VaultEntry, passp
             }
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, vaultKey(), GCMParameterSpec(128, iv))
-            AuthenticatedCipherInputStream(BufferedInputStream(raw), cipher).use { decrypted ->
+            AuthenticatedAuthenticatedCipherInputStream(BufferedInputStream(raw), cipher).use { decrypted ->
                 FileOutputStream(destination).use { output ->
                     VaultShareCrypto.encrypt(decrypted, output, passphrase, entry.name)
                 }
