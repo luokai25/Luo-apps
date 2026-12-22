@@ -316,6 +316,11 @@ class LuoWordActivity : ComponentActivity() {
             "align-right" -> "window.luoWordActions && window.luoWordActions.format({align:'right'})"
             "delete" -> "window.luoWordActions && window.luoWordActions.deleteSelection()"
             "pdf-remove-selection" -> "window.luoRedaction && window.luoRedaction.removeSelection()"
+            "pdf-bold" -> "window.luoRedaction && window.luoRedaction.formatSelection({bold:true})"
+            "pdf-italic" -> "window.luoRedaction && window.luoRedaction.formatSelection({italic:true})"
+            "pdf-12pt" -> "window.luoRedaction && window.luoRedaction.formatSelection({sizePt:12})"
+            "pdf-blue" -> "window.luoRedaction && window.luoRedaction.formatSelection({color:'#2878c8'})"
+            "pdf-arial" -> "window.luoRedaction && window.luoRedaction.formatSelection({fontFamily:'Arial'})"
             "insert-table" -> "window.luoWordActions && window.luoWordActions.run('insertTable',{rows:2,columns:2})"
             "insert-table-row" -> "window.luoWordActions && window.luoWordActions.run('insertTableRow',{count:1})"
             "delete-table-row" -> "window.luoWordActions && window.luoWordActions.run('removeTableRow',{})"
@@ -974,6 +979,11 @@ private fun LuoWordScreen(
                                 LuoWordToolButton("Remove slide", Icons.Rounded.Delete, { onEditorAction("delete-slide") }, busy)
                             }
                             if (session.canAnnotate) {
+                                LuoWordToolButton("Bold text", Icons.Rounded.Create, { onEditorAction("pdf-bold") }, busy)
+                                LuoWordToolButton("Italic text", Icons.Rounded.Create, { onEditorAction("pdf-italic") }, busy)
+                                LuoWordToolButton("12 pt", Icons.Rounded.Create, { onEditorAction("pdf-12pt") }, busy)
+                                LuoWordToolButton("Blue text", Icons.Rounded.Create, { onEditorAction("pdf-blue") }, busy)
+                                LuoWordToolButton("Arial", Icons.Rounded.Create, { onEditorAction("pdf-arial") }, busy)
                                 LuoWordToolButton("Highlight", Icons.Rounded.Highlight, onHighlight, busy)
                                 LuoWordToolButton("Underline", Icons.Rounded.Description, onUnderline, busy)
                                 LuoWordToolButton("Draw", Icons.Rounded.RateReview, onInk, busy)

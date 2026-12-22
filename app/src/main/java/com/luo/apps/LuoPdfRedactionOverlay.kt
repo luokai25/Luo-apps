@@ -148,6 +148,7 @@ internal object LuoPdfRedactionOverlay {
             var style = element ? getComputedStyle(element) : null;
             return {
               page: group.page,
+              pageWidth: group.rect.width,
               left: clamp((left - group.rect.left) / group.rect.width),
               top: clamp((top - group.rect.top) / group.rect.height),
               right: clamp((right - group.rect.left) / group.rect.width),
@@ -168,6 +169,28 @@ internal object LuoPdfRedactionOverlay {
             if (selected.error) throw new Error(selected.error);
             if (selected.right - selected.left < 0.002 || selected.bottom - selected.top < 0.002) return false;
             selected.replacementText = replacementText === undefined ? null : String(replacementText).slice(0, 4000);
+            marks.push(selected);
+            persist();
+            redraw();
+            if (window.getSelection) window.getSelection().removeAllRanges();
+            savedSelectionRange = null;
+            return true;
+          }
+
+          function formatSelection(style) {
+            var selected = captureSelection();
+            if (!selected) return false;
+            if (selected.error) throw new Error(selected.error);
+            if (!selected.selectedText) return false;
+            style = style || {};
+            selected.replacementText = selected.selectedText;
+            if (Number(style.sizePt) > 0) {
+              selected.fontSizeRatio = (Number(style.sizePt) * 4 / 3) / selected.pageWidth;
+            }
+            if (style.color) selected.textColor = String(style.color);
+            if (style.fontFamily) selected.fontFamily = String(style.fontFamily);
+            if (typeof style.bold === "boolean") selected.bold = style.bold;
+            if (typeof style.italic === "boolean") selected.italic = style.italic;
             marks.push(selected);
             persist();
             redraw();
@@ -235,7 +258,8 @@ internal object LuoPdfRedactionOverlay {
             replaceSelection: function (text) {
               if (!String(text || "").length) return false;
               return addSelection(String(text));
-            }
+            },
+            formatSelection: formatSelection
           };
           redraw();
         })();
