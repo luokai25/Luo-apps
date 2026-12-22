@@ -27,7 +27,20 @@ internal data class LuoWordLayoutSettings(
     val headerText: String = "",
     val footerText: String = "",
     val pageNumbers: Boolean = false,
-    val trackChanges: Boolean = false
+    val trackChanges: Boolean = false,
+    val revisionAuthor: String = "Luo Word",
+    val sectionIndex: Int? = null,
+    val paragraphIndex: Int? = null,
+    val pageWidthMm: Double? = null,
+    val pageHeightMm: Double? = null,
+    val pageOrientation: String? = null,
+    val paragraphAlignment: String? = null,
+    val indentLeftPt: Double? = null,
+    val indentRightPt: Double? = null,
+    val firstLineIndentPt: Double? = null,
+    val keepWithNext: Boolean? = null,
+    val pageBreakBefore: Boolean? = null,
+    val widowControl: Boolean? = null
 ) {
     fun validate() {
         listOf(marginTopMm, marginRightMm, marginBottomMm, marginLeftMm).filterNotNull().forEach {
@@ -39,6 +52,21 @@ internal data class LuoWordLayoutSettings(
         lineSpacing?.let {
             require(it in 0.8..3.0) { "Line spacing must be between 0.8 and 3.0." }
         }
+        listOf(pageWidthMm, pageHeightMm).filterNotNull().forEach {
+            require(it in 50.0..500.0) { "Page dimensions must be between 50 and 500 mm." }
+        }
+        require(pageOrientation == null || pageOrientation in setOf("portrait", "landscape")) {
+            "Page orientation must be portrait or landscape."
+        }
+        require(paragraphAlignment == null || paragraphAlignment in setOf("left", "center", "right", "both", "justify", "distribute")) {
+            "Choose left, center, right, justify or distribute alignment."
+        }
+        listOf(indentLeftPt, indentRightPt, firstLineIndentPt).filterNotNull().forEach {
+            require(it in -100.0..200.0) { "Paragraph indents must be between -100 and 200 pt." }
+        }
+        require(sectionIndex == null || sectionIndex in 1..100) { "Section number must be between 1 and 100." }
+        require(paragraphIndex == null || paragraphIndex in 1..50_000) { "Paragraph number must be between 1 and 50000." }
+        require(revisionAuthor.isNotBlank() && revisionAuthor.length <= 80) { "Track Changes author must be 1–80 characters." }
         require(headerText.length <= 300 && footerText.length <= 300) {
             "Header and footer text must be 300 characters or fewer."
         }
@@ -76,26 +104,87 @@ internal object LuoWordDocxLayoutEditor {
             sections += section
         }
 
-        sections.forEach { section ->
+        require(settings.sectionIndex == null || settings.sectionIndex <= sections.size) {
+            "The selected DOCX section does not exist."
+        }
+        val targetSections = settings.sectionIndex?.let { listOf(sections[it - 1]) } ?: sections
+        targetSections.forEach { section ->
             val pageMargins = directChild(section, W, "pgMar")
                 ?: document.createElementNS(W, "w:pgMar").also { insertSectionProperty(section, it) }
             setMm(pageMargins, "top", settings.marginTopMm)
             setMm(pageMargins, "right", settings.marginRightMm)
             setMm(pageMargins, "bottom", settings.marginBottomMm)
             setMm(pageMargins, "left", settings.marginLeftMm)
+            if (settings.pageWidthMm != null || settings.pageHeightMm != null || settings.pageOrientation != null) {
+                val size = directChild(section, W, "pgSz")
+                    ?: document.createElementNS(W, "w:pgSz").also { insertSectionProperty(section, it) }
+                settings.pageWidthMm?.let { size.setAttributeNS(W, "w:w", pointsToTwips(it * 72.0 / 25.4).toString()) }
+                settings.pageHeightMm?.let { size.setAttributeNS(W, "w:h", pointsToTwips(it * 72.0 / 25.4).toString()) }
+                settings.pageOrientation?.let { orientation ->
+                    val width = size.getAttributeNS(W, "w").toIntOrNull()
+                    val height = size.getAttributeNS(W, "h").toIntOrNull()
+                    if (settings.pageWidthMm == null && settings.pageHeightMm == null && width != null && height != null) {
+                        val needsSwap = (orientation == "landscape" && width < height) ||
+                            (orientation == "portrait" && width > height)
+                        if (needsSwap) {
+                            size.setAttributeNS(W, "w:w", height.toString())
+                            size.setAttributeNS(W, "w:h", width.toString())
+                        }
+                    }
+                    size.setAttributeNS(W, "w:orient", orientation)
+                }
+            }
         }
 
-        if (settings.paragraphBeforePt != null || settings.paragraphAfterPt != null || settings.lineSpacing != null) {
-            elements(document, W, "p").forEach { paragraph ->
+        val allParagraphs = elements(document, W, "p")
+        require(settings.paragraphIndex == null || settings.paragraphIndex <= allParagraphs.size) {
+            "The selected DOCX paragraph does not exist."
+        }
+        val targetParagraphs = settings.paragraphIndex?.let { listOf(allParagraphs[it - 1]) } ?: allParagraphs
+        if (settings.paragraphBeforePt != null || settings.paragraphAfterPt != null || settings.lineSpacing != null ||
+            settings.paragraphAlignment != null || settings.indentLeftPt != null || settings.indentRightPt != null ||
+            settings.firstLineIndentPt != null || settings.keepWithNext != null || settings.pageBreakBefore != null ||
+            settings.widowControl != null
+        ) {
+            targetParagraphs.forEach { paragraph ->
                 val pPr = directChild(paragraph, W, "pPr")
                     ?: document.createElementNS(W, "w:pPr").also { paragraph.insertBefore(it, paragraph.firstChild) }
-                val spacing = directChild(pPr, W, "spacing")
-                    ?: document.createElementNS(W, "w:spacing").also { insertParagraphProperty(pPr, it) }
-                settings.paragraphBeforePt?.let { spacing.setAttributeNS(W, "w:before", pointsToTwips(it).toString()) }
-                settings.paragraphAfterPt?.let { spacing.setAttributeNS(W, "w:after", pointsToTwips(it).toString()) }
-                settings.lineSpacing?.let {
-                    spacing.setAttributeNS(W, "w:line", (it * 240.0).toInt().toString())
-                    spacing.setAttributeNS(W, "w:lineRule", "auto")
+                if (settings.paragraphBeforePt != null || settings.paragraphAfterPt != null || settings.lineSpacing != null) {
+                    val spacing = directChild(pPr, W, "spacing")
+                        ?: document.createElementNS(W, "w:spacing").also { insertParagraphProperty(pPr, it) }
+                    settings.paragraphBeforePt?.let { spacing.setAttributeNS(W, "w:before", pointsToTwips(it).toString()) }
+                    settings.paragraphAfterPt?.let { spacing.setAttributeNS(W, "w:after", pointsToTwips(it).toString()) }
+                    settings.lineSpacing?.let {
+                        spacing.setAttributeNS(W, "w:line", (it * 240.0).toInt().toString())
+                        spacing.setAttributeNS(W, "w:lineRule", "auto")
+                    }
+                }
+                settings.paragraphAlignment?.let { alignment ->
+                    val jc = directChild(pPr, W, "jc")
+                        ?: document.createElementNS(W, "w:jc").also { insertParagraphProperty(pPr, it) }
+                    jc.setAttributeNS(W, "w:val", if (alignment == "justify") "both" else alignment)
+                }
+                if (settings.indentLeftPt != null || settings.indentRightPt != null || settings.firstLineIndentPt != null) {
+                    val indent = directChild(pPr, W, "ind")
+                        ?: document.createElementNS(W, "w:ind").also { insertParagraphProperty(pPr, it) }
+                    settings.indentLeftPt?.let { indent.setAttributeNS(W, "w:left", pointsToTwips(it).toString()) }
+                    settings.indentRightPt?.let { indent.setAttributeNS(W, "w:right", pointsToTwips(it).toString()) }
+                    settings.firstLineIndentPt?.let { indent.setAttributeNS(W, "w:firstLine", pointsToTwips(it).toString()) }
+                }
+                settings.keepWithNext?.let { enabled ->
+                    val keep = directChild(pPr, W, "keepNext")
+                        ?: document.createElementNS(W, "w:keepNext").also { insertParagraphProperty(pPr, it) }
+                    keep.setAttributeNS(W, "w:val", if (enabled) "true" else "false")
+                }
+                settings.pageBreakBefore?.let { enabled ->
+                    val pageBreak = directChild(pPr, W, "pageBreakBefore")
+                        ?: document.createElementNS(W, "w:pageBreakBefore").also { insertParagraphProperty(pPr, it) }
+                    pageBreak.setAttributeNS(W, "w:val", if (enabled) "true" else "false")
+                }
+                settings.widowControl?.let { enabled ->
+                    val widow = directChild(pPr, W, "widowControl")
+                        ?: document.createElementNS(W, "w:widowControl").also { insertParagraphProperty(pPr, it) }
+                    widow.setAttributeNS(W, "w:val", if (enabled) "true" else "false")
                 }
             }
         }
@@ -114,7 +203,7 @@ internal object LuoWordDocxLayoutEditor {
             val header = entries[headerPart.path]?.let(::parse) ?: newWordPart("hdr")
             replaceManagedParagraph(header, "LuoWordHeader", settings.headerText, false)
             entries[headerPart.path] = serialize(header)
-            sections.forEach { setSectionReference(document, it, "headerReference", headerPart.relationshipId) }
+            targetSections.forEach { setSectionReference(document, it, "headerReference", headerPart.relationshipId) }
         } else {
             removeManagedContent(entries, rels, HEADER_TYPE, "LuoWordHeader")
         }
@@ -123,7 +212,7 @@ internal object LuoWordDocxLayoutEditor {
             val footer = entries[footerPart.path]?.let(::parse) ?: newWordPart("ftr")
             replaceManagedParagraph(footer, "LuoWordFooter", settings.footerText, settings.pageNumbers)
             entries[footerPart.path] = serialize(footer)
-            sections.forEach { setSectionReference(document, it, "footerReference", footerPart.relationshipId) }
+            targetSections.forEach { setSectionReference(document, it, "footerReference", footerPart.relationshipId) }
         } else {
             removeManagedContent(entries, rels, FOOTER_TYPE, "LuoWordFooter")
         }
@@ -293,8 +382,18 @@ internal object LuoWordDocxLayoutEditor {
     }
 
     private fun insertParagraphProperty(pPr: Element, property: Element) {
-        val later = directChildren(pPr).firstOrNull {
-            it.localName in setOf("ind", "contextualSpacing", "mirrorIndents", "suppressOverlap", "jc", "textDirection", "textAlignment", "outlineLvl", "divId", "cnfStyle", "rPr", "sectPr", "pPrChange")
+        val schemaOrder = listOf(
+            "keepNext", "keepLines", "pageBreakBefore", "framePr", "widowControl", "numPr",
+            "suppressLineNumbers", "pBdr", "shd", "tabs", "suppressAutoHyphens", "kinsoku",
+            "wordWrap", "overflowPunct", "topLinePunct", "autoSpaceDE", "autoSpaceDN", "bidi",
+            "adjustRightInd", "snapToGrid", "spacing", "ind", "contextualSpacing", "mirrorIndents",
+            "suppressOverlap", "jc", "textDirection", "textAlignment", "outlineLvl", "divId",
+            "cnfStyle", "rPr", "sectPr", "pPrChange"
+        )
+        val propertyOrder = schemaOrder.indexOf(property.localName).let { if (it < 0) Int.MAX_VALUE else it }
+        val later = directChildren(pPr).firstOrNull { child ->
+            val childOrder = schemaOrder.indexOf(child.localName).let { if (it < 0) Int.MAX_VALUE else it }
+            childOrder > propertyOrder
         }
         if (later == null) pPr.appendChild(property) else pPr.insertBefore(property, later)
     }

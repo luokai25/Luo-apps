@@ -71,6 +71,52 @@ class LuoWordDocxLayoutTest {
     }
 
     @Test
+    fun appliesIndependentSectionAndParagraphLayoutControls() {
+        val result = LuoWordDocxLayoutEditor.apply(
+            minimalDocx(),
+            LuoWordLayoutSettings(
+                sectionIndex = 2,
+                paragraphIndex = 2,
+                marginTopMm = 25.4,
+                pageWidthMm = 210.0,
+                pageHeightMm = 297.0,
+                pageOrientation = "portrait",
+                paragraphAlignment = "center",
+                indentLeftPt = 18.0,
+                firstLineIndentPt = 12.0,
+                keepWithNext = true,
+                pageBreakBefore = true,
+                widowControl = false
+            )
+        )
+        val document = parse(unzip(result).getValue("word/document.xml"))
+        val sections = document.getElementsByTagNameNS(wordNs, "sectPr")
+        assertEquals(2, sections.length)
+        val firstSection = sections.item(0) as org.w3c.dom.Element
+        val secondSection = sections.item(1) as org.w3c.dom.Element
+        assertEquals(0, firstSection.getElementsByTagNameNS(wordNs, "pgMar").length)
+        assertEquals("1440", (secondSection.getElementsByTagNameNS(wordNs, "pgMar").item(0) as org.w3c.dom.Element)
+            .getAttributeNS(wordNs, "top"))
+        val pageSize = secondSection.getElementsByTagNameNS(wordNs, "pgSz").item(0) as org.w3c.dom.Element
+        assertEquals("portrait", pageSize.getAttributeNS(wordNs, "orient"))
+        assertEquals("11905", pageSize.getAttributeNS(wordNs, "w"))
+        val paragraphs = document.getElementsByTagNameNS(wordNs, "p")
+        val first = paragraphs.item(0) as org.w3c.dom.Element
+        val second = paragraphs.item(1) as org.w3c.dom.Element
+        assertEquals(0, first.getElementsByTagNameNS(wordNs, "jc").length)
+        val pPr = second.getElementsByTagNameNS(wordNs, "pPr").item(0) as org.w3c.dom.Element
+        assertEquals("center", (pPr.getElementsByTagNameNS(wordNs, "jc").item(0) as org.w3c.dom.Element)
+            .getAttributeNS(wordNs, "val"))
+        val indent = pPr.getElementsByTagNameNS(wordNs, "ind").item(0) as org.w3c.dom.Element
+        assertEquals("360", indent.getAttributeNS(wordNs, "left"))
+        assertEquals("240", indent.getAttributeNS(wordNs, "firstLine"))
+        assertEquals(1, pPr.getElementsByTagNameNS(wordNs, "keepNext").length)
+        assertEquals(1, pPr.getElementsByTagNameNS(wordNs, "pageBreakBefore").length)
+        assertEquals("false", (pPr.getElementsByTagNameNS(wordNs, "widowControl").item(0) as org.w3c.dom.Element)
+            .getAttributeNS(wordNs, "val"))
+    }
+
+    @Test
     fun rejectsUnsafeOrOutOfRangeLayoutValues() {
         val invalid = LuoWordLayoutSettings(marginLeftMm = 2.0)
         try {
@@ -84,7 +130,9 @@ class LuoWordDocxLayoutTest {
     private fun minimalDocx(): ByteArray {
         val document = """<?xml version="1.0" encoding="UTF-8"?>
             <w:document xmlns:w="$wordNs" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-              <w:body><w:p><w:r><w:t>Original paragraph</w:t></w:r></w:p>
+              <w:body>
+                <w:p><w:pPr><w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:pPr><w:r><w:t>Original paragraph</w:t></w:r></w:p>
+                <w:p><w:r><w:t>Second paragraph</w:t></w:r></w:p>
                 <w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr>
               </w:body>
             </w:document>""".trimIndent()

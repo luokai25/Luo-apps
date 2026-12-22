@@ -1,0 +1,112 @@
+package com.luo.apps
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdfparser.PDFStreamParser
+import com.tom_roush.pdfbox.contentstream.operator.Operator
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
+import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
+import com.tom_roush.pdfbox.text.PDFTextStripper
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.ByteArrayOutputStream
+import java.io.File
+
+@RunWith(AndroidJUnit4::class)
+class LuoPdfNativeEditorInstrumentedTest {
+    private val context: Context get() = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test fun replacesAndRemovesActualPdfTextOperators() {
+        PDFBoxResourceLoader.init(context)
+        val source = samplePdf()
+        val replaced = LuoPdfNativeEditor.apply(context, source, mark("ORIGINAL", "REPLACED"))
+        assertTrue(extract(replaced).contains("REPLACED"))
+        assertFalse(extract(replaced).contains("ORIGINAL"))
+        val removed = LuoPdfNativeEditor.apply(context, source, mark("ORIGINAL", null))
+        assertFalse(extract(removed).contains("ORIGINAL"))
+    }
+
+    @Test fun replacesImageXObjectBytesInTheOriginalPageResources() {
+        PDFBoxResourceLoader.init(context)
+        val source = samplePdf(true)
+        val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+        val png = ByteArrayOutputStream()
+        try {
+            bitmap.eraseColor(Color.GREEN)
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, png)
+        } finally { bitmap.recycle() }
+        val mark = JSONObject().put("page",0).put("imageIndex",0).put("nativeImageEdit",true)
+            .put("action","replace").put("imageType","image/png")
+            .put("imageData", android.util.Base64.encodeToString(png.toByteArray(), android.util.Base64.NO_WRAP))
+        val result = LuoPdfNativeEditor.apply(context, source, JSONArray().put(mark).toString())
+        val file = File(context.cacheDir, "luo-pdf-image-replace-${System.nanoTime()}.pdf")
+        try {
+            file.writeBytes(result)
+            PDDocument.load(file).use { document ->
+                val resources = document.getPage(0).resources
+                val image = resources.xObjectNames.mapNotNull { resources.getXObject(it) as? com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject }.first()
+                val decoded = image.image
+                try { assertEquals(Color.GREEN, decoded.getPixel(0, 0)) } finally { decoded.recycle() }
+            }
+        } finally { file.delete() }
+    }
+
+    @Test fun removesAndTransformsImageXObjectInvocationsWithoutRasterizingPage() {
+        PDFBoxResourceLoader.init(context)
+        val source = samplePdf(true)
+        val deletion = JSONArray().put(JSONObject().put("page",0).put("imageIndex",0).put("nativeImageEdit",true).put("action","delete")).toString()
+        assertEquals(0, doCount(LuoPdfNativeEditor.apply(context, source, deletion)))
+        val transform = JSONArray().put(JSONObject().put("page",0).put("imageIndex",0).put("nativeImageEdit",true)
+            .put("action","transform").put("dx",10).put("dy",8).put("scaleX",1.2).put("scaleY",1.2)).toString()
+        val names = operatorNames(LuoPdfNativeEditor.apply(context, source, transform))
+        assertTrue(names.containsAll(listOf("q","cm","Do","Q")))
+        assertTrue(extract(LuoPdfNativeEditor.apply(context, source, transform)).contains("ORIGINAL"))
+    }
+
+    private fun mark(text: String, replacement: String?): String {
+        val item = JSONObject().put("page",0).put("selectedText",text).put("nativeEdit",true)
+        if (replacement == null) item.put("replacementText", JSONObject.NULL) else item.put("replacementText",replacement)
+        return JSONArray().put(item).toString()
+    }
+    private fun samplePdf(withImage: Boolean = false): ByteArray {
+        val doc = PDDocument()
+        try {
+            val page = PDPage(PDRectangle(400f,500f)); doc.addPage(page)
+            PDPageContentStream(doc,page).use { stream ->
+                stream.beginText(); stream.setFont(PDType1Font.HELVETICA,24f); stream.newLineAtOffset(30f,400f)
+                stream.showText("ORIGINAL"); stream.endText()
+                if (withImage) {
+                    val bitmap=Bitmap.createBitmap(8,8,Bitmap.Config.ARGB_8888)
+                    try { bitmap.eraseColor(Color.RED); stream.drawImage(LosslessFactory.createFromImage(doc,bitmap),60f,60f,80f,80f) }
+                    finally { bitmap.recycle() }
+                }
+            }
+            return ByteArrayOutputStream().use { doc.save(it); it.toByteArray() }
+        } finally { doc.close() }
+    }
+    private fun extract(bytes: ByteArray): String {
+        val file=File(context.cacheDir,"luo-native-text-${System.nanoTime()}.pdf")
+        return try { file.writeBytes(bytes); PDDocument.load(file).use { PDFTextStripper().getText(it) } } finally { file.delete() }
+    }
+    private fun operatorNames(bytes: ByteArray): List<String> {
+        val file=File(context.cacheDir,"luo-native-ops-${System.nanoTime()}.pdf")
+        return try {
+            file.writeBytes(bytes)
+            PDDocument.load(file).use { doc -> PDFStreamParser(doc.getPage(0)).also { it.parse() }.tokens.filterIsInstance<Operator>().map { it.name } }
+        } finally { file.delete() }
+    }
+    private fun doCount(bytes: ByteArray) = operatorNames(bytes).count { it == "Do" }
+}

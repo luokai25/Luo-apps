@@ -1,0 +1,366 @@
+package com.luo.apps
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.w3c.dom.Document
+import org.w3c.dom.Element
+import org.w3c.dom.Node
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.LinkedHashMap
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+import javax.xml.XMLConstants
+import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.transform.OutputKeys
+import javax.xml.transform.TransformerFactory
+import javax.xml.transform.dom.DOMSource
+import javax.xml.transform.stream.StreamResult
+
+/** Persistent workbook sort/filter operations for OOXML and OpenDocument packages. */
+internal object LuoSpreadsheetPackageEditor {
+    private const val MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    private const val RELS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    private const val PKG_RELS = "http://schemas.openxmlformats.org/package/2006/relationships"
+    private const val TABLE = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+    private const val OFFICE = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+    private const val TEXT = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+    private const val MAX_ENTRIES = 20_000
+    private const val MAX_EXPANDED_BYTES = 256L * 1024L * 1024L
+
+    private data class Range(val c1: Int, val r1: Int, val c2: Int, val r2: Int)
+    private data class Op(val type: String, val sheet: Int, val range: Range, val column: Int,
+                          val ascending: Boolean, val header: Boolean, val values: List<String>)
+
+    fun apply(bytes: ByteArray, extension: String, json: String?): ByteArray {
+        if (json.isNullOrBlank() || json == "null") return bytes
+        val ops = JSONObject(json).optJSONArray("ops") ?: JSONArray()
+        if (ops.length() == 0) return bytes
+        require(ops.length() <= 100) { "A workbook export can contain at most 100 sort/filter operations." }
+        val entries = readPackage(bytes)
+        when (extension.lowercase()) {
+            "xlsx" -> applyXlsx(entries, ops)
+            "ods" -> applyOds(entries, ops)
+            else -> throw IllegalArgumentException("Persistent sorting and filtering are supported for XLSX and ODS workbooks.")
+        }
+        return writePackage(entries)
+    }
+
+    private fun applyXlsx(entries: MutableMap<String, ByteArray>, ops: JSONArray) {
+        val workbook = parse(entries["xl/workbook.xml"] ?: error("XLSX workbook part is missing."))
+        val rels = parse(entries["xl/_rels/workbook.xml.rels"] ?: error("XLSX relationships are missing."))
+        val sheets = elements(workbook, MAIN, "sheet")
+        val relations = elements(rels, PKG_RELS, "Relationship")
+        val shared = entries["xl/sharedStrings.xml"]?.let(::parse)?.let { doc ->
+            elements(doc, MAIN, "si").map { si -> elements(si, MAIN, "t").joinToString("") { it.textContent } }
+        }.orEmpty()
+        val workbookHasFormulas = entries.filterKeys { it.startsWith("xl/worksheets/") && it.endsWith(".xml") }
+            .values.any { parse(it).getElementsByTagNameNS(MAIN, "f").length > 0 }
+        for (i in 0 until ops.length()) {
+            val op = parseOp(ops.getJSONObject(i))
+            require(op.sheet in sheets.indices) { "The selected worksheet no longer exists." }
+            val rid = sheets[op.sheet].getAttributeNS(RELS, "id")
+            val target = relations.firstOrNull { it.getAttribute("Id") == rid }?.getAttribute("Target")
+                ?: error("Worksheet relationship is missing.")
+            val path = resolvePath("xl/workbook.xml", target)
+            val sheet = parse(entries[path] ?: error("Worksheet XML is missing."))
+            when (op.type) {
+                "sort" -> sortXlsx(sheet, op, shared, workbookHasFormulas)
+                "filter" -> filterXlsx(sheet, op)
+                "clearFilter" -> clearXlsxFilter(sheet, op)
+            }
+            entries[path] = serialize(sheet)
+        }
+    }
+
+    private fun sortXlsx(doc: Document, op: Op, shared: List<String>, workbookHasFormulas: Boolean) {
+        val data = elements(doc, MAIN, "sheetData").firstOrNull() ?: error("Worksheet rows are missing.")
+        require(!workbookHasFormulas) {
+            "Sorting is paused for workbooks with formulas on any sheet until cross-sheet formula references can be relocated safely."
+        }
+        require(elements(doc, MAIN, "mergeCell").none { overlaps(op.range, parseRange(it.getAttribute("ref"))) }) {
+            "Unmerge cells inside the selected range before sorting."
+        }
+        val rows = children(data).filter { it.namespaceURI == MAIN && it.localName == "row" }
+        val selected = rows.filter { (it.getAttribute("r").toIntOrNull() ?: -1) in op.range.r1..op.range.r2 }
+        require(selected.size == op.range.r2 - op.range.r1 + 1) { "Choose a continuous populated row range." }
+        selected.forEach { row ->
+            children(row).filter { it.namespaceURI == MAIN && it.localName == "c" }.forEach { cell ->
+                val col = cellAddress(cell.getAttribute("r")).first
+                require(col in op.range.c1..op.range.c2) { "Sort the complete table, including all populated columns." }
+            }
+        }
+        val body = if (op.header) selected.drop(1) else selected
+        val sorted = body.sortedWith { a, b ->
+            compareCell(valueAt(a, op.column, shared), valueAt(b, op.column, shared)) * if (op.ascending) 1 else -1
+        }
+        val result = if (op.header) listOf(selected.first()) + sorted else sorted
+        selected.forEach { data.removeChild(it) }
+        val anchor = rows.firstOrNull { (it.getAttribute("r").toIntOrNull() ?: Int.MAX_VALUE) > op.range.r2 }
+        result.forEachIndexed { offset, row ->
+            val rowNumber = op.range.r1 + offset
+            row.setAttribute("r", rowNumber.toString())
+            children(row).filter { it.namespaceURI == MAIN && it.localName == "c" }.forEach { cell ->
+                cellAddress(cell.getAttribute("r")).first.let { cell.setAttribute("r", colName(it) + rowNumber) }
+            }
+            if (anchor == null) data.appendChild(row) else data.insertBefore(row, anchor)
+        }
+    }
+
+    private fun valueAt(row: Element, column: Int, shared: List<String>): String {
+        val cell = children(row).firstOrNull { it.namespaceURI == MAIN && it.localName == "c" &&
+            cellAddress(it.getAttribute("r")).first == column } ?: return ""
+        return when (cell.getAttribute("t")) {
+            "inlineStr" -> elements(cell, MAIN, "t").joinToString("") { it.textContent }
+            "s" -> shared.getOrNull(elements(cell, MAIN, "v").firstOrNull()?.textContent?.toIntOrNull() ?: -1).orEmpty()
+            "b" -> if (elements(cell, MAIN, "v").firstOrNull()?.textContent == "1") "TRUE" else "FALSE"
+            else -> elements(cell, MAIN, "v").firstOrNull()?.textContent.orEmpty()
+        }
+    }
+
+    private fun filterXlsx(doc: Document, op: Op) {
+        require(op.header && op.values.isNotEmpty() && op.values.size <= 100) {
+            "Filtering requires a header row and between 1 and 100 values."
+        }
+        val auto = elements(doc, MAIN, "autoFilter").firstOrNull() ?: run {
+            elements(doc, MAIN, "sheetData").firstOrNull() ?: error("Worksheet rows are missing.")
+            doc.createElementNS(MAIN, "autoFilter").also { node ->
+                val order = listOf(
+                    "sheetPr", "dimension", "sheetViews", "sheetFormatPr", "cols", "sheetData",
+                    "sheetCalcPr", "sheetProtection", "protectedRanges", "scenarios", "autoFilter",
+                    "sortState", "dataConsolidate", "customSheetViews", "mergeCells", "phoneticPr",
+                    "conditionalFormatting", "dataValidations", "hyperlinks", "printOptions", "pageMargins",
+                    "pageSetup", "headerFooter", "rowBreaks", "colBreaks", "customProperties", "cellWatches",
+                    "ignoredErrors", "smartTags", "drawing", "legacyDrawing", "legacyDrawingHF", "picture",
+                    "oleObjects", "controls", "webPublishItems", "tableParts", "extLst"
+                )
+                val later = children(doc.documentElement).firstOrNull { child ->
+                    val index = order.indexOf(child.localName)
+                    index > order.indexOf("autoFilter")
+                }
+                if (later == null) doc.documentElement.appendChild(node) else doc.documentElement.insertBefore(node, later)
+            }
+        }
+        val requestedRange = rangeText(op.range)
+        if (auto.getAttribute("ref").isNotBlank() && auto.getAttribute("ref") != requestedRange) {
+            children(auto).filter { it.namespaceURI == MAIN && it.localName == "filterColumn" }.forEach { auto.removeChild(it) }
+        }
+        auto.setAttribute("ref", requestedRange)
+        val targetColumnId = (op.column - op.range.c1).toString()
+        children(auto).filter { it.namespaceURI == MAIN && it.localName == "filterColumn" &&
+            it.getAttribute("colId") == targetColumnId }.forEach { auto.removeChild(it) }
+        val col = doc.createElementNS(MAIN, "filterColumn")
+        col.setAttribute("colId", (op.column - op.range.c1).toString())
+        val filters = doc.createElementNS(MAIN, "filters")
+        val values = op.values.filter { it.isNotEmpty() }.distinct()
+        values.forEach { value ->
+            require(value.length <= 255 && value.none { it == '\u0000' }) { "Filter value is too long or invalid." }
+            doc.createElementNS(MAIN, "filter").also { it.setAttribute("val", value); filters.appendChild(it) }
+        }
+        if (values.isEmpty() || op.values.any { it.isEmpty() }) filters.setAttribute("blank", "1")
+        col.appendChild(filters)
+        auto.appendChild(col)
+    }
+
+    private fun clearXlsxFilter(doc: Document, op: Op) {
+        val auto = elements(doc, MAIN, "autoFilter").firstOrNull() ?: return
+        if (op.column < 0) { auto.parentNode?.removeChild(auto); return }
+        val id = (op.column - op.range.c1).toString()
+        children(auto).filter { it.namespaceURI == MAIN && it.localName == "filterColumn" && it.getAttribute("colId") == id }
+            .forEach { auto.removeChild(it) }
+        if (children(auto).none { it.namespaceURI == MAIN && it.localName == "filterColumn" }) auto.parentNode?.removeChild(auto)
+    }
+
+    private fun applyOds(entries: MutableMap<String, ByteArray>, ops: JSONArray) {
+        val content = parse(entries["content.xml"] ?: error("ODS content.xml is missing."))
+        val tables = elements(content, TABLE, "table")
+        val workbookHasFormulas = elements(content, TABLE, "table-cell").any { it.hasAttributeNS(TABLE, "formula") }
+        for (i in 0 until ops.length()) {
+            val op = parseOp(ops.getJSONObject(i))
+            require(op.sheet in tables.indices) { "The selected OpenDocument sheet no longer exists." }
+            val table = tables[op.sheet]
+            when (op.type) {
+                "sort" -> sortOds(table, op, workbookHasFormulas)
+                "filter" -> filterOds(content, table, op)
+                "clearFilter" -> clearOds(content, table)
+            }
+        }
+        entries["content.xml"] = serialize(content)
+    }
+
+    private fun sortOds(table: Element, op: Op, workbookHasFormulas: Boolean) {
+        val rows = children(table).filter { it.namespaceURI == TABLE && it.localName == "table-row" }
+        require(rows.none { it.hasAttributeNS(TABLE, "number-rows-repeated") && it.getAttributeNS(TABLE, "number-rows-repeated") != "1" }) {
+            "Expand repeated OpenDocument rows before sorting."
+        }
+        require(rows.none { elements(it, TABLE, "table-cell").any { cell -> cell.hasAttributeNS(TABLE, "formula") } }) {
+            "Sorting is paused for OpenDocument sheets with formulas until formula-safe row relocation is available."
+        }
+        val start = op.range.r1 - 1
+        val end = op.range.r2 - 1
+        require(end < rows.size) { "The selected range extends beyond the populated OpenDocument rows." }
+        val selected = rows.subList(start, end + 1)
+        require(op.range.c1 == 1 && selected.all { row ->
+            children(row).filter { it.namespaceURI == TABLE && it.localName in setOf("table-cell", "covered-table-cell") }.size <= op.range.c2
+        }) { "Sort the complete OpenDocument table row, including all populated columns." }
+        val data = if (op.header) selected.drop(1) else selected
+        val sorted = data.sortedWith { a, b ->
+            compareCell(odsValue(a, op.column - 1), odsValue(b, op.column - 1)) * if (op.ascending) 1 else -1
+        }
+        val result = if (op.header) listOf(selected.first()) + sorted else sorted
+        val anchor = rows.getOrNull(end + 1)
+        selected.forEach { table.removeChild(it) }
+        result.forEach { if (anchor == null) table.appendChild(it) else table.insertBefore(it, anchor) }
+    }
+
+    private fun odsValue(row: Element, column: Int): String {
+        val cells = children(row).filter { it.namespaceURI == TABLE && it.localName in setOf("table-cell", "covered-table-cell") }
+        require(cells.none { it.hasAttributeNS(TABLE, "number-columns-repeated") && it.getAttributeNS(TABLE, "number-columns-repeated") != "1" }) {
+            "Expand repeated OpenDocument cells before sorting."
+        }
+        val cell = cells.getOrNull(column) ?: return ""
+        return when (cell.getAttributeNS(OFFICE, "value-type")) {
+            "float", "currency", "percentage" -> cell.getAttributeNS(OFFICE, "value")
+            "date" -> cell.getAttributeNS(OFFICE, "date-value")
+            "boolean" -> cell.getAttributeNS(OFFICE, "boolean-value")
+            else -> elements(cell, TEXT, "p").joinToString(" ") { it.textContent }
+        }
+    }
+
+    private fun filterOds(doc: Document, table: Element, op: Op) {
+        require(op.header && op.values.size == 1) { "OpenDocument filtering currently supports one exact filter value per column." }
+        val spreadsheet = elements(doc, OFFICE, "spreadsheet").firstOrNull() ?: error("ODS spreadsheet root is missing.")
+        val ranges = children(spreadsheet).firstOrNull { it.namespaceURI == TABLE && it.localName == "database-ranges" }
+            ?: doc.createElementNS(TABLE, "table:database-ranges").also(spreadsheet::appendChild)
+        val sheetName = table.getAttributeNS(TABLE, "name")
+        val safeName = "LuoWordFilter_" + sheetName.replace(Regex("[^A-Za-z0-9_]"), "_")
+        val range = children(ranges).firstOrNull { it.namespaceURI == TABLE && it.localName == "database-range" &&
+            it.getAttributeNS(TABLE, "name") == safeName } ?: doc.createElementNS(TABLE, "table:database-range").also {
+            it.setAttributeNS(TABLE, "table:name", safeName); ranges.appendChild(it)
+        }
+        val startCell = "$" + colName(op.range.c1) + "$" + op.range.r1
+        val endCell = "$" + colName(op.range.c2) + "$" + op.range.r2
+        range.setAttributeNS(TABLE, "table:target-range-address", "$" + sheetName + "." + startCell + ":" + endCell)
+        range.setAttributeNS(TABLE, "table:contains-header", "true")
+        range.setAttributeNS(TABLE, "table:display-filter-buttons", "true")
+        children(range).filter { it.namespaceURI == TABLE && it.localName == "filter" }.forEach { range.removeChild(it) }
+        val filter = doc.createElementNS(TABLE, "table:filter")
+        val condition = doc.createElementNS(TABLE, "table:filter-condition")
+        condition.setAttributeNS(TABLE, "table:field-number", (op.column - op.range.c1).toString())
+        condition.setAttributeNS(TABLE, "table:operator", "=")
+        condition.setAttributeNS(TABLE, "table:value", op.values.single())
+        filter.appendChild(condition); range.appendChild(filter)
+    }
+
+    private fun clearOds(doc: Document, table: Element) {
+        val spreadsheet = elements(doc, OFFICE, "spreadsheet").firstOrNull() ?: return
+        val ranges = children(spreadsheet).firstOrNull { it.namespaceURI == TABLE && it.localName == "database-ranges" } ?: return
+        val safeName = "LuoWordFilter_" + table.getAttributeNS(TABLE, "name").replace(Regex("[^A-Za-z0-9_]"), "_")
+        children(ranges).filter { it.namespaceURI == TABLE && it.localName == "database-range" &&
+            it.getAttributeNS(TABLE, "name") == safeName }.forEach { ranges.removeChild(it) }
+    }
+
+    private fun parseOp(json: JSONObject): Op {
+        val type = json.optString("type")
+        require(type in setOf("sort", "filter", "clearFilter")) { "Unknown spreadsheet operation." }
+        val range = parseRange(json.optString("range"))
+        val colRaw = json.optString("column")
+        val column = if (type == "clearFilter" && colRaw.isBlank()) -1 else columnIndex(colRaw)
+        if (column >= 0) require(column in range.c1..range.c2) { "The sort/filter column must be inside the selected range." }
+        val values = json.optJSONArray("values")?.let { arr -> (0 until arr.length()).map { arr.optString(it) } }
+            ?: json.optString("value").takeIf { it.isNotBlank() }?.let(::listOf).orEmpty()
+        return Op(type, json.optInt("sheet", 0), range, column, json.optBoolean("ascending", true), json.optBoolean("hasHeader", true), values)
+    }
+
+    private fun parseRange(value: String): Range {
+        require(value.length <= 40 && value.contains(':')) { "Enter a range such as A1:D20." }
+        val parts = value.trim().split(':'); require(parts.size == 2)
+        val a = cellAddress(parts[0]); val b = cellAddress(parts[1])
+        require(a.first <= b.first && a.second <= b.second && b.second - a.second <= 100_000) { "Invalid or oversized spreadsheet range." }
+        return Range(a.first, a.second, b.first, b.second)
+    }
+
+    private fun cellAddress(value: String): Pair<Int, Int> {
+        val m = Regex("^\\$?([A-Za-z]{1,3})\\$?(\\d{1,7})$").matchEntire(value.trim())
+            ?: throw IllegalArgumentException("Invalid cell address: $value")
+        return columnIndex(m.groupValues[1]) to (m.groupValues[2].toIntOrNull() ?: error("Invalid row number."))
+    }
+
+    private fun columnIndex(value: String): Int {
+        require(value.matches(Regex("^[A-Za-z]{1,3}$"))) { "Enter a column such as A or AB." }
+        var n = 0; value.uppercase().forEach { n = n * 26 + (it - 'A' + 1) }; return n
+    }
+    private fun colName(value: Int): String {
+        var n = value; val out = StringBuilder()
+        while (n > 0) { val d = (n - 1) % 26; out.append(('A'.code + d).toChar()); n = (n - 1) / 26 }
+        return out.reverse().toString()
+    }
+    private fun rangeText(r: Range) = colName(r.c1) + r.r1 + ":" + colName(r.c2) + r.r2
+    private fun overlaps(a: Range, b: Range) = a.c1 <= b.c2 && a.c2 >= b.c1 && a.r1 <= b.r2 && a.r2 >= b.r1
+    private fun compareCell(a: String, b: String): Int {
+        if (a.isEmpty() && b.isNotEmpty()) return 1
+        if (b.isEmpty() && a.isNotEmpty()) return -1
+        val x = a.toBigDecimalOrNull(); val y = b.toBigDecimalOrNull()
+        return if (x != null && y != null) x.compareTo(y) else a.compareTo(b, ignoreCase = true)
+    }
+    private fun resolvePath(base: String, target: String): String {
+        if (target.startsWith("/")) return target.removePrefix("/")
+        val stack = mutableListOf<String>()
+        (base.substringBeforeLast('/') + "/" + target).split('/').forEach { when (it) {
+            "", "." -> Unit
+            ".." -> if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex)
+            else -> stack += it
+        } }
+        return stack.joinToString("/")
+    }
+    private fun readPackage(bytes: ByteArray): LinkedHashMap<String, ByteArray> {
+        val out = LinkedHashMap<String, ByteArray>(); var total = 0L
+        ZipInputStream(ByteArrayInputStream(bytes)).use { zip -> while (true) {
+            val entry = zip.nextEntry ?: break
+            if (!entry.isDirectory) {
+                val data = ByteArrayOutputStream(); val buffer = ByteArray(32 * 1024)
+                while (true) { val n = zip.read(buffer); if (n < 0) break; total += n
+                    require(total <= MAX_EXPANDED_BYTES) { "Workbook exceeds Luo Word's safe package limit." }
+                    data.write(buffer, 0, n)
+                }
+                out[entry.name] = data.toByteArray()
+                require(out.size <= MAX_ENTRIES) { "Workbook contains too many package entries." }
+            }
+            zip.closeEntry()
+        } }
+        return out
+    }
+    private fun writePackage(entries: Map<String, ByteArray>) = ByteArrayOutputStream().use { out ->
+        ZipOutputStream(out).use { zip -> entries.forEach { (name, bytes) ->
+            zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry()
+        } }; out.toByteArray()
+    }
+    private fun parse(bytes: ByteArray): Document = secureFactory().newDocumentBuilder().parse(ByteArrayInputStream(bytes))
+    private fun secureFactory() = DocumentBuilderFactory.newInstance().apply {
+        isNamespaceAware = true; isXIncludeAware = false; setExpandEntityReferences(false)
+        setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+        setFeature("http://xml.org/sax/features/external-general-entities", false)
+        setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+        runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "") }
+        runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalSchema", "") }
+    }
+    private fun serialize(doc: Document): ByteArray {
+        val transformer = TransformerFactory.newInstance().apply {
+            setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+            runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "") }
+            runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalStylesheet", "") }
+        }.newTransformer().apply { setOutputProperty(OutputKeys.ENCODING, "UTF-8"); setOutputProperty(OutputKeys.OMIT_XML_DECLARATION, "no") }
+        return ByteArrayOutputStream().use { out -> transformer.transform(DOMSource(doc), StreamResult(out)); out.toByteArray() }
+    }
+    private fun elements(node: Node, ns: String, name: String): List<Element> {
+        val nodes = (node as? Document)?.getElementsByTagNameNS(ns, name)
+            ?: (node as? Element)?.getElementsByTagNameNS(ns, name) ?: return emptyList()
+        return (0 until nodes.length).mapNotNull { nodes.item(it) as? Element }
+    }
+    private fun children(parent: Element): List<Element> {
+        val out = mutableListOf<Element>(); var node = parent.firstChild
+        while (node != null) { if (node is Element) out += node; node = node.nextSibling }
+        return out
+    }
+}

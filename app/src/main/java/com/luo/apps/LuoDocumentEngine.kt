@@ -54,7 +54,8 @@ internal class LuoWordSession(
         operations: String?,
         annotations: String?,
         editedText: String? = null,
-        layoutSettings: LuoWordLayoutSettings? = null
+        layoutSettings: LuoWordLayoutSettings? = null,
+        spreadsheetOperations: String? = null
     ): ByteArray {
         if (isCodeText) {
             return LuoWordCodeEditor.export(extension, editedText ?: codeText.orEmpty())
@@ -89,9 +90,12 @@ internal class LuoWordSession(
                     val laidOut = if (extension == "docx" && layoutSettings != null) {
                         LuoWordDocxLayoutEditor.apply(saved, layoutSettings)
                     } else saved
-                    if (extension == "docx" && layoutSettings?.trackChanges == true) {
-                        LuoWordDocxTrackChanges.apply(sourceFile.readBytes(), laidOut)
+                    val tracked = if (extension == "docx" && layoutSettings?.trackChanges == true) {
+                        LuoWordDocxTrackChanges.apply(sourceFile.readBytes(), laidOut, layoutSettings.revisionAuthor)
                     } else laidOut
+                    if (extension in setOf("xlsx", "ods") && !spreadsheetOperations.isNullOrBlank()) {
+                        LuoSpreadsheetPackageEditor.apply(tracked, extension, spreadsheetOperations)
+                    } else tracked
                 }
                 textFile != null -> {
                     if (canEdit && !operations.isNullOrBlank() && operations != "null") {

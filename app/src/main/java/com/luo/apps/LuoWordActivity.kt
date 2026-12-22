@@ -119,6 +119,8 @@ class LuoWordActivity : ComponentActivity() {
     private var pendingMergeUris: List<Uri> = emptyList()
     private var reviewChanges by mutableStateOf<List<LuoWordChange>>(emptyList())
     private var historyEntries by mutableStateOf<List<LuoWordHistoryEntry>>(emptyList())
+    private var spreadsheetOperations by mutableStateOf<List<JSONObject>>(emptyList())
+    private var spreadsheetRedoOperations by mutableStateOf<List<JSONObject>>(emptyList())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -206,6 +208,21 @@ class LuoWordActivity : ComponentActivity() {
                             runPageScript("window.luoRedaction && window.luoRedaction.replaceSelection($encoded)")
                             true
                         }
+                        "pdf-transform-image" -> {
+                            val values = value.split(',').map { it.trim().toFloatOrNull() }
+                            if (values.size != 4 || values.any { it == null }) {
+                                errorMessage = "Enter dx,dy,scaleX,scaleY (for example 12,8,1.2,1.2)."
+                                false
+                            } else {
+                                val v = values.map { it!! }
+                                runPageScript("window.luoRedaction && window.luoRedaction.transformSelectedImage(" +
+                                    v[0] + "," + v[1] + "," + v[2] + "," + v[3] + ")")
+                                true
+                            }
+                        }
+                        "sheet-sort", "sheet-filter", "sheet-clear-filter" -> {
+                            queueSpreadsheetOperation(inputDialogAction.orEmpty(), value)
+                        }
                         "font-size", "font-family", "text-color",
                         "pdf-font-size", "pdf-font-family", "pdf-text-color" ->
                             applyCustomFormat(inputDialogAction.orEmpty(), value)
@@ -236,8 +253,18 @@ class LuoWordActivity : ComponentActivity() {
                 onDismissHistory = { showHistory = false },
                 onDismissError = { errorMessage = null },
                 onPageChange = { pageIndex = it.coerceIn(0, (activeSession?.pages?.size ?: 1) - 1) },
-                onUndo = { runPageScript("(function(){if(window.luoCodeEditor){window.luoCodeEditor.undo();}else if(window.odr&&odr.editing){odr.editing.undo();}else if(window.odr&&odr.annotation){odr.annotation.undo();}})()") },
-                onRedo = { runPageScript("(function(){if(window.luoCodeEditor){window.luoCodeEditor.redo();}else if(window.odr&&odr.editing){odr.editing.redo();}else if(window.odr&&odr.annotation){odr.annotation.redo();}})()") },
+                onUndo = {
+                    if (spreadsheetOperations.isNotEmpty()) {
+                        spreadsheetRedoOperations = spreadsheetRedoOperations + spreadsheetOperations.last()
+                        spreadsheetOperations = spreadsheetOperations.dropLast(1)
+                    } else runPageScript("(function(){if(window.luoCodeEditor){window.luoCodeEditor.undo();}else if(window.odr&&odr.editing){odr.editing.undo();}else if(window.odr&&odr.annotation){odr.annotation.undo();}})()")
+                },
+                onRedo = {
+                    if (spreadsheetRedoOperations.isNotEmpty()) {
+                        spreadsheetOperations = spreadsheetOperations + spreadsheetRedoOperations.last()
+                        spreadsheetRedoOperations = spreadsheetRedoOperations.dropLast(1)
+                    } else runPageScript("(function(){if(window.luoCodeEditor){window.luoCodeEditor.redo();}else if(window.odr&&odr.editing){odr.editing.redo();}else if(window.odr&&odr.annotation){odr.annotation.redo();}})()")
+                },
                 onHighlight = { runPageScript("window.odr && odr.annotation && odr.annotation.press('highlight')") },
                 onUnderline = { runPageScript("window.odr && odr.annotation && odr.annotation.press('underline')") },
                 onInk = { runPageScript("window.odr && odr.annotation && odr.annotation.press('ink')") },
@@ -281,6 +308,8 @@ class LuoWordActivity : ComponentActivity() {
                 activeSession = next
                 pageIndex = 0
                 layoutSettings = null
+                spreadsheetOperations = emptyList()
+                spreadsheetRedoOperations = emptyList()
                 showLayoutDialog = false
                 historyEntries = LuoWordHistoryStore.entries(this@LuoWordActivity, next.historyKey)
                 previous?.close()
@@ -298,10 +327,15 @@ class LuoWordActivity : ComponentActivity() {
             errorMessage = null
             try {
                 val image = withContext(Dispatchers.IO) {
+                    val allowedTypes = if (activeSession?.isPdf == true) setOf("image/png", "image/jpeg")
+                        else setOf("image/png", "image/jpeg", "image/gif")
                     val type = contentResolver.getType(uri)
                         ?.lowercase()
-                        ?.takeIf { it in setOf("image/png", "image/jpeg", "image/gif") }
-                        ?: throw IllegalArgumentException("Luo Word currently inserts PNG, JPEG and GIF images.")
+                        ?.takeIf { it in allowedTypes }
+                        ?: throw IllegalArgumentException(
+                            if (activeSession?.isPdf == true) "PDF image replacement supports PNG and JPEG."
+                            else "Luo Word currently inserts PNG, JPEG and GIF images."
+                        )
                     val bytes = contentResolver.openInputStream(uri)?.use { input ->
                         ByteArrayOutputStream().use { output ->
                             val buffer = ByteArray(8 * 1024)
@@ -321,14 +355,51 @@ class LuoWordActivity : ComponentActivity() {
                 }
                 val type = JSONObject.quote(image.first)
                 val data = JSONObject.quote(image.second)
-                runPageScript(
-                    "window.luoWordActions && window.luoWordActions.run('insertImage',{data:$data,type:$type,width:'8cm'})"
-                )
+                if (activeSession?.isPdf == true) {
+                    runPageScript("window.luoRedaction && window.luoRedaction.replaceSelectedImage($data,$type)")
+                } else {
+                    runPageScript("window.luoWordActions && window.luoWordActions.run('insertImage',{data:$data,type:$type,width:'8cm'})")
+                }
             } catch (error: Throwable) {
                 errorMessage = error.message ?: "The image could not be inserted."
             } finally {
                 busy = false
             }
+        }
+    }
+
+    private fun queueSpreadsheetOperation(action: String, raw: String): Boolean {
+        try {
+            val parts = raw.split(',')
+            val operation = when (action) {
+                "sheet-sort" -> {
+                    require(parts.size == 3) { "Use range,column,asc|desc (example A1:D20,B,asc)." }
+                    val direction = parts[2].trim().lowercase()
+                    require(direction in setOf("asc", "desc")) { "Sort direction must be asc or desc." }
+                    JSONObject().put("type", "sort").put("range", parts[0].trim())
+                        .put("column", parts[1].trim()).put("ascending", direction == "asc").put("hasHeader", true)
+                }
+                "sheet-filter" -> {
+                    require(parts.size == 3) { "Use range,column,value1;value2 (example A1:D20,B,Open)." }
+                    val values = parts[2].split(';').map { it.trim() }
+                    require(values.all { it.length <= 255 }) { "Filter values must be 255 characters or fewer." }
+                    JSONObject().put("type", "filter").put("range", parts[0].trim())
+                        .put("column", parts[1].trim()).put("hasHeader", true).put("values", JSONArray(values))
+                }
+                "sheet-clear-filter" -> {
+                    require(parts.size in 1..2) { "Use range or range,column." }
+                    JSONObject().put("type", "clearFilter").put("range", parts[0].trim())
+                        .put("column", parts.getOrNull(1)?.trim().orEmpty())
+                }
+                else -> return false
+            }
+            spreadsheetOperations = spreadsheetOperations + operation
+            spreadsheetRedoOperations = emptyList()
+            Toast.makeText(this, "Spreadsheet operation queued. Preview to inspect; Save to commit.", Toast.LENGTH_SHORT).show()
+            return true
+        } catch (error: IllegalArgumentException) {
+            errorMessage = error.message ?: "The spreadsheet operation is invalid."
+            return false
         }
     }
 
@@ -355,6 +426,11 @@ class LuoWordActivity : ComponentActivity() {
             "align-right" -> "window.luoWordActions && window.luoWordActions.format({align:'right'})"
             "delete" -> "window.luoWordActions && window.luoWordActions.deleteSelection()"
             "pdf-remove-selection" -> "window.luoRedaction && window.luoRedaction.removeSelection()"
+            "pdf-remove-image" -> "window.luoRedaction && window.luoRedaction.removeSelectedImage()"
+            "pdf-transform-image" -> { inputDraft = "12,8,1.2,1.2"; inputDialogAction = "pdf-transform-image"; return }
+            "sheet-sort" -> { inputDraft = "A1:D20,B,asc"; inputDialogAction = "sheet-sort"; return }
+            "sheet-filter" -> { inputDraft = "A1:D20,B,Open"; inputDialogAction = "sheet-filter"; return }
+            "sheet-clear-filter" -> { inputDraft = "A1:D20,B"; inputDialogAction = "sheet-clear-filter"; return }
             "pdf-bold" -> "window.luoRedaction && window.luoRedaction.formatSelection({bold:true})"
             "pdf-italic" -> "window.luoRedaction && window.luoRedaction.formatSelection({italic:true})"
             "pdf-12pt" -> "window.luoRedaction && window.luoRedaction.formatSelection({sizePt:12})"
@@ -457,8 +533,9 @@ class LuoWordActivity : ComponentActivity() {
             busy = true
             try {
                 val redactions = readPageValue("window.luoRedaction ? window.luoRedaction.get() : null")
-                val hasRedactions = !redactions.isNullOrBlank() && redactions != "null" &&
-                    runCatching { JSONArray(redactions).length() > 0 }.getOrDefault(false)
+                val areaMarks = LuoPdfNativeEditor.areaRedactionsOnly(redactions)
+                val hasRedactions = !areaMarks.isNullOrBlank() && areaMarks != "null" &&
+                    runCatching { JSONArray(areaMarks).length() > 0 }.getOrDefault(false)
                 if (hasRedactions) {
                     pendingSaveAction = saveAction
                     showRedactionWarning = true
@@ -503,10 +580,15 @@ class LuoWordActivity : ComponentActivity() {
                 val redactions = if (session.isPdf) {
                     readPageValue("window.luoRedaction ? window.luoRedaction.get() : null")
                 } else null
-                val rawBytes = withContext(Dispatchers.IO) { session.exportBytes(operations, annotations, editedText, layoutSettings) }
+                val spreadsheetJson = JSONArray(spreadsheetOperations).toString()
+                val rawBytes = withContext(Dispatchers.IO) {
+                    session.exportBytes(operations, annotations, editedText, layoutSettings, spreadsheetJson)
+                }
                 val bytes = if (session.isPdf) {
                     withContext(Dispatchers.IO) {
-                        LuoPdfPermanentRedactor.redact(this@LuoWordActivity, rawBytes, redactions, annotations)
+                        val nativeEdited = LuoPdfNativeEditor.apply(this@LuoWordActivity, rawBytes, redactions, annotations)
+                        val areaMarks = LuoPdfNativeEditor.areaRedactionsOnly(redactions)
+                        LuoPdfPermanentRedactor.redact(this@LuoWordActivity, nativeEdited, areaMarks, annotations)
                     }
                 } else rawBytes
 
@@ -519,7 +601,7 @@ class LuoWordActivity : ComponentActivity() {
                 }
                 session.originalUri = uri
 
-                if (session.isPdf) {
+                if (session.isPdf || session.extension in setOf("xlsx", "ods")) {
                     val replacement = withContext(Dispatchers.IO) {
                         LuoDocumentEngine.openFile(
                             this@LuoWordActivity,
@@ -532,6 +614,8 @@ class LuoWordActivity : ComponentActivity() {
                     activeSession = replacement
                     pageIndex = pageIndex.coerceIn(0, replacement.pages.lastIndex)
                     session.close()
+                    spreadsheetOperations = emptyList()
+                    spreadsheetRedoOperations = emptyList()
                 } else if (session.isCodeText) {
                     runPageScript("window.luoCodeEditor && window.luoCodeEditor.committed()")
                 } else {
@@ -591,10 +675,15 @@ class LuoWordActivity : ComponentActivity() {
                 val redactions = if (session.isPdf) {
                     readPageValue("window.luoRedaction ? window.luoRedaction.get() : null")
                 } else null
-                val rawBytes = withContext(Dispatchers.IO) { session.exportBytes(operations, annotations, editedText, layoutSettings) }
+                val spreadsheetJson = JSONArray(spreadsheetOperations).toString()
+                val rawBytes = withContext(Dispatchers.IO) {
+                    session.exportBytes(operations, annotations, editedText, layoutSettings, spreadsheetJson)
+                }
                 val bytes = if (session.isPdf) {
                     withContext(Dispatchers.IO) {
-                        LuoPdfPermanentRedactor.redact(this@LuoWordActivity, rawBytes, redactions, annotations)
+                        val nativeEdited = LuoPdfNativeEditor.apply(this@LuoWordActivity, rawBytes, redactions, annotations)
+                        val areaMarks = LuoPdfNativeEditor.areaRedactionsOnly(redactions)
+                        LuoPdfPermanentRedactor.redact(this@LuoWordActivity, nativeEdited, areaMarks, annotations)
                     }
                 } else rawBytes
                 val previewFile = withContext(Dispatchers.IO) {
@@ -1125,6 +1214,11 @@ private fun LuoWordScreen(
                                 LuoWordToolButton("Move sheet first", Icons.Rounded.ChevronLeft, { onEditorAction("move-sheet-left") }, busy)
                                 LuoWordToolButton("Move sheet last", Icons.Rounded.ChevronRight, { onEditorAction("move-sheet-right") }, busy)
                                 LuoWordToolButton("Cell fill", Icons.Rounded.Highlight, { onEditorAction("cell-fill") }, busy)
+                                if (session.extension in setOf("xlsx", "ods")) {
+                                    LuoWordToolButton("Sort range", Icons.Rounded.ChevronRight, { onEditorAction("sheet-sort") }, busy)
+                                    LuoWordToolButton("Filter range", Icons.Rounded.Description, { onEditorAction("sheet-filter") }, busy)
+                                    LuoWordToolButton("Clear filter", Icons.Rounded.Clear, { onEditorAction("sheet-clear-filter") }, busy)
+                                }
                             }
                             if (session.canEdit && !session.isPdf && !session.isCodeText &&
                                 session.extension in setOf("pptx", "ppt", "odp")) {
@@ -1153,6 +1247,9 @@ private fun LuoWordScreen(
                                 LuoWordToolButton("Remove page", Icons.Rounded.ChevronLeft, onRemovePage, busy)
                                 LuoWordToolButton("Remove selected", Icons.Rounded.Delete, { onEditorAction("pdf-remove-selection") }, busy)
                                 LuoWordToolButton("Replace selected", Icons.Rounded.Create, onOpenReplace, busy)
+                                LuoWordToolButton("Delete tapped image", Icons.Rounded.Delete, { onEditorAction("pdf-remove-image") }, busy)
+                                LuoWordToolButton("Move/resize tapped image", Icons.Rounded.Create, { onEditorAction("pdf-transform-image") }, busy)
+                                LuoWordToolButton("Replace tapped image", Icons.Rounded.Description, onInsertImage, busy)
                                 LuoWordToolButton("Redact area", Icons.Rounded.Delete, onRedact, busy)
                                 LuoWordToolButton("Clear marks", Icons.Rounded.Clear, onClearRedactions, busy)
                                 LuoWordToolButton("Signature", Icons.Rounded.Create, onSignature, busy)
@@ -1233,6 +1330,10 @@ private fun LuoWordScreen(
             "font-size", "pdf-font-size" -> "Set exact font size"
             "font-family", "pdf-font-family" -> "Set font family"
             "text-color", "pdf-text-color" -> "Set text color"
+            "pdf-transform-image" -> "Move or resize selected PDF image"
+            "sheet-sort" -> "Sort spreadsheet rows"
+            "sheet-filter" -> "Filter spreadsheet rows"
+            "sheet-clear-filter" -> "Clear spreadsheet filter"
             else -> "Replace selected content"
         }
         val label = when (inputDialogAction) {
@@ -1240,6 +1341,10 @@ private fun LuoWordScreen(
             "font-size", "pdf-font-size" -> "Font size in points (e.g. 12)"
             "font-family", "pdf-font-family" -> "Font family (e.g. Arial)"
             "text-color", "pdf-text-color" -> "Hex color (e.g. #2878C8)"
+            "pdf-transform-image" -> "dx,dy,scaleX,scaleY in PDF points"
+            "sheet-sort" -> "A1 range,column,asc|desc"
+            "sheet-filter" -> "A1 range,column,value1;value2"
+            "sheet-clear-filter" -> "A1 range[,column]"
             else -> "Replacement text"
         }
         AlertDialog(
@@ -1260,7 +1365,8 @@ private fun LuoWordScreen(
                     Text(
                         when (inputDialogAction) {
                             "comment" -> "Add comment"
-                            "font-size", "font-family", "text-color", "pdf-font-size", "pdf-font-family", "pdf-text-color" -> "Apply"
+                            "font-size", "font-family", "text-color", "pdf-font-size", "pdf-font-family", "pdf-text-color",
+                            "pdf-transform-image", "sheet-sort", "sheet-filter", "sheet-clear-filter" -> "Apply"
                             else -> "Replace"
                         },
                         color = Color(0xFF8FC7FF)

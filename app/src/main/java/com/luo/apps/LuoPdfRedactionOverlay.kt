@@ -8,6 +8,7 @@ internal object LuoPdfRedactionOverlay {
           var marks = [];
           var drawing = null;
           var savedSelectionRange = null;
+          var selectedImage = null;
           var sessionId = window.location.pathname.split("/")[2] || "default";
           var sessionKey = "luo-redactions:" + sessionId;
           try { marks = JSON.parse(window.localStorage.getItem(sessionKey) || "[]"); } catch (error) { marks = []; }
@@ -163,7 +164,7 @@ internal object LuoPdfRedactionOverlay {
             };
           }
 
-          function addSelection(replacementText) {
+          function addSelection(replacementText, nativeEdit) {
             var selected = captureSelection();
             if (!selected) return false;
             if (selected.error) throw new Error(selected.error);
@@ -171,6 +172,7 @@ internal object LuoPdfRedactionOverlay {
             selected.replacementText = replacementText === undefined || replacementText === null
               ? null
               : String(replacementText).slice(0, 4000);
+            selected.nativeEdit = nativeEdit === true;
             marks.push(selected);
             persist();
             redraw();
@@ -221,6 +223,22 @@ internal object LuoPdfRedactionOverlay {
             return order.findIndex(function (item) { return Number(item.page) === sourceId; });
           }
 
+          document.addEventListener("click", function (event) {
+            var image = event.target && event.target.closest ? event.target.closest("img") : null;
+            if (!image) return;
+            var page = image.closest("[data-odr-space]");
+            if (!page) return;
+            var images = Array.from(page.querySelectorAll("img"));
+            var index = images.indexOf(image);
+            var pageId = parseInt(page.getAttribute("data-odr-page"), 10);
+            if (index < 0 || !Number.isFinite(pageId)) return;
+            document.querySelectorAll("img.luo-pdf-object-selected").forEach(function (item) {
+              item.classList.remove("luo-pdf-object-selected"); item.style.outline = "";
+            });
+            selectedImage = { page: pageId, imageIndex: index };
+            image.classList.add("luo-pdf-object-selected");
+            image.style.outline = "2px solid #2588ff";
+          }, true);
           document.addEventListener("selectionchange", function () {
             var selection = window.getSelection();
             if (selection && !selection.isCollapsed && selection.rangeCount) {
@@ -256,12 +274,30 @@ internal object LuoPdfRedactionOverlay {
             enabled: function () { return enabled; },
             currentPageIndex: currentPageIndex,
             selection: function () { return JSON.stringify(captureSelection()); },
-            removeSelection: function () { return addSelection(null); },
+            removeSelection: function () { return addSelection(null, true); },
             replaceSelection: function (text) {
               if (!String(text || "").length) return false;
-              return addSelection(String(text));
+              return addSelection(String(text), true);
             },
-            formatSelection: formatSelection
+            formatSelection: formatSelection,
+            selectedImage: function () { return selectedImage ? JSON.stringify(selectedImage) : null; },
+            removeSelectedImage: function () {
+              if (!selectedImage) return false;
+              marks.push({ page: selectedImage.page, imageIndex: selectedImage.imageIndex, nativeImageEdit: true, action: "delete" });
+              selectedImage = null; persist(); return true;
+            },
+            transformSelectedImage: function (dx, dy, scaleX, scaleY) {
+              if (!selectedImage) return false;
+              marks.push({ page: selectedImage.page, imageIndex: selectedImage.imageIndex, nativeImageEdit: true,
+                action: "transform", dx: Number(dx), dy: Number(dy), scaleX: Number(scaleX), scaleY: Number(scaleY) });
+              selectedImage = null; persist(); return true;
+            },
+            replaceSelectedImage: function (data, type) {
+              if (!selectedImage || !data || !type) return false;
+              marks.push({ page: selectedImage.page, imageIndex: selectedImage.imageIndex, nativeImageEdit: true,
+                action: "replace", imageData: String(data), imageType: String(type) });
+              selectedImage = null; persist(); return true;
+            }
           };
           redraw();
         })();
