@@ -61,7 +61,7 @@ class LuoWordEngineInstrumentedTest {
     fun permanentPdfReplacementRemovesSourceTextAndRendersReplacement() {
         PDFBoxResourceLoader.init(context)
         val source = createSamplePdf()
-        val redactions = """[{"page":0,"left":0.04,"top":0.10,"right":0.90,"bottom":0.30,"replacementText":"PUBLIC","fontSizeRatio":0.025,"textColor":"#111111","fontFamily":"sans-serif","bold":true}]"""
+        val redactions = """[{"page":0,"left":0.04,"top":0.10,"right":0.90,"bottom":0.30,"replacementText":"تم الاستبدال","fontSizeRatio":0.025,"textColor":"#111111","fontFamily":"sans-serif","bold":true}]"""
         val bytes = LuoPdfPermanentRedactor.redact(context, source.readBytes(), redactions, null)
         val output = File(context.cacheDir, "luoword-replacement-check.pdf")
         output.writeBytes(bytes)

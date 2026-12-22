@@ -13,7 +13,7 @@ internal object LuoWordEditingBridge {
 
           function rememberSelection() {
             var selection = window.getSelection();
-            if (!selection || selection.isCollapsed || selection.rangeCount === 0) return;
+            if (!selection || selection.rangeCount === 0) return;
             savedRange = selection.getRangeAt(0).cloneRange();
           }
 
@@ -40,7 +40,7 @@ internal object LuoWordEditingBridge {
             var toolbar = document.createElement("div");
             toolbar.id = "luo-word-context-toolbar";
             toolbar.style.cssText =
-              "position:fixed;display:none;align-items:center;gap:4px;padding:6px;" +
+              "position:fixed;display:none;align-items:center;flex-wrap:wrap;gap:4px;padding:6px;" +
               "background:rgba(9,13,20,.97);border:1px solid #60738a;border-radius:12px;" +
               "box-shadow:0 8px 28px #0009;z-index:2147483647;max-width:calc(100vw - 16px);";
             function addButton(label, action) {

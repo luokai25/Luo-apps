@@ -9,6 +9,10 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
+import android.text.TextPaint
 import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
@@ -137,28 +141,28 @@ internal object LuoPdfPermanentRedactor {
 
     private fun drawWrappedText(canvas: Canvas, text: String, box: RectF, paint: Paint) {
         val padding = maxOf(2f, paint.textSize * 0.12f)
-        val availableWidth = (box.width() - padding * 2).coerceAtLeast(1f)
-        val lineHeight = paint.fontMetrics.bottom - paint.fontMetrics.top
-        val words = text.replace("\\r", "").split(Regex("\\s+")).filter { it.isNotEmpty() }
-        val lines = mutableListOf<String>()
-        var line = StringBuilder()
-        words.forEach { word ->
-            val candidate = if (line.isEmpty()) word else "$line $word"
-            if (line.isNotEmpty() && paint.measureText(candidate) > availableWidth) {
-                lines += line.toString()
-                line = StringBuilder(word)
-            } else {
-                line = StringBuilder(candidate)
-            }
+        val availableWidth = (box.width() - padding * 2).toInt().coerceAtLeast(1)
+        val availableHeight = (box.height() - padding * 2).coerceAtLeast(1f)
+        val textPaint = TextPaint(paint)
+        fun layoutAt(size: Float): StaticLayout {
+            textPaint.textSize = size.coerceAtLeast(6f)
+            return StaticLayout.Builder.obtain(text, 0, text.length, textPaint, availableWidth)
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_LTR)
+                .setIncludePad(false)
+                .setMaxLines(12)
+                .build()
         }
-        if (line.isNotEmpty()) lines += line.toString()
-        var baseline = box.top + padding - paint.fontMetrics.top
-        lines.take(12).forEach { value ->
-            if (baseline + paint.fontMetrics.bottom <= box.bottom + lineHeight) {
-                canvas.drawText(value, box.left + padding, baseline, paint)
-                baseline += lineHeight
-            }
+        var layout = layoutAt(minOf(paint.textSize, availableHeight * 0.82f))
+        if (layout.height > availableHeight) {
+            val fittedSize = textPaint.textSize * (availableHeight / layout.height.toFloat()).coerceAtMost(1f)
+            layout = layoutAt(fittedSize)
         }
+        val saveCount = canvas.save()
+        canvas.clipRect(box)
+        canvas.translate(box.left + padding, box.top + padding)
+        layout.draw(canvas)
+        canvas.restoreToCount(saveCount)
     }
 
     private fun flattenWithRedactions(
