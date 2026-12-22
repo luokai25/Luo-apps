@@ -267,9 +267,8 @@ internal object LuoPdfNativeEditor {
             is COSString -> if (base.string == selected) 1 else 0
             is COSArray -> {
                 val values = (0 until base.size()).map { base.getObject(it) }
-                if (values.all { it is COSString }) {
-                    if (values.filterIsInstance<COSString>().joinToString("") { it.string } == selected) 1 else 0
-                } else values.count { it is COSString && it.string == selected }
+                if (values.all { it is COSString } &&
+                    values.filterIsInstance<COSString>().joinToString("") { it.string } == selected) 1 else 0
             }
             else -> 0
         }
