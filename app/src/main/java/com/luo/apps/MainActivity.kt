@@ -22,6 +22,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -378,7 +379,7 @@ private fun LuoHome(
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 }, shape = CircleShape, color = Color(0xE9090D14),
                                 border = BorderStroke(1.dp, Brush.sweepGradient(listOf(
-                                    Color(0xFFB9C7D8), Color(0xFF3C8ED0), Color(0xFF596575), Color(0xFFE5ECF5))),
+                                    Color(0xFFB9C7D8), Color(0xFF3C8ED0), Color(0xFF596575), Color(0xFFE5ECF5)))),
                                 shadowElevation = 24.dp) {
                                 Box(contentAlignment = Alignment.Center) {
                                     androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
