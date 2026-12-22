@@ -35,6 +35,28 @@ class LuoWordDocxTrackChangesTest {
     }
 
     @Test
+    fun preservesArabicRtlMarkupInNativeTrackChanges() {
+        fun rtlSource(text: String): ByteArray {
+            val parts = unzip(docx(listOf(text))).toMutableMap()
+            val xml = parts.getValue("word/document.xml").toString(Charsets.UTF_8)
+                .replace("<w:pPr>", "<w:pPr><w:bidi/>")
+                .replace("<w:rPr>", "<w:rPr><w:rtl/>")
+            parts["word/document.xml"] = xml.toByteArray(Charsets.UTF_8)
+            return zip(parts)
+        }
+        val original = rtlSource("النص القديم")
+        val edited = rtlSource("النص الجديد")
+        val result = unzip(LuoWordDocxTrackChanges.apply(original, edited, "Luo Word"))
+        val document = parse(result.getValue("word/document.xml"))
+        assertEquals(1, document.getElementsByTagNameNS(wordNs, "ins").length)
+        assertEquals(1, document.getElementsByTagNameNS(wordNs, "del").length)
+        assertEquals(1, document.getElementsByTagNameNS(wordNs, "bidi").length)
+        assertEquals(2, document.getElementsByTagNameNS(wordNs, "rtl").length)
+        assertTrue(document.documentElement.textContent.contains("النص الجديد"))
+        assertTrue(document.documentElement.textContent.contains("النص القديم"))
+    }
+
+    @Test
     fun leavesUnchangedDocumentWithoutSpuriousRevisions() {
         val source = docx(listOf("Same paragraph", "Second paragraph"))
         val result = unzip(LuoWordDocxTrackChanges.apply(source, source))
@@ -78,6 +100,17 @@ class LuoWordDocxTrackChangesTest {
         assertEquals(2, document.getElementsByTagNameNS(wordNs, "rPr").length)
         assertEquals(2, document.getElementsByTagNameNS(wordNs, "pPr").length)
         assertEquals(1, document.getElementsByTagNameNS(wordNs, "delText").length)
+    }
+
+    private fun zip(entries: Map<String, ByteArray>): ByteArray = ByteArrayOutputStream().use { output ->
+        ZipOutputStream(output).use { archive ->
+            entries.forEach { (name, bytes) ->
+                archive.putNextEntry(ZipEntry(name))
+                archive.write(bytes)
+                archive.closeEntry()
+            }
+        }
+        output.toByteArray()
     }
 
     private fun docx(paragraphs: List<String>): ByteArray {
