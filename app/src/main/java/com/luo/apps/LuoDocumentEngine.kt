@@ -193,17 +193,18 @@ internal object LuoDocumentEngine {
             pdfFile = if (decoded.isPdfFile) decoded.asPdfFile() else null
 
             val canEdit = !readOnlyPreview && (
-                (document?.isEditable == true && document.isSavable) ||
-                    (textFile?.isSavable == true)
+                (document?.isEditable() == true && document.isSavable()) ||
+                    (textFile?.isSavable() == true)
                 )
-            val canAnnotate = !readOnlyPreview && pdfFile?.isAnnotatable == true
+            val canAnnotate = !readOnlyPreview && pdfFile?.isAnnotatable() == true
 
             val config = HtmlConfig().apply {
                 editable = canEdit
                 embedImages = true
-                embedFonts = true
                 allowExternalContent = false
                 pageBorders = true
+                textDocumentPagination = true
+                textDocumentPageBorders = true
                 lazyLayout = true
                 lazyLoading = true
                 pdfEnforcePermissions = true
