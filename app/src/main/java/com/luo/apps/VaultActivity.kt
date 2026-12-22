@@ -386,7 +386,8 @@ private fun importVaultItems(
                     context.cacheDir.canonicalFile,
                     File(context.filesDir, "private-captures").canonicalFile
                 )
-                require(candidate.parentFile in allowedParents && candidate.name.startsWith("luo-private-capture-")) {
+                val candidateParent = candidate.parentFile
+                require(candidateParent != null && candidateParent in allowedParents && candidate.name.startsWith("luo-private-capture-")) {
                     "Private capture file is outside the allowed private folders."
                 }
                 candidate

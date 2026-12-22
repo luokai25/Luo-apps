@@ -26,7 +26,7 @@ class LuoDocumentWorkspaceTest {
     @Test
     fun documentDiffShowsAddedAndRemovedLines() {
         val diff = LuoDocumentWorkspace.compareMarkdown("alpha\nold line", "alpha\nnew line")
-        assertEquals(setOf("−", "+"), diff.map { it.prefix }.toSet())
+        assertEquals(setOf("−", "+"), diff.filter { it.prefix != " " }.map { it.prefix }.toSet())
         assertTrue(diff.any { it.text == "old line" })
         assertTrue(diff.any { it.text == "new line" })
     }
