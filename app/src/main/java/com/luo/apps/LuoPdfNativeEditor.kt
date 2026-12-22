@@ -84,7 +84,7 @@ internal object LuoPdfNativeEditor {
                         .takeIf { it.isFinite() && it in 0.001f..0.5f } else null,
                     textColor = if (nativeFormat) mark.optString("textColor").takeIf { it.matches(Regex("^#[0-9a-fA-F]{6}$")) } else null,
                     fontFamily = if (nativeFormat && mark.has("fontFamily")) mark.optString("fontFamily").also {
-                        require(it in setOf("Helvetica", "Times New Roman", "Courier New")) {
+                        require(it in setOf("Helvetica", "Arial", "Times New Roman", "Courier New")) {
                             "Native PDF font changes support Helvetica, Times New Roman and Courier New; unsupported fonts use visual replacement."
                         }
                     } else null,
@@ -191,7 +191,7 @@ internal object LuoPdfNativeEditor {
         val family = when {
             requestedFamily == "times new roman" -> "times"
             requestedFamily == "courier new" -> "courier"
-            requestedFamily == "helvetica" -> "helvetica"
+            requestedFamily == "helvetica" || requestedFamily == "arial" -> "helvetica"
             isStandardFont && currentName.contains("times") -> "times"
             isStandardFont && currentName.contains("courier") -> "courier"
             isStandardFont && currentName.contains("helvetica") -> "helvetica"
