@@ -98,6 +98,10 @@ internal data class LuoLauncherPosition(val x: Float, val y: Float, val ring: In
 internal fun luoWaveAppIndex(row: Int, column: Int, appCount: Int): Int? =
     if (appCount <= 0) null else Math.floorMod(row * 4 + column, appCount)
 
+/** Horizontal swipes advance or reverse the four launcher spaces with safe wraparound. */
+internal fun luoLauncherSpaceAfterSwipe(currentIndex: Int, deltaX: Float, spaceCount: Int = 4): Int =
+    if (spaceCount <= 0) 0 else Math.floorMod(currentIndex + if (deltaX < 0f) 1 else -1, spaceCount)
+
 /** Fixed 4×3 core grid. Further apps fill vertical columns beside it. */
 internal fun luoLauncherPositions(count: Int): List<LuoLauncherPosition> {
     if (count <= 0) return emptyList()
@@ -298,7 +302,7 @@ private fun LuoHome(
                     if (kotlin.math.abs(drag.x) > 76f && kotlin.math.abs(drag.x) > kotlin.math.abs(drag.y) * 1.12f) {
                         if (space == LuoLauncherSpace.Universe) {
                             rotation = Math.floorMod(rotation + if (drag.x < 0f) 3 else -3, apps.size.coerceAtLeast(1))
-                        } else spaceIndex = Math.floorMod(spaceIndex + if (drag.x < 0f) 1 else -1, 4)
+                        } else spaceIndex = luoLauncherSpaceAfterSwipe(spaceIndex, drag.x)
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     } else if (kotlin.math.abs(drag.y) > 100f) {
                         spaceIndex = if (drag.y < 0f) LuoLauncherSpace.Core.ordinal else LuoLauncherSpace.Universe.ordinal
