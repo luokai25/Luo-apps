@@ -7,6 +7,12 @@ internal object LuoPdfRedactionOverlay {
           var enabled = false;
           var marks = [];
           var drawing = null;
+          var sessionId = window.location.pathname.split("/")[2] || "default";
+          var sessionKey = "luo-redactions:" + sessionId;
+          try { marks = JSON.parse(window.localStorage.getItem(sessionKey) || "[]"); } catch (error) { marks = []; }
+          function persist() {
+            try { window.localStorage.setItem(sessionKey, JSON.stringify(marks)); } catch (error) {}
+          }
 
           function clamp(value) { return Math.max(0, Math.min(1, value)); }
           function frameFor(page) { return page.querySelector(":scope > .pc") || page; }
@@ -103,6 +109,7 @@ internal object LuoPdfRedactionOverlay {
             var bottom = Math.max(drawing.y0, drawing.y1);
             if (right - left >= 0.003 && bottom - top >= 0.003) {
               marks.push({ page: drawing.page, left: left, top: top, right: right, bottom: bottom });
+              persist();
             }
             drawing = null;
             redraw();
@@ -152,7 +159,7 @@ internal object LuoPdfRedactionOverlay {
               return enabled;
             },
             get: function () { return JSON.stringify(marks); },
-            clear: function () { marks = []; drawing = null; redraw(); },
+            clear: function () { marks = []; drawing = null; persist(); redraw(); },
             count: function () { return marks.length; },
             enabled: function () { return enabled; },
             currentPageIndex: currentPageIndex

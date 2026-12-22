@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.Create
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -105,6 +106,7 @@ class LuoWordActivity : ComponentActivity() {
     private var showReview by mutableStateOf(false)
     private var showHistory by mutableStateOf(false)
     private var showRedactionWarning by mutableStateOf(false)
+    private var showSignaturePad by mutableStateOf(false)
     private var pendingSaveAction: (() -> Unit)? = null
     private var pendingMergeUris: List<Uri> = emptyList()
     private var reviewChanges by mutableStateOf<List<LuoWordChange>>(emptyList())
@@ -140,6 +142,7 @@ class LuoWordActivity : ComponentActivity() {
                 reviewChanges = reviewChanges,
                 showHistory = showHistory,
                 showRedactionWarning = showRedactionWarning,
+                showSignaturePad = showSignaturePad,
                 historyEntries = historyEntries,
                 onOpen = { openLauncher.launch(arrayOf("*/*")) },
                 onScan = { startActivity(Intent(this, DocumentScanActivity::class.java)) },
@@ -158,6 +161,12 @@ class LuoWordActivity : ComponentActivity() {
                 onMerge = { mergeLauncher.launch(arrayOf("application/pdf")) },
                 onRedact = { runPageScript("window.luoRedaction && window.luoRedaction.toggle()") },
                 onClearRedactions = { runPageScript("window.luoRedaction && window.luoRedaction.clear()") },
+                onSignature = { showSignaturePad = true },
+                onSaveSignature = { strokes ->
+                    applySignature(strokes)
+                    showSignaturePad = false
+                },
+                onDismissSignature = { showSignaturePad = false },
                 onConfirmRedaction = { confirmRedactionSave() },
                 onCancelRedaction = { cancelRedactionSave() },
                 onPreview = { previewExport() },
@@ -220,6 +229,19 @@ class LuoWordActivity : ComponentActivity() {
                 busy = false
             }
         }
+    }
+
+    private fun applySignature(strokes: List<List<Float>>) {
+        if (strokes.isEmpty()) return
+        val payload = JSONObject().put("strokes", JSONArray().apply {
+            strokes.forEach { points ->
+                put(JSONArray().apply { points.forEach { put(it.toDouble()) } })
+            }
+        }).toString()
+        val encodedPayload = JSONObject.quote(payload)
+        runPageScript(
+            "if(window.odr&&odr.annotation){odr.annotation.setStamp(JSON.parse($encodedPayload));odr.annotation.press('stamp');}"
+        )
     }
 
     private fun requestSave(saveAction: () -> Unit) {
@@ -602,6 +624,7 @@ private fun LuoWordScreen(
     reviewChanges: List<LuoWordChange>,
     showHistory: Boolean,
     showRedactionWarning: Boolean,
+    showSignaturePad: Boolean,
     historyEntries: List<LuoWordHistoryEntry>,
     onOpen: () -> Unit,
     onScan: () -> Unit,
@@ -611,6 +634,9 @@ private fun LuoWordScreen(
     onMerge: () -> Unit,
     onRedact: () -> Unit,
     onClearRedactions: () -> Unit,
+    onSignature: () -> Unit,
+    onSaveSignature: (List<List<Float>>) -> Unit,
+    onDismissSignature: () -> Unit,
     onConfirmRedaction: () -> Unit,
     onCancelRedaction: () -> Unit,
     onPreview: () -> Unit,
@@ -777,6 +803,7 @@ private fun LuoWordScreen(
                             LuoWordToolButton("Remove page", Icons.Rounded.ChevronLeft, onRemovePage, busy)
                             LuoWordToolButton("Redact", Icons.Rounded.Delete, onRedact, busy)
                             LuoWordToolButton("Clear marks", Icons.Rounded.Clear, onClearRedactions, busy)
+                            LuoWordToolButton("Signature", Icons.Rounded.Create, onSignature, busy)
                             LuoWordToolButton("Merge PDFs", Icons.Rounded.FolderOpen, onMerge, busy)
                         }
                         LuoWordToolButton("Review", Icons.Rounded.RateReview, onReview, busy)
@@ -817,6 +844,13 @@ private fun LuoWordScreen(
                 }
             }
         }
+    }
+
+    if (showSignaturePad) {
+        LuoSignaturePadDialog(
+            onDismiss = onDismissSignature,
+            onSave = onSaveSignature
+        )
     }
 
     if (showRedactionWarning) {

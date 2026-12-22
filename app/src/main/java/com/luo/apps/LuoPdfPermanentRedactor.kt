@@ -103,79 +103,95 @@ internal object LuoPdfPermanentRedactor {
     ) {
         val marksByPage = marks.groupBy { it.pageIndex }
         val descriptor = ParcelFileDescriptor.open(input, ParcelFileDescriptor.MODE_READ_ONLY)
-        PdfRenderer(descriptor).use { renderer ->
-            require(renderer.pageCount in 1..MAX_PAGES) {
-                "Permanent redaction supports up to $MAX_PAGES pages per export."
-            }
-            require(marksByPage.keys.all { it in 0 until renderer.pageCount }) {
-                "A redaction area points outside the final PDF page range."
-            }
+        try {
+            val renderer = PdfRenderer(descriptor)
+            try {
+                require(renderer.pageCount in 1..MAX_PAGES) {
+                    "Permanent redaction supports up to $MAX_PAGES pages per export."
+                }
+                require(marksByPage.keys.all { it in 0 until renderer.pageCount }) {
+                    "A redaction area points outside the final PDF page range."
+                }
 
-            PdfDocument().use { outputDocument ->
-                var totalPixels = 0L
-                for (pageIndex in 0 until renderer.pageCount) {
-                    renderer.openPage(pageIndex).use { page ->
-                        val sourceWidth = page.width.coerceAtLeast(1)
-                        val sourceHeight = page.height.coerceAtLeast(1)
-                        val baseScale = TARGET_DPI / 72f
-                        val edgeScale = MAX_EDGE.toFloat() / maxOf(sourceWidth, sourceHeight)
-                        val budgetScale = sqrt(
-                            (MAX_TOTAL_PIXELS.toDouble() / renderer.pageCount.toDouble()) /
-                                (sourceWidth.toDouble() * sourceHeight.toDouble())
-                        ).toFloat()
-                        val scale = min(baseScale, min(edgeScale, budgetScale))
-                        val bitmapWidth = ceil(sourceWidth * scale).toInt().coerceAtLeast(1)
-                        val bitmapHeight = ceil(sourceHeight * scale).toInt().coerceAtLeast(1)
-                        totalPixels += bitmapWidth.toLong() * bitmapHeight.toLong()
-                        require(totalPixels <= MAX_TOTAL_PIXELS) {
-                            "This PDF is too large to flatten safely on this device."
-                        }
-
-                        val bitmap = Bitmap.createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888)
+                val outputDocument = PdfDocument()
+                try {
+                    var totalPixels = 0L
+                    for (pageIndex in 0 until renderer.pageCount) {
+                        val page = renderer.openPage(pageIndex)
                         try {
-                            bitmap.eraseColor(Color.WHITE)
-                            val transform = Matrix().apply {
-                                setScale(bitmapWidth.toFloat() / sourceWidth, bitmapHeight.toFloat() / sourceHeight)
+                            val sourceWidth = page.width.coerceAtLeast(1)
+                            val sourceHeight = page.height.coerceAtLeast(1)
+                            val baseScale = TARGET_DPI / 72f
+                            val edgeScale = MAX_EDGE.toFloat() / maxOf(sourceWidth, sourceHeight)
+                            val budgetScale = sqrt(
+                                (MAX_TOTAL_PIXELS.toDouble() / renderer.pageCount.toDouble()) /
+                                    (sourceWidth.toDouble() * sourceHeight.toDouble())
+                            ).toFloat()
+                            val scale = min(baseScale, min(edgeScale, budgetScale))
+                            val bitmapWidth = ceil(sourceWidth * scale).toInt().coerceAtLeast(1)
+                            val bitmapHeight = ceil(sourceHeight * scale).toInt().coerceAtLeast(1)
+                            totalPixels += bitmapWidth.toLong() * bitmapHeight.toLong()
+                            require(totalPixels <= MAX_TOTAL_PIXELS) {
+                                "This PDF is too large to flatten safely on this device."
                             }
-                            page.render(bitmap, null, transform, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
 
-                            val redactionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                color = Color.BLACK
-                                style = Paint.Style.FILL
-                            }
-                            val canvas = Canvas(bitmap)
-                            marksByPage[pageIndex].orEmpty().forEach { mark ->
-                                canvas.drawRect(
-                                    RectF(
-                                        mark.left * bitmapWidth,
-                                        mark.top * bitmapHeight,
-                                        mark.right * bitmapWidth,
-                                        mark.bottom * bitmapHeight
-                                    ),
-                                    redactionPaint
+                            val bitmap = Bitmap.createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888)
+                            try {
+                                bitmap.eraseColor(Color.WHITE)
+                                val transform = Matrix().apply {
+                                    setScale(bitmapWidth.toFloat() / sourceWidth, bitmapHeight.toFloat() / sourceHeight)
+                                }
+                                page.render(bitmap, null, transform, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+
+                                val redactionPaint = Paint().apply {
+                                    color = Color.BLACK
+                                    style = Paint.Style.FILL
+                                    isAntiAlias = false
+                                }
+                                val canvas = Canvas(bitmap)
+                                marksByPage[pageIndex].orEmpty().forEach { mark ->
+                                    val padX = maxOf(2f, bitmapWidth * 0.002f)
+                                    val padY = maxOf(2f, bitmapHeight * 0.002f)
+                                    canvas.drawRect(
+                                        RectF(
+                                            (mark.left * bitmapWidth - padX).coerceAtLeast(0f),
+                                            (mark.top * bitmapHeight - padY).coerceAtLeast(0f),
+                                            (mark.right * bitmapWidth + padX).coerceAtMost(bitmapWidth.toFloat()),
+                                            (mark.bottom * bitmapHeight + padY).coerceAtMost(bitmapHeight.toFloat())
+                                        ),
+                                        redactionPaint
+                                    )
+                                }
+
+                                val pageInfo = PdfDocument.PageInfo.Builder(sourceWidth, sourceHeight, pageIndex + 1).create()
+                                val outputPage = outputDocument.startPage(pageInfo)
+                                outputPage.canvas.drawBitmap(
+                                    bitmap,
+                                    null,
+                                    Rect(0, 0, sourceWidth, sourceHeight),
+                                    Paint(Paint.FILTER_BITMAP_FLAG)
                                 )
+                                outputDocument.finishPage(outputPage)
+                            } finally {
+                                bitmap.recycle()
                             }
-
-                            val pageInfo = PdfDocument.PageInfo.Builder(sourceWidth, sourceHeight, pageIndex + 1).create()
-                            val outputPage = outputDocument.startPage(pageInfo)
-                            outputPage.canvas.drawBitmap(
-                                bitmap,
-                                null,
-                                Rect(0, 0, sourceWidth, sourceHeight),
-                                Paint(Paint.FILTER_BITMAP_FLAG)
-                            )
-                            outputDocument.finishPage(outputPage)
                         } finally {
-                            bitmap.recycle()
+                            page.close()
                         }
                     }
+                    FileOutputStream(output).use { stream ->
+                        outputDocument.writeTo(stream)
+                        stream.flush()
+                        stream.fd.sync()
+                    }
+                } finally {
+                    outputDocument.close()
                 }
-                FileOutputStream(output).use { stream ->
-                    outputDocument.writeTo(stream)
-                    stream.flush()
-                    stream.fd.sync()
-                }
+            } finally {
+                renderer.close()
             }
+        } finally {
+            descriptor.close()
         }
     }
 }

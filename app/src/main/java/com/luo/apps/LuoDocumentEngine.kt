@@ -124,8 +124,7 @@ internal object LuoDocumentEngine {
         uri: Uri,
         displayName: String,
         historyKey: String,
-        readOnlyPreview: Boolean = false,
-        originalUri: Uri? = null
+        readOnlyPreview: Boolean = false
     ): LuoWordSession {
         val root = createSessionRoot(context)
         val extension = extensionOf(displayName)
@@ -146,7 +145,8 @@ internal object LuoDocumentEngine {
         file: File,
         displayName: String,
         historyKey: String,
-        readOnlyPreview: Boolean = false
+        readOnlyPreview: Boolean = false,
+        originalUri: Uri? = null
     ): LuoWordSession {
         val root = createSessionRoot(context)
         val extension = extensionOf(displayName)
