@@ -54,11 +54,24 @@ internal object LuoDocumentWorkspace {
         val expanded = if (normalizedQuestion.contains("chapter three") || normalizedQuestion.contains("chapter 3")) terms + listOf("chapter three", "chapter 3") else terms
         if (expanded.isEmpty()) return emptyList()
         var page: Int? = null
+        val chapterRequested = normalizedQuestion.contains("chapter three") || normalizedQuestion.contains("chapter 3")
+        var requestedChapterActive = false
         return markdown.lines().mapIndexedNotNull { index, raw ->
-            val heading = Regex("(?i)^#+\\s*page\\s+(\\d+)").find(raw.trim())
-            if (heading != null) page = heading.groupValues[1].toIntOrNull()
+            val trimmed = raw.trim()
+            val pageHeading = Regex("(?i)^#+\\s*page\\s+(\\d+)").find(trimmed)
+            if (pageHeading != null) page = pageHeading.groupValues[1].toIntOrNull()
+            if (trimmed.startsWith("#")) {
+                val chapterHeading = Regex("(?i)^#+\\s*chapter\\s+(\\d+|three)\\b").find(trimmed)
+                if (chapterHeading != null) {
+                    requestedChapterActive = chapterRequested &&
+                        (chapterHeading.groupValues[1] == "3" || chapterHeading.groupValues[1].equals("three", true))
+                } else if (trimmed.startsWith("##") && pageHeading == null) {
+                    requestedChapterActive = false
+                }
+            }
             val normalized = raw.lowercase()
-            val score = expanded.count { term -> normalized.contains(term) }
+            val score = expanded.count { term -> normalized.contains(term) } +
+                if (chapterRequested && requestedChapterActive && !trimmed.startsWith("#")) 1 else 0
             if (score == 0 || raw.isBlank() || raw.startsWith("#")) null
             else Evidence(page, index + 1, raw.trim().take(420), score)
         }.sortedWith(compareByDescending<Evidence> { it.score }.thenBy { it.line }).take(limit)
@@ -105,8 +118,8 @@ internal object LuoScannerVersionStore {
         if (previous.title == next.title && previous.folder == next.folder && previous.tags == next.tags && previous.markdown == next.markdown && previous.pages == next.pages) return
         val history = load(context, previous.id).toMutableList()
         val newest = history.firstOrNull()
-        if (newest?.title == previous.title && newest.folder == previous.folder && newest.tags == previous.tags &&
-            newest.markdown == previous.markdown && newest.pages == previous.pages) return
+        if (newest != null && newest.title == previous.title && newest.folder == previous.folder &&
+            newest.tags == previous.tags && newest.markdown == previous.markdown && newest.pages == previous.pages) return
         history.add(0, LuoScannerVersion(
             id = java.util.UUID.randomUUID().toString(),
             title = previous.title,

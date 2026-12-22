@@ -38,5 +38,22 @@ class LuoDocumentWorkspaceTest {
         assertTrue(result.amounts.any { it.contains("EGP 1,250.00") })
         assertTrue(result.dates.contains("2026-12-30"))
     }
+    @Test
+    fun chapterThreeQuestionReturnsChapterThreeSourceLines() {
+        val markdown = """
+            ## Chapter 2
+            Earlier material.
+            ## Chapter 3
+            This chapter explains the core process.
+            The second key point is document verification.
+            ## Chapter 4
+            Later material.
+        """.trimIndent()
+        val evidence = LuoDocumentWorkspace.findEvidence(markdown, "Summarize chapter three")
+        assertTrue(evidence.isNotEmpty())
+        assertTrue(evidence.any { it.text.contains("core process") })
+        assertTrue(evidence.none { it.text.contains("Later material") })
+    }
+
 }
 
