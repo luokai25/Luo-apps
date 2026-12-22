@@ -133,6 +133,20 @@ class LuoSpreadsheetPackageEditorTest {
         assertEquals("Alpha", (conditions.item(0) as org.w3c.dom.Element).getAttributeNS(tableNs,"value"))
     }
 
+    @Test fun sortsAndPreservesArabicUnicodeCellsInXlsx() {
+        val entries = unzip(xlsx()).toMutableMap()
+        val xml = entries.getValue("xl/worksheets/sheet1.xml").toString(Charsets.UTF_8)
+            .replace("Beta", "زيد")
+            .replace("Alpha", "أحمد")
+        entries["xl/worksheets/sheet1.xml"] = xml.toByteArray(Charsets.UTF_8)
+        val result = LuoSpreadsheetPackageEditor.apply(zip(entries.mapValues { it.value.toString(Charsets.UTF_8) }), "xlsx",
+            JSONObject().put("ops", JSONArray().put(JSONObject().put("type","sort").put("range","A1:B3").put("column","A"))).toString())
+        val sorted = parse(unzip(result).getValue("xl/worksheets/sheet1.xml"))
+        val rows = sorted.getElementsByTagNameNS(ns, "row")
+        assertTrue(cellText(rows.item(1) as org.w3c.dom.Element, "A").contains("أحمد"))
+        assertTrue(cellText(rows.item(2) as org.w3c.dom.Element, "A").contains("زيد"))
+    }
+
     @Test fun sortsFormulaRowsAndRelocatesRelativeAndAbsoluteReferences() {
         val result = LuoSpreadsheetPackageEditor.apply(xlsx(true), "xlsx",
             JSONObject().put("ops", JSONArray().put(JSONObject().put("type","sort").put("range","A1:C3").put("column","A"))).toString())
