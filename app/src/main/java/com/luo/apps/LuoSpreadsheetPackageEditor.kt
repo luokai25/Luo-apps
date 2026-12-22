@@ -288,7 +288,7 @@ internal object LuoSpreadsheetPackageEditor {
         val rows = children(table).filter { it.namespaceURI == TABLE && it.localName == "table-row" }
         rows.forEach(::expandRepeatedOdsCells)
         require(!workbookHasFormulas) {
-            "Sorting is paused for OpenDocument workbooks with formulas until cross-sheet references can be relocated safely."
+            "Sorting is paused for OpenDocument workbooks with formulas until formula references can be relocated safely."
         }
         require(elements(table, TABLE, "covered-table-cell").isEmpty() &&
             elements(table, TABLE, "table-cell").none { cell ->
@@ -299,11 +299,15 @@ internal object LuoSpreadsheetPackageEditor {
         }
         val start = op.range.r1 - 1
         val end = op.range.r2 - 1
-        require(end < rows.size) { "The selected range extends beyond the populated OpenDocument rows." }
+        require(start >= 0 && end < rows.size) { "The selected range extends beyond the populated OpenDocument rows." }
         val selected = rows.subList(start, end + 1)
-        require(op.range.c1 == 1 && selected.all { row ->
-            children(row).filter { it.namespaceURI == TABLE && it.localName in setOf("table-cell", "covered-table-cell") }.size <= op.range.c2
-        }) { "Sort the complete OpenDocument table row, including all populated columns." }
+        require(selected.all { row ->
+            val cells = children(row).filter { it.namespaceURI == TABLE && it.localName in setOf("table-cell", "covered-table-cell") }
+            cells.take(op.range.c1 - 1).all(::isOdsCellEmpty) &&
+                cells.drop(op.range.c2).all(::isOdsCellEmpty)
+        }) {
+            "Sort cannot move populated or formatted cells outside the selected OpenDocument columns."
+        }
         val data = if (op.header) selected.drop(1) else selected
         val sorted = data.sortedWith { a, b ->
             compareCell(odsValue(a, op.column - 1), odsValue(b, op.column - 1)) * if (op.ascending) 1 else -1
@@ -312,6 +316,16 @@ internal object LuoSpreadsheetPackageEditor {
         val anchor = rows.getOrNull(end + 1)
         selected.forEach { table.removeChild(it) }
         result.forEach { if (anchor == null) table.appendChild(it) else table.insertBefore(it, anchor) }
+    }
+
+    private fun isOdsCellEmpty(cell: Element): Boolean {
+        if (cell.hasAttributeNS(TABLE, "formula")) return false
+        if (listOf("value", "date-value", "time-value", "boolean-value", "string-value")
+                .any { cell.hasAttributeNS(OFFICE, it) }) return false
+        if (elements(cell, TEXT, "p").any { it.textContent.isNotBlank() }) return false
+        if (children(cell).any { it.namespaceURI != TEXT || it.localName != "p" }) return false
+        return cell.getAttributeNS(TABLE, "style-name").isBlank() &&
+            cell.getAttributeNS(TABLE, "content-validation-name").isBlank()
     }
 
     private fun expandRepeatedOdsRows(table: Element) {
@@ -348,12 +362,45 @@ internal object LuoSpreadsheetPackageEditor {
         }
     }
 
+    private fun odsCellAtColumn(row: Element, column: Int): Element? {
+        if (column < 0) return null
+        var firstColumn = 0
+        children(row).filter { it.namespaceURI == TABLE && it.localName in setOf("table-cell", "covered-table-cell") }
+            .forEach { cell ->
+                val repeat = cell.getAttributeNS(TABLE, "number-columns-repeated").toIntOrNull()
+                    ?.takeIf { it > 0 } ?: 1
+                if (column in firstColumn until firstColumn + repeat) return cell
+                firstColumn += repeat
+            }
+        return null
+    }
+
+    private fun hasOdsCellValue(cell: Element): Boolean =
+        cell.hasAttributeNS(TABLE, "formula") ||
+            listOf("value", "date-value", "time-value", "boolean-value", "string-value")
+                .any { cell.hasAttributeNS(OFFICE, it) } ||
+            elements(cell, TEXT, "p").any { it.textContent.isNotBlank() }
+
+    private fun odsFilterDataType(table: Element, op: Op): String {
+        val rows = children(table).filter { it.namespaceURI == TABLE && it.localName == "table-row" }
+        val sample = rows.drop(op.range.r1).asSequence()
+            .mapNotNull { odsCellAtColumn(it, op.column - 1) }
+            .firstOrNull(::hasOdsCellValue)
+        return when (sample?.getAttributeNS(OFFICE, "value-type")) {
+            "float", "currency", "percentage" -> "number"
+            "date" -> "date"
+            "time" -> "time"
+            "boolean" -> "boolean"
+            else -> "text"
+        }
+    }
+
     private fun odsValue(row: Element, column: Int): String {
-        val cells = children(row).filter { it.namespaceURI == TABLE && it.localName in setOf("table-cell", "covered-table-cell") }
-        val cell = cells.getOrNull(column) ?: return ""
+        val cell = odsCellAtColumn(row, column) ?: return ""
         return when (cell.getAttributeNS(OFFICE, "value-type")) {
             "float", "currency", "percentage" -> cell.getAttributeNS(OFFICE, "value")
             "date" -> cell.getAttributeNS(OFFICE, "date-value")
+            "time" -> cell.getAttributeNS(OFFICE, "time-value")
             "boolean" -> cell.getAttributeNS(OFFICE, "boolean-value")
             else -> elements(cell, TEXT, "p").joinToString(" ") { it.textContent }
         }
@@ -396,7 +443,7 @@ internal object LuoSpreadsheetPackageEditor {
         condition.setAttributeNS(TABLE, "table:field-number", fieldNumber)
         condition.setAttributeNS(TABLE, "table:operator", "=")
         condition.setAttributeNS(TABLE, "table:value", selectedValues.first())
-        condition.setAttributeNS(TABLE, "table:data-type", "text")
+        condition.setAttributeNS(TABLE, "table:data-type", odsFilterDataType(table, op))
         if (selectedValues.size > 1) {
             selectedValues.forEach { value ->
                 val item = doc.createElementNS(TABLE, "table:filter-set-item")

@@ -1,16 +1,20 @@
 package com.luo.apps
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LuoLauncherCatalogTest {
-    @Test fun launcherContainsTheSeventeenPublishedAppExperiences() {
+    @Test fun launcherContainsExactlyTheSeventeenPublishedAppExperiences() {
+        val expectedTitles = setOf(
+            "Luo Gallery", "Luo Camera", "Luo Music", "Luo Notes", "Luo Settings",
+            "Luo Files", "Luo Planner", "Luo Recorder", "Luo Network", "Luo AI",
+            "Luo Browser", "Luo Mail", "Luo Paint", "Luo Share", "Luo Calculator",
+            "Luo Code", "Luo MD Scanner"
+        )
         assertEquals(17, LuoApp.entries.size)
+        assertEquals(expectedTitles, LuoApp.entries.map { it.title }.toSet())
         assertTrue(LuoApp.entries.any { it == LuoApp.Scanner })
-        assertEquals("Luo MD Scanner", LuoApp.Scanner.title)
-        assertFalse(LuoApp.entries.any { it.title == "Luo Word" })
     }
 
     @Test fun scannerLauncherEntryOpensTheRegisteredScannerActivity() {

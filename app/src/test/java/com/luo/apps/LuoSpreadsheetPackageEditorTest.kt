@@ -117,6 +117,71 @@ class LuoSpreadsheetPackageEditorTest {
         assertEquals("Pending", (values.item(1) as org.w3c.dom.Element).getAttributeNS(tableNs, "value"))
     }
 
+    @Test fun sortsOdsRangeAfterAnEmptyLeadingColumn() {
+        val content = """<office:document-content xmlns:office="$officeNs" xmlns:table="$tableNs" xmlns:text="$textNs">
+          <office:body><office:spreadsheet><table:table table:name="Sheet1">
+          <table:table-row><table:table-cell><text:p></text:p></table:table-cell><table:table-cell><text:p>Name</text:p></table:table-cell><table:table-cell><text:p>Status</text:p></table:table-cell></table:table-row>
+          <table:table-row><table:table-cell><text:p></text:p></table:table-cell><table:table-cell><text:p>Beta</text:p></table:table-cell><table:table-cell><text:p>Closed</text:p></table:table-cell></table:table-row>
+          <table:table-row><table:table-cell><text:p></text:p></table:table-cell><table:table-cell><text:p>Alpha</text:p></table:table-cell><table:table-cell><text:p>Open</text:p></table:table-cell></table:table-row>
+          </table:table></office:spreadsheet></office:body></office:document-content>"""
+        val result = LuoSpreadsheetPackageEditor.apply(zip(mapOf("content.xml" to content)), "ods",
+            JSONObject().put("ops", JSONArray().put(JSONObject().put("type","sort")
+                .put("range","B1:C3").put("column","B"))).toString())
+        val rows = parse(unzip(result).getValue("content.xml")).getElementsByTagNameNS(tableNs, "table-row")
+        fun value(row: org.w3c.dom.Element, index: Int): String =
+            row.getElementsByTagNameNS(textNs, "p").item(index).textContent
+        assertEquals("Alpha", value(rows.item(1) as org.w3c.dom.Element, 1))
+        assertEquals("Open", value(rows.item(1) as org.w3c.dom.Element, 2))
+        assertEquals("Beta", value(rows.item(2) as org.w3c.dom.Element, 1))
+        assertEquals("Closed", value(rows.item(2) as org.w3c.dom.Element, 2))
+    }
+
+    @Test fun refusesOdsPartialRowSortWhenOutsideColumnsContainData() {
+        val content = """<office:document-content xmlns:office="$officeNs" xmlns:table="$tableNs" xmlns:text="$textNs">
+          <office:body><office:spreadsheet><table:table table:name="Sheet1">
+          <table:table-row><table:table-cell><text:p>Keep</text:p></table:table-cell><table:table-cell><text:p>Name</text:p></table:table-cell></table:table-row>
+          <table:table-row><table:table-cell><text:p>Left</text:p></table:table-cell><table:table-cell><text:p>Beta</text:p></table:table-cell></table:table-row>
+          <table:table-row><table:table-cell><text:p>Right</text:p></table:table-cell><table:table-cell><text:p>Alpha</text:p></table:table-cell></table:table-row>
+          </table:table></office:spreadsheet></office:body></office:document-content>"""
+        try {
+            LuoSpreadsheetPackageEditor.apply(zip(mapOf("content.xml" to content)), "ods",
+                JSONObject().put("ops", JSONArray().put(JSONObject().put("type","sort")
+                    .put("range","B1:B3").put("column","B"))).toString())
+            throw AssertionError("Populated cells outside the selected range must not be moved.")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("outside the selected"))
+        }
+    }
+
+    @Test fun persistsNumericOdsFilterWithNumberDataType() {
+        val content = """<office:document-content xmlns:office="$officeNs" xmlns:table="$tableNs" xmlns:text="$textNs">
+          <office:body><office:spreadsheet><table:table table:name="Sheet1">
+          <table:table-row><table:table-cell office:value-type="string"><text:p>Amount</text:p></table:table-cell></table:table-row>
+          <table:table-row><table:table-cell office:value-type="float" office:value="2"/></table:table-row>
+          <table:table-row><table:table-cell office:value-type="float" office:value="10"/></table:table-row>
+          </table:table></office:spreadsheet></office:body></office:document-content>"""
+        val result = LuoSpreadsheetPackageEditor.apply(zip(mapOf("content.xml" to content)), "ods",
+            JSONObject().put("ops", JSONArray().put(JSONObject().put("type","filter")
+                .put("range","A1:A3").put("column","A").put("value","2"))).toString())
+        val condition = parse(unzip(result).getValue("content.xml"))
+            .getElementsByTagNameNS(tableNs, "filter-condition").item(0) as org.w3c.dom.Element
+        assertEquals("number", condition.getAttributeNS(tableNs, "data-type"))
+    }
+
+    @Test fun persistsDateOdsFilterWithDateDataType() {
+        val content = """<office:document-content xmlns:office="$officeNs" xmlns:table="$tableNs" xmlns:text="$textNs">
+          <office:body><office:spreadsheet><table:table table:name="Sheet1">
+          <table:table-row><table:table-cell><text:p>Date</text:p></table:table-cell></table:table-row>
+          <table:table-row><table:table-cell office:value-type="date" office:date-value="2026-12-22"/></table:table-row>
+          </table:table></office:spreadsheet></office:body></office:document-content>"""
+        val result = LuoSpreadsheetPackageEditor.apply(zip(mapOf("content.xml" to content)), "ods",
+            JSONObject().put("ops", JSONArray().put(JSONObject().put("type","filter")
+                .put("range","A1:A2").put("column","A").put("value","2026-12-22"))).toString())
+        val condition = parse(unzip(result).getValue("content.xml"))
+            .getElementsByTagNameNS(tableNs, "filter-condition").item(0) as org.w3c.dom.Element
+        assertEquals("date", condition.getAttributeNS(tableNs, "data-type"))
+    }
+
     @Test fun sortsOdsRowsAfterExpandingRepeatedRowsAndCells() {
         val content = """<office:document-content xmlns:office="$officeNs" xmlns:table="$tableNs" xmlns:text="$textNs">
           <office:body><office:spreadsheet><table:table table:name="Sheet1">
