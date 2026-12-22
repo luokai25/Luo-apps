@@ -91,7 +91,8 @@ android {
             isUniversalApk = false
         }
     }
-    sourceSets.getByName("main").jniLibs.srcDir(luoMailNativeOutput)\n    sourceSets.getByName("main").res.srcDir(manropeGeneratedRes)
+    sourceSets.getByName("main").jniLibs.srcDir(luoMailNativeOutput)
+    sourceSets.getByName("main").res.srcDir(manropeGeneratedRes)
     buildFeatures {
         compose = true
         buildConfig = true
