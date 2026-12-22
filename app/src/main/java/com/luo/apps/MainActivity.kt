@@ -69,6 +69,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
@@ -244,6 +245,18 @@ private class WaveBandShape(private val drift: Float) : androidx.compose.ui.grap
     }
 }
 
+private enum class LuoLauncherSpace(val label: String) {
+    Universe("Universe"), Constellation("Constellation"), Spaces("Spaces"), Core("Core")
+}
+
+private fun launcherCategory(item: LuoLauncherItem): String = when (item.builtIn) {
+    LuoApp.Gallery, LuoApp.Camera, LuoApp.Music, LuoApp.Paint -> "Create"
+    LuoApp.Notes, LuoApp.Files, LuoApp.Planner, LuoApp.Recorder, LuoApp.Word, LuoApp.Calculator -> "Work"
+    LuoApp.Network, LuoApp.Browser, LuoApp.Mail, LuoApp.Share -> "Connect"
+    LuoApp.Settings, LuoApp.Ai, LuoApp.Code -> "System"
+    null -> "Installed"
+}
+
 @Composable
 private fun LuoHome(
     modules: List<LuoAppModuleManifest>,
@@ -252,169 +265,269 @@ private fun LuoHome(
     onDeleteModule: (String) -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     var selectedModule by remember { mutableStateOf<LuoAppModuleManifest?>(null) }
     var confirmUninstall by remember { mutableStateOf<LuoAppModuleManifest?>(null) }
-    var pan by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-    var flingJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-
+    var spaceIndex by remember { mutableIntStateOf(0) }
+    var rotation by remember { mutableIntStateOf(0) }
+    var category by remember { mutableStateOf("All") }
+    var motionMode by remember { mutableStateOf("Dynamic") }
+    var singularity by remember { mutableStateOf(false) }
     val apps = remember(modules, context) {
         LuoApp.entries.map { LuoLauncherItem(it.title, it.icon, builtIn = it) } +
-            modules.map {
-                LuoLauncherItem(it.name, Icons.Rounded.Apps, moduleId = it.id,
-                    moduleIconFile = LuoAppModuleStore.iconFile(context, it))
-            }
+            modules.map { LuoLauncherItem(it.name, Icons.Rounded.Apps, moduleId = it.id,
+                moduleIconFile = LuoAppModuleStore.iconFile(context, it)) }
     }
+    val space = LuoLauncherSpace.entries[spaceIndex.coerceIn(0, 3)]
+    val duration = when (motionMode) { "Calm" -> 26000; "Extreme" -> 8500; else -> 16000 }
+    val motion = rememberInfiniteTransition(label = "livingLiquidUniverse")
+    val phase by motion.animateFloat(0f, (Math.PI * 2.0).toFloat(),
+        infiniteRepeatable(tween(duration, easing = androidx.compose.animation.core.LinearEasing)),
+        label = "liquidPhase")
+    val coreScale by animateFloatAsState(if (singularity) 1.09f else 1f,
+        spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "coreScale")
 
-    BoxWithConstraints(
-        Modifier.fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .pointerInput(apps.size) {
-                val tracker = VelocityTracker()
-                detectDragGestures(
-                    onDragStart = {
-                        flingJob?.cancel()
-                        tracker.resetTracking()
-                        tracker.addPosition(android.os.SystemClock.uptimeMillis(), it)
-                    },
-                    onDrag = { change, delta ->
-                        change.consume()
-                        tracker.addPosition(change.uptimeMillis, change.position)
-                        pan += delta
-                    },
-                    onDragEnd = {
-                        val velocity = tracker.calculateVelocity()
-                        val vx = (velocity.x * 0.48f).coerceIn(-2100f, 2100f)
-                        val vy = (velocity.y * 0.48f).coerceIn(-2100f, 2100f)
-                        if (kotlin.math.abs(vx) > 100f || kotlin.math.abs(vy) > 100f) {
-                            flingJob = scope.launch {
-                                kotlinx.coroutines.coroutineScope {
-                                    launch {
-                                        val decay = Animatable(pan.x)
-                                        decay.animateDecay(vx, exponentialDecay(frictionMultiplier = 2.35f)) {
-                                            pan = pan.copy(x = value)
-                                        }
+    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+        val calm = motionMode == "Calm"
+        Box(Modifier.fillMaxSize().pointerInput(spaceIndex, apps.size) {
+            var drag = androidx.compose.ui.geometry.Offset.Zero
+            detectDragGestures(
+                onDragStart = { drag = androidx.compose.ui.geometry.Offset.Zero },
+                onDrag = { change, delta -> change.consume(); drag += delta },
+                onDragEnd = {
+                    if (kotlin.math.abs(drag.x) > 76f && kotlin.math.abs(drag.x) > kotlin.math.abs(drag.y) * 1.12f) {
+                        if (space == LuoLauncherSpace.Universe) {
+                            rotation = Math.floorMod(rotation + if (drag.x < 0f) 3 else -3, apps.size.coerceAtLeast(1))
+                        } else spaceIndex = Math.floorMod(spaceIndex + if (drag.x < 0f) 1 else -1, 4)
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    } else if (kotlin.math.abs(drag.y) > 100f) {
+                        spaceIndex = if (drag.y < 0f) LuoLauncherSpace.Core.ordinal else LuoLauncherSpace.Universe.ordinal
+                    }
+                }
+            )
+        }) {
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                val w = size.width; val h = size.height
+                repeat(4) { layer ->
+                    val y = h * (0.22f + layer * 0.17f)
+                    val drift = phase * (if (calm) 0.10f else 0.22f) + layer * 1.4f
+                    val path = Path().apply {
+                        moveTo(0f, y)
+                        cubicTo(w * 0.22f, y + kotlin.math.sin(drift) * h * 0.08f,
+                            w * 0.34f, y - h * 0.12f + kotlin.math.cos(drift) * h * 0.05f,
+                            w * 0.57f, y + kotlin.math.sin(drift + 1f) * h * 0.07f)
+                        cubicTo(w * 0.76f, y + h * 0.11f, w * 0.88f,
+                            y - h * 0.08f + kotlin.math.sin(drift + 2f) * h * 0.05f, w, y)
+                    }
+                    drawPath(path, Brush.horizontalGradient(listOf(Color.Transparent,
+                        Color(0x228D9DB2), Color(0x1D42A5FF), Color.Transparent)),
+                        style = Stroke(width = if (layer == 1) 1.5.dp.toPx() else 0.8.dp.toPx()))
+                }
+                val center = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.52f)
+                drawCircle(Brush.radialGradient(listOf(Color(0x263C91D9), Color.Transparent), center, w * 0.52f),
+                    w * 0.52f, center)
+            }
+
+            Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp)) {
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column {
+                        Text("LUO", style = MaterialTheme.typography.titleLarge, color = Silver, letterSpacing = 5.sp)
+                        Text(space.label.uppercase(), style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF8294AA), letterSpacing = 2.sp)
+                    }
+                    Text(apps.size.toString() + " EXPERIENCES", style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF68788D), letterSpacing = 1.sp)
+                }
+
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    when (space) {
+                        LuoLauncherSpace.Universe -> {
+                            val count = minOf(12, apps.size)
+                            val rx = (maxWidth * 0.34f).coerceAtLeast(112.dp)
+                            val ry = (maxHeight * 0.27f).coerceAtLeast(100.dp)
+                            for (slot in 0 until count) {
+                                val app = apps[Math.floorMod(slot + rotation, apps.size)]
+                                val angle = (slot.toFloat() / count.coerceAtLeast(1) * Math.PI * 2.0).toFloat() + phase * 0.035f
+                                val depth = (kotlin.math.sin(angle) + 1f) * 0.5f
+                                Column(Modifier.offset(
+                                    x = maxWidth / 2 + kotlin.math.cos(angle) * rx - 34.dp,
+                                    y = maxHeight * 0.52f + kotlin.math.sin(angle) * ry - 42.dp
+                                ).width(68.dp).graphicsLayer {
+                                    translationY = if (calm) 0f else kotlin.math.sin(phase + slot) * 2.4f
+                                    val scale = (0.82f + depth * 0.18f) * coreScale
+                                    scaleX = scale; scaleY = scale; alpha = 0.78f + depth * 0.22f
+                                }, horizontalAlignment = Alignment.CenterHorizontally) {
+                                    AppOrb(app, 62.dp, phase, slot.toFloat(), depth,
+                                        onClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            app.builtIn?.let(onOpen) ?: app.moduleId?.let(onOpenModule) },
+                                        onLongClick = { selectedModule = modules.firstOrNull { it.id == app.moduleId } })
+                                    Text(app.title.removePrefix("Luo "), color = Silver,
+                                        style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                }
+                            }
+                            Surface(Modifier.align(Alignment.Center).size(104.dp)
+                                .graphicsLayer { scaleX = coreScale; scaleY = coreScale }
+                                .clickable {
+                                    singularity = !singularity
+                                    rotation = Math.floorMod(rotation + 5, apps.size.coerceAtLeast(1))
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                }, shape = CircleShape, color = Color(0xE9090D14),
+                                border = BorderStroke(1.dp, Brush.sweepGradient(listOf(
+                                    Color(0xFFB9C7D8), Color(0xFF3C8ED0), Color(0xFF596575), Color(0xFFE5ECF5))),
+                                shadowElevation = 24.dp) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                                        drawCircle(Brush.radialGradient(listOf(Color(0x553B9CEB), Color.Transparent)))
+                                        drawCircle(Color(0x8849A7F5), size.minDimension * 0.035f,
+                                            androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f))
                                     }
-                                    launch {
-                                        val decay = Animatable(pan.y)
-                                        decay.animateDecay(vy, exponentialDecay(frictionMultiplier = 2.35f)) {
-                                            pan = pan.copy(y = value)
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("L", color = Silver, style = MaterialTheme.typography.headlineLarge,
+                                            fontWeight = androidx.compose.ui.text.font.FontWeight.Light)
+                                        Text(if (singularity) "SINGULARITY" else "CORE",
+                                            color = Color(0xFF80BFFF), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+                            Text("DRAG TO ORBIT  •  TAP AN ORB  •  TOUCH THE CORE",
+                                Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                                color = Color(0xFF65768D), style = MaterialTheme.typography.labelSmall)
+                        }
+
+                        LuoLauncherSpace.Constellation -> {
+                            Column(Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                apps.groupBy(::launcherCategory).forEach { (group, items) ->
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(group.uppercase(), color = Color(0xFF8DA7C4),
+                                                style = MaterialTheme.typography.labelMedium, letterSpacing = 1.5.sp)
+                                            Spacer(Modifier.width(8.dp))
+                                            Box(Modifier.weight(1f).height(1.dp).background(Color(0x334B5C70)))
+                                        }
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            items.take(4).forEach { app ->
+                                                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                                    AppOrb(app, 50.dp, phase, 0f, 0f,
+                                                        onClick = { app.builtIn?.let(onOpen) ?: app.moduleId?.let(onOpenModule) },
+                                                        onLongClick = { selectedModule = modules.firstOrNull { it.id == app.moduleId } })
+                                                    Text(app.title.removePrefix("Luo "), color = Silver,
+                                                        style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
-                    },
-                    onDragCancel = {
-                        flingJob?.cancel()
-                        flingJob = null
-                    }
-                )
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        val density = LocalDensity.current
-        val viewportWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
-        val viewportHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-        val cellWidthPx = viewportWidthPx / 4f
-        // The app field occupies the existing mountain-to-mountain opening from LuoGlassBackdrop.
-        val bandHeightPx = viewportHeightPx * 0.40f
-        val cellHeightPx = bandHeightPx / 3f
-        val bandTopPx = viewportHeightPx * 0.30f
-        val backdropDrift = LocalLuoBackdropDrift.current
-        val baseColumn = kotlin.math.floor(pan.x / cellWidthPx).toInt()
-        val baseRow = kotlin.math.floor(pan.y / cellHeightPx).toInt()
-        val residualX = pan.x - baseColumn * cellWidthPx
-        val residualY = pan.y - baseRow * cellHeightPx
-        val orbSize = with(density) {
-            (min(cellWidthPx, cellHeightPx) * 0.56f).toDp()
-        }.coerceAtMost(70.dp)
-        val orbPx = with(density) { orbSize.toPx() }
-        val waveTransition = rememberInfiniteTransition(label = "launcherWaveMotion")
-        val wavePhase by waveTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = (Math.PI * 2.0).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(16800, easing = androidx.compose.animation.core.LinearEasing)
-            ),
-            label = "launcherWavePhase"
-        )
 
-        // Overscan rows and columns flow behind the wave mask; the steady viewport is 4×3.
-        Box(Modifier.fillMaxSize().clip(WaveBandShape(backdropDrift)), contentAlignment = Alignment.TopStart) {
-            if (apps.isNotEmpty()) {
-                for (row in -1..3) {
-                    for (column in -1..4) {
-                        val globalRow = row - baseRow
-                        val globalColumn = column - baseColumn
-                        val appIndex = luoWaveAppIndex(globalRow, globalColumn, apps.size) ?: continue
-                        val app = apps[appIndex]
-                        val centerX = (column + 0.5f) * cellWidthPx + residualX
-                        val centerY = bandTopPx + (row + 0.5f) * cellHeightPx + residualY
-                        key("$globalRow:$globalColumn") {
-                            AppOrb(
-                                app = app,
-                                size = orbSize,
-                                motionPhase = wavePhase,
-                                motionColumn = globalColumn.toFloat(),
-                                motionRow = globalRow.toFloat(),
-                                modifier = Modifier.offset {
-                                    IntOffset((centerX - orbPx / 2f).roundToInt(),
-                                        (centerY - orbPx / 2f).roundToInt())
-                                },
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    app.builtIn?.let(onOpen) ?: app.moduleId?.let(onOpenModule)
-                                },
-                                onLongClick = {
-                                    selectedModule = modules.firstOrNull { it.id == app.moduleId }
+                        LuoLauncherSpace.Spaces -> {
+                            val categories = listOf("All", "Create", "Work", "Connect", "System", "Installed")
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                Text("Choose a space to focus your universe", color = Silver,
+                                    style = MaterialTheme.typography.titleMedium)
+                                categories.chunked(3).forEach { row ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        row.forEach { value ->
+                                            FilterChip(selected = category == value, onClick = { category = value },
+                                                label = { Text(value) })
+                                        }
+                                    }
                                 }
-                            )
+                                val filtered = if (category == "All") apps else apps.filter { launcherCategory(it) == category }
+                                Column(Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    filtered.chunked(4).forEach { row ->
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            row.forEach { app ->
+                                                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                                    AppOrb(app, 52.dp, phase, 0f, 0f,
+                                                        onClick = { app.builtIn?.let(onOpen) ?: app.moduleId?.let(onOpenModule) },
+                                                        onLongClick = { selectedModule = modules.firstOrNull { it.id == app.moduleId } })
+                                                    Text(app.title.removePrefix("Luo "), color = Silver,
+                                                        style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                                }
+                                            }
+                                            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        LuoLauncherSpace.Core -> {
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                                Text("Luo Core", color = Silver, style = MaterialTheme.typography.headlineMedium)
+                                Text("Tune the motion of your living launcher.", color = Color(0xFF8292A7))
+                                Text("MOTION PROFILE", color = Color(0xFF8DA7C4),
+                                    style = MaterialTheme.typography.labelMedium, letterSpacing = 1.5.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf("Calm", "Dynamic", "Extreme").forEach { mode ->
+                                        FilterChip(selected = motionMode == mode, onClick = { motionMode = mode },
+                                            label = { Text(mode) })
+                                    }
+                                }
+                                Surface(color = Color(0x66151C27), shape = MaterialTheme.shapes.large,
+                                    border = BorderStroke(1.dp, Color(0x334D6078))) {
+                                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("Installed experiences", color = Silver, style = MaterialTheme.typography.titleMedium)
+                                        Text(apps.size.toString() + " apps and modules belong to this universe.",
+                                            color = Color(0xFF8A9AAF), style = MaterialTheme.typography.bodySmall)
+                                        Text("Long-press an installed module in Universe or Constellation to manage it.",
+                                            color = Color(0xFF71839A), style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                                TextButton(onClick = {
+                                    singularity = !singularity
+                                    rotation = Math.floorMod(rotation + 7, apps.size.coerceAtLeast(1))
+                                    spaceIndex = LuoLauncherSpace.Universe.ordinal
+                                }) { Text("Open the Singularity") }
+                            }
+                        }
+                    }
+                }
+
+                Row(Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                    LuoLauncherSpace.entries.forEachIndexed { index, item ->
+                        TextButton(onClick = {
+                            spaceIndex = index
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(Modifier.width(if (index == spaceIndex) 22.dp else 5.dp).height(3.dp)
+                                    .clip(CircleShape).background(if (index == spaceIndex) Color(0xFF74B9FF) else Color(0x557A8798)))
+                                Text(item.label, color = if (index == spaceIndex) Silver else Color(0xFF718095),
+                                    style = MaterialTheme.typography.labelSmall)
+                            }
                         }
                     }
                 }
             }
         }
+    }
 
-        selectedModule?.let { module ->
-            AlertDialog(
-                onDismissRequest = { selectedModule = null },
-                title = { Text(module.name) },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Version ${module.version}", color = MaterialTheme.colorScheme.primary)
-                        if (module.description.isNotBlank()) Text(module.description)
-                        Text("Installed inside Luo Apps. Long-press an app icon to manage it.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        selectedModule = null
-                        confirmUninstall = module
-                    }) { Text("Uninstall", color = MaterialTheme.colorScheme.error) }
-                },
-                dismissButton = { TextButton(onClick = { selectedModule = null }) { Text("Close") } }
-            )
-        }
-
-        confirmUninstall?.let { module ->
-            AlertDialog(
-                onDismissRequest = { confirmUninstall = null },
-                title = { Text("Uninstall ${module.name}?") },
-                text = { Text("This removes the installed copy from Luo Apps. Your original project files in Luo Code will not be deleted.") },
-                confirmButton = {
-                    TextButton(onClick = {
-                        val id = module.id
-                        confirmUninstall = null
-                        onDeleteModule(id)
-                    }) { Text("Uninstall", color = MaterialTheme.colorScheme.error) }
-                },
-                dismissButton = { TextButton(onClick = { confirmUninstall = null }) { Text("Keep app") } }
-            )
-        }
+    selectedModule?.let { module ->
+        AlertDialog(onDismissRequest = { selectedModule = null }, title = { Text(module.name) },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Version " + module.version, color = MaterialTheme.colorScheme.primary)
+                if (module.description.isNotBlank()) Text(module.description)
+                Text("Installed inside Luo Apps. Long-press an app icon to manage it.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } },
+            confirmButton = { TextButton(onClick = { selectedModule = null; confirmUninstall = module }) {
+                Text("Uninstall", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { selectedModule = null }) { Text("Close") } })
+    }
+    confirmUninstall?.let { module ->
+        AlertDialog(onDismissRequest = { confirmUninstall = null },
+            title = { Text("Uninstall " + module.name + "?") },
+            text = { Text("This removes the installed copy from Luo Apps. Your original project files in Luo Code will not be deleted.") },
+            confirmButton = { TextButton(onClick = {
+                val id = module.id; confirmUninstall = null; onDeleteModule(id)
+            }) { Text("Uninstall", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { confirmUninstall = null }) { Text("Keep app") } })
     }
 }
 
