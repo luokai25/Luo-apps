@@ -22,6 +22,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.horizontalScroll
@@ -607,13 +609,16 @@ private fun LuoEditorScreen(
                     }
                 }
                 .pointerInput(compareOriginal) {
-                    detectTapGestures(
-                        onDoubleTap = { canvasScale = 1f; canvasOffset = Offset.Zero },
-                        onPress = {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        if (awaitLongPressOrCancellation(down.id) != null) {
                             compareOriginal = true
-                            try { tryAwaitRelease() } finally { compareOriginal = false }
+                            try { waitForUpOrCancellation() } finally { compareOriginal = false }
                         }
-                    )
+                    }
+                }
+                .pointerInput(canvasScale) {
+                    detectTapGestures(onDoubleTap = { canvasScale = 1f; canvasOffset = Offset.Zero })
                 }
                 .pointerInput(historyIndex, history.lastIndex) {
                     awaitEachGesture {

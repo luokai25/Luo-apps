@@ -45,6 +45,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -208,6 +209,8 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
     var gridColumns by remember { mutableIntStateOf(3) }
     var gridPinchAccumulator by remember { mutableFloatStateOf(1f) }
     var scatterMode by remember { mutableStateOf(false) }
+    var fanMode by remember { mutableStateOf(false) }
+    var fanPreviewIndex by remember { mutableIntStateOf(0) }
     val mediaGridState = rememberLazyGridState()
     val albumGridState = rememberLazyGridState()
     var deleteConfirmation by remember { mutableStateOf<GalleryEntry?>(null) }
@@ -1210,12 +1213,18 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                     gridColumns -= 1
                                     gridPinchAccumulator = 1f
                                 }
-                                gridPinchAccumulator >= 1.24f && gridColumns <= 2 -> {
-                                    scatterMode = true
+                                gridPinchAccumulator >= 1.24f && gridColumns <= 2 && !fanMode -> {
+                                    fanMode = true
+                                    scatterMode = false
+                                    fanPreviewIndex = 0
                                     gridPinchAccumulator = 1f
                                 }
                                 gridPinchAccumulator <= 0.81f && scatterMode -> {
                                     scatterMode = false
+                                    gridPinchAccumulator = 1f
+                                }
+                                gridPinchAccumulator <= 0.81f && fanMode -> {
+                                    fanMode = false
                                     gridPinchAccumulator = 1f
                                 }
                                 gridPinchAccumulator <= 0.81f && gridColumns < 6 -> {
@@ -1362,6 +1371,76 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                 )
                             }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (fanMode && visible.isNotEmpty()) {
+            val fanItems = visible.take(8)
+            Box(
+                Modifier.fillMaxWidth().height(286.dp)
+                    .background(Color(0xF5090C12), RoundedCornerShape(24.dp))
+                    .border(1.dp, Color(0x557EAED8), RoundedCornerShape(24.dp))
+                    .pointerInput(fanItems.size) {
+                        detectDragGestures(
+                            onDragStart = { point ->
+                                fanPreviewIndex = ((point.x / size.width.coerceAtLeast(1) * fanItems.size).toInt()).coerceIn(fanItems.indices)
+                            },
+                            onDrag = { change, _ ->
+                                fanPreviewIndex = ((change.position.x / size.width.coerceAtLeast(1) * fanItems.size).toInt()).coerceIn(fanItems.indices)
+                                change.consume()
+                            }
+                        )
+                    }
+                    .luoMotionGestures(onPinch = { scale ->
+                        if (scale >= 1.18f) scatterMode = true
+                        else if (scale <= 0.84f && scatterMode) scatterMode = false
+                        else if (scale <= 0.84f) fanMode = false
+                    }),
+                contentAlignment = Alignment.Center
+            ) {
+                fanItems.forEachIndexed { index, memory ->
+                    val centered = index - (fanItems.lastIndex / 2f)
+                    LuoGlassPressable(
+                        onClick = { fanMode = false; selected = memory },
+                        modifier = Modifier.align(Alignment.Center)
+                            .offset(x = (centered * 25f).dp, y = (kotlin.math.abs(centered) * if (scatterMode) 13f else 7f).dp)
+                            .width(172.dp).height(218.dp)
+                            .graphicsLayer {
+                                rotationZ = centered * if (scatterMode) 10f else 6f
+                                val focusScale = if (index == fanPreviewIndex) 1.08f else if (scatterMode) 0.88f else 0.94f
+                                scaleX = focusScale
+                                scaleY = focusScale
+                                shadowElevation = if (index == fanPreviewIndex) 24f else 10f
+                            }
+                            .zIndex(index.toFloat())
+                            .pointerInput(memory.uri, fanItems.size) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { fanPreviewIndex = index },
+                                    onDrag = { change, _ ->
+                                        fanPreviewIndex = ((change.position.x / size.width.coerceAtLeast(1) * fanItems.size).toInt()).coerceIn(fanItems.indices)
+                                        change.consume()
+                                    },
+                                    onDragEnd = {
+                                        val target = fanItems.getOrNull(fanPreviewIndex)
+                                        if (target != null && target.uri != memory.uri) {
+                                            selectedUris = setOf(memory.uri.toString(), target.uri.toString())
+                                            fanMode = false
+                                            showCollectionDialog = true
+                                        }
+                                    }
+                                )
+                            },
+                        shape = RoundedCornerShape(17.dp)
+                    ) {
+                        Box(Modifier.fillMaxSize().background(Color(0xFF151C26), RoundedCornerShape(17.dp))) {
+                            AsyncImage(model = memory.uri, contentDescription = memory.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            if (index == fanPreviewIndex) {
+                                Text(memory.name, color = Color.White, fontSize = 10.sp, maxLines = 1,
+                                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                                        .background(Color(0xC9090C12)).padding(horizontal = 8.dp, vertical = 6.dp))
                             }
                         }
                     }
@@ -1618,6 +1697,12 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                         } else if (totalY < 0f) {
                                             showDetails = true
                                             viewerChromeVisible = true
+                                        } else if (down.position.y >= size.height * 0.70f) {
+                                            // A pull beginning at the lower edge sends the photo into collection assignment.
+                                            selectedUris = setOf(item.uri.toString())
+                                            showCollectionDialog = true
+                                            slideshowActive = false
+                                            selected = null
                                         } else {
                                             slideshowActive = false
                                             selected = null
