@@ -1385,13 +1385,24 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                     .background(Color(0xF5090C12), RoundedCornerShape(24.dp))
                     .border(1.dp, Color(0x557EAED8), RoundedCornerShape(24.dp))
                     .pointerInput(fanItems.size) {
-                        detectDragGestures(
+                        var sourceIndex = -1
+                        detectDragGesturesAfterLongPress(
                             onDragStart = { point ->
-                                fanPreviewIndex = ((point.x / size.width.coerceAtLeast(1) * fanItems.size).toInt()).coerceIn(fanItems.indices)
+                                sourceIndex = ((point.x / size.width.coerceAtLeast(1) * fanItems.size).toInt()).coerceIn(fanItems.indices)
+                                fanPreviewIndex = sourceIndex
                             },
                             onDrag = { change, _ ->
                                 fanPreviewIndex = ((change.position.x / size.width.coerceAtLeast(1) * fanItems.size).toInt()).coerceIn(fanItems.indices)
                                 change.consume()
+                            },
+                            onDragEnd = {
+                                val source = fanItems.getOrNull(sourceIndex)
+                                val target = fanItems.getOrNull(fanPreviewIndex)
+                                if (source != null && target != null && source.uri != target.uri) {
+                                    selectedUris = setOf(source.uri.toString(), target.uri.toString())
+                                    fanMode = false
+                                    showCollectionDialog = true
+                                }
                             }
                         )
                     }
@@ -1416,24 +1427,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                 scaleY = focusScale
                                 shadowElevation = if (index == fanPreviewIndex) 24f else 10f
                             }
-                            .zIndex(index.toFloat())
-                            .pointerInput(memory.uri, fanItems.size) {
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = { fanPreviewIndex = index },
-                                    onDrag = { change, _ ->
-                                        fanPreviewIndex = ((change.position.x / size.width.coerceAtLeast(1) * fanItems.size).toInt()).coerceIn(fanItems.indices)
-                                        change.consume()
-                                    },
-                                    onDragEnd = {
-                                        val target = fanItems.getOrNull(fanPreviewIndex)
-                                        if (target != null && target.uri != memory.uri) {
-                                            selectedUris = setOf(memory.uri.toString(), target.uri.toString())
-                                            fanMode = false
-                                            showCollectionDialog = true
-                                        }
-                                    }
-                                )
-                            },
+                            .zIndex(index.toFloat()),
                         shape = RoundedCornerShape(17.dp)
                     ) {
                         Box(Modifier.fillMaxSize().background(Color(0xFF151C26), RoundedCornerShape(17.dp))) {
