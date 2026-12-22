@@ -68,6 +68,20 @@ class LuoSpreadsheetPackageEditorTest {
             .getNamedItem("val").nodeValue)
     }
 
+    @Test fun sortsAndPreservesArabicUnicodeCellsInOds() {
+        val entries = unzip(ods()).toMutableMap()
+        val xml = entries.getValue("content.xml").toString(Charsets.UTF_8)
+            .replace("Beta", "زيد")
+            .replace("Alpha", "أحمد")
+        entries["content.xml"] = xml.toByteArray(Charsets.UTF_8)
+        val result = LuoSpreadsheetPackageEditor.apply(zip(entries.mapValues { it.value.toString(Charsets.UTF_8) }), "ods",
+            JSONObject().put("ops", JSONArray().put(JSONObject().put("type","sort").put("range","A1:B3").put("column","A"))).toString())
+        val sorted = parse(unzip(result).getValue("content.xml"))
+        val rows = sorted.getElementsByTagNameNS(tableNs, "table-row")
+        assertTrue(rows.item(1).textContent.contains("أحمد"))
+        assertTrue(rows.item(2).textContent.contains("زيد"))
+    }
+
     @Test fun sortsOdsRowsAndWritesDatabaseFilter() {
         val ops = JSONObject().put("ops", JSONArray()
             .put(JSONObject().put("type","sort").put("range","A1:B3").put("column","B"))
