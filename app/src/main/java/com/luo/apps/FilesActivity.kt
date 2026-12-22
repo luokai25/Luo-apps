@@ -707,24 +707,49 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                         val visibleScannerDocuments = if (scannerFocusId != null) {
                             scannerDocuments.sortedBy { it.id != scannerFocusId }
                         } else scannerDocuments
-                        visibleScannerDocuments.take(4).forEach { doc ->
-                            Row(
-                                Modifier.fillMaxWidth().clickable { context.startActivity(LuoDocumentWorkspace.openInScanner(context, doc.id)) }.padding(vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Rounded.Description, null, tint = Color(0xFFB7D7FF), modifier = Modifier.size(19.dp))
-                                Column(Modifier.weight(1f).padding(horizontal = 9.dp)) {
-                                    Text(doc.title, color = FilesSilver, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                                    if (doc.id == scannerFocusId) Text("OPENED FROM LUO SCANNER", color = Color(0xFF82B9FF), fontSize = 8.sp, fontWeight = FontWeight.Bold)
-                                    Text(doc.folder + " · " + doc.pages.size + " pages" + if (doc.tags.isEmpty()) "" else " · " + doc.tags.take(3).joinToString(", "), color = FilesMuted, fontSize = 9.sp, maxLines = 1)
-                                    Text("Timeline · " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(doc.updatedAt)), color = FilesMuted, fontSize = 8.sp)
-                                    val related = scannerDocuments.filter { other ->
-                                        other.id != doc.id && (other.folder == doc.folder || other.tags.intersect(doc.tags.toSet()).isNotEmpty())
-                                    }.take(2)
-                                    if (related.isNotEmpty()) Text("Related · " + related.joinToString(", ") { it.title }, color = Color(0xFF9FCBFF), fontSize = 8.sp, maxLines = 1)
+                        visibleScannerDocuments.take(6).forEach { doc ->
+                            Surface(
+                                color = Color(0xFF101722),
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.dp, Color(0x2282B9FF)),
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    context.startActivity(LuoDocumentWorkspace.openInScanner(context, doc.id))
                                 }
-                                IconButton(onClick = { context.startActivity(LuoDocumentWorkspace.openInAi(context, doc.id)) }) {
-                                    Icon(Icons.Rounded.AutoAwesome, "Ask Luo AI", tint = Color(0xFF82B9FF))
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    val previewUri = doc.pages.firstOrNull()?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                                    if (previewUri != null) {
+                                        AsyncImage(
+                                            model = previewUri,
+                                            contentDescription = "Preview of " + doc.title,
+                                            modifier = Modifier.size(58.dp, 74.dp),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                    } else {
+                                        Surface(color = Color(0xFF26364A), shape = RoundedCornerShape(10.dp), modifier = Modifier.size(58.dp, 74.dp)) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(Icons.Rounded.Description, null, tint = Color(0xFFB7D7FF), modifier = Modifier.size(27.dp))
+                                            }
+                                        }
+                                    }
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(doc.title, color = FilesSilver, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        if (doc.id == scannerFocusId) Text("OPENED FROM LUO SCANNER", color = Color(0xFF82B9FF), fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                                        Text(doc.folder + " · " + doc.pages.size + " pages", color = FilesMuted, fontSize = 9.sp, maxLines = 1)
+                                        if (doc.tags.isNotEmpty()) Text(doc.tags.take(3).joinToString("  ·  ") { "#$it" }, color = Color(0xFF9FCBFF), fontSize = 9.sp, maxLines = 1)
+                                        Text("Updated · " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(doc.updatedAt)), color = FilesMuted, fontSize = 8.sp)
+                                        val related = scannerDocuments.filter { other ->
+                                            other.id != doc.id && (other.folder == doc.folder || other.tags.intersect(doc.tags.toSet()).isNotEmpty())
+                                        }.take(2)
+                                        if (related.isNotEmpty()) Text("Related · " + related.joinToString(", ") { it.title }, color = Color(0xFF9FCBFF), fontSize = 8.sp, maxLines = 1)
+                                    }
+                                    IconButton(onClick = { context.startActivity(LuoDocumentWorkspace.openInAi(context, doc.id)) }) {
+                                        Icon(Icons.Rounded.AutoAwesome, "Ask Luo AI", tint = Color(0xFF82B9FF))
+                                    }
                                 }
                             }
                         }
