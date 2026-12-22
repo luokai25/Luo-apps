@@ -171,6 +171,11 @@ class LuoSpreadsheetPackageEditorTest {
                 .first { it.getAttribute("r") == "C2" }
         }
         assertEquals("IF(A2=\"A3\",\$A\$2,0)", formulaCell.getElementsByTagNameNS(ns, "f").item(0).textContent)
+        val workbook = parse(unzip(result).getValue("xl/workbook.xml"))
+        val calculation = workbook.getElementsByTagNameNS(ns, "calcPr").item(0) as org.w3c.dom.Element
+        assertEquals("1", calculation.getAttribute("fullCalcOnLoad"))
+        assertEquals("1", calculation.getAttribute("forceFullCalc"))
+        assertEquals("auto", calculation.getAttribute("calcMode"))
     }
 
     @Test fun refusesCrossSheetFormulaSortInsteadOfGuessingReferences() {
