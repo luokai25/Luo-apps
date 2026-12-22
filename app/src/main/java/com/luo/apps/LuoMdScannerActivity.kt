@@ -1317,7 +1317,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                                         Text(if (index == 0) "LATEST" else "SNAPSHOT", color = MdBlue, fontSize = 8.sp, letterSpacing = 1.sp)
                                     }
                                     Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(version.createdAt)), color = MdMuted, fontSize = 10.sp)
-                                    Text("${version.pages.size} source page(s) · ${version.markdown.trim().split(Regex("\\\\s+")).count { it.isNotBlank() }} words", color = MdMuted, fontSize = 10.sp)
+                                    Text("${version.pages.size} source page(s) · ${version.markdown.trim().split(Regex("\\s+")).count { it.isNotBlank() }} words", color = MdMuted, fontSize = 10.sp)
                                     Text(version.markdown.take(260).ifBlank { "No extracted text in this snapshot." }, color = MdText, fontSize = 11.sp, maxLines = 4)
                                     MdAction(Icons.Rounded.CompareArrows, "Open full comparison", Modifier.fillMaxWidth(), onClick = {
                                         persistCurrentDocument()
