@@ -227,11 +227,13 @@ private fun OdinBlackness(modifier: Modifier = Modifier) {
                     edge + sign*w*(0.13f+drift*0.07f), y+h*0.26f)
             }
             val currentAlpha = 0.028f + drift * 0.045f
-            // Broad, dim halo beneath a fine silver current gives the black glass depth.
-            drawPath(path, Color(0xFF9EADBF).copy(alpha=currentAlpha * 0.34f),
-                style=Stroke(width=5.5.dp.toPx()))
-            drawPath(path, Color(0xFFD5DEE9).copy(alpha=currentAlpha),
-                style=Stroke(width=0.85.dp.toPx()))
+            // Odinforce: a deep amber corona under a concentrated golden electrical filament.
+            drawPath(path, Color(0xFFFF7900).copy(alpha=currentAlpha * 0.52f),
+                style=Stroke(width=8.dp.toPx()))
+            drawPath(path, Color(0xFFFFB52E).copy(alpha=currentAlpha * 0.72f),
+                style=Stroke(width=3.dp.toPx()))
+            drawPath(path, Color(0xFFFFE3A0).copy(alpha=currentAlpha * 0.92f),
+                style=Stroke(width=0.9.dp.toPx()))
             // Uneven forked discharges branch off the main current at different angles.
             repeat(3) { forkIndex ->
                 val forkY = y + h * (0.105f + forkIndex * 0.052f)
@@ -241,8 +243,10 @@ private fun OdinBlackness(modifier: Modifier = Modifier) {
                     lineTo(edge + sign*w*(0.066f + forkIndex*0.012f), forkY + h*0.047f)
                     lineTo(edge + sign*w*(0.112f + drift*0.02f), forkY + h*0.071f)
                 }
-                drawPath(fork, Color(0xFFB9C7D7).copy(alpha=currentAlpha*0.56f),
-                    style=Stroke(width=0.65.dp.toPx()))
+                drawPath(fork, Color(0xFFFF9B1A).copy(alpha=currentAlpha*0.76f),
+                    style=Stroke(width=1.05.dp.toPx()))
+                drawPath(fork, Color(0xFFFFE6B0).copy(alpha=currentAlpha*0.28f),
+                    style=Stroke(width=0.45.dp.toPx()))
             }
             // A broken, angular pulse travels along the side current; it never crosses the app grid.
             val pulseY = y + h * (0.13f + drift * 0.10f)
@@ -253,8 +257,12 @@ private fun OdinBlackness(modifier: Modifier = Modifier) {
                 lineTo(edge + sign*w*0.092f, pulseY + h*0.044f)
                 lineTo(edge + sign*w*0.074f, pulseY + h*0.061f)
             }
-            drawPath(pulse, Color(0xFFE0E6EF).copy(alpha=currentAlpha*0.68f),
-                style=Stroke(width=0.9.dp.toPx()))
+            drawPath(pulse, Color(0xFFFFC24B).copy(alpha=currentAlpha*0.92f),
+                style=Stroke(width=1.15.dp.toPx()))
+            // Brief bright nodes make the current feel charged, not like a static wallpaper.
+            val nodeX = edge + sign*w*(0.074f + drift*0.045f)
+            drawCircle(Color(0xFFFFD98A).copy(alpha=currentAlpha*0.65f),
+                radius=1.25.dp.toPx(), center=Offset(nodeX,pulseY+h*0.061f))
         }
         drawRect(Brush.horizontalGradient(listOf(Color.Black.copy(alpha=.32f), Color.Transparent, Color.Black.copy(alpha=.32f))))
     }
