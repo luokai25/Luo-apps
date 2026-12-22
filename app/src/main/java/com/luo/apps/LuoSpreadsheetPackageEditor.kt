@@ -85,7 +85,11 @@ internal object LuoSpreadsheetPackageEditor {
         }
         if (requiresRecalculation) {
             val calcPr = elements(workbook, MAIN, "calcPr").firstOrNull()
-                ?: workbook.createElementNS(MAIN, "calcPr").also { workbook.documentElement.appendChild(it) }
+                ?: workbook.createElementNS(MAIN, "calcPr").also { node ->
+                    val extensionList = elements(workbook, MAIN, "extLst").firstOrNull()
+                    if (extensionList == null) workbook.documentElement.appendChild(node)
+                    else workbook.documentElement.insertBefore(node, extensionList)
+                }
             calcPr.setAttribute("fullCalcOnLoad", "1")
             calcPr.setAttribute("forceFullCalc", "1")
             calcPr.setAttribute("calcMode", "auto")
