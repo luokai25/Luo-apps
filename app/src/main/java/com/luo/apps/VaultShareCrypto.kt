@@ -10,7 +10,6 @@ import java.io.OutputStream
 import java.io.ByteArrayOutputStream
 import java.security.SecureRandom
 import javax.crypto.Cipher
-import javax.crypto.CipherInputStream
 import javax.crypto.CipherOutputStream
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
@@ -21,6 +20,58 @@ import javax.crypto.spec.SecretKeySpec
  * Portable password-encrypted Vault exchange format.
  * The filename is encrypted as the first field of the authenticated payload.
  */
+
+/**
+ * CipherInputStream can suppress some finalization/authentication exceptions on Android/JVM.
+ * This stream calls Cipher.doFinal() explicitly at EOF and propagates GCM tag failures.
+ */
+internal class AuthenticatedCipherInputStream(
+    private val source: InputStream,
+    private val cipher: Cipher
+) : InputStream() {
+    private val encryptedBuffer = ByteArray(64 * 1024)
+    private var plaintextBuffer = ByteArray(0)
+    private var plaintextOffset = 0
+    private var finished = false
+
+    override fun read(): Int {
+        val one = ByteArray(1)
+        val count = read(one, 0, 1)
+        return if (count < 0) -1 else one[0].toInt() and 0xff
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (length == 0) return 0
+        require(offset >= 0 && length >= 0 && offset + length <= buffer.size)
+        while (plaintextOffset >= plaintextBuffer.size) {
+            if (finished) return -1
+            val count = source.read(encryptedBuffer)
+            if (count == 0) continue
+            try {
+                plaintextBuffer = if (count < 0) {
+                    finished = true
+                    cipher.doFinal() ?: ByteArray(0)
+                } else {
+                    cipher.update(encryptedBuffer, 0, count) ?: ByteArray(0)
+                }
+                plaintextOffset = 0
+            } catch (failure: Exception) {
+                finished = true
+                throw java.io.IOException("Encrypted content authentication failed.", failure)
+            }
+            if (count < 0 && plaintextBuffer.isEmpty()) return -1
+        }
+        val copied = minOf(length, plaintextBuffer.size - plaintextOffset)
+        System.arraycopy(plaintextBuffer, plaintextOffset, buffer, offset, copied)
+        plaintextOffset += copied
+        return copied
+    }
+
+    override fun close() {
+        source.close()
+    }
+}
+
 internal object VaultShareCrypto {
     private val magic = "LUOSHR01".toByteArray(Charsets.US_ASCII)
     private const val version = 1
@@ -77,7 +128,7 @@ internal object VaultShareCrypto {
         cipher.updateAAD(header)
         var name = ""
         try {
-            CipherInputStream(input, cipher).use { decrypted ->
+            AuthenticatedCipherInputStream(input, cipher).use { decrypted ->
                 val payload = DataInputStream(decrypted)
                 name = payload.readUTF()
                 require(name.isNotBlank() && name.length <= 512) { "Encrypted filename is invalid." }
