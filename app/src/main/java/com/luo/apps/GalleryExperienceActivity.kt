@@ -387,8 +387,7 @@ private fun readGalleryMemories(context: Context): List<GalleryMemory> {
     val columns = arrayOf(
         MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATE_ADDED,
         "datetaken", MediaStore.MediaColumns.MIME_TYPE, MediaStore.MediaColumns.SIZE,
-        MediaStore.MediaColumns.WIDTH, MediaStore.MediaColumns.HEIGHT, "bucket_display_name",
-        MediaStore.MediaColumns.RELATIVE_PATH
+        MediaStore.MediaColumns.WIDTH, MediaStore.MediaColumns.HEIGHT, "bucket_display_name"
     )
     val sources = listOf(
         Pair(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, false),
