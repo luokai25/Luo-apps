@@ -311,6 +311,10 @@ private fun LuoHome(
     var touchY by remember { mutableFloatStateOf(0.5f) }
     var touchActive by remember { mutableStateOf(false) }
     var touchPulse by remember { mutableIntStateOf(0) }
+    var momentumX by remember { mutableFloatStateOf(0f) }
+    var momentumY by remember { mutableFloatStateOf(0f) }
+    var lastTouchAngle by remember { mutableStateOf<Float?>(null) }
+    var circleTravel by remember { mutableFloatStateOf(0f) }
     var worldPanX by remember { mutableFloatStateOf(0f) }
     var worldPanY by remember { mutableFloatStateOf(0f) }
     var worldScale by remember { mutableFloatStateOf(1f) }
@@ -385,8 +389,25 @@ private fun LuoHome(
 
     LaunchedEffect(touchPulse) {
         if (touchActive) {
+            delay(70)
+            var vx = momentumX
+            var vy = momentumY
+            repeat(24) {
+                if (kotlin.math.abs(vx) + kotlin.math.abs(vy) < 0.45f) return@repeat
+                worldPanX = (worldPanX + vx).coerceIn(-280f, 280f)
+                worldPanY = (worldPanY + vy).coerceIn(-280f, 280f)
+                vx = LuoGravityPhysics.decayVelocity(vx)
+                vy = LuoGravityPhysics.decayVelocity(vy)
+                delay(16)
+            }
+        }
+    }
+    LaunchedEffect(touchPulse) {
+        if (touchActive) {
             delay(260)
             touchActive = false
+            lastTouchAngle = null
+            circleTravel = 0f
         }
     }
     LaunchedEffect(vortexForce) {
@@ -405,9 +426,25 @@ private fun LuoHome(
                     touchY = (centroid.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
                     touchActive = true
                     touchPulse++
+                    momentumX = pan.x * 1.15f
+                    momentumY = pan.y * 1.15f
                     worldPanX = (worldPanX + pan.x * 0.30f).coerceIn(-size.width * 0.18f, size.width * 0.18f)
                     worldPanY = (worldPanY + pan.y * 0.30f).coerceIn(-size.height * 0.18f, size.height * 0.18f)
-                    worldScale = (worldScale * zoomChange).coerceIn(0.76f, 1.42f)
+                    worldScale = LuoGravityPhysics.zoom(worldScale, zoomChange)
+                    val dx = centroid.x - size.width * 0.5f
+                    val dy = centroid.y - size.height * 0.5f
+                    val radius = kotlin.math.sqrt(dx * dx + dy * dy)
+                    if (radius > size.minDimension * 0.16f) {
+                        val angle = kotlin.math.atan2(dy, dx)
+                        lastTouchAngle?.let { previous ->
+                            val delta = LuoGravityPhysics.wrappedAngleDelta(angle, previous)
+                            if (kotlin.math.abs(delta) < 0.95f) {
+                                circleTravel = (circleTravel + delta).coerceIn(-6.8f, 6.8f)
+                                vortexForce = LuoGravityPhysics.vortexStrength(circleTravel)
+                            }
+                        }
+                        lastTouchAngle = angle
+                    }
                     if (kotlin.math.abs(rotationChange) > 0.08f) {
                         worldRotation = (worldRotation + rotationChange).coerceIn(-65f, 65f)
                         vortexForce = (vortexForce + rotationChange / 52f).coerceIn(-1f, 1f)
