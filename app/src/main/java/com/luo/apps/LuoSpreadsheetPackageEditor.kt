@@ -269,13 +269,12 @@ internal object LuoSpreadsheetPackageEditor {
     private fun applyOds(entries: MutableMap<String, ByteArray>, ops: JSONArray) {
         val content = parse(entries["content.xml"] ?: error("ODS content.xml is missing."))
         val tables = elements(content, TABLE, "table")
-        val workbookHasFormulas = elements(content, TABLE, "table-cell").any { it.hasAttributeNS(TABLE, "formula") }
         for (i in 0 until ops.length()) {
             val op = parseOp(ops.getJSONObject(i))
             require(op.sheet in tables.indices) { "The selected OpenDocument sheet no longer exists." }
             val table = tables[op.sheet]
             when (op.type) {
-                "sort" -> sortOds(table, op, workbookHasFormulas)
+                "sort" -> sortOds(content, table, op)
                 "filter" -> filterOds(content, table, op)
                 "clearFilter" -> clearOds(content, table, op)
             }
@@ -283,12 +282,19 @@ internal object LuoSpreadsheetPackageEditor {
         entries["content.xml"] = serialize(content)
     }
 
-    private fun sortOds(table: Element, op: Op, workbookHasFormulas: Boolean) {
+    private fun sortOds(doc: Document, table: Element, op: Op) {
         expandRepeatedOdsRows(table)
         val rows = children(table).filter { it.namespaceURI == TABLE && it.localName == "table-row" }
         rows.forEach(::expandRepeatedOdsCells)
-        require(!workbookHasFormulas) {
-            "Sorting is paused for OpenDocument workbooks with formulas until formula references can be relocated safely."
+        val otherSheetsHaveFormulas = elements(doc, TABLE, "table").any { other ->
+            other !== table && elements(other, TABLE, "table-cell").any { it.hasAttributeNS(TABLE, "formula") }
+        }
+        require(!otherSheetsHaveFormulas) {
+            "Sorting is paused when another OpenDocument sheet contains formulas; cross-sheet references are not yet relocated."
+        }
+        require(elements(doc, TABLE, "named-expression").isEmpty() &&
+            elements(doc, TABLE, "named-range").isEmpty()) {
+            "Sorting is paused for OpenDocument workbooks with named ranges or named expressions."
         }
         require(elements(table, TABLE, "covered-table-cell").isEmpty() &&
             elements(table, TABLE, "table-cell").none { cell ->
@@ -313,9 +319,82 @@ internal object LuoSpreadsheetPackageEditor {
             compareCell(odsValue(a, op.column - 1), odsValue(b, op.column - 1)) * if (op.ascending) 1 else -1
         }
         val result = if (op.header) listOf(selected.first()) + sorted else sorted
+        val rowMap = buildMap {
+            data.forEachIndexed { index, row ->
+                val oldRow = rows.indexOf(row) + 1
+                val newRow = start + (if (op.header) 2 else 1) + index
+                put(oldRow, newRow)
+            }
+        }
+        val movedRows = rowMap.filter { (oldRow, newRow) -> oldRow != newRow }.keys
+        val formulaUpdates = elements(table, TABLE, "table-cell")
+            .filter { it.hasAttributeNS(TABLE, "formula") }
+            .map { cell ->
+                val rowIndex = rows.indexOf(cell.parentNode)
+                val moved = rowIndex >= 0 && rowIndex + 1 in movedRows
+                cell to rewriteOdsFormula(cell.getAttributeNS(TABLE, "formula"), rowMap, moved)
+            }
         val anchor = rows.getOrNull(end + 1)
         selected.forEach { table.removeChild(it) }
         result.forEach { if (anchor == null) table.appendChild(it) else table.insertBefore(it, anchor) }
+        formulaUpdates.forEach { (cell, formula) -> cell.setAttributeNS(TABLE, "table:formula", formula) }
+    }
+
+    private val odsFormulaCellReference = Regex("""^\\.(\\$?[A-Z]{1,3})(\\$?)([1-9][0-9]*)$""")
+
+    private fun rewriteOdsFormula(formula: String, rowMap: Map<Int, Int>, formulaCellMoved: Boolean): String {
+        val output = StringBuilder()
+        var inString = false
+        var changed = false
+        var index = 0
+        while (index < formula.length) {
+            val ch = formula[index]
+            if (ch == '"') {
+                if (inString && formula.getOrNull(index + 1) == '"') {
+                    output.append("\"\"")
+                    index += 2
+                    continue
+                }
+                inString = !inString
+                output.append(ch)
+                index++
+                continue
+            }
+            if (!inString && ch == '[') {
+                val end = formula.indexOf(']', index + 1)
+                require(end >= 0) { "An OpenDocument formula contains an unterminated cell reference." }
+                val reference = formula.substring(index + 1, end)
+                if (reference == "#REF!") {
+                    output.append(formula.substring(index, end + 1))
+                    index = end + 1
+                    continue
+                }
+                val match = odsFormulaCellReference.matchEntire(reference)
+                    ?: throw IllegalArgumentException(
+                        "ODS formula sorting currently supports same-sheet single-cell references only; ranges, external, and cross-sheet references are kept read-only."
+                    )
+                val oldRow = match.groupValues[3].toInt()
+                val newRow = rowMap[oldRow] ?: oldRow
+                val rewritten = ".${match.groupValues[1]}${match.groupValues[2]}$newRow"
+                if (rewritten != reference) changed = true
+                output.append('[').append(rewritten).append(']')
+                index = end + 1
+                continue
+            }
+            output.append(ch)
+            index++
+        }
+        require(!inString) { "An OpenDocument formula contains an unterminated string." }
+        val rewritten = output.toString()
+        return if (changed || formulaCellMoved) forceOdsRecalculation(rewritten) else rewritten
+    }
+
+    private fun forceOdsRecalculation(formula: String): String {
+        val marker = formula.indexOf(":=")
+        require(marker >= 0) { "The OpenDocument formula syntax cannot be safely marked for recalculation." }
+        val insertion = marker + 2
+        if (formula.getOrNull(insertion) == '=') return formula
+        return formula.substring(0, insertion) + "=" + formula.substring(insertion)
     }
 
     private fun isOdsCellEmpty(cell: Element): Boolean {

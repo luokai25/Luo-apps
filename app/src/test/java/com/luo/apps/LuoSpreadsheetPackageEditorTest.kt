@@ -182,6 +182,82 @@ class LuoSpreadsheetPackageEditorTest {
         assertEquals("date", condition.getAttributeNS(tableNs, "data-type"))
     }
 
+    @Test fun sortsOdsFormulaRowsAndRelocatesSameSheetSingleCellReferences() {
+        val content = """<office:document-content xmlns:office="$officeNs" xmlns:table="$tableNs" xmlns:text="$textNs">
+          <office:body><office:spreadsheet><table:table table:name="Sheet1">
+          <table:table-row><table:table-cell><text:p>Name</text:p></table:table-cell><table:table-cell><text:p>Amount</text:p></table:cell><table:table-cell><text:p>Formula</text:p></table:table-cell></table:table-row>
+          <table:table-row><table:table-cell><text:p>Beta</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="2"/><table:table-cell table:formula="of:=SUM([.B2])" office:value-type="float" office:value="2"/></table:table-row>
+          <table:table-row><table:table-cell><text:p>Alpha</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="5"/><table:table-cell table:formula="of:=SUM([.B3])" office:value-type="float" office:value="5"/></table:table-row>
+          </table:table></office:spreadsheet></office:body></office:document-content>"""
+        val result = LuoSpreadsheetPackageEditor.apply(zip(mapOf("content.xml" to content)), "ods",
+            JSONObject().put("ops", JSONArray().put(JSONObject().put("type","sort")
+                .put("range","A1:C3").put("column","A"))).toString())
+        val rows = parse(unzip(result).getValue("content.xml")).getElementsByTagNameNS(tableNs, "table-row")
+        fun formula(rowIndex: Int): String =
+            ((rows.item(rowIndex) as org.w3c.dom.Element)
+                .getElementsByTagNameNS(tableNs, "table-cell").item(2) as org.w3c.dom.Element)
+                .getAttributeNS(tableNs, "formula")
+        assertEquals("of:==SUM([.B2])", formula(1))
+        assertEquals("of:==SUM([.B3])", formula(2))
+    }
+
+    @Test fun updatesOdsFormulaReferencesOutsideTheSortedRows() {
+        val content = """<office:document-content xmlns:office="$officeNs" xmlns:table="$tableNs" xmlns:text="$textNs">
+          <office:body><office:spreadsheet><table:table table:name="Sheet1">
+          <table:table-row><table:table-cell><text:p>Name</text:p></table:table-cell><table:table-cell><text:p>Amount</text:p></table:table-cell></table:table-row>
+          <table:table-row><table:table-cell><text:p>Beta</text:p></table:cell><table:table-cell office:value-type="float" office:value="2"/></table:table-row>
+          <table:table-row><table:table-cell><text:p>Alpha</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="5"/></table:table-row>
+          <table:table-row><table:table-cell><text:p>Total</text:p></table:table-cell><table:table-cell table:formula="of:=SUM([.B2])" office:value-type="float" office:value="2"/></table:table-row>
+          </table:table></office:spreadsheet></office:body></office:document-content>"""
+        val result = LuoSpreadsheetPackageEditor.apply(zip(mapOf("content.xml" to content)), "ods",
+            JSONObject().put("ops", JSONArray().put(JSONObject().put("type","sort")
+                .put("range","A1:B3").put("column","A"))).toString())
+        val rows = parse(unzip(result).getValue("content.xml")).getElementsByTagNameNS(tableNs, "table-row")
+        val total = rows.item(3) as org.w3c.dom.Element
+        val formula = (total.getElementsByTagNameNS(tableNs, "table-cell").item(1) as org.w3c.dom.Element)
+            .getAttributeNS(tableNs, "formula")
+        assertEquals("of:==SUM([.B3])", formula)
+    }
+
+    @Test fun refusesOdsFormulaRangesUntilRangeRelocationIsProvenSafe() {
+        val content = """<office:document-content xmlns:office="$officeNs" xmlns:table="$tableNs" xmlns:text="$textNs">
+          <office:body><office:spreadsheet><table:table table:name="Sheet1">
+          <table:table-row><table:table-cell><text:p>Name</text:p></table:cell><table:table-cell><text:p>Amount</text:p></table:table-cell></table:table-row>
+          <table:table-row><table:table-cell><text:p>Beta</text:p></table:cell><table:table-cell office:value-type="float" office:value="2"/><table:table-cell table:formula="of:=SUM([.B2:.B3])" office:value-type="float" office:value="7"/></table:table-row>
+          <table:table-row><table:table-cell><text:p>Alpha</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="5"/></table:table-row>
+          </table:table></office:spreadsheet></office:body></office:document-content>"""
+        try {
+            LuoSpreadsheetPackageEditor.apply(zip(mapOf("content.xml" to content)), "ods",
+                JSONObject().put("ops", JSONArray().put(JSONObject().put("type","sort")
+                    .put("range","A1:C3").put("column","A"))).toString())
+            throw AssertionError("ODS formula ranges must remain blocked until range relocation is implemented.")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("single-cell references"))
+        }
+    }
+
+    @Test fun refusesOdsSortWhenAnotherSheetContainsFormulas() {
+        val content = """<office:document-content xmlns:office="$officeNs" xmlns:table="$tableNs" xmlns:text="$textNs">
+          <office:body><office:spreadsheet>
+          <table:table table:name="Sheet1">
+          <table:table-row><table:table-cell><text:p>Name</text:p></table:cell></table:table-row>
+          <table:table-row><table:table-cell><text:p>Beta</text:p></table:cell></table:table-row>
+          <table:table-row><table:table-cell><text:p>Alpha</text:p></table:cell></table:table-row>
+          </table:table>
+          <table:table table:name="Sheet2">
+          <table:table-row><table:table-cell table:formula="of:=SUM([.A1])" office:value-type="float" office:value="0"/></table:table-row>
+          </table:table>
+          </office:spreadsheet></office:body></office:document-content>"""
+        try {
+            LuoSpreadsheetPackageEditor.apply(zip(mapOf("content.xml" to content)), "ods",
+                JSONObject().put("ops", JSONArray().put(JSONObject().put("type","sort")
+                    .put("range","A1:A3").put("column","A"))).toString())
+            throw AssertionError("Cross-sheet formula workbooks must remain blocked.")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("another OpenDocument sheet"))
+        }
+    }
+
     @Test fun sortsOdsRowsAfterExpandingRepeatedRowsAndCells() {
         val content = """<office:document-content xmlns:office="$officeNs" xmlns:table="$tableNs" xmlns:text="$textNs">
           <office:body><office:spreadsheet><table:table table:name="Sheet1">
