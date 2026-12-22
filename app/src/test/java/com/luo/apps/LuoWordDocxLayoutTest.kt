@@ -186,6 +186,17 @@ class LuoWordDocxLayoutTest {
         }
     }
 
+    private fun zip(entries: Map<String, ByteArray>): ByteArray = ByteArrayOutputStream().use { output ->
+        ZipOutputStream(output).use { archive ->
+            entries.forEach { (name, bytes) ->
+                archive.putNextEntry(ZipEntry(name))
+                archive.write(bytes)
+                archive.closeEntry()
+            }
+        }
+        output.toByteArray()
+    }
+
     private fun minimalDocx(): ByteArray {
         val document = """<?xml version="1.0" encoding="UTF-8"?>
             <w:document xmlns:w="$wordNs" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
