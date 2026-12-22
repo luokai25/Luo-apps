@@ -101,13 +101,31 @@ class LuoSpreadsheetPackageEditorTest {
         assertEquals("Alpha", (conditions.item(0) as org.w3c.dom.Element).getAttributeNS(tableNs,"value"))
     }
 
-    @Test fun refusesFormulaSortInsteadOfSilentlyChangingReferences() {
+    @Test fun sortsFormulaRowsAndRelocatesRelativeAndAbsoluteReferences() {
+        val result = LuoSpreadsheetPackageEditor.apply(xlsx(true), "xlsx",
+            JSONObject().put("ops", JSONArray().put(JSONObject().put("type","sort").put("range","A1:C3").put("column","B"))).toString())
+        val sheet = parse(unzip(result).getValue("xl/worksheets/sheet1.xml"))
+        val formulaCell = sheet.getElementsByTagNameNS(ns, "c").let { cells ->
+            (0 until cells.length).map { cells.item(it) as org.w3c.dom.Element }
+                .first { it.getAttribute("r") == "C2" }
+        }
+        assertEquals("IF(A2=\\"A3\\",$A$2,0)", formulaCell.getElementsByTagNameNS(ns, "f").item(0).textContent)
+    }
+
+    @Test fun refusesCrossSheetFormulaSortInsteadOfGuessingReferences() {
+        val withCrossSheetReference = xlsx(true).let { bytes ->
+            val entries = unzip(bytes).toMutableMap()
+            val xml = entries.getValue("xl/worksheets/sheet1.xml").toString(Charsets.UTF_8)
+                .replace("<f>A3</f>", "<f>Other!A3</f>")
+            entries["xl/worksheets/sheet1.xml"] = xml.toByteArray()
+            zip(entries.mapValues { it.value.toString(Charsets.UTF_8) })
+        }
         try {
-            LuoSpreadsheetPackageEditor.apply(xlsx(true), "xlsx",
-                JSONObject().put("ops", JSONArray().put(JSONObject().put("type","sort").put("range","A1:B3").put("column","B"))).toString())
-            throw AssertionError("Formula-bearing worksheet must be rejected.")
+            LuoSpreadsheetPackageEditor.apply(withCrossSheetReference, "xlsx",
+                JSONObject().put("ops", JSONArray().put(JSONObject().put("type","sort").put("range","A1:C3").put("column","B"))).toString())
+            throw AssertionError("Cross-sheet formulas must be rejected.")
         } catch (expected: IllegalArgumentException) {
-            assertTrue(expected.message.orEmpty().contains("formulas"))
+            assertTrue(expected.message.orEmpty().contains("cross-sheet"))
         }
     }
 
@@ -121,7 +139,7 @@ class LuoSpreadsheetPackageEditorTest {
     }
 
     private fun xlsx(formula: Boolean = false): ByteArray {
-        val formulaCell = if (formula) """<c r="C3"><f>A3</f><v>1</v></c>""" else ""
+        val formulaCell = if (formula) """<c r="C3"><f>IF(A3="A3",$A$3,0)</f><v>1</v></c>""" else ""
         val sheet = """<?xml version="1.0" encoding="UTF-8"?>
           <worksheet xmlns="$ns"><dimension ref="A1:B3"/><sheetData>
           <row r="1"><c r="A1" t="inlineStr"><is><t>Name</t></is></c><c r="B1" t="inlineStr"><is><t>Status</t></is></c></row>
