@@ -23,7 +23,13 @@ import java.io.FileOutputStream
 
 /** Rewrites real PDF text-show operators and image XObject invocations without rasterizing pages. */
 internal object LuoPdfNativeEditor {
-    private data class TextEdit(val page: Int, val selected: String, val replacement: String)
+    private data class TextEdit(
+        val page: Int,
+        val selected: String,
+        val replacement: String,
+        val fontSizeRatio: Float? = null,
+        val textColor: String? = null
+    )
     private data class ImageEdit(
         val page: Int, val imageIndex: Int, val action: String,
         val dx: Float = 0f, val dy: Float = 0f, val scaleX: Float = 1f, val scaleY: Float = 1f,
@@ -58,7 +64,13 @@ internal object LuoPdfNativeEditor {
                 require(!selected.contains('\n') && !selected.contains('\r')) {
                     "Select one PDF text run at a time. Multi-line text replacement needs a separate layout operation."
                 }
-                textEdits += TextEdit(page, selected, replacement)
+                val nativeFormat = mark.optBoolean("nativeFormat")
+                textEdits += TextEdit(
+                    page, selected, replacement,
+                    fontSizeRatio = if (nativeFormat) mark.optDouble("fontSizeRatio", Double.NaN).toFloat()
+                        .takeIf { it.isFinite() && it in 0.001f..0.5f } else null,
+                    textColor = if (nativeFormat) mark.optString("textColor").takeIf { it.matches(Regex("^#[0-9a-fA-F]{6}$")) } else null
+                )
             }
             if (isNativeImage) {
                 val imageIndex = mark.optInt("imageIndex", -1)
@@ -151,6 +163,12 @@ internal object LuoPdfNativeEditor {
         return names
     }
 
+    private fun rgbComponents(value: String): List<Float> {
+        val hex = value.removePrefix("#")
+        require(hex.matches(Regex("^[0-9a-fA-F]{6}$"))) { "PDF text color must be a six-digit RGB value." }
+        return listOf(0, 2, 4).map { hex.substring(it, it + 2).toInt(16) / 255f }
+    }
+
     private fun rewriteContentStream(
         document: PDDocument,
         page: PDPage,
@@ -190,17 +208,20 @@ internal object LuoPdfNativeEditor {
         val outputTokens = mutableListOf<Any>()
         val operands = mutableListOf<COSBase>()
         var activeFont: PDFont? = null
-        val fontStack = mutableListOf<PDFont?>()
+        var activeFontName: COSName? = null
+        val fontStack = mutableListOf<Pair<PDFont?, COSName?>>()
         var imageInvocationIndex = 0
         val appliedImages = mutableSetOf<ImageEdit>()
         var changed = false
 
+        val appliedTextEdits = mutableListOf<TextEdit>()
         fun rewriteText(base: COSBase): COSBase {
             fun rewriteString(source: COSString): COSString {
                 val value = source.string
                 val editIndex = textEdits.indexOfFirst { value.contains(it.selected) }
                 if (editIndex < 0) return source
                 val edit = textEdits.removeAt(editIndex)
+                appliedTextEdits += edit
                 val start = value.indexOf(edit.selected)
                 val updated = value.substring(0, start) + edit.replacement + value.substring(start + edit.selected.length)
                 val bytes = if (updated.isEmpty()) byteArrayOf() else {
@@ -230,14 +251,44 @@ internal object LuoPdfNativeEditor {
         for (token in parser.tokens) {
             if (token is Operator) {
                 val name = token.name
-                if (name == "q") fontStack += activeFont
-                if (name == "Q") activeFont = fontStack.removeLastOrNull()
-                if (name == "Tf" && operands.size >= 2) {
-                    val fontName = operands[operands.size - 2] as? COSName
-                    activeFont = fontName?.let { resources?.getFont(it) }
+                if (name == "q") fontStack += activeFont to activeFontName
+                if (name == "Q") {
+                    val restored = fontStack.removeLastOrNull()
+                    activeFont = restored?.first
+                    activeFontName = restored?.second
                 }
+                if (name == "Tf" && operands.size >= 2) {
+                    activeFontName = operands[operands.size - 2] as? COSName
+                    activeFont = activeFontName?.let { resources?.getFont(it) }
+                }
+                appliedTextEdits.clear()
                 if ((name == "Tj" || name == "TJ") && operands.isNotEmpty() && textEdits.isNotEmpty()) {
                     operands[operands.lastIndex] = rewriteText(operands.last())
+                }
+                val nativeStyle = appliedTextEdits.lastOrNull()
+                val formattedSize = nativeStyle?.fontSizeRatio?.let { ratio ->
+                    (ratio * page.mediaBox.width).coerceIn(1f, 300f)
+                }
+                val formattedColor = nativeStyle?.textColor?.let(::rgbComponents)
+                if (nativeStyle != null && (formattedSize != null || formattedColor != null)) {
+                    outputTokens += Operator.getOperator("q")
+                    if (formattedSize != null && activeFontName != null) {
+                        outputTokens += activeFontName!!
+                        outputTokens += COSFloat(formattedSize)
+                        outputTokens += Operator.getOperator("Tf")
+                    }
+                    if (formattedColor != null) {
+                        outputTokens += COSFloat(formattedColor[0])
+                        outputTokens += COSFloat(formattedColor[1])
+                        outputTokens += COSFloat(formattedColor[2])
+                        outputTokens += Operator.getOperator("rg")
+                    }
+                    outputTokens.addAll(operands)
+                    outputTokens += token
+                    outputTokens += Operator.getOperator("Q")
+                    changed = true
+                    operands.clear()
+                    continue
                 }
                 if (name == "Do" && operands.isNotEmpty()) {
                     val objectName = operands.lastOrNull() as? COSName

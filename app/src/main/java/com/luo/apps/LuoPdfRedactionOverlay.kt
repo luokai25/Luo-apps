@@ -192,6 +192,11 @@ internal object LuoPdfRedactionOverlay {
               selected.fontSizeRatio = (Number(style.sizePt) * 4 / 3) / selected.pageWidth;
             }
             if (style.color) selected.textColor = String(style.color);
+            var canUseNativeFormatting = !selected.selectedText.match(/[\r\n]/) &&
+              (Number(style.sizePt) > 0 || !!style.color) &&
+              style.fontFamily === undefined && style.bold === undefined && style.italic === undefined;
+            selected.nativeEdit = canUseNativeFormatting;
+            selected.nativeFormat = canUseNativeFormatting;
             if (style.fontFamily) selected.fontFamily = String(style.fontFamily);
             if (typeof style.bold === "boolean") selected.bold = style.bold;
             if (typeof style.italic === "boolean") selected.italic = style.italic;

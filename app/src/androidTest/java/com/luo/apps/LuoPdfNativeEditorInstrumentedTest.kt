@@ -51,6 +51,30 @@ class LuoPdfNativeEditorInstrumentedTest {
         assertEquals(2, Regex("ORIGINAL").findAll(extract(source)).count())
     }
 
+    @Test fun changesNativePdfTextSizeAndColorWithoutFlatteningTheTextLayer() {
+        PDFBoxResourceLoader.init(context)
+        val source = samplePdf()
+        val mark = JSONObject().put("page",0).put("selectedText","ORIGINAL")
+            .put("replacementText","ORIGINAL").put("nativeEdit",true).put("nativeFormat",true)
+            .put("fontSizeRatio",0.045).put("textColor","#2878c8")
+        val changed = LuoPdfNativeEditor.apply(context, source, JSONArray().put(mark).toString())
+        assertTrue(extract(changed).contains("ORIGINAL"))
+        val file = File(context.cacheDir,"luo-pdf-native-style-${System.nanoTime()}.pdf")
+        try {
+            file.writeBytes(changed)
+            PDDocument.load(file).use { document ->
+                val parser = PDFStreamParser(document.getPage(0))
+                parser.parse()
+                val tokens = parser.tokens
+                val tfIndex = tokens.indices.first { i -> tokens[i] is Operator && (tokens[i] as Operator).name == "Tf" &&
+                    i > 0 && tokens[i - 1] is com.tom_roush.pdfbox.cos.COSFloat &&
+                    (tokens[i - 1] as com.tom_roush.pdfbox.cos.COSFloat).floatValue() in 17.9f..18.1f }
+                assertTrue("Native text size should be updated to 18 pt.", tfIndex > 0)
+                assertTrue("Native RGB color should be emitted.", tokens.filterIsInstance<Operator>().any { it.name == "rg" })
+            }
+        } finally { file.delete() }
+    }
+
     @Test fun replacesImageXObjectBytesInTheOriginalPageResources() {
         PDFBoxResourceLoader.init(context)
         val source = samplePdf(true)
