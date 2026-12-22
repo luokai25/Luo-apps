@@ -82,18 +82,23 @@ internal object LuoPdfNativeEditor {
                     mark.optString("textColor", "#111111") != "#111111" ||
                     mark.optString("fontFamily", "sans-serif") != "sans-serif" ||
                     mark.optBoolean("bold") || mark.optBoolean("italic")
+                val requestedSizeRatio = mark.optDouble("fontSizeRatio", Double.NaN).toFloat()
+                    .takeIf { it.isFinite() && it in 0.001f..0.5f && kotlin.math.abs(it - 0.02f) > 0.0001f }
+                val requestedColor = mark.optString("textColor", "#111111")
+                    .takeIf { nativeFormat && it != "#111111" && it.matches(Regex("^#[0-9a-fA-F]{6}$")) }
+                val requestedFamily = mark.optString("fontFamily", "sans-serif")
+                    .takeIf { nativeFormat && it != "sans-serif" }?.also {
+                        require(it in setOf("Helvetica", "Arial", "Times New Roman", "Courier New")) {
+                            "Native PDF font changes support Helvetica, Arial, Times New Roman and Courier New; unsupported fonts use visual replacement."
+                        }
+                    }
                 textEdits += TextEdit(
                     page, selected, replacement,
-                    fontSizeRatio = if (nativeFormat) mark.optDouble("fontSizeRatio", Double.NaN).toFloat()
-                        .takeIf { it.isFinite() && it in 0.001f..0.5f } else null,
-                    textColor = if (nativeFormat) mark.optString("textColor").takeIf { it.matches(Regex("^#[0-9a-fA-F]{6}$")) } else null,
-                    fontFamily = if (nativeFormat && mark.has("fontFamily")) mark.optString("fontFamily").also {
-                        require(it in setOf("Helvetica", "Arial", "Times New Roman", "Courier New")) {
-                            "Native PDF font changes support Helvetica, Times New Roman and Courier New; unsupported fonts use visual replacement."
-                        }
-                    } else null,
-                    bold = if (nativeFormat && mark.has("bold")) mark.optBoolean("bold") else null,
-                    italic = if (nativeFormat && mark.has("italic")) mark.optBoolean("italic") else null,
+                    fontSizeRatio = if (nativeFormat) requestedSizeRatio else null,
+                    textColor = requestedColor,
+                    fontFamily = requestedFamily,
+                    bold = if (nativeFormat && mark.optBoolean("bold")) true else null,
+                    italic = if (nativeFormat && mark.optBoolean("italic")) true else null,
                     nativeFormat = nativeFormat
                 )
             }
