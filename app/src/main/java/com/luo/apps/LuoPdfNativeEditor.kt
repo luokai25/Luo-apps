@@ -15,6 +15,7 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.common.PDStream
 import com.tom_roush.pdfbox.pdmodel.font.PDFont
+import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import org.json.JSONArray
@@ -29,6 +30,9 @@ internal object LuoPdfNativeEditor {
         val replacement: String,
         val fontSizeRatio: Float? = null,
         val textColor: String? = null,
+        val fontFamily: String? = null,
+        val bold: Boolean? = null,
+        val italic: Boolean? = null,
         val nativeFormat: Boolean = false
     )
     private data class TextGraphicsState(
@@ -79,6 +83,9 @@ internal object LuoPdfNativeEditor {
                     fontSizeRatio = if (nativeFormat) mark.optDouble("fontSizeRatio", Double.NaN).toFloat()
                         .takeIf { it.isFinite() && it in 0.001f..0.5f } else null,
                     textColor = if (nativeFormat) mark.optString("textColor").takeIf { it.matches(Regex("^#[0-9a-fA-F]{6}$")) } else null,
+                    fontFamily = if (nativeFormat) mark.optString("fontFamily").takeIf { it in setOf("Helvetica", "Times New Roman", "Courier New") } else null,
+                    bold = if (nativeFormat && mark.has("bold")) mark.optBoolean("bold") else null,
+                    italic = if (nativeFormat && mark.has("italic")) mark.optBoolean("italic") else null,
                     nativeFormat = nativeFormat
                 )
             }
@@ -171,6 +178,44 @@ internal object LuoPdfNativeEditor {
             names[edit.imageIndex] = resources.add(image)
         }
         return names
+    }
+
+    private fun resolveStandardFont(current: PDFont?, edit: TextEdit): PDFont {
+        val currentName = current?.name.orEmpty().lowercase()
+        val requestedFamily = edit.fontFamily?.lowercase()
+        val family = when {
+            requestedFamily == "times new roman" -> "times"
+            requestedFamily == "courier new" -> "courier"
+            requestedFamily == "helvetica" -> "helvetica"
+            currentName.contains("times") -> "times"
+            currentName.contains("courier") -> "courier"
+            currentName.contains("helvetica") || currentName.contains("arial") -> "helvetica"
+            else -> throw IllegalArgumentException(
+                "This PDF uses an embedded/custom font. Choose its original font or use visual replacement; Luo Word will not silently substitute it."
+            )
+        }
+        val bold = edit.bold ?: (currentName.contains("bold") || currentName.contains("demi") || currentName.contains("black"))
+        val italic = edit.italic ?: (currentName.contains("italic") || currentName.contains("oblique"))
+        return when (family) {
+            "times" -> when {
+                bold && italic -> PDType1Font.TIMES_BOLD_ITALIC
+                bold -> PDType1Font.TIMES_BOLD
+                italic -> PDType1Font.TIMES_ITALIC
+                else -> PDType1Font.TIMES_ROMAN
+            }
+            "courier" -> when {
+                bold && italic -> PDType1Font.COURIER_BOLD_OBLIQUE
+                bold -> PDType1Font.COURIER_BOLD
+                italic -> PDType1Font.COURIER_OBLIQUE
+                else -> PDType1Font.COURIER
+            }
+            else -> when {
+                bold && italic -> PDType1Font.HELVETICA_BOLD_OBLIQUE
+                bold -> PDType1Font.HELVETICA_BOLD
+                italic -> PDType1Font.HELVETICA_OBLIQUE
+                else -> PDType1Font.HELVETICA
+            }
+        }
     }
 
     private fun rgbComponents(value: String): List<Float> {
@@ -327,14 +372,28 @@ internal object LuoPdfNativeEditor {
                     (ratio * visiblePageWidth).coerceIn(1f, 300f)
                 }
                 val formattedColor = nativeStyle?.textColor?.let(::rgbComponents)
-                if (nativeStyle != null && (formattedSize != null || formattedColor != null)) {
-                    val fontName = if (formattedSize != null) {
-                        activeFontName
-                            ?: throw IllegalArgumentException("The selected PDF text run has no editable font resource.")
+                val requestedFont = nativeStyle?.takeIf {
+                    it.fontFamily != null || it.bold != null || it.italic != null
+                }?.let { edit ->
+                    val original = activeFont ?: throw IllegalArgumentException("The selected PDF text run has no editable font.")
+                    val target = resolveStandardFont(original, edit)
+                    val oldBytes = original.encode(edit.replacement)
+                    val newBytes = target.encode(edit.replacement)
+                    require(oldBytes.contentEquals(newBytes)) {
+                        "The selected text cannot be safely re-encoded in this font. Use visual replacement for these characters."
+                    }
+                    target
+                }
+                if (nativeStyle != null && (formattedSize != null || formattedColor != null || requestedFont != null)) {
+                    val previousFontName = activeFontName
+                    val previousSize = if (formattedSize != null || requestedFont != null) {
+                        activeFontSize ?: throw IllegalArgumentException("The selected PDF text run has no active font size.")
                     } else null
-                    val previousSize = if (formattedSize != null) {
-                        activeFontSize
-                            ?: throw IllegalArgumentException("The selected PDF text run has no active font size.")
+                    val fontName = if (formattedSize != null || requestedFont != null) {
+                        if (requestedFont != null) resources?.add(requestedFont)
+                            ?: throw IllegalArgumentException("The PDF page has no font resource dictionary.")
+                        else activeFontName
+                            ?: throw IllegalArgumentException("The selected PDF text run has no editable font resource.")
                     } else null
                     val restoreColor = if (formattedColor != null) {
                         buildList<Any> {
@@ -365,9 +424,11 @@ internal object LuoPdfNativeEditor {
                         }
                     } else emptyList()
 
-                    if (fontName != null && formattedSize != null) {
+                    if (fontName != null && previousSize != null) {
+                        val sizeValue = formattedSize ?: (previousSize as? COSFloat)?.floatValue()
+                            ?: throw IllegalArgumentException("The selected PDF font size cannot be preserved.")
                         outputTokens += fontName
-                        outputTokens += COSFloat(formattedSize)
+                        outputTokens += COSFloat(sizeValue)
                         outputTokens += Operator.getOperator("Tf")
                     }
                     if (formattedColor != null) {
@@ -379,7 +440,8 @@ internal object LuoPdfNativeEditor {
                     outputTokens.addAll(operands)
                     outputTokens += token
                     if (fontName != null && previousSize != null) {
-                        outputTokens += fontName
+                        outputTokens += previousFontName
+                            ?: throw IllegalArgumentException("The original PDF font resource cannot be restored.")
                         outputTokens += previousSize
                         outputTokens += Operator.getOperator("Tf")
                     }
