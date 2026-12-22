@@ -5,6 +5,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val androidNdkVersion = "27.2.12479018"
 val luoMailNativeOutput = layout.buildDirectory.dir("generated/luoMailJniLibs")
 val buildLuoMailNative by tasks.registering(Exec::class) {
     workingDir(rootProject.file("engine/luo-engine"))
@@ -49,6 +50,7 @@ android {
     }
     namespace = "com.luo.apps"
     compileSdk = 36
+    ndkVersion = androidNdkVersion
     defaultConfig {
         applicationId = "com.luo.apps"
         minSdk = 26
@@ -80,7 +82,9 @@ android {
     }
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (!releaseStorePath.isNullOrBlank() && !releaseStorePassword.isNullOrBlank() &&
                 !releaseKeyAlias.isNullOrBlank() && !releaseKeyPassword.isNullOrBlank()) {
                 signingConfig = signingConfigs.getByName("release")
@@ -96,6 +100,46 @@ android {
 kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+
+/*
+ * The ODR Android AAR currently ships libodr_jni.so with roughly 148 MB of
+ * DWARF/debug-symbol sections. AGP's built-in strip task reports that it
+ * cannot strip this prebuilt library, so strip only its non-runtime debug
+ * sections after AGP has assembled the stripped-native-libs staging tree.
+ * Keep this in the release pipeline; never mutate the dependency cache.
+ */
+tasks.named("stripReleaseDebugSymbols").configure {
+    doLast {
+        val ndkHome = listOfNotNull(
+            System.getenv("ANDROID_NDK_HOME"),
+            System.getenv("ANDROID_NDK_ROOT"),
+            System.getenv("ANDROID_SDK_ROOT")?.let { "$it/ndk/$androidNdkVersion" },
+            System.getenv("ANDROID_HOME")?.let { "$it/ndk/$androidNdkVersion" }
+        ).map(::file).firstOrNull { it.isDirectory }
+            ?: error("Android NDK $androidNdkVersion is required to strip release native debug symbols.")
+        val llvmStrip = ndkHome.resolve("toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip")
+        check(llvmStrip.isFile) { "NDK llvm-strip was not found at $llvmStrip" }
+
+        val nativeOutput = layout.buildDirectory
+            .dir("intermediates/stripped_native_libs/release")
+            .get().asFile
+        val odrLibraries = nativeOutput.walkTopDown()
+            .filter { it.isFile && it.name == "libodr_jni.so" }
+            .toList()
+        check(odrLibraries.isNotEmpty()) {
+            "Could not find libodr_jni.so in the release native-library staging directory: $nativeOutput"
+        }
+
+        odrLibraries.forEach { library ->
+            exec {
+                commandLine(llvmStrip.absolutePath, "--strip-debug", library.absolutePath)
+            }
+            check(library.length() < 32L * 1024L * 1024L) {
+                "ODR native library still contains unexpected debug data after stripping: ${library.length()} bytes"
+            }
+        }
     }
 }
 
