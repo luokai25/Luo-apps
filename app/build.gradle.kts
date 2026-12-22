@@ -110,7 +110,7 @@ kotlin {
  * sections after AGP has assembled the stripped-native-libs staging tree.
  * Keep this in the release pipeline; never mutate the dependency cache.
  */
-tasks.named("stripReleaseDebugSymbols").configure {
+tasks.matching { it.name == "stripReleaseDebugSymbols" }.configureEach {
     doLast {
         val ndkHome = listOfNotNull(
             System.getenv("ANDROID_NDK_HOME"),
@@ -133,9 +133,9 @@ tasks.named("stripReleaseDebugSymbols").configure {
         }
 
         odrLibraries.forEach { library ->
-            exec {
+            providers.exec {
                 commandLine(llvmStrip.absolutePath, "--strip-debug", library.absolutePath)
-            }
+            }.result.get().assertNormalExitValue()
             check(library.length() < 32L * 1024L * 1024L) {
                 "ODR native library still contains unexpected debug data after stripping: ${library.length()} bytes"
             }
