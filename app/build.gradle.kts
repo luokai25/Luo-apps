@@ -179,7 +179,9 @@ dependencies {
     // ZXing Core: QR encoding/decoding primitives, Apache-2.0.
     implementation("com.google.zxing:core:3.5.4")
     // Fast on-device Latin-script OCR option for Luo MD Scanner.
-    implementation("com.google.mlkit:text-recognition:16.0.1")
+    // Play Services delivers the Latin OCR model on demand instead of bundling it into every ABI APK.
+    // Luo Scanner retains bundled Tesseract ara+eng as its offline fallback.
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.2")
     // Tesseract 5.5.1 Android binding for bundled offline Arabic + English OCR.
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
     // Pure-Java JavaScript interpreter for restricted in-app code execution (no Java bridge).
