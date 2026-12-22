@@ -23,6 +23,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageAnalysis
+import android.util.Size
+import android.os.SystemClock
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import androidx.camera.core.Preview
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageCapture.OutputFileOptions
@@ -180,6 +186,14 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit, handoffMode: Boolean, onS
     var permitted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permitted = it }
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
+    var liveCorners by remember { mutableStateOf(listOf(Offset(.08f,.08f), Offset(.92f,.08f), Offset(.92f,.92f), Offset(.08f,.92f))) }
+    var liveEdgeFound by remember { mutableStateOf(false) }
+    val liveDetecting = remember { AtomicBoolean(false) }
+    val lastLiveDetectionAt = remember { AtomicLong(0L) }
+    val lastLiveEdgeAt = remember { AtomicLong(0L) }
+    val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
+    val livePreviewState = rememberUpdatedState(currentBitmap == null && !capturing && !processing)
+    DisposableEffect(analysisExecutor) { onDispose { analysisExecutor.shutdown() } }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var currentBitmap by remember { mutableStateOf<Bitmap?>(null) }
     val pages = remember { mutableStateListOf<Bitmap>() }
@@ -245,8 +259,66 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit, handoffMode: Boolean, onS
                     val provider = future.get()
                     val preview = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
                     val capture = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).build()
+                    val analysis = ImageAnalysis.Builder()
+                        .setTargetResolution(Size(640, 480))
+                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        .build()
+                    analysis.setAnalyzer(analysisExecutor) { frame ->
+                        val now = SystemClock.elapsedRealtime()
+                        if (!livePreviewState.value || now - lastLiveDetectionAt.get() < 650L || !liveDetecting.compareAndSet(false, true)) {
+                            frame.close()
+                        } else {
+                            lastLiveDetectionAt.set(now)
+                            try {
+                                val plane = frame.planes.firstOrNull()
+                                if (plane != null) {
+                                    val width = frame.width
+                                    val height = frame.height
+                                    val buffer = plane.buffer.duplicate()
+                                    val rowStride = plane.rowStride
+                                    val pixelStride = plane.pixelStride
+                                    val pixels = IntArray(width * height)
+                                    for (y in 0 until height) for (x in 0 until width) {
+                                        val luminance = buffer.get(y * rowStride + x * pixelStride).toInt() and 0xFF
+                                        pixels[y * width + x] = android.graphics.Color.rgb(luminance, luminance, luminance)
+                                    }
+                                    var frameBitmap = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+                                    pixels.fill(0)
+                                    val rotation = frame.imageInfo.rotationDegrees
+                                    if (rotation != 0) {
+                                        val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
+                                        val upright = Bitmap.createBitmap(frameBitmap, 0, 0, frameBitmap.width, frameBitmap.height, matrix, true)
+                                        frameBitmap.recycle()
+                                        frameBitmap = upright
+                                    }
+                                    val detected = runCatching { LuoDocumentEdgeDetector.detect(frameBitmap, coarseSide = 160, refineSide = 480) }.getOrNull()
+                                    frameBitmap.recycle()
+                                    if (detected != null && detected.score >= 0.22f) {
+                                        lastLiveEdgeAt.set(now)
+                                        val points = detected.corners.map { Offset(it.first, it.second) }
+                                        executor.execute {
+                                            if (livePreviewState.value) {
+                                                val previous = liveCorners
+                                                liveCorners = if (liveEdgeFound) points.mapIndexed { index, point ->
+                                                    Offset(previous[index].x * .58f + point.x * .42f, previous[index].y * .58f + point.y * .42f)
+                                                } else points
+                                                liveEdgeFound = true
+                                            }
+                                        }
+                                    } else if (now - lastLiveEdgeAt.get() > 1800L) {
+                                        executor.execute { if (livePreviewState.value) liveEdgeFound = false }
+                                    }
+                                }
+                            } catch (_: Throwable) {
+                                // A dropped/unsupported camera frame must never interrupt capture.
+                            } finally {
+                                frame.close()
+                                liveDetecting.set(false)
+                            }
+                        }
+                    }
                     provider.unbindAll()
-                    provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
+                    provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture, analysis)
                     imageCapture = capture
                     cameraError = null
                 }.onFailure { cameraError = it.localizedMessage ?: "Camera unavailable" }
@@ -347,7 +419,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit, handoffMode: Boolean, onS
             IconButton(onClick = { if (!saving) { currentBitmap?.recycle(); pages.forEach { runCatching { it.recycle() } }; onClose() } }, enabled = !saving && !processing && !previewBusy) { Icon(Icons.Rounded.ArrowBack, "Back", tint = ScanText) }
             Column(Modifier.weight(1f)) {
                 Text(if (handoffMode) "LUO SCAN STUDIO" else "DOCUMENT SCAN", color = ScanText, fontSize = 12.sp, letterSpacing = 1.8.sp)
-                Text(if (currentBitmap == null) "Optional camera tool" else "Adjust the four page corners", color = ScanMuted, fontSize = 11.sp)
+                Text(if (currentBitmap == null) if (liveEdgeFound) "Page detected · corners tracking live" else "Move the camera over a page" else "Adjust the four page corners", color = if (liveEdgeFound && currentBitmap == null) ComposeColor(0xFF9BCBFF) else ScanMuted, fontSize = 11.sp)
             }
             Text("${pages.size} PAGES", color = ScanMuted, fontSize = 10.sp)
         }
@@ -355,6 +427,11 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit, handoffMode: Boolean, onS
             Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(ComposeColor(0xFF121720)), contentAlignment = Alignment.Center) {
                 if (permitted) {
                     AndroidView(factory = { ctx -> PreviewView(ctx).also { it.scaleType = PreviewView.ScaleType.FILL_CENTER; previewView = it } }, modifier = Modifier.fillMaxSize())
+                    val cornerPulse by rememberInfiniteTransition(label = "live-corner-pulse").animateFloat(
+                        initialValue = 0.72f, targetValue = 1f,
+                        animationSpec = infiniteRepeatable(tween(850, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                        label = "corner-pulse"
+                    )
                     Canvas(Modifier.fillMaxSize()) {
                         val left = size.width * 0.12f
                         val right = size.width * 0.88f
@@ -374,6 +451,19 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit, handoffMode: Boolean, onS
                         val scanY = size.height * guidePosition
                         drawLine(ComposeColor(0x6682B9FF), Offset(left, scanY), Offset(right, scanY), 5.dp.toPx())
                         drawLine(ComposeColor(0xFFB7D7FF), Offset(left, scanY), Offset(right, scanY), 1.dp.toPx())
+                        if (liveEdgeFound) {
+                            val tracked = liveCorners.map { Offset(it.x * size.width, it.y * size.height) }
+                            val trackedPath = Path().apply {
+                                moveTo(tracked[0].x, tracked[0].y)
+                                for (index in 1..3) lineTo(tracked[index].x, tracked[index].y)
+                                close()
+                            }
+                            drawPath(trackedPath, ComposeColor(0xFF8CC8FF).copy(alpha = cornerPulse), style = Stroke(width = 3.dp.toPx()))
+                            tracked.forEach { point ->
+                                drawCircle(ComposeColor(0x6682B9FF), radius = 13.dp.toPx() * cornerPulse, center = point)
+                                drawCircle(ComposeColor(0xFFEAF5FF), radius = 5.dp.toPx(), center = point)
+                            }
+                        }
                     }
                 } else Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Rounded.CameraAlt, null, tint = ScanMuted, modifier = Modifier.size(48.dp))
