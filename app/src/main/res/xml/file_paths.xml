@@ -7,6 +7,7 @@
     <cache-path name="mdScannerCapture" path="md-scanner/" />
     <cache-path name="mdScannerCaptureTest" path="md-scanner-capture/" />
     <cache-path name="vaultShare" path="vault-share/" />
+    <cache-path name="secureDocumentPreviews" path="luo-secure-previews/" />
     <external-files-path name="cameraLegacy" path="Pictures/Luo Apps/" />
     <external-files-path name="browserDownloads" path="Download/" />
     <external-files-path name="documentScans" path="Documents/Luo Apps/Scans/" />
