@@ -250,3 +250,8 @@ Implemented in the follow-up Gallery/Vault batch:
 Validation coverage added for GPS cluster rounding/range checks, HSL behavior, curve bounds, recipe round-tripping, encrypted share round-tripping, wrong-passphrase rejection and ciphertext tampering.
 
 Remaining capability boundaries: RAW development is not a dedicated RAW pipeline; object removal/background replacement still require a tested on-device segmentation/inpainting model; perspective correction and brush-painted arbitrary masks are not included in this pass. The current mask is a feathered radial adjustment mask, not a freehand selection mask.
+
+
+### Memory Universe event nodes
+
+The Memory Universe now includes user-authored event labels in addition to date, GPS, album and people nodes. A photo can be assigned to a named event such as a birthday, graduation or trip; matching photos become a connected event node. Event names are normalized and stored locally in app-private preferences. No automatic event inference is claimed.

@@ -43,6 +43,18 @@ class VaultShareCryptoTest {
         restored.delete()
     }
 
+    @Test fun malformedHeaderDoesNotLeaveStagingFile() {
+        val restored = File.createTempFile("luo-share-malformed-", ".bin")
+        var rejected = false
+        try {
+            VaultShareCrypto.decryptToFile(ByteArrayInputStream("not a share".toByteArray()), restored, "another secure phrase")
+        } catch (_: Throwable) {
+            rejected = true
+        }
+        assertTrue(rejected)
+        assertFalse(restored.exists())
+    }
+
     @Test fun modifiedCiphertextFailsAuthentication() {
         val encrypted = ByteArrayOutputStream()
         VaultShareCrypto.encrypt(ByteArrayInputStream("authenticated payload".toByteArray()), encrypted, "another secure phrase", "data.bin")

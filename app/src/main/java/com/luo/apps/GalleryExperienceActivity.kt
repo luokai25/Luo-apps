@@ -138,15 +138,19 @@ private fun GalleryExperienceScreen(onBack: () -> Unit) {
     var auditing by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var peopleTags by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
+    var eventTags by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var recipes by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var gpsClusters by remember { mutableStateOf<List<GalleryGpsCluster>>(emptyList()) }
     var loadingGps by remember { mutableStateOf(false) }
     var tagTarget by remember { mutableStateOf<GalleryMemory?>(null) }
     var tagText by remember { mutableStateOf("") }
+    var eventTarget by remember { mutableStateOf<GalleryMemory?>(null) }
+    var eventText by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         memories = withContext(Dispatchers.IO) { readGalleryMemories(context) }
         peopleTags = loadGalleryPeopleTags(context)
+        eventTags = loadGalleryEventTags(context)
         recipes = loadGalleryRecipes(context)
         busy = false
     }
@@ -158,6 +162,7 @@ private fun GalleryExperienceScreen(onBack: () -> Unit) {
             if (event == Lifecycle.Event.ON_RESUME) {
                 recipes = loadGalleryRecipes(context)
                 peopleTags = loadGalleryPeopleTags(context)
+                eventTags = loadGalleryEventTags(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -197,7 +202,7 @@ private fun GalleryExperienceScreen(onBack: () -> Unit) {
                 when (active) {
                     "Timeline" -> TimelinePanel(timeline, zoom, { zoom = it }) { openMemory(context, it) }
                     "Universe" -> UniversePanel(
-                        memories, albums, gpsClusters, loadingGps, peopleTags,
+                        memories, albums, gpsClusters, loadingGps, peopleTags, eventTags,
                         onLoadGps = {
                             if (!loadingGps) {
                                 loadingGps = true
@@ -211,6 +216,10 @@ private fun GalleryExperienceScreen(onBack: () -> Unit) {
                         onTag = { memory ->
                             tagTarget = memory
                             tagText = peopleTags[memory.uri.toString()].orEmpty().joinToString(", ")
+                        },
+                        onTagEvent = { memory ->
+                            eventTarget = memory
+                            eventText = eventTags[memory.uri.toString()].orEmpty()
                         },
                         onOpen = { openMemory(context, it) }
                     )
@@ -248,6 +257,30 @@ private fun GalleryExperienceScreen(onBack: () -> Unit) {
                 }) { Text("Save labels") }
             },
             dismissButton = { TextButton(onClick = { tagTarget = null }) { Text("Cancel") } }
+        )
+    }
+    eventTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { eventTarget = null; eventText = "" },
+            title = { Text("Add this moment to an event") },
+            text = {
+                Column {
+                    Text("Use a name such as Birthday, Graduation, Family trip or Eid. Event labels stay on this device.", color = VisionMuted, fontSize = 12.sp)
+                    OutlinedTextField(value = eventText, onValueChange = { eventText = it.take(64) },
+                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp), singleLine = true,
+                        placeholder = { Text("Event name") })
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    saveGalleryEventTag(context, target.uri.toString(), eventText)
+                    eventTags = loadGalleryEventTags(context)
+                    eventTarget = null
+                    eventText = ""
+                    message = "Event label saved locally."
+                }) { Text("Save event") }
+            },
+            dismissButton = { TextButton(onClick = { eventTarget = null; eventText = "" }) { Text("Cancel") } }
         )
     }
 }
@@ -306,8 +339,10 @@ private fun UniversePanel(
     gpsClusters: List<GalleryGpsCluster>,
     loadingGps: Boolean,
     peopleTags: Map<String, List<String>>,
+    eventTags: Map<String, String>,
     onLoadGps: () -> Unit,
     onTag: (GalleryMemory) -> Unit,
+    onTagEvent: (GalleryMemory) -> Unit,
     onOpen: (GalleryMemory) -> Unit
 ) {
     val times = remember(memories) { memories.groupBy { galleryTimelineBucket(it.dateSeconds, 1) }.toList().sortedByDescending { it.second.size } }
@@ -315,6 +350,10 @@ private fun UniversePanel(
     val people = remember(peopleTags) {
         peopleTags.entries.flatMap { (uri, names) -> names.map { it to uri } }
             .groupBy({ it.first }, { it.second }).toList().sortedByDescending { it.second.size }
+    }
+    val events = remember(eventTags) {
+        eventTags.entries.filter { it.value.isNotBlank() }.groupBy({ it.value }, { it.key })
+            .toList().sortedByDescending { it.second.size }
     }
     Column(Modifier.fillMaxSize()) {
         Text("Memory Universe", color = VisionText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
@@ -349,6 +388,11 @@ private fun UniversePanel(
             items(gpsClusters, key = { "gps-" + it.key }) { cluster ->
                 UniverseNode("Near ${cluster.key}", "${cluster.memories.size} geotagged moments · approximate", cluster.memories.firstOrNull(), onOpen)
             }
+            item { Text("EVENT WORLDS", color = VisionBlue, fontSize = 9.sp, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 7.dp)) }
+            if (events.isEmpty()) item { Text("Add event names to moments to build your own event constellation.", color = VisionMuted, fontSize = 10.sp) }
+            items(events, key = { "event-" + it.first }) { (name, eventUris) ->
+                UniverseNode(name, eventUris.size.toString() + " event moments", eventUris.firstNotNullOfOrNull { byUri[it] }, onOpen)
+            }
             item { Text("PEOPLE WORLDS", color = VisionBlue, fontSize = 9.sp, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 7.dp)) }
             if (people.isEmpty()) item { Text("No people labels yet. Choose a moment below and add names manually.", color = VisionMuted, fontSize = 10.sp) }
             items(people, key = { "person-" + it.first }) { (name, uris) ->
@@ -361,6 +405,17 @@ private fun UniversePanel(
                         Box(Modifier.size(68.dp).clip(RoundedCornerShape(10.dp)).clickable { onTag(memory) }) {
                             AsyncImage(memory.uri, memory.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                             Icon(Icons.Rounded.PersonAdd, null, tint = Color.White, modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp))
+                        }
+                    }
+                }
+            }
+            item {
+                Text("TAG AN EVENT", color = VisionBlue, fontSize = 9.sp, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 7.dp, bottom = 4.dp))
+                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    items(memories.filterNot { it.video }.take(40), key = { "event-tag-" + it.uri }) { memory ->
+                        Box(Modifier.size(68.dp).clip(RoundedCornerShape(10.dp)).clickable { onTagEvent(memory) }) {
+                            AsyncImage(memory.uri, memory.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            Icon(Icons.Rounded.Event, null, tint = Color.White, modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp))
                         }
                     }
                 }
@@ -527,6 +582,24 @@ private fun saveGalleryPeopleTags(context: Context, uri: String, names: List<Str
     val prefs = context.getSharedPreferences("luo_gallery_people", Context.MODE_PRIVATE)
     val json = runCatching { JSONObject(prefs.getString("tags", "{}").orEmpty()) }.getOrDefault(JSONObject())
     if (names.isEmpty()) json.remove(uri) else json.put(uri, JSONArray(names.take(20)))
+    prefs.edit().putString("tags", json.toString()).apply()
+}
+
+internal fun normalizeGalleryEventLabel(value: String): String =
+    value.trim().replace(Regex("\\s+"), " ").take(64)
+
+private fun loadGalleryEventTags(context: Context): Map<String, String> = runCatching {
+    val json = JSONObject(context.getSharedPreferences("luo_gallery_events", Context.MODE_PRIVATE).getString("tags", "{}").orEmpty())
+    json.keys().asSequence().mapNotNull { uri ->
+        normalizeGalleryEventLabel(json.optString(uri)).takeIf { it.isNotBlank() }?.let { uri to it }
+    }.toMap()
+}.getOrDefault(emptyMap())
+
+private fun saveGalleryEventTag(context: Context, uri: String, name: String) {
+    val prefs = context.getSharedPreferences("luo_gallery_events", Context.MODE_PRIVATE)
+    val json = runCatching { JSONObject(prefs.getString("tags", "{}").orEmpty()) }.getOrDefault(JSONObject())
+    val normalized = normalizeGalleryEventLabel(name)
+    if (normalized.isBlank()) json.remove(uri) else json.put(uri, normalized)
     prefs.edit().putString("tags", json.toString()).apply()
 }
 

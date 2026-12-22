@@ -34,4 +34,8 @@ class GalleryExperienceTest {
         assertEquals("Medium signal", galleryConfidence(65))
         assertEquals("Low signal", galleryConfidence(20))
     }
+    @Test fun eventLabelsAreTrimmedAndWhitespaceNormalized() {
+        assertEquals("Family trip", normalizeGalleryEventLabel("  Family   trip  "))
+        assertEquals(64, normalizeGalleryEventLabel("A".repeat(90)).length)
+    }
 }

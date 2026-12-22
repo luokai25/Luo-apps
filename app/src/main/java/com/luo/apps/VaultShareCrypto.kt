@@ -42,7 +42,7 @@ internal class AuthenticatedCipherInputStream(
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (length == 0) return 0
-        require(offset >= 0 && length >= 0 && offset + length <= buffer.size)
+        require(offset >= 0 && length >= 0 && offset <= buffer.size - length)
         while (plaintextOffset >= plaintextBuffer.size) {
             if (finished) return -1
             val count = source.read(encryptedBuffer)
@@ -111,26 +111,25 @@ internal object VaultShareCrypto {
      * the caller's app-private temporary file, and the encrypted filename is returned separately.
      */
     fun decryptToFile(source: InputStream, destination: File, passphrase: String): String {
-        require(passphrase.length >= 12) { "The share passphrase is too short." }
-        val input = DataInputStream(BufferedInputStream(source))
-        val receivedMagic = ByteArray(magic.size)
-        input.readFully(receivedMagic)
-        require(receivedMagic.contentEquals(magic)) { "This is not a Luo encrypted share." }
-        val receivedVersion = input.readUnsignedByte()
-        require(receivedVersion == version) { "This encrypted share version is not supported." }
-        val rounds = input.readInt()
-        require(rounds in 100_000..maxIterations) { "Encrypted share parameters are invalid." }
-        val salt = ByteArray(saltBytes).also(input::readFully)
-        val iv = ByteArray(ivBytes).also(input::readFully)
-        val header = makeHeader(rounds, salt, iv)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, deriveKey(passphrase, salt, rounds), GCMParameterSpec(128, iv))
-        cipher.updateAAD(header)
-        var name = ""
         try {
+            require(passphrase.length >= 12) { "The share passphrase is too short." }
+            val input = DataInputStream(BufferedInputStream(source))
+            val receivedMagic = ByteArray(magic.size)
+            input.readFully(receivedMagic)
+            require(receivedMagic.contentEquals(magic)) { "This is not a Luo encrypted share." }
+            val receivedVersion = input.readUnsignedByte()
+            require(receivedVersion == version) { "This encrypted share version is not supported." }
+            val rounds = input.readInt()
+            require(rounds in 100_000..maxIterations) { "Encrypted share parameters are invalid." }
+            val salt = ByteArray(saltBytes).also(input::readFully)
+            val iv = ByteArray(ivBytes).also(input::readFully)
+            val header = makeHeader(rounds, salt, iv)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, deriveKey(passphrase, salt, rounds), GCMParameterSpec(128, iv))
+            cipher.updateAAD(header)
             AuthenticatedCipherInputStream(input, cipher).use { decrypted ->
                 val payload = DataInputStream(decrypted)
-                name = payload.readUTF()
+                val name = payload.readUTF()
                 require(name.isNotBlank() && name.length <= 512) { "Encrypted filename is invalid." }
                 FileOutputStream(destination).use { output ->
                     val buffer = ByteArray(64 * 1024)
@@ -144,8 +143,8 @@ internal object VaultShareCrypto {
                     }
                     output.fd.sync()
                 }
+                return name
             }
-            return name
         } catch (error: Throwable) {
             destination.delete()
             throw error

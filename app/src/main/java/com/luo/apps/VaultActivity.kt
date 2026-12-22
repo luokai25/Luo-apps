@@ -76,6 +76,10 @@ class VaultActivity : ComponentActivity() {
             it.isFile && (it.name.startsWith("luo-private-capture-") || it.name.startsWith("vault-verified-")) &&
                 now - it.lastModified() > 24 * 60 * 60 * 1000L
         }?.forEach { runCatching { it.delete() } }
+        cacheDir.listFiles()?.filter {
+            it.isFile && it.name.startsWith("vault-share-verified-") &&
+                now - it.lastModified() > 60 * 60 * 1000L
+        }?.forEach { runCatching { it.delete() } }
         File(cacheDir, "vault-share").listFiles()?.filter { now - it.lastModified() > 60 * 60 * 1000L }?.forEach { runCatching { it.delete() } }
         val vaultPrefs = getSharedPreferences("luo_vault_index", MODE_PRIVATE)
         val indexedEntries = runCatching { loadVaultIndex(vaultPrefs) }.getOrNull()
