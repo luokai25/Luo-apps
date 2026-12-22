@@ -93,7 +93,7 @@ class LuoPdfNativeEditorInstrumentedTest {
         PDFBoxResourceLoader.init(context)
         val source = samplePdf()
         val mark = JSONObject().put("page",0).put("selectedText","ORIGINAL")
-            .put("replacementText","ORIGINAL").put("nativeEdit",true).put("nativeFormat",true)
+            .put("replacementText","ORIGINAL").put("nativeEdit",true)
             .put("fontFamily","Times New Roman").put("bold",true).put("italic",true)
         val changed = LuoPdfNativeEditor.apply(context, source, JSONArray().put(mark).toString())
         val file = File(context.cacheDir, "luo-pdf-native-font-" + System.nanoTime() + ".pdf")
