@@ -342,8 +342,8 @@ private fun LuoHome(
                                     })
                                 }
                             }
-                            Text(app.title.removePrefix("Luo "),color=Silver.copy(alpha=.94f),fontSize=10.5.sp,
-                                lineHeight=12.sp,fontWeight=FontWeight.Medium,maxLines=2,textAlign=TextAlign.Center,
+                            Text(app.title.removePrefix("Luo "),color=Silver.copy(alpha=.94f),fontSize=12.sp,
+                                lineHeight=14.sp,fontWeight=FontWeight.Medium,maxLines=2,textAlign=TextAlign.Center,
                                 overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         }
                     }
