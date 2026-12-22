@@ -518,6 +518,8 @@ private fun LuoEditorScreen(
     var historyIndex by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val currentEdit by rememberUpdatedState(edit)
+    val currentGestureActiveParameter by rememberUpdatedState(gestureActiveParameter)
     val canvasTransformState = rememberTransformableState { zoomChange, panChange, _ ->
         canvasScale = (canvasScale * zoomChange).coerceIn(1f, 5f)
         if (canvasScale > 1f) canvasOffset += panChange else canvasOffset = Offset.Zero
@@ -611,20 +613,24 @@ private fun LuoEditorScreen(
                         }
                     )
                 }
-                .pointerInput(edit.cropRatio, gestureActiveParameter, bitmap) {
-                    if (edit.cropRatio == null && bitmap != null) {
+                .pointerInput(source, edit.cropRatio, bitmap != null) {
+                    if (currentEdit.cropRatio == null && bitmap != null) {
+                        var horizontalGestureTravel = 0f
                         detectDragGestures(
                             onDrag = { change, dragAmount ->
                                 change.consume()
                                 if (kotlin.math.abs(dragAmount.x) > kotlin.math.abs(dragAmount.y) * 1.2f) {
-                                    if (kotlin.math.abs(dragAmount.x) > 9.dp.toPx()) {
-                                        gestureActiveParameter = (gestureActiveParameter + if (dragAmount.x < 0f) 1 else -1).floorMod(9)
+                                    horizontalGestureTravel += dragAmount.x
+                                    if (kotlin.math.abs(horizontalGestureTravel) >= 30.dp.toPx()) {
+                                        val direction = if (horizontalGestureTravel < 0f) 1 else -1
+                                        gestureActiveParameter = (currentGestureActiveParameter + direction).floorMod(9)
+                                        horizontalGestureTravel = 0f
                                         gestureParameterHint = galleryGestureParameterName(gestureActiveParameter)
                                     }
                                 } else {
                                     val delta = (-dragAmount.y / size.height.coerceAtLeast(1))
-                                    edit = applyGalleryGestureParameter(edit, gestureActiveParameter, delta)
-                                    gestureParameterHint = "${galleryGestureParameterName(gestureActiveParameter)} · ${"%.2f".format(java.util.Locale.US, galleryGestureParameterValue(edit, gestureActiveParameter))}"
+                                    edit = applyGalleryGestureParameter(currentEdit, currentGestureActiveParameter, delta)
+                                    gestureParameterHint = "${galleryGestureParameterName(currentGestureActiveParameter)} · ${"%.2f".format(java.util.Locale.US, galleryGestureParameterValue(edit, currentGestureActiveParameter))}"
                                 }
                             },
                             onDragEnd = { pushEdit(edit); gestureParameterHint = null },

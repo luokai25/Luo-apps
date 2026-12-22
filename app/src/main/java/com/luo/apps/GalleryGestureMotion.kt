@@ -9,7 +9,7 @@ internal enum class GalleryGestureDropTarget { GROUP, FAVORITES, ALBUMS, VAULT, 
 internal fun galleryGestureDropTarget(x: Float, y: Float, width: Float, height: Float): GalleryGestureDropTarget? {
     if (width <= 0f || height <= 0f || y < height * 0.68f) return null
     val slot = (x / width * 5f).toInt().coerceIn(0, 4)
-    return GalleryGestureDropTarget.entries[slot]
+    return GalleryGestureDropTarget.values()[slot]
 }
 
 internal fun saveGalleryGesturePersonTag(context: Context, uri: String, name: String) {
@@ -63,4 +63,4 @@ internal fun applyGalleryGestureParameter(state: EditState, index: Int, delta: F
     }
 }
 
-private fun Int.floorMod(modulus: Int): Int = ((this % modulus) + modulus) % modulus
+internal fun Int.floorMod(modulus: Int): Int = ((this % modulus) + modulus) % modulus

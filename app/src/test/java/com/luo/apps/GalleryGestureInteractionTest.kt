@@ -20,7 +20,6 @@ class GalleryGestureInteractionTest {
         assertNull(galleryGestureDropTarget(500f, 500f, 1000f, 1000f))
         assertNull(galleryGestureDropTarget(500f, 900f, 0f, 1000f))
     }
-}
 
     @Test fun editorGestureParameterChangesAreClampedAndNamed() {
         val changed = applyGalleryGestureParameter(EditState(), 0, 0.2f)
@@ -34,3 +33,4 @@ class GalleryGestureInteractionTest {
         assertEquals("Highlight curve", galleryGestureParameterName(8))
         assertEquals("Exposure", galleryGestureParameterName(9))
     }
+}
