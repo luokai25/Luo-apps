@@ -1205,7 +1205,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                     contentPadding = PaddingValues(bottom = 24.dp),
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                     verticalArrangement = Arrangement.spacedBy(7.dp),
-                    modifier = Modifier.luoMotionGestures(
+                    modifier = (if (fanMode) Modifier.height(1.dp) else Modifier.weight(1f)).luoMotionGestures(
                         onPinch = { scale ->
                             gridPinchAccumulator = (gridPinchAccumulator * scale).coerceIn(0.5f, 2f)
                             when {

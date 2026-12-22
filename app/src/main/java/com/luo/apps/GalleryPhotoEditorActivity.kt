@@ -608,7 +608,7 @@ private fun LuoEditorScreen(
                         )
                     }
                 }
-                .pointerInput(compareOriginal) {
+                .pointerInput(source) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         if (awaitLongPressOrCancellation(down.id) != null) {
