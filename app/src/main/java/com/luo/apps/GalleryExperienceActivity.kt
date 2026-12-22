@@ -1,6 +1,7 @@
 package com.luo.apps
 
 import android.content.ContentUris
+import android.graphics.BitmapFactory
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -33,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -48,6 +50,8 @@ internal data class GalleryMemory(
 )
 internal data class GalleryAudit(
     val exactDuplicates: List<List<String>>,
+    val nearDuplicatePairs: Int,
+    val softFocusCandidates: Int,
     val screenshots: List<String>,
     val documents: List<String>,
     val memeClues: List<String>,
@@ -288,6 +292,8 @@ private fun IntelligencePanel(result: GalleryAudit?, busy: Boolean, onAnalyze: (
         if (result == null) EmptyVision("Understand your library", "Detect byte-identical files and surface screenshot, document, meme-name and AI-software clues.")
         else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(top = 12.dp, bottom = 20.dp)) {
             item { AuditCard("Exact duplicate groups", result.exactDuplicates.size.toString(), "SHA-256 byte matches · high confidence") }
+            item { AuditCard("Near-duplicate pairs", result.nearDuplicatePairs.toString(), "Perceptual hash · review before deleting") }
+            item { AuditCard("Soft-focus candidates", result.softFocusCandidates.toString(), "Low edge-detail heuristic · may include intentionally soft scenes") }
             item { AuditCard("Screenshot clues", result.screenshots.size.toString(), "Filename or album labels · medium/low confidence") }
             item { AuditCard("Document clues", result.documents.size.toString(), "Name, folder and MIME type") }
             item { AuditCard("Meme filename clues", result.memeClues.size.toString(), "Not visual meme recognition") }
@@ -330,6 +336,10 @@ private fun StudioPanel(context: Context, memories: List<GalleryMemory>, presets
             chosen?.let { context.startActivity(Intent(context, LuoPaintActivity::class.java)
                 .putExtra(LuoPaintActivity.EXTRA_SOURCE_IMAGE_URI, it.uri.toString())
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
+        }
+        Spacer(Modifier.height(8.dp))
+        StudioAction("Private collection · Luo Vault", "Encrypted storage and recovery", Icons.Rounded.Lock, Modifier.fillMaxWidth()) {
+            chosen?.let { VaultIntents.openUris(context, listOf(it.uri)) } ?: onStatus("Choose a photo to secure in Luo Vault.")
         }
         Text("REUSABLE LOOKS", color = VisionBlue, fontSize = 9.sp, letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -421,17 +431,28 @@ private fun readGalleryMemories(context: Context): List<GalleryMemory> {
 
 private fun auditGallery(context: Context, memories: List<GalleryMemory>): GalleryAudit {
     val hashGroups = linkedMapOf<String, MutableList<String>>()
+    val visualHashes = mutableListOf<Long>()
     val screenshots = mutableListOf<String>()
     val documents = mutableListOf<String>()
     val memes = mutableListOf<String>()
     val ai = mutableListOf<String>()
+    var softFocus = 0
     memories.forEach { memory ->
         val clues = galleryContentClues(memory.name, memory.album, memory.mime)
         if ("Screenshot" in clues) screenshots += memory.uri.toString()
         if ("Document" in clues) documents += memory.uri.toString()
         if ("Meme clue" in clues) memes += memory.uri.toString()
-        val text = (memory.name + " " + memory.album).lowercase(Locale.ROOT)
-        if (listOf("midjourney", "stable diffusion", "dall-e", "firefly", "comfyui", "ai generated", "flux").any { it in text }) ai += memory.uri.toString()
+        val exifText = if (!memory.video) runCatching {
+            context.contentResolver.openInputStream(memory.uri)?.use { stream ->
+                val exif = ExifInterface(stream)
+                listOfNotNull(exif.getAttribute(ExifInterface.TAG_SOFTWARE),
+                    exif.getAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION),
+                    exif.getAttribute(ExifInterface.TAG_MAKE),
+                    exif.getAttribute(ExifInterface.TAG_MODEL)).joinToString(" ")
+            }.orEmpty()
+        }.getOrDefault("") else ""
+        val text = (memory.name + " " + memory.album + " " + exifText).lowercase(Locale.ROOT)
+        if (listOf("midjourney", "stable diffusion", "dall-e", "firefly", "comfyui", "ai generated", "flux", "imagen").any { it in text }) ai += memory.uri.toString()
         runCatching {
             context.contentResolver.openInputStream(memory.uri)?.use { input ->
                 val digest = MessageDigest.getInstance("SHA-256")
@@ -450,6 +471,55 @@ private fun auditGallery(context: Context, memories: List<GalleryMemory>): Galle
                 }
             }
         }
+        if (!memory.video && memory.mime.startsWith("image/")) {
+            runCatching { analyzeVisualThumbnail(context, memory.uri) }.getOrNull()?.let { visual ->
+                visualHashes += visual.first
+                if (visual.second) softFocus++
+            }
+        }
     }
-    return GalleryAudit(hashGroups.values.filter { it.size > 1 }.map { it.toList() }, screenshots, documents, memes, ai, memories.size)
+    var nearPairs = 0
+    for (i in visualHashes.indices) for (j in i + 1 until visualHashes.size) {
+        if (java.lang.Long.bitCount(visualHashes[i] xor visualHashes[j]) <= 4) nearPairs++
+    }
+    return GalleryAudit(hashGroups.values.filter { it.size > 1 }.map { it.toList() }, nearPairs, softFocus,
+        screenshots, documents, memes, ai, memories.size)
+}
+
+private fun analyzeVisualThumbnail(context: Context, uri: Uri): Pair<Long, Boolean> {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return 0L to false
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 96) sample *= 2
+    val bitmap = context.contentResolver.openInputStream(uri)?.use {
+        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+    } ?: return 0L to false
+    try {
+        val values = IntArray(64)
+        var sum = 0L
+        for (y in 0 until 8) for (x in 0 until 8) {
+            val px = ((x + 0.5f) * bitmap.width / 8f).toInt().coerceIn(0, bitmap.width - 1)
+            val py = ((y + 0.5f) * bitmap.height / 8f).toInt().coerceIn(0, bitmap.height - 1)
+            val pixel = bitmap.getPixel(px, py)
+            val gray = (android.graphics.Color.red(pixel) * 299 + android.graphics.Color.green(pixel) * 587 +
+                android.graphics.Color.blue(pixel) * 114) / 1000
+            values[y * 8 + x] = gray
+            sum += gray
+        }
+        val average = (sum / 64).toInt()
+        var hash = 0L
+        values.forEachIndexed { index, value -> if (value >= average) hash = hash or (1L shl index) }
+        var edgeSum = 0L
+        var edgeCount = 0
+        for (y in 0 until 8) for (x in 0 until 8) {
+            val value = values[y * 8 + x]
+            if (x < 7) { edgeSum += kotlin.math.abs(value - values[y * 8 + x + 1]); edgeCount++ }
+            if (y < 7) { edgeSum += kotlin.math.abs(value - values[(y + 1) * 8 + x]); edgeCount++ }
+        }
+        val meanEdge = if (edgeCount == 0) 0f else edgeSum.toFloat() / edgeCount
+        return hash to (meanEdge < 7f)
+    } finally {
+        bitmap.recycle()
+    }
 }
