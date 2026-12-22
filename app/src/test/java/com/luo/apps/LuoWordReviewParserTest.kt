@@ -39,7 +39,7 @@ class LuoWordReviewParserTest {
             null,
             """[
               {"page":0,"selectedText":"Old title","replacementText":"New title"},
-              {"page":1,"selectedText":"Bold heading","replacementText":"Bold heading","fontFamily":"Arial","fontSizeRatio":0.03}
+              {"page":1,"selectedText":"Bold heading","replacementText":"Bold heading","fontFamily":"Arial","fontSizeRatio":0.03,"pageWidth":400}
             ]"""
         )
 
@@ -49,6 +49,7 @@ class LuoWordReviewParserTest {
         assertTrue(changes[0].detail.contains("New title"))
         assertEquals("PDF typography revision", changes[1].title)
         assertTrue(changes[1].detail.contains("Arial"))
+        assertTrue(changes[1].detail.contains("pt"))
     }
 
     @Test

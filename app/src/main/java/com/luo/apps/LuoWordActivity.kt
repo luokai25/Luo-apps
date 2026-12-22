@@ -783,11 +783,13 @@ internal object LuoWordReviewParser {
                     when {
                         replacement.isNotEmpty() && replacement == selected -> {
                             val font = mark.optString("fontFamily", "original font")
-                            val size = mark.optDouble("fontSizeRatio", Double.NaN)
+                            val sizeRatio = mark.optDouble("fontSizeRatio", Double.NaN)
+                            val pageWidth = mark.optDouble("pageWidth", Double.NaN)
+                            val sizePt = sizeRatio * pageWidth * 0.75
                             changes += LuoWordChange(
                                 "PDF typography revision",
                                 "Restyled selected text on $pageLabel · $font" +
-                                    if (size.isFinite()) " · ${(size * 100).toInt()}% of page width" else "",
+                                    if (sizePt.isFinite() && sizePt > 0) " · ${(sizePt * 10).toInt() / 10f} pt" else "",
                                 "pdf-format"
                             )
                         }
