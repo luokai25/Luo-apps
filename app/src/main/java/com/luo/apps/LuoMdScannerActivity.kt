@@ -719,7 +719,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                                 val reviewedText = extracted?.let { text ->
                                     val fingerprint = text.lowercase().replace(Regex("[^\\p{L}\\p{N}]"), "")
                                     val previousPage = if (fingerprint.length >= 60) seenPageFingerprints.putIfAbsent(fingerprint, index + 1) else null
-                                    if (previousPage != null) "[Possible duplicate content — matches page $previousPage]\\n$text" else text
+                                    if (previousPage != null) "[Possible duplicate content — matches page $previousPage]\n$text" else text
                                 }
                                 pageTexts += reviewedText
                                 saveLuoScannerPageCheckpoint(context, index + 1, reviewedText, activeDocumentId)
@@ -728,9 +728,9 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                                     progress = index + 1
                                     markdown = checkpoint
                                     status = if (usedOfflineFallback) {
-                                        "Reading page \${index + 1} of \${snapshot.size} with offline Arabic + English fallback…"
+                                        "Reading page ${index + 1} of ${snapshot.size} with offline Arabic + English fallback…"
                                     } else {
-                                        "Reading page \${index + 1} of \${snapshot.size} with fast OCR…"
+                                        "Reading page ${index + 1} of ${snapshot.size} with fast OCR…"
                                     }
                                 }
                             }
