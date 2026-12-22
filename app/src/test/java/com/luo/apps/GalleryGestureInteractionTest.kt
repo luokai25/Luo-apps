@@ -25,7 +25,7 @@ class GalleryGestureInteractionTest {
         val changed = applyGalleryGestureParameter(EditState(), 0, 0.2f)
         assertEquals(0.36f, changed.exposure, 0.0001f)
         assertEquals("Exposure", galleryGestureParameterName(0))
-        val clamped = applyGalleryGestureParameter(changed, 0, 1f)
+        val clamped = applyGalleryGestureParameter(EditState(exposure = 0.9f), 0, 0.18f)
         assertEquals(1f, clamped.exposure, 0.0001f)
     }
 
