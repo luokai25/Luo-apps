@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.net.URL
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -14,7 +15,7 @@ val downloadManropeFont by tasks.registering {
         val target = fontFile.get().asFile
         if (!target.isFile || target.length() < 10_000L) {
             target.parentFile.mkdirs()
-            java.net.URL("https://raw.githubusercontent.com/google/fonts/main/ofl/manrope/Manrope%5Bwght%5D.ttf")
+            URL("https://raw.githubusercontent.com/google/fonts/main/ofl/manrope/Manrope%5Bwght%5D.ttf")
                 .openStream().use { input -> target.outputStream().use { output -> input.copyTo(output) } }
         }
         check(target.isFile && target.length() > 10_000L) {
