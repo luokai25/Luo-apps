@@ -86,9 +86,12 @@ internal class LuoWordSession(
                         document.edit(operations)
                     }
                     val saved = document.saveToMemory()
-                    if (extension == "docx" && layoutSettings != null) {
+                    val laidOut = if (extension == "docx" && layoutSettings != null) {
                         LuoWordDocxLayoutEditor.apply(saved, layoutSettings)
                     } else saved
+                    if (extension == "docx" && layoutSettings?.trackChanges == true) {
+                        LuoWordDocxTrackChanges.apply(sourceFile.readBytes(), laidOut)
+                    } else laidOut
                 }
                 textFile != null -> {
                     if (canEdit && !operations.isNullOrBlank() && operations != "null") {

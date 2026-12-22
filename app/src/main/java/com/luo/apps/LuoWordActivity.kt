@@ -643,6 +643,7 @@ class LuoWordActivity : ComponentActivity() {
                             if (settings.headerText.isNotEmpty()) add("Header text updated")
                             if (settings.footerText.isNotEmpty()) add("Footer text updated")
                             if (settings.pageNumbers) add("Automatic page numbering enabled")
+                            if (settings.trackChanges) add("Native Word Track Changes enabled for supported text paragraphs")
                         }.joinToString(" · ").ifBlank { "DOCX layout settings applied" }
                         reviewChanges = reviewChanges + LuoWordChange("Document layout", details, "layout")
                     }

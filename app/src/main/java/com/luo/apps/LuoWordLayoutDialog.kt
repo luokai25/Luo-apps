@@ -39,6 +39,7 @@ internal fun LuoWordLayoutDialog(
     var header by remember(initial) { mutableStateOf(initial?.headerText.orEmpty()) }
     var footer by remember(initial) { mutableStateOf(initial?.footerText.orEmpty()) }
     var pageNumbers by remember(initial) { mutableStateOf(initial?.pageNumbers ?: false) }
+    var trackChanges by remember(initial) { mutableStateOf(initial?.trackChanges ?: false) }
     var error by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
@@ -67,6 +68,11 @@ internal fun LuoWordLayoutDialog(
                     Checkbox(checked = pageNumbers, onCheckedChange = { pageNumbers = it })
                     Text("Automatic page number in footer", color = Color(0xFFE4EAF1))
                 }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = trackChanges, onCheckedChange = { trackChanges = it })
+                    Text("Record edits as native Word Track Changes", color = Color(0xFFE4EAF1))
+                }
+                Text("Text and paragraph changes are marked for review in Microsoft Word. Complex paragraphs with unsupported embedded objects are left untouched.", color = Color(0xFF9EADBD))
                 error?.let { Text(it, color = Color(0xFFFF8A80)) }
             }
         },
@@ -88,7 +94,8 @@ internal fun LuoWordLayoutDialog(
                         lineSpacing = number(line, "Line spacing"),
                         headerText = header,
                         footerText = footer,
-                        pageNumbers = pageNumbers
+                        pageNumbers = pageNumbers,
+                        trackChanges = trackChanges
                     )
                     settings.validate()
                     error = null

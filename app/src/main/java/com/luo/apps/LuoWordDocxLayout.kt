@@ -26,7 +26,8 @@ internal data class LuoWordLayoutSettings(
     val lineSpacing: Double? = null,
     val headerText: String = "",
     val footerText: String = "",
-    val pageNumbers: Boolean = false
+    val pageNumbers: Boolean = false,
+    val trackChanges: Boolean = false
 ) {
     fun validate() {
         listOf(marginTopMm, marginRightMm, marginBottomMm, marginLeftMm).filterNotNull().forEach {
