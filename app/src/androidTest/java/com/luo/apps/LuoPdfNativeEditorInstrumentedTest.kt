@@ -39,6 +39,18 @@ class LuoPdfNativeEditorInstrumentedTest {
         assertFalse(extract(removed).contains("ORIGINAL"))
     }
 
+    @Test fun refusesAmbiguousDuplicateTextInsteadOfEditingBothOccurrences() {
+        PDFBoxResourceLoader.init(context)
+        val source = samplePdf(duplicateText = true)
+        try {
+            LuoPdfNativeEditor.apply(context, source, mark("ORIGINAL", "REPLACED"))
+            throw AssertionError("Ambiguous text should be rejected.")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("more than once"))
+        }
+        assertEquals(2, Regex("ORIGINAL").findAll(extract(source)).count())
+    }
+
     @Test fun replacesImageXObjectBytesInTheOriginalPageResources() {
         PDFBoxResourceLoader.init(context)
         val source = samplePdf(true)
@@ -57,13 +69,20 @@ class LuoPdfNativeEditorInstrumentedTest {
             file.writeBytes(result)
             PDDocument.load(file).use { document ->
                 val resources = document.getPage(0).resources
-                val containsReplacement = resources.xObjectNames.mapNotNull {
-                    resources.getXObject(it) as? com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
-                }.any { image ->
+                val parser = PDFStreamParser(document.getPage(0))
+                parser.parse()
+                val tokens = parser.tokens
+                val invokedImages = tokens.mapIndexedNotNull { index, token ->
+                    if (token is Operator && token.name == "Do" && index > 0) {
+                        val name = tokens[index - 1] as? com.tom_roush.pdfbox.cos.COSName
+                        name?.let { resources.getXObject(it) as? com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject }
+                    } else null
+                }
+                val containsReplacement = invokedImages.any { image ->
                     val decoded = image.image
                     try { decoded.getPixel(0, 0) == Color.GREEN } finally { decoded.recycle() }
                 }
-                assertTrue(containsReplacement)
+                assertTrue("The page must invoke the replacement image, not merely retain it as an unused resource.", containsReplacement)
             }
         } finally { file.delete() }
     }
@@ -88,13 +107,17 @@ class LuoPdfNativeEditorInstrumentedTest {
         if (replacement == null) item.put("replacementText", JSONObject.NULL) else item.put("replacementText",replacement)
         return JSONArray().put(item).toString()
     }
-    private fun samplePdf(withImage: Boolean = false): ByteArray {
+    private fun samplePdf(withImage: Boolean = false, duplicateText: Boolean = false): ByteArray {
         val doc = PDDocument()
         try {
             val page = PDPage(PDRectangle(400f,500f)); doc.addPage(page)
             PDPageContentStream(doc,page).use { stream ->
                 stream.beginText(); stream.setFont(PDType1Font.HELVETICA,24f); stream.newLineAtOffset(30f,400f)
                 stream.showText("ORIGINAL"); stream.endText()
+                if (duplicateText) {
+                    stream.beginText(); stream.setFont(PDType1Font.HELVETICA, 24f)
+                    stream.newLineAtOffset(30f, 360f); stream.showText("ORIGINAL"); stream.endText()
+                }
                 if (withImage) {
                     val bitmap=Bitmap.createBitmap(8,8,Bitmap.Config.ARGB_8888)
                     try { bitmap.eraseColor(Color.RED); stream.drawImage(LosslessFactory.createFromImage(doc,bitmap),60f,60f,80f,80f) }

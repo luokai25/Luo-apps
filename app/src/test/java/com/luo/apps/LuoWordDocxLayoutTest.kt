@@ -147,6 +147,19 @@ class LuoWordDocxLayoutTest {
     }
 
     @Test
+    fun landscapeOrientationNormalizesExplicitPortraitDimensions() {
+        val result = LuoWordDocxLayoutEditor.apply(
+            minimalDocx(),
+            LuoWordLayoutSettings(pageWidthMm = 210.0, pageHeightMm = 297.0, pageOrientation = "landscape")
+        )
+        val document = parse(unzip(result).getValue("word/document.xml"))
+        val pageSize = document.getElementsByTagNameNS(wordNs, "pgSz").item(0) as org.w3c.dom.Element
+        assertEquals("16838", pageSize.getAttributeNS(wordNs, "w"))
+        assertEquals("11905", pageSize.getAttributeNS(wordNs, "h"))
+        assertEquals("landscape", pageSize.getAttributeNS(wordNs, "orient"))
+    }
+
+    @Test
     fun rejectsUnsafeOrOutOfRangeLayoutValues() {
         val invalid = LuoWordLayoutSettings(marginLeftMm = 2.0)
         try {

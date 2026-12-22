@@ -31,6 +31,19 @@ class LuoSpreadsheetPackageEditorTest {
         assertEquals("Open", (sheet.getElementsByTagNameNS(ns,"filter").item(0) as org.w3c.dom.Element).getAttribute("val"))
     }
 
+    @Test fun clearingOneXlsxFilterPreservesOtherColumnCriteria() {
+        val operations = JSONObject().put("ops", JSONArray()
+            .put(JSONObject().put("type","filter").put("range","A1:B3").put("column","B").put("value","Open"))
+            .put(JSONObject().put("type","filter").put("range","A1:B3").put("column","A").put("value","Alpha"))
+            .put(JSONObject().put("type","clearFilter").put("range","A1:B3").put("column","B")))
+        val result = LuoSpreadsheetPackageEditor.apply(xlsx(), "xlsx", operations.toString())
+        val sheet = parse(unzip(result).getValue("xl/worksheets/sheet1.xml"))
+        val columns = sheet.getElementsByTagNameNS(ns,"filterColumn")
+        assertEquals(1, columns.length)
+        assertEquals("0", (columns.item(0) as org.w3c.dom.Element).getAttribute("colId"))
+        assertEquals("Alpha", (sheet.getElementsByTagNameNS(ns,"filter").item(0) as org.w3c.dom.Element).getAttribute("val"))
+    }
+
     @Test fun clearFilterRemovesPersistentFilterMetadata() {
         val filtered = LuoSpreadsheetPackageEditor.apply(xlsx(), "xlsx",
             JSONObject().put("ops", JSONArray().put(JSONObject().put("type","filter").put("range","A1:B3").put("column","B").put("value","Open"))).toString())
@@ -73,6 +86,19 @@ class LuoSpreadsheetPackageEditorTest {
         assertEquals(1, remaining.getElementsByTagNameNS(tableNs,"filter-condition").length)
         assertEquals("0", (remaining.getElementsByTagNameNS(tableNs,"filter-condition").item(0) as org.w3c.dom.Element)
             .getAttributeNS(tableNs, "field-number"))
+    }
+
+    @Test fun clearingOneOdsFilterPreservesOtherColumnCriteria() {
+        val operations = JSONObject().put("ops", JSONArray()
+            .put(JSONObject().put("type","filter").put("range","A1:B3").put("column","B").put("value","Open"))
+            .put(JSONObject().put("type","filter").put("range","A1:B3").put("column","A").put("value","Alpha"))
+            .put(JSONObject().put("type","clearFilter").put("range","A1:B3").put("column","B")))
+        val result = LuoSpreadsheetPackageEditor.apply(ods(), "ods", operations.toString())
+        val content = parse(unzip(result).getValue("content.xml"))
+        val conditions = content.getElementsByTagNameNS(tableNs,"filter-condition")
+        assertEquals(1, conditions.length)
+        assertEquals("0", (conditions.item(0) as org.w3c.dom.Element).getAttributeNS(tableNs,"field-number"))
+        assertEquals("Alpha", (conditions.item(0) as org.w3c.dom.Element).getAttributeNS(tableNs,"value"))
     }
 
     @Test fun refusesFormulaSortInsteadOfSilentlyChangingReferences() {

@@ -139,7 +139,7 @@ internal object LuoWordDocxLayoutEditor {
                 settings.pageOrientation?.let { orientation ->
                     val width = size.getAttributeNS(W, "w").toIntOrNull()
                     val height = size.getAttributeNS(W, "h").toIntOrNull()
-                    if (settings.pageWidthMm == null && settings.pageHeightMm == null && width != null && height != null) {
+                    if (width != null && height != null) {
                         val needsSwap = (orientation == "landscape" && width < height) ||
                             (orientation == "portrait" && width > height)
                         if (needsSwap) {
