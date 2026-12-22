@@ -6,6 +6,22 @@ plugins {
 }
 
 val androidNdkVersion = "27.2.12479018"
+val manropeGeneratedRes = layout.buildDirectory.dir("generated/manrope/res")
+val downloadManropeFont by tasks.registering {
+    val fontFile = manropeGeneratedRes.map { it.file("font/manrope.ttf") }
+    outputs.file(fontFile)
+    doLast {
+        val target = fontFile.get().asFile
+        if (!target.isFile || target.length() < 10_000L) {
+            target.parentFile.mkdirs()
+            java.net.URL("https://raw.githubusercontent.com/google/fonts/main/ofl/manrope/Manrope%5Bwght%5D.ttf")
+                .openStream().use { input -> target.outputStream().use { output -> input.copyTo(output) } }
+        }
+        check(target.isFile && target.length() > 10_000L) {
+            "Manrope font download failed or returned an invalid file."
+        }
+    }
+}
 val luoMailNativeOutput = layout.buildDirectory.dir("generated/luoMailJniLibs")
 val buildLuoMailNative by tasks.registering(Exec::class) {
     workingDir(rootProject.file("engine/luo-engine"))
@@ -146,7 +162,7 @@ tasks.matching { it.name == "stripReleaseDebugSymbols" }.configureEach {
 }
 
 tasks.named("preBuild").configure {
-    dependsOn(buildLuoMailNative)
+    dependsOn(buildLuoMailNative, downloadManropeFont)
 }
 
 dependencies {
