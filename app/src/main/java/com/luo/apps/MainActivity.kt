@@ -60,6 +60,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -85,6 +86,7 @@ private val UpperInk = Color(0xFF11141A)
 private val OrbGraphite = Color(0xFF555B64)
 private val SilverEdge = Color(0xFF858C96)
 private val SilverHighlight = Color(0xFFAEB4BD)
+private val ManropeFamily = FontFamily(Font(R.font.manrope, FontWeight.Normal))
 
 private data class LuoLauncherItem(
     val title: String,
@@ -197,7 +199,7 @@ private fun LuoTheme(content: @Composable () -> Unit) {
         colorScheme = darkColorScheme(background = Ink, surface = Color(0xFF15191F),
             primary = SilverHighlight, onBackground = Silver, onSurface = Silver),
         typography = Typography(
-            headlineMedium = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, letterSpacing = 3.sp),
+            headlineMedium = androidx.compose.ui.text.TextStyle(fontFamily = ManropeFamily, fontWeight = FontWeight.Medium, letterSpacing = 3.sp),
             titleMedium = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium),
             bodyMedium = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal),
             bodySmall = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal)
