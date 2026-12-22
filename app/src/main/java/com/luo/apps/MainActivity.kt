@@ -392,8 +392,8 @@ private fun LuoHome(
             delay(70)
             var vx = momentumX
             var vy = momentumY
-            repeat(24) {
-                if (kotlin.math.abs(vx) + kotlin.math.abs(vy) < 0.45f) return@repeat
+            for (frame in 0 until 24) {
+                if (kotlin.math.abs(vx) + kotlin.math.abs(vy) < 0.45f) break
                 worldPanX = (worldPanX + vx).coerceIn(-280f, 280f)
                 worldPanY = (worldPanY + vy).coerceIn(-280f, 280f)
                 vx = LuoGravityPhysics.decayVelocity(vx)
@@ -434,7 +434,7 @@ private fun LuoHome(
                     val dx = centroid.x - size.width * 0.5f
                     val dy = centroid.y - size.height * 0.5f
                     val radius = kotlin.math.sqrt(dx * dx + dy * dy)
-                    if (radius > size.minDimension * 0.16f) {
+                    if (radius > minOf(size.width, size.height).toFloat() * 0.16f) {
                         val angle = kotlin.math.atan2(dy, dx)
                         lastTouchAngle?.let { previous ->
                             val delta = LuoGravityPhysics.wrappedAngleDelta(angle, previous)
@@ -521,7 +521,7 @@ private fun LuoHome(
                 modifier = Modifier.size(46.dp).graphicsLayer {
                     rotationY = kotlin.math.sin(phase * 0.42f) * 12f + sensorRoll * 0.3f
                     rotationX = kotlin.math.cos(phase * 0.34f) * 7f + sensorPitch * 0.3f
-                    cameraDistance = 30f * density
+                    cameraDistance = 30f * density.density
                     scaleX = corePulse
                     scaleY = corePulse
                 }.clickable {
@@ -553,7 +553,7 @@ private fun LuoHome(
                     scaleY = renderedScale
                     translationX = renderedPanX
                     translationY = renderedPanY
-                    cameraDistance = 38f * density
+                    cameraDistance = 38f * density.density
                 },
                 verticalArrangement = Arrangement.spacedBy(19.dp)
             ) {
@@ -694,12 +694,12 @@ private fun LuoSpatialIcon(
     Box(
         Modifier.size(72.dp)
             .graphicsLayer {
-                cameraDistance = 32f * density
+                cameraDistance = 32f * density.density
                 rotationX = tiltX + gravityY * 0.22f + kotlin.math.sin(phase * 0.22f + slot) * 1.6f
                 rotationY = tiltY + gravityX * 0.22f + kotlin.math.cos(phase * 0.20f + slot * 0.5f) * 2f
                 rotationZ = kotlin.math.sin(phase * 0.16f + slot) * 0.65f + vortexOrbit
-                translationX = (magneticX + vortexOrbit * 0.35f) * density
-                translationY = (bob * 2.4f + magneticY + kotlin.math.cos(phase + slot) * vortex * 4f) * density
+                translationX = (magneticX + vortexOrbit * 0.35f) * density.density
+                translationY = (bob * 2.4f + magneticY + kotlin.math.cos(phase + slot) * vortex * 4f) * density.density
                 val scale = if (pressed) 0.965f else 1f
                 scaleX = scale
                 scaleY = scale
@@ -771,7 +771,7 @@ private fun LuoSpatialIcon(
                         else -> Box(contentAlignment = Alignment.Center) {
                             Icon(app.icon, null, tint = Color(0xFF02050A), modifier = Modifier.size(33.dp).offset(y = 1.8.dp))
                             Icon(app.icon, app.title, tint = Color(0xFFE8F0FA), modifier = Modifier.size(32.dp).graphicsLayer {
-                                shadowElevation = 4f * density
+                                shadowElevation = 4f * density.density
                             })
                         }
                     }
