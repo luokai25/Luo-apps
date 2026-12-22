@@ -70,9 +70,12 @@ internal object LuoWordEditingBridge {
             addButton("H", function () { window.luoWordActions.format({ highlight: "#fff176" }); });
             addButton("12", function () { window.luoWordActions.format({ size: "12pt" }); });
             addButton("16", function () { window.luoWordActions.format({ size: "16pt" }); });
+            addButton("20", function () { window.luoWordActions.format({ size: "20pt" }); });
+            addButton("Arial", function () { window.luoWordActions.format({ font: "Arial" }); });
             addButton("Blue", function () { window.luoWordActions.format({ color: "#2878c8" }); });
             addButton("Left", function () { window.luoWordActions.format({ align: "left" }); });
             addButton("Center", function () { window.luoWordActions.format({ align: "center" }); });
+            addButton("Justify", function () { window.luoWordActions.format({ align: "justify" }); });
             addButton("×", function () { window.luoWordActions.deleteSelection(); });
             document.body.appendChild(toolbar);
 

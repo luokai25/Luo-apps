@@ -381,7 +381,7 @@ class LuoWordActivity : ComponentActivity() {
                     runPageScript("window.luoWordActions && window.luoWordActions.format({size:'" + size + "pt'})")
                 }
                 "font-family" -> {
-                    require(value.length in 1..80 && value.none { it == '\\n' || it == '\\r' }) {
+                    require(value.length in 1..80 && value.lineSequence().count() == 1) {
                         "Enter a font family name (up to 80 characters)."
                     }
                     runPageScript("window.luoWordActions && window.luoWordActions.format({font:" + JSONObject.quote(value) + "})")
@@ -397,7 +397,7 @@ class LuoWordActivity : ComponentActivity() {
                     runPageScript("window.luoRedaction && window.luoRedaction.formatSelection({sizePt:$size})")
                 }
                 "pdf-font-family" -> {
-                    require(value.length in 1..80 && value.none { it == '\\n' || it == '\\r' }) {
+                    require(value.length in 1..80 && value.lineSequence().count() == 1) {
                         "Enter a font family name (up to 80 characters)."
                     }
                     runPageScript("window.luoRedaction && window.luoRedaction.formatSelection({fontFamily:" + JSONObject.quote(value) + "})")
