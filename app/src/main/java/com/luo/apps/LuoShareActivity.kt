@@ -1,5 +1,6 @@
 package com.luo.apps
 
+import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -46,13 +47,29 @@ private data class LuoShareItem(val uri: Uri, val name: String, val size: Long?,
 class LuoShareActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (AppLockPrefs.isEnabled(this)) {
+        val authenticatedLaunch = AppLockLaunchTokenStore.consume(
+            intent.getStringExtra(AppLockActivity.EXTRA_AUTHENTICATION_TOKEN)
+        )
+        if (AppLockPrefs.isEnabled(this) && !authenticatedLaunch) {
             val gate = Intent(this, AppLockActivity::class.java)
                 .putExtra(AppLockActivity.EXTRA_TARGET, LuoShareActivity::class.java.simpleName)
                 .addFlags(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
             gate.action = intent.action
-            gate.setDataAndType(intent.data, intent.type)
-            gate.clipData = intent.clipData
+            val incomingUris = (readIncomingUris(intent) + listOfNotNull(intent.data))
+                .filter { it.scheme.equals("content", ignoreCase = true) }
+                .distinct()
+            val firstUri = incomingUris.firstOrNull()
+            if (firstUri != null) {
+                val mimeType = intent.type ?: contentResolver.getType(firstUri)
+                if (mimeType != null) gate.setDataAndType(firstUri, mimeType) else gate.data = firstUri
+                val clip = ClipData.newRawUri("Luo Share", firstUri)
+                incomingUris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
+                gate.clipData = clip
+                gate.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } else {
+                gate.setDataAndType(intent.data, intent.type)
+                gate.clipData = intent.clipData
+            }
             intent.extras?.let { extras ->
                 extras.keySet().forEach { key ->
                     when (val value = runCatching { extras.get(key) }.getOrNull()) {

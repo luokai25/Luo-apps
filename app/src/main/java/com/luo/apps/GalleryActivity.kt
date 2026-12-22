@@ -3,6 +3,7 @@ package com.luo.apps
 import android.Manifest
 import android.app.Activity
 import android.app.RecoverableSecurityException
+import android.content.ClipData
 import android.content.Intent
 import android.provider.DocumentsContract
 import android.widget.Toast
@@ -150,11 +151,24 @@ class GalleryActivity : ComponentActivity() {
             Intent.ACTION_SEND -> intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
             else -> null
         }
-        if (incomingUri != null && AppLockPrefs.isEnabled(this)) {
-            startActivity(Intent(this, AppLockActivity::class.java)
+        val authenticatedLaunch = AppLockLaunchTokenStore.consume(
+            intent.getStringExtra(AppLockActivity.EXTRA_AUTHENTICATION_TOKEN)
+        )
+        if (AppLockPrefs.isEnabled(this) && !authenticatedLaunch) {
+            val gate = Intent(this, AppLockActivity::class.java)
                 .putExtra(AppLockActivity.EXTRA_TARGET, "GalleryActivity")
-                .putExtra(EXTRA_INCOMING_URI, incomingUri.toString())
-                .addFlags(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                .addFlags(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (incomingUri != null) {
+                gate.putExtra(EXTRA_INCOMING_URI, incomingUri.toString())
+                val incomingType = intent.type ?: contentResolver.getType(incomingUri)
+                if (incomingType != null) gate.setDataAndType(incomingUri, incomingType) else gate.data = incomingUri
+                gate.clipData = intent.clipData ?: ClipData.newRawUri("Luo Gallery", incomingUri)
+                gate.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } else {
+                gate.setDataAndType(intent.data, intent.type)
+                gate.clipData = intent.clipData
+            }
+            startActivity(gate)
             finish()
             return
         }

@@ -1,5 +1,6 @@
 package com.luo.apps
 
+import android.content.ClipData
 import android.content.Intent
 import android.database.Cursor
 import android.net.Uri
@@ -124,6 +125,31 @@ class LuoWordActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val authenticatedLaunch = AppLockLaunchTokenStore.consume(
+            intent.getStringExtra(AppLockActivity.EXTRA_AUTHENTICATION_TOKEN)
+        )
+        if (AppLockPrefs.isEnabled(this) && !authenticatedLaunch) {
+            val gate = Intent(this, AppLockActivity::class.java)
+                .putExtra(AppLockActivity.EXTRA_TARGET, LuoWordActivity::class.java.simpleName)
+                .addFlags(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            gate.action = intent.action
+            val incomingUri = intent.data
+            if (incomingUri != null) {
+                val incomingType = intent.type ?: contentResolver.getType(incomingUri)
+                if (incomingType != null) gate.setDataAndType(incomingUri, incomingType) else gate.data = incomingUri
+                gate.clipData = intent.clipData ?: ClipData.newRawUri("Luo Word", incomingUri)
+                gate.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } else {
+                gate.clipData = intent.clipData
+            }
+            intent.getStringExtra(EXTRA_FILE_PATH)?.let { gate.putExtra(EXTRA_FILE_PATH, it) }
+            intent.getStringExtra(EXTRA_FILE_NAME)?.let { gate.putExtra(EXTRA_FILE_NAME, it) }
+            intent.getStringExtra(EXTRA_HISTORY_KEY)?.let { gate.putExtra(EXTRA_HISTORY_KEY, it) }
+            if (intent.hasExtra(EXTRA_READ_ONLY)) gate.putExtra(EXTRA_READ_ONLY, intent.getBooleanExtra(EXTRA_READ_ONLY, false))
+            startActivity(gate)
+            finish()
+            return
+        }
         setContent {
             val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                 if (uri != null) openUri(uri)

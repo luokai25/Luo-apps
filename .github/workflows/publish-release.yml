@@ -23,7 +23,25 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
+      - name: Verify Android CI for manual releases
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error::Manual releases are only allowed from main."
+            exit 1
+          fi
+          RUNS="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/android.yml/runs?branch=main&per_page=100")"
+          PASSED="$(jq -r --arg sha "$EXPECTED_SHA" '[.workflow_runs[] | select(.head_sha == $sha and .event == "push" and .status == "completed" and .conclusion == "success")] | length' <<< "$RUNS")"
+          if [[ "$PASSED" -lt 1 ]]; then
+            echo "::error::A successful Android CI run for this exact main commit is required before publishing."
+            exit 1
+          fi
+
       - name: Resolve and validate release version
         id: release-version
         env:

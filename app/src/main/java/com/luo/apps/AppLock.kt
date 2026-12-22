@@ -84,7 +84,10 @@ object AppLockPrefs {
 }
 
 class AppLockActivity : FragmentActivity() {
-    companion object { const val EXTRA_TARGET = "target_app" }
+    companion object {
+        const val EXTRA_TARGET = "target_app"
+        const val EXTRA_AUTHENTICATION_TOKEN = "app_lock_authentication_token"
+    }
     private var error by mutableStateOf("")
     private var biometricAvailable = false
     private var unlocked = false
@@ -143,7 +146,10 @@ class AppLockActivity : FragmentActivity() {
 
     private fun authenticateBiometric() {
         val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { openTarget() }
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                AppLockPrefs.clearFailedAttempts(this@AppLockActivity)
+                openTarget()
+            }
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) { if (errorCode != BiometricPrompt.ERROR_USER_CANCELED && errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON) error = errString.toString() }
             override fun onAuthenticationFailed() { error = "Fingerprint not recognized. Try again or use your password." }
         })
@@ -164,6 +170,9 @@ class AppLockActivity : FragmentActivity() {
             "RecorderActivity" -> RecorderActivity::class.java
             "NetworkActivity" -> NetworkActivity::class.java
             "LuoAiActivity" -> LuoAiActivity::class.java
+            "BrowserActivity" -> BrowserActivity::class.java
+            "MailActivity" -> MailActivity::class.java
+            "LuoWordActivity" -> LuoWordActivity::class.java
             "VaultActivity" -> VaultActivity::class.java
             "PasswordVaultActivity" -> PasswordVaultActivity::class.java
             "VaultRecoveryActivity" -> VaultRecoveryActivity::class.java
@@ -188,6 +197,11 @@ class AppLockActivity : FragmentActivity() {
                     when (val value = extras.get(key)) {
                         is String -> targetIntent.putExtra(key, value)
                         is Uri -> targetIntent.putExtra(key, value)
+                        is Boolean -> targetIntent.putExtra(key, value)
+                        is Int -> targetIntent.putExtra(key, value)
+                        is Long -> targetIntent.putExtra(key, value)
+                        is Float -> targetIntent.putExtra(key, value)
+                        is Double -> targetIntent.putExtra(key, value)
                         is ArrayList<*> -> when {
                             value.all { it is String } -> targetIntent.putStringArrayListExtra(key, ArrayList(value.filterIsInstance<String>()))
                             value.all { it is Uri } -> targetIntent.putParcelableArrayListExtra(key, ArrayList(value.filterIsInstance<Uri>()))
@@ -195,6 +209,7 @@ class AppLockActivity : FragmentActivity() {
                     }
                 }
             }
+            targetIntent.putExtra(EXTRA_AUTHENTICATION_TOKEN, AppLockLaunchTokenStore.issue())
             startActivity(targetIntent)
         }
         finish()
