@@ -160,6 +160,22 @@ class LuoWordDocxLayoutTest {
     }
 
     @Test
+    fun preservesArabicRightToLeftParagraphContentAndProperties() {
+        val source = minimalDocx()
+        val entries = unzip(source).toMutableMap()
+        val xml = entries.getValue("word/document.xml").toString(Charsets.UTF_8)
+            .replace("<w:sectPr>", "<w:bidi/><w:sectPr>")
+            .replace("<w:r><w:t>Original paragraph</w:t></w:r>",
+                "<w:r><w:rPr><w:rtl/></w:rPr><w:t>مرحبا بالعالم</w:t></w:r>")
+        entries["word/document.xml"] = xml.toByteArray(Charsets.UTF_8)
+        val result = LuoWordDocxLayoutEditor.apply(zip(entries), LuoWordLayoutSettings(paragraphAfterPt = 9.0))
+        val document = parse(unzip(result).getValue("word/document.xml"))
+        assertTrue(document.documentElement.textContent.contains("مرحبا بالعالم"))
+        assertEquals(1, document.getElementsByTagNameNS(wordNs, "bidi").length)
+        assertEquals(1, document.getElementsByTagNameNS(wordNs, "rtl").length)
+    }
+
+    @Test
     fun rejectsUnsafeOrOutOfRangeLayoutValues() {
         val invalid = LuoWordLayoutSettings(marginLeftMm = 2.0)
         try {
