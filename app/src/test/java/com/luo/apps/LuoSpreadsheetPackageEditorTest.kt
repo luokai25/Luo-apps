@@ -96,7 +96,7 @@ class LuoSpreadsheetPackageEditorTest {
           <table:table-row><table:table-cell><text:p>Alpha</text:p></table:table-cell><table:table-cell><text:p>Open</text:p></table:table-cell></table:table-row>
           </table:table></office:spreadsheet></office:body></office:document-content>"""
         val result = LuoSpreadsheetPackageEditor.apply(zip(mapOf("content.xml" to content)), "ods",
-            JSONObject().put("ops", JSONArray().put(JSONObject().put("type","sort").put("range","A1:B4").put("column","A"))).toString())
+            JSONObject().put("ops", JSONArray().put(JSONObject().put("type","sort").put("range","A1:C4").put("column","A"))).toString())
         val sorted = parse(unzip(result).getValue("content.xml"))
         val rows = sorted.getElementsByTagNameNS(tableNs, "table-row")
         assertEquals(4, rows.length)
