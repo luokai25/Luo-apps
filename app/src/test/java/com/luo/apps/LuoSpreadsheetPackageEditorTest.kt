@@ -238,4 +238,3 @@ class LuoSpreadsheetPackageEditorTest {
     }
     private fun parse(bytes: ByteArray) = DocumentBuilderFactory.newInstance().apply { isNamespaceAware=true }.newDocumentBuilder().parse(ByteArrayInputStream(bytes))
 }
-}
