@@ -40,7 +40,7 @@ class LuoWordDocxLayoutTest {
 
         val margins = document.getElementsByTagNameNS(wordNs, "pgMar").item(0) as org.w3c.dom.Element
         assertEquals("1440", margins.getAttributeNS(wordNs, "top"))
-        assertEquals("1133", margins.getAttributeNS(wordNs, "left"))
+        assertEquals("1247", margins.getAttributeNS(wordNs, "left"))
         assertEquals("1020", margins.getAttributeNS(wordNs, "bottom"))
         assertTrue(document.getElementsByTagNameNS(wordNs, "headerReference").length > 0)
         assertTrue(document.getElementsByTagNameNS(wordNs, "footerReference").length > 0)

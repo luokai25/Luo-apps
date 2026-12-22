@@ -960,6 +960,13 @@ private fun LuoWordScreen(
                         LuoWordTag(if (session.canEdit) "Editable" else if (session.canAnnotate) "PDF markup" else "Read only")
                         LuoWordTag(session.pages.size.toString() + " views")
                     }
+                    if (session.canEdit && session.extension in setOf("docx", "pptx", "odt", "odp")) {
+                        Text(
+                            "Object editing: tap a supported image or frame, then drag its handles to move or resize. Press Delete to remove it.",
+                            color = Color(0xFF9BA8B8),
+                            fontSize = 11.sp
+                        )
+                    }
 
                     if (session.pages.size > 1) {
                         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
