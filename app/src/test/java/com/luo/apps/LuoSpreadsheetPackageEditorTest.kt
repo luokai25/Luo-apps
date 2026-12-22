@@ -185,7 +185,7 @@ class LuoSpreadsheetPackageEditorTest {
     @Test fun sortsOdsFormulaRowsAndRelocatesSameSheetSingleCellReferences() {
         val content = """<office:document-content xmlns:office="$officeNs" xmlns:table="$tableNs" xmlns:text="$textNs">
           <office:body><office:spreadsheet><table:table table:name="Sheet1">
-          <table:table-row><table:table-cell><text:p>Name</text:p></table:table-cell><table:table-cell><text:p>Amount</text:p></table:cell><table:table-cell><text:p>Formula</text:p></table:table-cell></table:table-row>
+          <table:table-row><table:table-cell><text:p>Name</text:p></table:table-cell><table:table-cell><text:p>Amount</text:p></table:table-cell><table:table-cell><text:p>Formula</text:p></table:table-cell></table:table-row>
           <table:table-row><table:table-cell><text:p>Beta</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="2"/><table:table-cell table:formula="of:=SUM([.B2])" office:value-type="float" office:value="2"/></table:table-row>
           <table:table-row><table:table-cell><text:p>Alpha</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="5"/><table:table-cell table:formula="of:=SUM([.B3])" office:value-type="float" office:value="5"/></table:table-row>
           </table:table></office:spreadsheet></office:body></office:document-content>"""
@@ -205,7 +205,7 @@ class LuoSpreadsheetPackageEditorTest {
         val content = """<office:document-content xmlns:office="$officeNs" xmlns:table="$tableNs" xmlns:text="$textNs">
           <office:body><office:spreadsheet><table:table table:name="Sheet1">
           <table:table-row><table:table-cell><text:p>Name</text:p></table:table-cell><table:table-cell><text:p>Amount</text:p></table:table-cell></table:table-row>
-          <table:table-row><table:table-cell><text:p>Beta</text:p></table:cell><table:table-cell office:value-type="float" office:value="2"/></table:table-row>
+          <table:table-row><table:table-cell><text:p>Beta</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="2"/></table:table-row>
           <table:table-row><table:table-cell><text:p>Alpha</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="5"/></table:table-row>
           <table:table-row><table:table-cell><text:p>Total</text:p></table:table-cell><table:table-cell table:formula="of:=SUM([.B2])" office:value-type="float" office:value="2"/></table:table-row>
           </table:table></office:spreadsheet></office:body></office:document-content>"""
@@ -222,8 +222,8 @@ class LuoSpreadsheetPackageEditorTest {
     @Test fun refusesOdsFormulaRangesUntilRangeRelocationIsProvenSafe() {
         val content = """<office:document-content xmlns:office="$officeNs" xmlns:table="$tableNs" xmlns:text="$textNs">
           <office:body><office:spreadsheet><table:table table:name="Sheet1">
-          <table:table-row><table:table-cell><text:p>Name</text:p></table:cell><table:table-cell><text:p>Amount</text:p></table:table-cell></table:table-row>
-          <table:table-row><table:table-cell><text:p>Beta</text:p></table:cell><table:table-cell office:value-type="float" office:value="2"/><table:table-cell table:formula="of:=SUM([.B2:.B3])" office:value-type="float" office:value="7"/></table:table-row>
+          <table:table-row><table:table-cell><text:p>Name</text:p></table:table-cell><table:table-cell><text:p>Amount</text:p></table:table-cell></table:table-row>
+          <table:table-row><table:table-cell><text:p>Beta</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="2"/><table:table-cell table:formula="of:=SUM([.B2:.B3])" office:value-type="float" office:value="7"/></table:table-row>
           <table:table-row><table:table-cell><text:p>Alpha</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="5"/></table:table-row>
           </table:table></office:spreadsheet></office:body></office:document-content>"""
         try {
@@ -240,9 +240,9 @@ class LuoSpreadsheetPackageEditorTest {
         val content = """<office:document-content xmlns:office="$officeNs" xmlns:table="$tableNs" xmlns:text="$textNs">
           <office:body><office:spreadsheet>
           <table:table table:name="Sheet1">
-          <table:table-row><table:table-cell><text:p>Name</text:p></table:cell></table:table-row>
-          <table:table-row><table:table-cell><text:p>Beta</text:p></table:cell></table:table-row>
-          <table:table-row><table:table-cell><text:p>Alpha</text:p></table:cell></table:table-row>
+          <table:table-row><table:table-cell><text:p>Name</text:p></table:table-cell></table:table-row>
+          <table:table-row><table:table-cell><text:p>Beta</text:p></table:table-cell></table:table-row>
+          <table:table-row><table:table-cell><text:p>Alpha</text:p></table:table-cell></table:table-row>
           </table:table>
           <table:table table:name="Sheet2">
           <table:table-row><table:table-cell table:formula="of:=SUM([.A1])" office:value-type="float" office:value="0"/></table:table-row>

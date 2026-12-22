@@ -340,7 +340,7 @@ internal object LuoSpreadsheetPackageEditor {
         formulaUpdates.forEach { (cell, formula) -> cell.setAttributeNS(TABLE, "table:formula", formula) }
     }
 
-    private val odsFormulaCellReference = Regex("""^\\.(\\$?[A-Z]{1,3})(\\$?)([1-9][0-9]*)$""")
+    private val odsFormulaCellReference = Regex("""^\.(\$?[A-Z]{1,3})(\$?)([1-9][0-9]*)$""")
 
     private fun rewriteOdsFormula(formula: String, rowMap: Map<Int, Int>, formulaCellMoved: Boolean): String {
         val output = StringBuilder()
