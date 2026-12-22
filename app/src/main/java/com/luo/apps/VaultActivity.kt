@@ -127,6 +127,7 @@ private fun LuoVaultScreen(
     var secureToolsExpanded by remember { mutableStateOf(false) }
     var pendingSecureShare by remember { mutableStateOf<VaultEntry?>(null) }
     var secureSharePassphrase by remember { mutableStateOf("") }
+    var secureSharePassphraseConfirm by remember { mutableStateOf("") }
     var showSecureShareDialog by remember { mutableStateOf(false) }
     var pendingEncryptedShareUri by remember { mutableStateOf<Uri?>(null) }
     var importSharePassphrase by remember { mutableStateOf("") }
@@ -270,6 +271,7 @@ private fun LuoVaultScreen(
                                     if (!busy) {
                                         pendingSecureShare = entry
                                         secureSharePassphrase = ""
+                                        secureSharePassphraseConfirm = ""
                                         showSecureShareDialog = true
                                     }
                                 }, enabled = !busy) {
@@ -345,7 +347,7 @@ private fun LuoVaultScreen(
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = VaultText)
             if (showSecureShareDialog) {
                 AlertDialog(
-                    onDismissRequest = { showSecureShareDialog = false; pendingSecureShare = null; secureSharePassphrase = "" },
+                    onDismissRequest = { showSecureShareDialog = false; pendingSecureShare = null; secureSharePassphrase = ""; secureSharePassphraseConfirm = "" },
                     title = { Text("Create encrypted share") },
                     text = {
                         Column {
@@ -353,14 +355,18 @@ private fun LuoVaultScreen(
                             OutlinedTextField(value = secureSharePassphrase, onValueChange = { secureSharePassphrase = it.take(128) },
                                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp), singleLine = true,
                                 visualTransformation = PasswordVisualTransformation(), placeholder = { Text("At least 12 characters") })
+                            OutlinedTextField(value = secureSharePassphraseConfirm, onValueChange = { secureSharePassphraseConfirm = it.take(128) },
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(), placeholder = { Text("Confirm passphrase") })
                         }
                     },
                     confirmButton = {
-                        TextButton(enabled = secureSharePassphrase.length >= 12 && pendingSecureShare != null, onClick = {
+                        TextButton(enabled = secureSharePassphrase.length >= 12 && secureSharePassphrase == secureSharePassphraseConfirm && pendingSecureShare != null, onClick = {
                             val entry = pendingSecureShare ?: return@TextButton
                             val secret = secureSharePassphrase
                             showSecureShareDialog = false
                             secureSharePassphrase = ""
+                            secureSharePassphraseConfirm = ""
                             pendingSecureShare = null
                             busy = true
                             Thread {
@@ -388,7 +394,7 @@ private fun LuoVaultScreen(
                             }.start()
                         }) { Text("Encrypt and share") }
                     },
-                    dismissButton = { TextButton(onClick = { showSecureShareDialog = false; pendingSecureShare = null; secureSharePassphrase = "" }) { Text("Cancel") } }
+                    dismissButton = { TextButton(onClick = { showSecureShareDialog = false; pendingSecureShare = null; secureSharePassphrase = ""; secureSharePassphraseConfirm = "" }) { Text("Cancel") } }
                 )
             }
             if (showImportShareDialog) {

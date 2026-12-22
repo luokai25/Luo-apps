@@ -25,6 +25,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -126,6 +129,7 @@ class GalleryExperienceActivity : ComponentActivity() {
 private fun GalleryExperienceScreen(onBack: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
     var memories by remember { mutableStateOf<List<GalleryMemory>>(emptyList()) }
     var busy by remember { mutableStateOf(true) }
     var section by remember { mutableStateOf("Timeline") }
@@ -148,6 +152,16 @@ private fun GalleryExperienceScreen(onBack: () -> Unit) {
     }
     LaunchedEffect(section) {
         if (section == "Studio") recipes = loadGalleryRecipes(context)
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                recipes = loadGalleryRecipes(context)
+                peopleTags = loadGalleryPeopleTags(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val timeline = remember(memories, zoom) {
         memories.groupBy { galleryTimelineBucket(it.dateSeconds, zoom) }
