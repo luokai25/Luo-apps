@@ -254,7 +254,7 @@ class LuoPdfNativeEditorInstrumentedTest {
             )
             val stream = PDStream(document)
             stream.createOutputStream(COSName.FLATE_DECODE).use { ContentStreamWriter(it).writeTokens(tokens) }
-            page.contents = stream
+            page.setContents(stream)
             return ByteArrayOutputStream().use { document.save(it); it.toByteArray() }
         } finally { document.close() }
     }
