@@ -8,6 +8,7 @@ import java.io.File
 
 internal object LuoDocumentWorkspace {
     const val EXTRA_DOCUMENT_ID = "com.luo.apps.extra.SCANNER_DOCUMENT_ID"
+    const val EXTRA_PAGE_NUMBER = "com.luo.apps.extra.SCANNER_PAGE_NUMBER"
 
     data class Evidence(val page: Int?, val line: Int, val text: String, val score: Int)
     data class Answer(val text: String, val sources: List<Evidence>, val confidence: Int, val isSummary: Boolean)
@@ -50,8 +51,11 @@ internal object LuoDocumentWorkspace {
     fun openInAi(context: Context, documentId: String): Intent =
         Intent(context, LuoAiActivity::class.java).putExtra(EXTRA_DOCUMENT_ID, documentId)
 
-    fun openInScanner(context: Context, documentId: String): Intent =
-        Intent(context, LuoScannerActivity::class.java).putExtra(EXTRA_DOCUMENT_ID, documentId)
+    fun openInScanner(context: Context, documentId: String, pageNumber: Int? = null): Intent =
+        Intent(context, LuoScannerActivity::class.java).apply {
+            putExtra(EXTRA_DOCUMENT_ID, documentId)
+            if (pageNumber != null && pageNumber > 0) putExtra(EXTRA_PAGE_NUMBER, pageNumber)
+        }
 
     /**
      * Returns only literal source lines matching the user's terms. It never invents an answer.
