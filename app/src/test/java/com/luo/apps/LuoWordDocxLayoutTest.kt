@@ -1,0 +1,133 @@
+package com.luo.apps
+
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+import javax.xml.parsers.DocumentBuilderFactory
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LuoWordDocxLayoutTest {
+    private val wordNs = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+
+    @Test
+    fun appliesMarginsSpacingHeaderFooterAndPageNumbers() {
+        val settings = LuoWordLayoutSettings(
+            marginTopMm = 25.4,
+            marginRightMm = 20.0,
+            marginBottomMm = 18.0,
+            marginLeftMm = 22.0,
+            paragraphBeforePt = 6.0,
+            paragraphAfterPt = 8.0,
+            lineSpacing = 1.5,
+            headerText = "Quarterly Report",
+            footerText = "Internal",
+            pageNumbers = true
+        )
+        val result = LuoWordDocxLayoutEditor.apply(minimalDocx(), settings)
+        val entries = unzip(result)
+        val document = parse(entries.getValue("word/document.xml"))
+        val paragraph = document.getElementsByTagNameNS(wordNs, "p").item(0) as org.w3c.dom.Element
+        val spacing = paragraph.getElementsByTagNameNS(wordNs, "spacing").item(0) as org.w3c.dom.Element
+        assertEquals("120", spacing.getAttributeNS(wordNs, "before"))
+        assertEquals("160", spacing.getAttributeNS(wordNs, "after"))
+        assertEquals("360", spacing.getAttributeNS(wordNs, "line"))
+        assertEquals("auto", spacing.getAttributeNS(wordNs, "lineRule"))
+
+        val margins = document.getElementsByTagNameNS(wordNs, "pgMar").item(0) as org.w3c.dom.Element
+        assertEquals("1440", margins.getAttributeNS(wordNs, "top"))
+        assertEquals("1133", margins.getAttributeNS(wordNs, "left"))
+        assertEquals("1020", margins.getAttributeNS(wordNs, "bottom"))
+        assertTrue(document.getElementsByTagNameNS(wordNs, "headerReference").length > 0)
+        assertTrue(document.getElementsByTagNameNS(wordNs, "footerReference").length > 0)
+
+        val header = parse(entries.getValue("word/header1.xml"))
+        val footer = parse(entries.getValue("word/footer1.xml"))
+        assertTrue(header.documentElement.textContent.contains("Quarterly Report"))
+        assertTrue(footer.documentElement.textContent.contains("Internal"))
+        assertTrue(footer.getElementsByTagNameNS(wordNs, "instrText").item(0).textContent.contains("PAGE"))
+        assertNotNull(entries["[Content_Types].xml"])
+    }
+
+    @Test
+    fun applyingSameLayoutTwiceDoesNotDuplicateManagedHeaderOrFooter() {
+        val settings = LuoWordLayoutSettings(
+            headerText = "Luo Word",
+            footerText = "Confidential",
+            pageNumbers = true
+        )
+        val once = LuoWordDocxLayoutEditor.apply(minimalDocx(), settings)
+        val twice = LuoWordDocxLayoutEditor.apply(once, settings)
+        val entries = unzip(twice)
+        val header = parse(entries.getValue("word/header1.xml"))
+        val footer = parse(entries.getValue("word/footer1.xml"))
+        assertEquals(1, header.getElementsByTagNameNS(wordNs, "bookmarkStart").length)
+        assertEquals(1, footer.getElementsByTagNameNS(wordNs, "bookmarkStart").length)
+        assertEquals(1, footer.getElementsByTagNameNS(wordNs, "instrText").length)
+    }
+
+    @Test
+    fun rejectsUnsafeOrOutOfRangeLayoutValues() {
+        val invalid = LuoWordLayoutSettings(marginLeftMm = 2.0)
+        try {
+            invalid.validate()
+            throw AssertionError("Expected invalid margin to be rejected.")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("margins"))
+        }
+    }
+
+    private fun minimalDocx(): ByteArray {
+        val document = """<?xml version="1.0" encoding="UTF-8"?>
+            <w:document xmlns:w="$wordNs" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+              <w:body><w:p><w:r><w:t>Original paragraph</w:t></w:r></w:p>
+                <w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr>
+              </w:body>
+            </w:document>""".trimIndent()
+        val rels = """<?xml version="1.0" encoding="UTF-8"?>
+            <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>""".trimIndent()
+        val types = """<?xml version="1.0" encoding="UTF-8"?>
+            <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+              <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+              <Default Extension="xml" ContentType="application/xml"/>
+              <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+            </Types>""".trimIndent()
+        val settings = """<?xml version="1.0" encoding="UTF-8"?>
+            <w:settings xmlns:w="$wordNs"/>""".trimIndent()
+        return ByteArrayOutputStream().use { output ->
+            ZipOutputStream(output).use { zip ->
+                mapOf(
+                    "word/document.xml" to document,
+                    "word/_rels/document.xml.rels" to rels,
+                    "[Content_Types].xml" to types,
+                    "word/settings.xml" to settings
+                ).forEach { (name, xml) ->
+                    zip.putNextEntry(ZipEntry(name))
+                    zip.write(xml.toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                }
+            }
+            output.toByteArray()
+        }
+    }
+
+    private fun unzip(bytes: ByteArray): Map<String, ByteArray> {
+        val result = linkedMapOf<String, ByteArray>()
+        ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (!entry.isDirectory) result[entry.name] = zip.readBytes()
+                zip.closeEntry()
+            }
+        }
+        return result
+    }
+
+    private fun parse(bytes: ByteArray) = DocumentBuilderFactory.newInstance().apply {
+        isNamespaceAware = true
+    }.newDocumentBuilder().parse(ByteArrayInputStream(bytes))
+}

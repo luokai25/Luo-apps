@@ -50,7 +50,12 @@ internal class LuoWordSession(
      * This makes a cancelled/failed export retry-safe: the live editor log is not consumed until
      * the destination write succeeds.
      */
-    fun exportBytes(operations: String?, annotations: String?, editedText: String? = null): ByteArray {
+    fun exportBytes(
+        operations: String?,
+        annotations: String?,
+        editedText: String? = null,
+        layoutSettings: LuoWordLayoutSettings? = null
+    ): ByteArray {
         if (isCodeText) {
             return LuoWordCodeEditor.export(extension, editedText ?: codeText.orEmpty())
         }
@@ -80,7 +85,10 @@ internal class LuoWordSession(
                     if (canEdit && !operations.isNullOrBlank() && operations != "null") {
                         document.edit(operations)
                     }
-                    document.saveToMemory()
+                    val saved = document.saveToMemory()
+                    if (extension == "docx" && layoutSettings != null) {
+                        LuoWordDocxLayoutEditor.apply(saved, layoutSettings)
+                    } else saved
                 }
                 textFile != null -> {
                     if (canEdit && !operations.isNullOrBlank() && operations != "null") {

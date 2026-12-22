@@ -111,6 +111,8 @@ class LuoWordActivity : ComponentActivity() {
     private var showHistory by mutableStateOf(false)
     private var showRedactionWarning by mutableStateOf(false)
     private var showSignaturePad by mutableStateOf(false)
+    private var showLayoutDialog by mutableStateOf(false)
+    private var layoutSettings by mutableStateOf<LuoWordLayoutSettings?>(null)
     private var inputDialogAction by mutableStateOf<String?>(null)
     private var inputDraft by mutableStateOf("")
     private var pendingSaveAction: (() -> Unit)? = null
@@ -152,6 +154,8 @@ class LuoWordActivity : ComponentActivity() {
                 showHistory = showHistory,
                 showRedactionWarning = showRedactionWarning,
                 showSignaturePad = showSignaturePad,
+                showLayoutDialog = showLayoutDialog,
+                layoutSettings = layoutSettings,
                 inputDialogAction = inputDialogAction,
                 inputDraft = inputDraft,
                 historyEntries = historyEntries,
@@ -214,6 +218,13 @@ class LuoWordActivity : ComponentActivity() {
                 },
                 onDismissInputDialog = { inputDialogAction = null; inputDraft = "" },
                 onEditorAction = { action -> performEditorAction(action) },
+                onOpenLayout = { showLayoutDialog = true },
+                onApplyLayout = {
+                    layoutSettings = it
+                    showLayoutDialog = false
+                    Toast.makeText(this, "Layout settings applied. Use Preview to inspect the export.", Toast.LENGTH_SHORT).show()
+                },
+                onDismissLayout = { showLayoutDialog = false },
                 onInsertImage = { imageLauncher.launch(arrayOf("image/png", "image/jpeg", "image/gif")) },
                 onConfirmRedaction = { confirmRedactionSave() },
                 onCancelRedaction = { cancelRedactionSave() },
@@ -269,6 +280,8 @@ class LuoWordActivity : ComponentActivity() {
                 val previous = activeSession
                 activeSession = next
                 pageIndex = 0
+                layoutSettings = null
+                showLayoutDialog = false
                 historyEntries = LuoWordHistoryStore.entries(this@LuoWordActivity, next.historyKey)
                 previous?.close()
             } catch (error: Throwable) {
@@ -490,7 +503,7 @@ class LuoWordActivity : ComponentActivity() {
                 val redactions = if (session.isPdf) {
                     readPageValue("window.luoRedaction ? window.luoRedaction.get() : null")
                 } else null
-                val rawBytes = withContext(Dispatchers.IO) { session.exportBytes(operations, annotations, editedText) }
+                val rawBytes = withContext(Dispatchers.IO) { session.exportBytes(operations, annotations, editedText, layoutSettings) }
                 val bytes = if (session.isPdf) {
                     withContext(Dispatchers.IO) {
                         LuoPdfPermanentRedactor.redact(this@LuoWordActivity, rawBytes, redactions, annotations)
@@ -578,7 +591,7 @@ class LuoWordActivity : ComponentActivity() {
                 val redactions = if (session.isPdf) {
                     readPageValue("window.luoRedaction ? window.luoRedaction.get() : null")
                 } else null
-                val rawBytes = withContext(Dispatchers.IO) { session.exportBytes(operations, annotations, editedText) }
+                val rawBytes = withContext(Dispatchers.IO) { session.exportBytes(operations, annotations, editedText, layoutSettings) }
                 val bytes = if (session.isPdf) {
                     withContext(Dispatchers.IO) {
                         LuoPdfPermanentRedactor.redact(this@LuoWordActivity, rawBytes, redactions, annotations)
@@ -623,6 +636,16 @@ class LuoWordActivity : ComponentActivity() {
                         readPageValue("window.luoRedaction ? window.luoRedaction.get() : null")
                     } else null
                     reviewChanges = LuoWordReviewParser.parse(operations, annotations, redactions)
+                    layoutSettings?.takeIf { session.extension == "docx" }?.let { settings ->
+                        val details = buildList {
+                            if (listOf(settings.marginTopMm, settings.marginRightMm, settings.marginBottomMm, settings.marginLeftMm).any { it != null }) add("Page margins updated")
+                            if (settings.paragraphBeforePt != null || settings.paragraphAfterPt != null || settings.lineSpacing != null) add("Paragraph and line spacing updated")
+                            if (settings.headerText.isNotEmpty()) add("Header text updated")
+                            if (settings.footerText.isNotEmpty()) add("Footer text updated")
+                            if (settings.pageNumbers) add("Automatic page numbering enabled")
+                        }.joinToString(" · ").ifBlank { "DOCX layout settings applied" }
+                        reviewChanges = reviewChanges + LuoWordChange("Document layout", details, "layout")
+                    }
                 }
                 showReview = true
             } catch (error: Throwable) {
@@ -852,6 +875,8 @@ private fun LuoWordScreen(
     showHistory: Boolean,
     showRedactionWarning: Boolean,
     showSignaturePad: Boolean,
+    showLayoutDialog: Boolean,
+    layoutSettings: LuoWordLayoutSettings?,
     inputDialogAction: String?,
     inputDraft: String,
     historyEntries: List<LuoWordHistoryEntry>,
@@ -872,6 +897,9 @@ private fun LuoWordScreen(
     onConfirmInputDialog: () -> Unit,
     onDismissInputDialog: () -> Unit,
     onEditorAction: (String) -> Unit,
+    onOpenLayout: () -> Unit,
+    onApplyLayout: (LuoWordLayoutSettings) -> Unit,
+    onDismissLayout: () -> Unit,
     onInsertImage: () -> Unit,
     onConfirmRedaction: () -> Unit,
     onCancelRedaction: () -> Unit,
@@ -1040,6 +1068,9 @@ private fun LuoWordScreen(
                             LuoWordToolButton("Undo", Icons.Rounded.Undo, onUndo, busy)
                             LuoWordToolButton("Redo", Icons.Rounded.Redo, onRedo, busy)
                             if (session.canEdit && !session.isPdf && !session.isCodeText) {
+                                if (session.extension == "docx") {
+                                    LuoWordToolButton("Page layout", Icons.Rounded.Description, onOpenLayout, busy)
+                                }
                                 LuoWordToolButton("Bold", Icons.Rounded.Create, { onEditorAction("bold") }, busy)
                                 LuoWordToolButton("Italic", Icons.Rounded.Create, { onEditorAction("italic") }, busy)
                                 LuoWordToolButton("Underline", Icons.Rounded.Description, { onEditorAction("underline") }, busy)
@@ -1177,6 +1208,14 @@ private fun LuoWordScreen(
         LuoSignaturePadDialog(
             onDismiss = onDismissSignature,
             onSave = onSaveSignature
+        )
+    }
+
+    if (showLayoutDialog && session?.extension == "docx") {
+        LuoWordLayoutDialog(
+            initial = layoutSettings,
+            onApply = onApplyLayout,
+            onDismiss = onDismissLayout
         )
     }
 
