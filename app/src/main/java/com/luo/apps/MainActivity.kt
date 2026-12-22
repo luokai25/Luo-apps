@@ -411,15 +411,18 @@ private fun LuoHome(
                                             Spacer(Modifier.width(8.dp))
                                             Box(Modifier.weight(1f).height(1.dp).background(Color(0x334B5C70)))
                                         }
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            items.take(4).forEach { app ->
-                                                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                                                    AppOrb(app, 50.dp, phase, 0f, 0f,
-                                                        onClick = { app.builtIn?.let(onOpen) ?: app.moduleId?.let(onOpenModule) },
-                                                        onLongClick = { selectedModule = modules.firstOrNull { it.id == app.moduleId } })
-                                                    Text(app.title.removePrefix("Luo "), color = Silver,
-                                                        style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                        items.chunked(4).forEach { groupRow ->
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                groupRow.forEach { app ->
+                                                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                                        AppOrb(app, 50.dp, phase, 0f, 0f,
+                                                            onClick = { app.builtIn?.let(onOpen) ?: app.moduleId?.let(onOpenModule) },
+                                                            onLongClick = { selectedModule = modules.firstOrNull { it.id == app.moduleId } })
+                                                        Text(app.title.removePrefix("Luo "), color = Silver,
+                                                            style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                                    }
                                                 }
+                                                repeat(4 - groupRow.size) { Spacer(Modifier.weight(1f)) }
                                             }
                                         }
                                     }
