@@ -11,6 +11,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.util.Base64
+import java.io.ByteArrayOutputStream
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -279,11 +280,21 @@ class LuoWordActivity : ComponentActivity() {
                         ?.lowercase()
                         ?.takeIf { it in setOf("image/png", "image/jpeg", "image/gif") }
                         ?: throw IllegalArgumentException("Luo Word currently inserts PNG, JPEG and GIF images.")
-                    val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                        ?: throw IllegalArgumentException("Android could not read the selected image.")
-                    require(bytes.isNotEmpty() && bytes.size <= 10 * 1024 * 1024) {
-                        "Choose an image smaller than 10 MB."
-                    }
+                    val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                        ByteArrayOutputStream().use { output ->
+                            val buffer = ByteArray(8 * 1024)
+                            var total = 0
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                total += count
+                                require(total <= 10 * 1024 * 1024) { "Choose an image smaller than 10 MB." }
+                                output.write(buffer, 0, count)
+                            }
+                            output.toByteArray()
+                        }
+                    } ?: throw IllegalArgumentException("Android could not read the selected image.")
+                    require(bytes.isNotEmpty()) { "The selected image is empty." }
                     type to Base64.encodeToString(bytes, Base64.NO_WRAP)
                 }
                 val type = JSONObject.quote(image.first)
