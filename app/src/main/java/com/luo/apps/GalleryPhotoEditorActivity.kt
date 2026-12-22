@@ -452,6 +452,8 @@ private fun LuoEditorScreen(
             modifier = Modifier.align(Alignment.End)
         ) { Text("Reset all adjustments", color = EditorMuted) }
 
+        Text("Save Copy keeps the original untouched. A fresh JPEG is rendered without copying the source EXIF block, removing embedded GPS and camera metadata from this export.", color = EditorMuted, fontSize = 10.sp, lineHeight = 15.sp, modifier = Modifier.padding(vertical = 8.dp))
+
         Button(
             onClick = {
                 val image = bitmap ?: return@Button

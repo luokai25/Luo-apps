@@ -214,3 +214,22 @@ The current editor still presents and exports the primary video plus extra video
 The app currently pins AndroidX Media3 **1.6.1**. Its `Composition` API can combine a video sequence with a separate background-audio sequence, but export has important constraints: compositions do not support audio/video crossfades, audio items participating in a composition must produce compatible 16-bit PCM with matching channel counts, and the output is limited to one video and one audio track. Independent audio is therefore the next end-to-end slice: persisted audio source/range/offset/level, synchronized preview, and composition export must be implemented together before exposing a music-track control.
 
 References checked against Android's Media3 documentation: [Composition guide](https://developer.android.com/media/media3/transformer/composition), [Transformer API](https://developer.android.com/reference/androidx/media3/transformer/Transformer), and [EditedMediaItemSequence API](https://developer.android.com/reference/androidx/media3/transformer/EditedMediaItemSequence).
+
+
+## Living Gallery delivery notes
+
+The first integrated Liquid Vision workspace is available from the Gallery overflow menu.
+
+Delivered in the current implementation:
+- Adaptive year / month / day timeline grouping over the MediaStore library.
+- Memory Universe overview with connected time clusters and album groups.
+- On-device SHA-256 exact duplicate grouping, perceptual-hash near-duplicate pair counts, and low-edge-detail candidates. These are review signals, not automatic deletion decisions.
+- Screenshot, document and meme filename/folder clues, plus AI-software / EXIF provenance markers when metadata exists. These are explicitly heuristic and never presented as proof.
+- Studio entry points into the existing photo editor, video editor and Luo Paint.
+- Private-media handoff to Luo Vault, which owns encrypted storage and recovery. Gallery does not maintain a second private-media store.
+- Photo-editor Save Copy exports render a new JPEG without copying the source EXIF block; the original remains unchanged.
+
+Known capability boundaries:
+- Location and people graph nodes require a privacy-aware local index and are not fabricated when metadata or recognition is unavailable.
+- Full curve/HSL/mask/layer editing, RAW development, perspective correction, healing, object removal and background replacement still require their dedicated rendering/model pipelines; existing editor and Luo Paint capabilities are linked rather than falsely represented as full parity.
+- Password-protected secure sharing from Vault is a separate workflow and is not claimed by this Gallery delivery.
