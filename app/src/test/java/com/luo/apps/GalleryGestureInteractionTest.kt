@@ -19,6 +19,10 @@ class GalleryGestureInteractionTest {
     @Test fun dropsOutsideDockAreCancelled() {
         assertNull(galleryGestureDropTarget(500f, 500f, 1000f, 1000f))
         assertNull(galleryGestureDropTarget(500f, 900f, 0f, 1000f))
+        assertNull(galleryGestureDropTarget(-1f, 900f, 1000f, 1000f))
+        assertNull(galleryGestureDropTarget(1000f, 900f, 1000f, 1000f))
+        assertNull(galleryGestureDropTarget(500f, 1001f, 1000f, 1000f))
+        assertNull(galleryGestureDropTarget(Float.NaN, 900f, 1000f, 1000f))
     }
 
     @Test fun editorGestureParameterChangesAreClampedAndNamed() {

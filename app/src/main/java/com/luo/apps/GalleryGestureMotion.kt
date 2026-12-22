@@ -7,7 +7,8 @@ import org.json.JSONObject
 internal enum class GalleryGestureDropTarget { GROUP, FAVORITES, ALBUMS, VAULT, PEOPLE }
 
 internal fun galleryGestureDropTarget(x: Float, y: Float, width: Float, height: Float): GalleryGestureDropTarget? {
-    if (width <= 0f || height <= 0f || y < height * 0.68f) return null
+    if (!x.isFinite() || !y.isFinite() || !width.isFinite() || !height.isFinite()) return null
+    if (width <= 0f || height <= 0f || x < 0f || x >= width || y < height * 0.68f || y > height) return null
     val slot = (x / width * 5f).toInt().coerceIn(0, 4)
     return GalleryGestureDropTarget.values()[slot]
 }
