@@ -1295,12 +1295,25 @@ private fun LuoWordScreen(
                     Text("No unsaved edits or annotations are recorded in this session.", color = Color(0xFFB8C4D2))
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            Text(
+                                "Luo Word review log · additions, removals and revisions. Native Microsoft Word Track Changes markup is not yet written.",
+                                color = Color(0xFF9BA8B8),
+                                fontSize = 12.sp
+                            )
+                        }
                         items(reviewChanges) { change ->
+                            val markerColor = when (change.title) {
+                                "Addition" -> Color(0xFF78D6A5)
+                                "Removal", "Pending permanent redaction" -> Color(0xFFFF8A80)
+                                "Revision", "Document layout", "PDF typography revision" -> Color(0xFF8FC7FF)
+                                else -> Color(0xFFC2B2FF)
+                            }
                             Column(
                                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                                     .background(Color(0xFF1B2634)).padding(11.dp)
                             ) {
-                                Text(change.title, color = Color(0xFF8FC7FF), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text(change.title.uppercase(), color = markerColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 Text(change.detail, color = Color(0xFFE4EAF1), fontSize = 13.sp)
                             }
                         }

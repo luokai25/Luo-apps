@@ -74,8 +74,10 @@ internal fun LuoWordLayoutDialog(
             TextButton(onClick = {
                 try {
                     fun number(raw: String, label: String): Double? =
-                        if (raw.isBlank()) null else raw.trim().toDoubleOrNull()
-                            ?: throw IllegalArgumentException("$label must be a number.")
+                        if (raw.isBlank()) null else (
+                            raw.trim().toDoubleOrNull()
+                                ?: throw IllegalArgumentException("$label must be a number.")
+                        )
                     val settings = LuoWordLayoutSettings(
                         marginTopMm = number(top, "Top margin"),
                         marginRightMm = number(right, "Right margin"),

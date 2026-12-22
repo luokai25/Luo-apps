@@ -13,10 +13,10 @@ The engine's own editing model supplies selection-aware editing, contextual form
 | Format | Current Luo Word capability |
 |---|---|
 | PDF | View, highlight, underline, freehand ink, rotate/insert/remove/reorder pages, merge PDFs, and permanently redact selected page regions. Permanent redaction rasterizes the final pages into a new PDF so the original text layer and hidden objects are not retained. Existing PDF text/image objects are not yet semantically editable. |
-| DOCX | Edit supported paragraphs, runs, lists, tables, images and comments; preserve supported styles; save DOCX. Document-wide page margins, paragraph before/after spacing, line spacing, header/footer text and automatic page-number fields can be applied at export. |
-| PPTX | Edit supported slide text and objects, insert/remove/reorder supported slides, save PPTX. Theme/layout fidelity remains format-dependent. |
+| DOCX | Edit supported paragraphs, runs, lists, tables, images and comments; preserve supported styles; move, resize and delete supported image frames; save DOCX. Document-wide page margins, paragraph before/after spacing, line spacing, header/footer text and automatic page-number fields can be applied at export. |
+| PPTX | Edit supported slide text and objects, move/resize/delete supported frames, insert/remove/reorder supported slides, save PPTX. Theme/layout fidelity remains format-dependent. |
 | XLSX | Edit supported cells and formulas, formatting, rows/columns and sheets; recalculate and save XLSX. |
-| ODT / ODS / ODP | OpenDocument editing and saving for supported text, sheet and presentation structures. |
+| ODT / ODS / ODP | OpenDocument editing and saving for supported text, sheet and presentation structures; ODT/ODP frame move, resize and delete where geometry is supported. |
 | DOC / XLS / PPT | Preview/read-only compatibility. The legacy binary formats are not editable/savable in this engine version. |
 | TXT / Markdown / CSV | Editable and savable, subject to the format's structure. |
 | RTF | Editable source mode with RTF header validation; not yet a rich-text WYSIWYG adapter. |
