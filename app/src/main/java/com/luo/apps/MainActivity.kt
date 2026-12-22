@@ -8,6 +8,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -352,8 +354,19 @@ private fun LuoHome(
 private fun AppOrb(app: LuoLauncherItem, size: androidx.compose.ui.unit.Dp, interaction: MutableInteractionSource) {
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if(pressed) .955f else 1f, spring(dampingRatio=.48f,stiffness=520f),label="orb-press")
-    Box(Modifier.size(size).graphicsLayer { scaleX=scale; scaleY=scale; cameraDistance=12f*density },
-        contentAlignment=Alignment.Center) {
+    var tiltX by remember(app.stableKey) { mutableFloatStateOf(0f) }
+    var tiltY by remember(app.stableKey) { mutableFloatStateOf(0f) }
+    val rotateX by animateFloatAsState(tiltX, spring(dampingRatio=.55f,stiffness=380f), label="orb-tilt-x")
+    val rotateY by animateFloatAsState(tiltY, spring(dampingRatio=.55f,stiffness=380f), label="orb-tilt-y")
+    Box(Modifier.size(size).graphicsLayer {
+        scaleX=scale; scaleY=scale; rotationX=rotateX; rotationY=rotateY; cameraDistance=12f*density
+    }.pointerInput(app.stableKey) {
+        detectDragGestures(onDragEnd={tiltX=0f;tiltY=0f},onDragCancel={tiltX=0f;tiltY=0f}) { change, drag ->
+            change.consume()
+            tiltY=(tiltY+drag.x*.18f).coerceIn(-4.5f,4.5f)
+            tiltX=(tiltX-drag.y*.18f).coerceIn(-4.5f,4.5f)
+        }
+    }, contentAlignment=Alignment.Center) {
         Box(Modifier.fillMaxSize().shadow(11.dp,CircleShape,ambientColor=Color.Black,spotColor=Color.Black)
             .clip(CircleShape).background(Brush.verticalGradient(listOf(SilverHighlight,SilverEdge,Color(0xFF303640),Color(0xFF15191F))))) {
             Box(Modifier.fillMaxSize().padding(1.4.dp).clip(CircleShape)
