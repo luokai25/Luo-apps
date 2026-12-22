@@ -394,14 +394,15 @@ private fun importVaultItems(
             if (privateFile == null) {
                 failed++
             } else {
+                val safePrivateFile = requireNotNull(privateFile)
                 runCatching {
                     val id = UUID.randomUUID().toString()
                     val destination = File(vaultDir(context), "$id.lvault")
-                    FileInputStream(privateFile).use { encryptInputStream(it, destination) }
-                    VaultEntry(id, privateFile.name.removePrefix("luo-private-capture-"), destination.length())
+                    FileInputStream(safePrivateFile).use { encryptInputStream(it, destination) }
+                    VaultEntry(id, safePrivateFile.name.removePrefix("luo-private-capture-"), destination.length())
                 }.onSuccess {
                     imported += it
-                    privateFileToDelete = privateFile
+                    privateFileToDelete = safePrivateFile
                 }.onFailure { failed++ }
             }
         }
