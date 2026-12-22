@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.media.ExifInterface
 import android.os.Build
+import android.os.Parcelable
 import android.os.Bundle
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
@@ -139,6 +140,12 @@ private fun GalleryCategoryChip(label: String, selected: Boolean, onClick: () ->
     }
 }
 
+internal fun extractGalleryIncomingUri(action: String?, data: Uri?, stream: Parcelable?): Uri? = when (action) {
+    Intent.ACTION_VIEW -> data
+    Intent.ACTION_SEND -> stream as? Uri
+    else -> null
+}
+
 private data class GalleryEntry(val uri: Uri, val name: String, val video: Boolean, val date: Long, val album: String, val durationMs: Long, val mimeType: String? = null, val sizeBytes: Long = 0L, val isTrashed: Boolean = false)
 
 class GalleryActivity : ComponentActivity() {
@@ -146,11 +153,14 @@ class GalleryActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val incomingUri = intent.getStringExtra(EXTRA_INCOMING_URI)?.let(Uri::parse) ?: when (intent.action) {
-            Intent.ACTION_VIEW -> intent.data
-            Intent.ACTION_SEND -> intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
-            else -> null
+        @Suppress("DEPRECATION")
+        val streamExtra = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            intent.getParcelableExtra<Parcelable>(Intent.EXTRA_STREAM)
         }
+        val incomingUri = intent.getStringExtra(EXTRA_INCOMING_URI)?.let(Uri::parse)
+            ?: extractGalleryIncomingUri(intent.action, intent.data, streamExtra)
         val authenticatedLaunch = AppLockLaunchTokenStore.consume(
             intent.getStringExtra(AppLockActivity.EXTRA_AUTHENTICATION_TOKEN)
         )
