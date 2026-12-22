@@ -293,6 +293,8 @@ private fun LuoHome(
         spring(dampingRatio = Spring.DampingRatioMediumBouncy), label = "coreScale")
 
     BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+        val launcherWidth = maxWidth
+        val launcherHeight = maxHeight
         val calm = motionMode == "Calm"
         Box(Modifier.fillMaxSize().pointerInput(spaceIndex, apps.size) {
             var drag = androidx.compose.ui.geometry.Offset.Zero
@@ -349,15 +351,15 @@ private fun LuoHome(
                     when (space) {
                         LuoLauncherSpace.Universe -> {
                             val count = minOf(12, apps.size)
-                            val rx = (maxWidth * 0.34f).coerceAtLeast(112.dp)
-                            val ry = (maxHeight * 0.27f).coerceAtLeast(100.dp)
+                            val rx = (launcherWidth * 0.34f).coerceAtLeast(112.dp)
+                            val ry = (launcherHeight * 0.27f).coerceAtLeast(100.dp)
                             for (slot in 0 until count) {
                                 val app = apps[Math.floorMod(slot + rotation, apps.size)]
                                 val angle = (slot.toFloat() / count.coerceAtLeast(1) * Math.PI * 2.0).toFloat() + phase * 0.035f
                                 val depth = (kotlin.math.sin(angle) + 1f) * 0.5f
                                 Column(Modifier.offset(
-                                    x = maxWidth / 2 + kotlin.math.cos(angle) * rx - 34.dp,
-                                    y = maxHeight * 0.52f + kotlin.math.sin(angle) * ry - 42.dp
+                                    x = launcherWidth / 2 + kotlin.math.cos(angle) * rx - 34.dp,
+                                    y = launcherHeight * 0.52f + kotlin.math.sin(angle) * ry - 42.dp
                                 ).width(68.dp).graphicsLayer {
                                     translationY = if (calm) 0f else kotlin.math.sin(phase + slot) * 2.4f
                                     val scale = (0.82f + depth * 0.18f) * coreScale
