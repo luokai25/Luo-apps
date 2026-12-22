@@ -10,7 +10,32 @@ internal object LuoDocumentWorkspace {
     const val EXTRA_DOCUMENT_ID = "com.luo.apps.extra.SCANNER_DOCUMENT_ID"
 
     data class Evidence(val page: Int?, val line: Int, val text: String, val score: Int)
+    data class Answer(val text: String, val sources: List<Evidence>, val confidence: Int, val isSummary: Boolean)
     data class DiffLine(val prefix: String, val text: String)
+
+    /**
+     * Builds an answer only from matching OCR passages. This is intentionally extractive:
+     * no model-generated facts are added, and the caller receives the exact source lines.
+     */
+    fun answerFromDocument(markdown: String, question: String): Answer? {
+        if (question.isBlank() || markdown.isBlank()) return null
+        val normalized = question.lowercase()
+        val isSummary = normalized.contains("summar") || normalized.contains("ملخص")
+        val evidence = findEvidence(markdown, question, if (isSummary) 12 else 8)
+            .distinctBy { it.line }
+            .let { matches ->
+                if (isSummary) matches.take(8) else matches.take(4)
+            }
+        if (evidence.isEmpty()) return null
+        val averageScore = evidence.map { it.score }.average().toInt()
+        val confidence = (35 + averageScore * 12 + (evidence.size - 1).coerceAtLeast(0) * 3).coerceIn(35, 92)
+        return Answer(
+            text = evidence.joinToString("\n") { it.text },
+            sources = evidence,
+            confidence = confidence,
+            isSummary = isSummary
+        )
+    }
 
     fun compareMarkdown(previous: String, current: String, limit: Int = 120): List<DiffLine> {
         val oldLines = previous.lines()
