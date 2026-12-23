@@ -140,6 +140,7 @@ class AppLockActivity : FragmentActivity() {
                         }
                     }
                 }
+                }
             }
             LaunchedEffect(biometricAvailable) {
                 if (biometricAvailable) authenticateBiometric()
