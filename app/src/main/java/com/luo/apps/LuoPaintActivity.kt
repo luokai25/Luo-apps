@@ -65,8 +65,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val PaintInk = Color(0xFF080A0E)
-private val PaintPanel = Color(0xFF171D26)
+private val PaintInk = LuoPalette.background
+private val PaintPanel = LuoPalette.surface
 
 private data class LuoPaintStroke(val path: Path, val color: Color, val width: Float, val isEraser: Boolean = false, val brushPreset: String = "Ink")
 private class LuoPaintLayer(title: String) {
@@ -430,8 +430,8 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
     }
 
     MaterialTheme(colorScheme = darkColorScheme(
-        background = PaintInk, surface = PaintPanel, primary = Color(0xFFE8EDF5),
-        onBackground = Color(0xFFE8EDF5), onSurface = Color(0xFFE8EDF5)
+        background = PaintInk, surface = PaintPanel, primary = LuoPalette.silverHighlight,
+        onBackground = LuoPalette.text, onSurface = LuoPalette.text
     )) {
         Scaffold(
             containerColor = Color.Transparent,

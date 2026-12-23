@@ -124,7 +124,7 @@ class LuoScannerActivity : ComponentActivity() {
                 onBackground = MdText,
                 onSurface = MdText
             )) {
-                LuoScannerScreen(onClose = ::finish)
+                LuoGlassBackdrop { LuoScannerScreen(onClose = ::finish) }
             }
         }
     }

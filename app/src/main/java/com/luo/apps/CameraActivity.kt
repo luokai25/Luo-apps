@@ -75,9 +75,9 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicInteger
 import java.io.File
 
-private val CamBg = Color(0xFF080A0E)
-private val CamText = Color(0xFFF0F3F8)
-private val CamMuted = Color(0xFFADB6C3)
+private val CamBg = LuoPalette.background
+private val CamText = LuoPalette.text
+private val CamMuted = LuoPalette.muted
 
 internal const val CAMERA_PRIVATE_PREFS = "camera_private_captures"
 internal const val PENDING_PRIVATE_PHOTO = "pending_private_photo"
@@ -122,7 +122,7 @@ class CameraActivity : ComponentActivity() {
         window.statusBarColor = android.graphics.Color.BLACK
         window.navigationBarColor = android.graphics.Color.BLACK
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(background = CamBg, surface = Color(0xFF171B22), primary = CamText)) {
+            MaterialTheme(colorScheme = darkColorScheme(background = CamBg, surface = LuoPalette.surface, primary = CamText)) {
                 LuoCameraScreen(onClose = { finish() })
             }
         }

@@ -61,14 +61,14 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import java.util.zip.ZipInputStream
 
-private val FilesBg = Color(0xFF090B10)
-private val FilesSilver = Color(0xFFE9EDF4)
-private val FilesMuted = Color(0xFFA3ADBA)
+private val FilesBg = LuoPalette.background
+private val FilesSilver = LuoPalette.text
+private val FilesMuted = LuoPalette.muted
 
 class FilesActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme(colorScheme = darkColorScheme(background = FilesBg, surface = Color(0xFF171B22), primary = FilesSilver)) { LuoFilesScreen { finish() } } }
+        setContent { MaterialTheme(colorScheme = darkColorScheme(background = FilesBg, surface = LuoPalette.surface, primary = FilesSilver)) { LuoFilesScreen { finish() } } }
     }
 }
 

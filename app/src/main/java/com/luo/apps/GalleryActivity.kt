@@ -97,9 +97,9 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private val GalleryBg = Color(0xFF090B10)
-private val GallerySilver = Color(0xFFE9EDF4)
-private val GalleryMuted = Color(0xFFA3ADBA)
+private val GalleryBg = LuoPalette.background
+private val GallerySilver = LuoPalette.text
+private val GalleryMuted = LuoPalette.muted
 
 @Composable
 private fun GalleryCategoryChip(label: String, selected: Boolean, onClick: () -> Unit) {
@@ -184,7 +184,7 @@ class GalleryActivity : ComponentActivity() {
             return
         }
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(background = GalleryBg, surface = Color(0xFF171B22), primary = GallerySilver)) {
+            MaterialTheme(colorScheme = darkColorScheme(background = GalleryBg, surface = LuoPalette.surface, primary = GallerySilver)) {
                 LuoGalleryScreen(onClose = { finish() }, initialUri = incomingUri)
             }
         }

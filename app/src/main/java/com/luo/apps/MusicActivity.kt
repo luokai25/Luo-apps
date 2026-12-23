@@ -53,16 +53,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-private val MusicBg = Color(0xFF090B10)
-private val MusicSilver = Color(0xFFE9EDF4)
-private val MusicMuted = Color(0xFFA3ADBA)
+private val MusicBg = LuoPalette.background
+private val MusicSilver = LuoPalette.text
+private val MusicMuted = LuoPalette.muted
 private data class MusicTrack(val uri: Uri, val title: String, val artist: String, val album: String, val durationMs: Long)
 
 class MusicActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(background = MusicBg, surface = Color(0xFF171B22), primary = MusicSilver)) {
+            MaterialTheme(colorScheme = darkColorScheme(background = MusicBg, surface = LuoPalette.surface, primary = MusicSilver)) {
                 LuoMusicScreen(onClose = { finish() })
             }
         }

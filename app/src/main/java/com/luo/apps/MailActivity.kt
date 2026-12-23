@@ -43,10 +43,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val MailInk = Color(0xFF080A0E)
-private val MailPanel = Color(0xFF151A22)
-private val MailSilver = Color(0xFFE7ECF4)
-private val MailMuted = Color(0xFF9AA6B7)
+private val MailInk = LuoPalette.background
+private val MailPanel = LuoPalette.surface
+private val MailSilver = LuoPalette.text
+private val MailMuted = LuoPalette.muted
 
 private enum class MailSection(val label: String) {
     Inbox("Inbox"), Sent("Sent"), Drafts("Drafts"), Archive("Archive"), Spam("Spam"), Trash("Trash")

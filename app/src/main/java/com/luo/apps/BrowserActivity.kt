@@ -289,7 +289,12 @@ class BrowserActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         restoreBrowserDownloads()
-        setContent { LuoBrowserHome(this) }
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme(
+                background = LuoPalette.background, surface = LuoPalette.surface,
+                primary = LuoPalette.silverHighlight, onBackground = LuoPalette.text, onSurface = LuoPalette.text
+            )) { LuoGlassBackdrop { LuoBrowserHome(this) } }
+        }
     }
 
     override fun onPause() {

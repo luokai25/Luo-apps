@@ -41,58 +41,74 @@ import androidx.compose.ui.unit.dp
 
 internal val LocalLuoBackdropDrift = compositionLocalOf { 0f }
 
-private val LuoObsidian = Color(0xFF050608)
-private val LuoSilver = Color(0xFFE7E9ED)
+internal object LuoPalette {
+    val background = Color(0xFF08090C)
+    val upper = Color(0xFF11141A)
+    val surface = Color(0xFF15191F)
+    val surfaceRaised = Color(0xFF1B2028)
+    val iconFace = Color(0xFF171B21)
+    val text = Color(0xFFF0F1F4)
+    val silverHighlight = Color(0xFFAEB4BD)
+    val silverBorder = Color(0xFF858C96)
+    val muted = Color(0xFF9299A4)
+    val amber = Color(0xFFFFB52E)
+}
+
 
 /** Shared low-cost liquid-glass atmosphere: monochrome fluid light, never a flat blue gradient. */
 @Composable
 fun LuoGlassBackdrop(content: @Composable BoxScope.() -> Unit) {
-    val motion = rememberInfiniteTransition(label = "luoLiquidMotion")
-    val drift by motion.animateFloat(-1f, 1f, infiniteRepeatable(tween(14_000), RepeatMode.Reverse), label = "liquidDrift")
-    Box(Modifier.fillMaxSize().background(Color(0xFF08090C))) {
-        // The space beyond both liquid borders is intentionally deeper black.
+    val motion = rememberInfiniteTransition(label = "odinforceMotion")
+    val phase by motion.animateFloat(0f, 1f,
+        infiniteRepeatable(tween(7200), RepeatMode.Reverse), label = "odinforcePhase")
+    Box(Modifier.fillMaxSize().background(LuoPalette.background)) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val shift = drift * w * 0.035f
-            val upperWave = Path().apply {
-                moveTo(0f, h * 0.30f)
-                cubicTo(w * 0.19f + shift, h * 0.19f, w * 0.34f - shift, h * 0.49f, w * 0.57f + shift, h * 0.37f)
-                cubicTo(w * 0.78f + shift, h * 0.25f, w * 0.86f - shift, h * 0.24f, w, h * 0.28f)
-                lineTo(w, 0f)
-                lineTo(0f, 0f)
-                close()
+            drawRect(Brush.verticalGradient(listOf(LuoPalette.upper, LuoPalette.background, Color(0xFF030406))))
+            // Large, branching Odinforce discharges remain behind app content.
+            repeat(7) { index ->
+                val fromLeft = index % 2 == 0
+                val sign = if (fromLeft) 1f else -1f
+                val edge = if (fromLeft) -w * .035f else w * 1.035f
+                val travel = (phase + index * .137f) % 1f
+                val y = h * (.025f + index * .145f)
+                val reach = w * (.34f + .18f * kotlin.math.abs(kotlin.math.sin((travel + index) * 3.1f)))
+                val bolt = Path().apply {
+                    moveTo(edge, y)
+                    lineTo(edge + sign * reach * .16f, y + h * .045f)
+                    lineTo(edge + sign * reach * .09f, y + h * .095f)
+                    lineTo(edge + sign * reach * .42f, y + h * .135f)
+                    lineTo(edge + sign * reach * .31f, y + h * .19f)
+                    lineTo(edge + sign * reach * .72f, y + h * .235f)
+                    lineTo(edge + sign * reach * .60f, y + h * .29f)
+                    lineTo(edge + sign * reach, y + h * .345f)
+                }
+                val pulse = .56f + .34f * (0.5f + 0.5f * kotlin.math.sin(phase * 6.283f + index))
+                drawPath(bolt, Color(0xFFFF7900).copy(alpha = .24f * pulse), style = Stroke(width = 34.dp.toPx()))
+                drawPath(bolt, Color(0xFFFF9B1A).copy(alpha = .38f * pulse), style = Stroke(width = 13.dp.toPx()))
+                drawPath(bolt, Color(0xFFFFC247).copy(alpha = .48f * pulse), style = Stroke(width = 5.dp.toPx()))
+                drawPath(bolt, Color(0xFFFFE7B0).copy(alpha = .64f * pulse), style = Stroke(width = 1.7.dp.toPx()))
+                repeat(3) { branchIndex ->
+                    val branchY = y + h * (.075f + branchIndex * .085f)
+                    val startX = edge + sign * reach * (.12f + branchIndex * .25f)
+                    val branchReach = w * (.12f + .035f * ((index + branchIndex) % 3))
+                    val branch = Path().apply {
+                        moveTo(startX, branchY)
+                        lineTo(startX + sign * branchReach * .34f, branchY + h * .018f)
+                        lineTo(startX + sign * branchReach * .25f, branchY + h * .062f)
+                        lineTo(startX + sign * branchReach, branchY + h * .095f)
+                    }
+                    drawPath(branch, Color(0xFFFF8A0A).copy(alpha = .23f * pulse), style = Stroke(width = 12.dp.toPx()))
+                    drawPath(branch, Color(0xFFFFC247).copy(alpha = .43f * pulse), style = Stroke(width = 3.4.dp.toPx()))
+                    drawPath(branch, Color(0xFFFFE6B0).copy(alpha = .55f * pulse), style = Stroke(width = 1.dp.toPx()))
+                }
             }
-            val lowerWave = Path().apply {
-                moveTo(0f, h * 0.70f)
-                cubicTo(w * 0.18f - shift, h * 0.61f, w * 0.39f + shift, h * 0.83f, w * 0.61f - shift, h * 0.74f)
-                cubicTo(w * 0.82f - shift, h * 0.64f, w * 0.91f + shift, h * 0.61f, w, h * 0.66f)
-                lineTo(w, h)
-                lineTo(0f, h)
-                close()
-            }
-            drawPath(upperWave, Color(0xFF020305))
-            drawPath(lowerWave, Color(0xFF020305))
-
-            val chrome = Brush.linearGradient(
-                listOf(Color.Transparent, Color(0x337E838D), Color(0x77FFFFFF), Color(0x337F858F), Color.Transparent),
-                start = androidx.compose.ui.geometry.Offset(0f, h * 0.18f),
-                end = androidx.compose.ui.geometry.Offset(w, h * 0.82f)
-            )
-            val upperLine = Path().apply {
-                moveTo(0f, h * 0.30f)
-                cubicTo(w * 0.19f + shift, h * 0.19f, w * 0.34f - shift, h * 0.49f, w * 0.57f + shift, h * 0.37f)
-                cubicTo(w * 0.78f + shift, h * 0.25f, w * 0.86f - shift, h * 0.24f, w, h * 0.28f)
-            }
-            val lowerLine = Path().apply {
-                moveTo(0f, h * 0.70f)
-                cubicTo(w * 0.18f - shift, h * 0.61f, w * 0.39f + shift, h * 0.83f, w * 0.61f - shift, h * 0.74f)
-                cubicTo(w * 0.82f - shift, h * 0.64f, w * 0.91f + shift, h * 0.61f, w, h * 0.66f)
-            }
-            drawPath(upperLine, chrome, style = Stroke(width = 1.2.dp.toPx()))
-            drawPath(lowerLine, chrome, style = Stroke(width = 1.2.dp.toPx()))
+            // Keep the center legible while the energy frames the interface.
+            drawRect(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = .22f), Color.Transparent, Color.Black.copy(alpha = .22f))))
+            drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .10f), Color.Transparent, Color.Black.copy(alpha = .20f))))
         }
-        CompositionLocalProvider(LocalLuoBackdropDrift provides drift) { content() }
+        CompositionLocalProvider(LocalLuoBackdropDrift provides (phase * 2f - 1f)) { content() }
     }
 }
 

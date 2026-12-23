@@ -41,9 +41,9 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
-private val PlannerBg = Color(0xFF090B10)
-private val PlannerSilver = Color(0xFFE9EDF4)
-private val PlannerMuted = Color(0xFFA3ADBA)
+private val PlannerBg = LuoPalette.background
+private val PlannerSilver = LuoPalette.text
+private val PlannerMuted = LuoPalette.muted
 
 private data class LuoTask(val id: String, val title: String, val detail: String, val due: Long, val priority: Int, val done: Boolean, val created: Long, val repeat: Int = 0)
 
@@ -102,7 +102,7 @@ class PlannerActivity : ComponentActivity() {
                 Toast.makeText(this, "Reminder added from Luo Scanner.", Toast.LENGTH_SHORT).show()
             }
         }
-        setContent { MaterialTheme(colorScheme = darkColorScheme(background = PlannerBg, surface = Color(0xFF171B22), primary = PlannerSilver)) { LuoPlannerScreen(store) { finish() } } }
+        setContent { MaterialTheme(colorScheme = darkColorScheme(background = PlannerBg, surface = LuoPalette.surface, primary = PlannerSilver)) { LuoPlannerScreen(store) { finish() } } }
     }
     override fun onDestroy() { if (::store.isInitialized) store.close(); super.onDestroy() }
 }

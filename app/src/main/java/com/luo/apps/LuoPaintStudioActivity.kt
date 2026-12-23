@@ -32,10 +32,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val StudioBg = Color(0xFF080A0E)
-private val StudioPanel = Color(0xFF171D26)
-private val StudioSilver = Color(0xFFE8EDF5)
-private val StudioMuted = Color(0xFF9AA8BA)
+private val StudioBg = LuoPalette.background
+private val StudioPanel = LuoPalette.surface
+private val StudioSilver = LuoPalette.text
+private val StudioMuted = LuoPalette.muted
 
 class LuoPaintStudioActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {

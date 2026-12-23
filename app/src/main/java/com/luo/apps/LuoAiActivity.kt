@@ -30,7 +30,7 @@ class LuoAiActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(background = Color(0xFF080B12), surface = Color(0xFF172231), primary = Color(0xFFF2F6FC))) {
+            MaterialTheme(colorScheme = darkColorScheme(background = LuoPalette.background, surface = LuoPalette.surface, primary = LuoPalette.silverHighlight, onBackground = LuoPalette.text, onSurface = LuoPalette.text)) {
                 LuoAiScreen(onBack = { finish() }, onOpen = { target ->
                     val activity = when (target) {
                         "Gallery" -> GalleryActivity::class.java

@@ -41,9 +41,9 @@ import androidx.core.content.ContextCompat
 import java.io.File
 import java.util.concurrent.Executors
 
-private val SettingsBg = Color(0xFF090B10)
-private val SettingsSilver = Color(0xFFE9EDF4)
-private val SettingsMuted = Color(0xFFA3ADBA)
+private val SettingsBg = LuoPalette.background
+private val SettingsSilver = LuoPalette.text
+private val SettingsMuted = LuoPalette.muted
 
 @Composable
 private fun LuoWidgetAddRow(label: String, description: String, onAdd: () -> Unit) {
@@ -111,7 +111,7 @@ class SettingsActivity : ComponentActivity() {
         appLockEnabled = AppLockPrefs.isEnabled(this)
         appPinConfigured = AppLockPrefs.hasPin(this)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(background = SettingsBg, surface = Color(0xFF171B22), primary = SettingsSilver)) {
+            MaterialTheme(colorScheme = darkColorScheme(background = SettingsBg, surface = LuoPalette.surface, primary = SettingsSilver)) {
                 LuoSettingsScreen(
                     version = BuildConfig.VERSION_NAME,
                     status = status,

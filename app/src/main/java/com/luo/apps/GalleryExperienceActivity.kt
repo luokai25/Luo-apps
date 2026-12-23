@@ -122,7 +122,7 @@ class GalleryExperienceActivity : ComponentActivity() {
         }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = VisionBg, surface = VisionPanel, primary = VisionBlue)) {
-                GalleryExperienceScreen { finish() }
+                LuoGlassBackdrop { GalleryExperienceScreen { finish() } }
             }
         }
     }

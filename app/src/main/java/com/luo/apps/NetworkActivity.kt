@@ -41,9 +41,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-private val NetworkBg = Color(0xFF080B12)
-private val NetworkText = Color(0xFFF2F6FC)
-private val NetworkMuted = Color(0xFFA8B6C8)
+private val NetworkBg = LuoPalette.background
+private val NetworkText = LuoPalette.text
+private val NetworkMuted = LuoPalette.muted
 private data class DeviceSnapshot(
     val connected: Boolean = false, val transport: String = "Unavailable", val validated: Boolean = false,
     val metered: Boolean = false, val down: Long = -1, val up: Long = -1, val battery: Int = -1,
@@ -58,7 +58,7 @@ class NetworkActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(background = NetworkBg, surface = Color(0xFF172231), primary = NetworkText)) {
+            MaterialTheme(colorScheme = darkColorScheme(background = NetworkBg, surface = LuoPalette.surface, primary = NetworkText)) {
                 LuoNetworkScreen(onBack = { finish() }, snapshot = ::readSnapshot)
             }
         }

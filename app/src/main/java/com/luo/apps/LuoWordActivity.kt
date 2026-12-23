@@ -1052,18 +1052,18 @@ private fun LuoWordScreen(
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF171D26))
+                            .background(LuoPalette.surface)
                             .border(1.dp, Color(0xFF596779), RoundedCornerShape(14.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Rounded.Description, contentDescription = null, tint = Color(0xFF8FC7FF), modifier = Modifier.size(25.dp))
+                        Icon(Icons.Rounded.Description, contentDescription = null, tint = LuoPalette.silverHighlight, modifier = Modifier.size(25.dp))
                     }
                     Column(modifier = Modifier.weight(1f).padding(start = 11.dp)) {
                         Text("Luo Word", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
                         Text(session?.fileName ?: "Document workspace", color = Color(0xFF9BA8B8), fontSize = 12.sp, maxLines = 1)
                     }
                     IconButton(onClick = onOpen, enabled = !busy) {
-                        Icon(Icons.Rounded.FolderOpen, contentDescription = "Open document", tint = Color(0xFFB7D9FF))
+                        Icon(Icons.Rounded.FolderOpen, contentDescription = "Open document", tint = LuoPalette.silverHighlight)
                     }
                 }
 
@@ -1330,7 +1330,7 @@ private fun LuoWordScreen(
 
                 if (busy) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(modifier = Modifier.size(17.dp), color = Color(0xFF7EBBFF), strokeWidth = 2.dp)
+                        CircularProgressIndicator(modifier = Modifier.size(17.dp), color = LuoPalette.silverHighlight, strokeWidth = 2.dp)
                         Text("  Processing document…", color = Color(0xFF9BA8B8), fontSize = 12.sp)
                     }
                 }
@@ -1378,7 +1378,7 @@ private fun LuoWordScreen(
         }
         AlertDialog(
             onDismissRequest = onDismissInputDialog,
-            containerColor = Color(0xFF111722),
+            containerColor = LuoPalette.surface,
             title = { Text(title, color = Color.White, fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(

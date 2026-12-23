@@ -63,9 +63,9 @@ import java.util.UUID
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipInputStream
 
-private val NotesBg = Color(0xFF090B10)
-private val NotesText = Color(0xFFE9EDF4)
-private val NotesMuted = Color(0xFFA3ADBA)
+private val NotesBg = LuoPalette.background
+private val NotesText = LuoPalette.text
+private val NotesMuted = LuoPalette.muted
 private val NoteTints = listOf(
     0xFF202A38.toInt(), 0xFF303044.toInt(), 0xFF3B302A.toInt(),
     0xFF243A35.toInt(), 0xFF3A2934.toInt(), 0xFF30383D.toInt()
@@ -415,7 +415,7 @@ class NotesActivity : ComponentActivity() {
             MaterialTheme(
                 colorScheme = darkColorScheme(
                     background = NotesBg,
-                    surface = Color(0xFF171B22),
+                    surface = LuoPalette.surface,
                     primary = NotesText,
                     onBackground = NotesText,
                     onSurface = NotesText

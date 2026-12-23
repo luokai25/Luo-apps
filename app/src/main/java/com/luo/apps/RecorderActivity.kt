@@ -45,9 +45,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val RecorderBg = Color(0xFF090B10)
-private val RecorderText = Color(0xFFE9EDF4)
-private val RecorderMuted = Color(0xFFA3ADBA)
+private val RecorderBg = LuoPalette.background
+private val RecorderText = LuoPalette.text
+private val RecorderMuted = LuoPalette.muted
 private data class RecordingItem(val uri: android.net.Uri, val title: String, val date: Long, val duration: Long)
 
 class RecorderActivity : ComponentActivity() {
@@ -74,7 +74,7 @@ class RecorderActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         loadRecordings()
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(background = RecorderBg, surface = Color(0xFF171B22), primary = RecorderText)) {
+            MaterialTheme(colorScheme = darkColorScheme(background = RecorderBg, surface = LuoPalette.surface, primary = RecorderText)) {
                 LuoRecorderScreen(recording, paused, elapsed, waveform, recordings, playingUri, preparingUri,
                     onBack = { finish() },
                     onTick = {
