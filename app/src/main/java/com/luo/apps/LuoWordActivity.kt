@@ -172,6 +172,10 @@ class LuoWordActivity : ComponentActivity() {
                 if (uri != null) insertImage(uri)
             }
 
+            MaterialTheme(colorScheme = darkColorScheme(
+                background = LuoPalette.background, surface = LuoPalette.surface,
+                primary = LuoPalette.silverHighlight, onBackground = LuoPalette.text, onSurface = LuoPalette.text
+            )) { LuoGlassBackdrop {
             LuoWordScreen(
                 session = activeSession,
                 pageIndex = pageIndex,
@@ -301,6 +305,7 @@ class LuoWordActivity : ComponentActivity() {
                 onMovePageForward = { runPageScript("(function(){var i=window.luoRedaction?window.luoRedaction.currentPageIndex():-1;var p=odr.annotation.getPages();if(i>=0&&i<p.length-1)odr.annotation.movePage(i,i+1);})()") },
                 onWebViewReady = { activeWebView = it }
             )
+            } }
         }
 
         val internalPath = intent.getStringExtra(EXTRA_FILE_PATH)

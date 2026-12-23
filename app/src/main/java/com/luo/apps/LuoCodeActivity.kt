@@ -94,7 +94,7 @@ class LuoCodeActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
-                background = CodeBg, surface = CodePanel, primary = CodeBlue,
+                background = CodeBg, surface = CodePanel, primary = LuoPalette.silverHighlight,
                 onBackground = CodeText, onSurface = CodeText
             )) { LuoGlassBackdrop { LuoCodeScreen(onClose = ::finish) } }
         }
