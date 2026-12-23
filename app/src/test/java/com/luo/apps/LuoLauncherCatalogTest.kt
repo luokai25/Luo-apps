@@ -14,11 +14,11 @@ class LuoLauncherCatalogTest {
         )
         assertEquals(17, LuoApp.entries.size)
         assertEquals(expectedTitles, LuoApp.entries.map { it.title }.toSet())
-        assertTrue(LuoApp.entries.any { it == LuoApp.Scanner })
+        assertTrue(LuoApp.entries.any { it == LuoApp.Word })
     }
 
-    @Test fun scannerLauncherEntryOpensTheRegisteredScannerActivity() {
-        assertEquals(LuoScannerActivity::class.java, luoLauncherTarget(LuoApp.Scanner))
+    @Test fun wordLauncherEntryOpensTheWordActivity() {
+        assertEquals(LuoWordActivity::class.java, luoLauncherTarget(LuoApp.Word))
     }
 
     @Test fun everyBuiltInEntryHasARealActivityTarget() {

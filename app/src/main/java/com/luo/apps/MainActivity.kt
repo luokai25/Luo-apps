@@ -125,7 +125,7 @@ internal enum class LuoApp(val title: String, val icon: ImageVector) {
     Share("Luo Share", Icons.Rounded.Share),
     Calculator("Luo Calculator", Icons.Rounded.Calculate),
     Code("Luo Code", Icons.Rounded.Code),
-    Scanner("Luo Word", Icons.Rounded.Description)
+    Word("Luo Word", Icons.Rounded.Description)
 }
 
 internal fun luoLauncherTarget(app: LuoApp): Class<out Activity> = when (app) {
@@ -145,7 +145,7 @@ internal fun luoLauncherTarget(app: LuoApp): Class<out Activity> = when (app) {
     LuoApp.Share -> LuoShareActivity::class.java
     LuoApp.Calculator -> LuoCalculatorActivity::class.java
     LuoApp.Code -> LuoCodeActivity::class.java
-    LuoApp.Scanner -> LuoWordActivity::class.java
+    LuoApp.Word -> LuoWordActivity::class.java
 }
 
 class MainActivity : ComponentActivity() {
