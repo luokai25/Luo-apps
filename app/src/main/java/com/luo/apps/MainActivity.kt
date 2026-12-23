@@ -125,7 +125,7 @@ internal enum class LuoApp(val title: String, val icon: ImageVector) {
     Share("Luo Share", Icons.Rounded.Share),
     Calculator("Luo Calculator", Icons.Rounded.Calculate),
     Code("Luo Code", Icons.Rounded.Code),
-    Scanner("Luo MD Scanner", Icons.Rounded.DocumentScanner)
+    Scanner("Luo Word", Icons.Rounded.Description)
 }
 
 internal fun luoLauncherTarget(app: LuoApp): Class<out Activity> = when (app) {
@@ -211,61 +211,53 @@ private fun LuoTheme(content: @Composable () -> Unit) {
 @Composable
 private fun OdinBlackness(modifier: Modifier = Modifier) {
     val motion = rememberInfiniteTransition(label = "odin-current")
-    val phase by motion.animateFloat(0f, 1f, infiniteRepeatable(tween(14000)), label = "storm")
+    val phase by motion.animateFloat(0f, 1f, infiniteRepeatable(tween(10500)), label = "storm")
     Canvas(modifier) {
-        drawRect(Brush.verticalGradient(listOf(UpperInk, Ink, Color(0xFF050609))))
-        val w = size.width; val h = size.height
-        repeat(6) { i ->
-            val left = i % 2 == 0
-            val edge = if (left) 0f else w
+        drawRect(Brush.verticalGradient(listOf(UpperInk, Ink, Color(0xFF030407))))
+        val w = size.width
+        val h = size.height
+        repeat(6) { index ->
+            val left = index % 2 == 0
             val sign = if (left) 1f else -1f
-            val y = h * (0.08f + i * 0.145f)
-            val drift = (phase + i * 0.19f) % 1f
-            val path = Path().apply {
+            val edge = if (left) -w * .025f else w * 1.025f
+            val drift = (phase + index * .173f) % 1f
+            val y = h * (.025f + index * .158f)
+            val reach = w * (.19f + .085f * kotlin.math.abs(kotlin.math.sin((drift + index) * 3.14f)))
+            val bolt = Path().apply {
                 moveTo(edge, y)
-                cubicTo(edge + sign*w*0.10f, y+h*0.055f,
-                    edge + sign*w*(0.025f+drift*0.045f), y+h*0.18f,
-                    edge + sign*w*(0.13f+drift*0.07f), y+h*0.26f)
+                lineTo(edge + sign * reach * .22f, y + h * .035f)
+                lineTo(edge + sign * reach * .13f, y + h * .078f)
+                lineTo(edge + sign * reach * .48f, y + h * .115f)
+                lineTo(edge + sign * reach * .36f, y + h * .158f)
+                lineTo(edge + sign * reach * .78f, y + h * .205f)
+                lineTo(edge + sign * reach * .63f, y + h * .252f)
+                lineTo(edge + sign * reach, y + h * .30f)
             }
-            val currentAlpha = 0.028f + drift * 0.045f
-            // Odinforce: a deep amber corona under a concentrated golden electrical filament.
-            drawPath(path, Color(0xFFFF7900).copy(alpha=currentAlpha * 0.52f),
-                style=Stroke(width=8.dp.toPx()))
-            drawPath(path, Color(0xFFFFB52E).copy(alpha=currentAlpha * 0.72f),
-                style=Stroke(width=3.dp.toPx()))
-            drawPath(path, Color(0xFFFFE3A0).copy(alpha=currentAlpha * 0.92f),
-                style=Stroke(width=0.9.dp.toPx()))
-            // Uneven forked discharges branch off the main current at different angles.
-            repeat(3) { forkIndex ->
-                val forkY = y + h * (0.105f + forkIndex * 0.052f)
-                val fork = Path().apply {
-                    moveTo(edge + sign*w*(0.035f + forkIndex*0.018f), forkY)
-                    lineTo(edge + sign*w*(0.085f + drift*0.025f), forkY + h*0.018f)
-                    lineTo(edge + sign*w*(0.066f + forkIndex*0.012f), forkY + h*0.047f)
-                    lineTo(edge + sign*w*(0.112f + drift*0.02f), forkY + h*0.071f)
+            val charge = .20f + .18f * (0.5f + 0.5f * kotlin.math.sin((phase * 6.283f) + index))
+            drawPath(bolt, Color(0xFFFF7900).copy(alpha = charge * .62f), style = Stroke(width = 25.dp.toPx()))
+            drawPath(bolt, Color(0xFFFF9E19).copy(alpha = charge * .94f), style = Stroke(width = 9.dp.toPx()))
+            drawPath(bolt, Color(0xFFFFC247).copy(alpha = charge), style = Stroke(width = 4.dp.toPx()))
+            drawPath(bolt, Color(0xFFFFE9B5).copy(alpha = (.58f + charge * .8f).coerceAtMost(1f)), style = Stroke(width = 1.35.dp.toPx()))
+            repeat(4) { branchIndex ->
+                val branchY = y + h * (.055f + branchIndex * .061f)
+                val startX = edge + sign * reach * (.12f + branchIndex * .17f)
+                val branchReach = w * (.065f + .035f * ((branchIndex + index) % 3))
+                val branch = Path().apply {
+                    moveTo(startX, branchY)
+                    lineTo(startX + sign * branchReach * .48f, branchY + h * .018f)
+                    lineTo(startX + sign * branchReach * .31f, branchY + h * .052f)
+                    lineTo(startX + sign * branchReach, branchY + h * .084f)
                 }
-                drawPath(fork, Color(0xFFFF9B1A).copy(alpha=currentAlpha*0.76f),
-                    style=Stroke(width=1.05.dp.toPx()))
-                drawPath(fork, Color(0xFFFFE6B0).copy(alpha=currentAlpha*0.28f),
-                    style=Stroke(width=0.45.dp.toPx()))
+                drawPath(branch, Color(0xFFFF7900).copy(alpha = charge * .46f), style = Stroke(width = 9.dp.toPx()))
+                drawPath(branch, Color(0xFFFFB52E).copy(alpha = charge * .96f), style = Stroke(width = 3.dp.toPx()))
+                drawPath(branch, Color(0xFFFFE6B0).copy(alpha = charge * .88f), style = Stroke(width = .85.dp.toPx()))
             }
-            // A broken, angular pulse travels along the side current; it never crosses the app grid.
-            val pulseY = y + h * (0.13f + drift * 0.10f)
-            val pulse = Path().apply {
-                moveTo(edge + sign*w*0.018f, pulseY)
-                lineTo(edge + sign*w*0.052f, pulseY + h*0.012f)
-                lineTo(edge + sign*w*0.039f, pulseY + h*0.029f)
-                lineTo(edge + sign*w*0.092f, pulseY + h*0.044f)
-                lineTo(edge + sign*w*0.074f, pulseY + h*0.061f)
-            }
-            drawPath(pulse, Color(0xFFFFC24B).copy(alpha=currentAlpha*0.92f),
-                style=Stroke(width=1.15.dp.toPx()))
-            // Brief bright nodes make the current feel charged, not like a static wallpaper.
-            val nodeX = edge + sign*w*(0.074f + drift*0.045f)
-            drawCircle(Color(0xFFFFD98A).copy(alpha=currentAlpha*0.65f),
-                radius=1.25.dp.toPx(), center=Offset(nodeX,pulseY+h*0.061f))
+            val flashX = edge + sign * reach * (.55f + drift * .25f)
+            val flashY = y + h * (.13f + drift * .12f)
+            drawCircle(Color(0xFFFFD98A).copy(alpha = charge), radius = 3.2.dp.toPx(), center = Offset(flashX, flashY))
+            drawCircle(Color(0xFFFF9E19).copy(alpha = charge * .35f), radius = 13.dp.toPx(), center = Offset(flashX, flashY))
         }
-        drawRect(Brush.horizontalGradient(listOf(Color.Black.copy(alpha=.32f), Color.Transparent, Color.Black.copy(alpha=.32f))))
+        drawRect(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = .18f), Color.Transparent, Color.Black.copy(alpha = .18f))))
     }
 }
 @OptIn(ExperimentalFoundationApi::class)
@@ -297,8 +289,36 @@ private fun LuoHome(
             .padding(horizontal=16.dp, vertical=12.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement=Arrangement.spacedBy(0.dp)) {
-                    Text("LUO", color=Silver, fontSize=25.sp, letterSpacing=5.sp,
-                        fontFamily=FontFamily.SansSerif, fontWeight=FontWeight.Medium)
+                    Canvas(Modifier.size(width = 44.dp, height = 42.dp)) {
+                        val cx = size.width * .5f
+                        val cy = size.height * .5f
+                        val unit = size.minDimension / 100f
+                        drawCircle(Color(0xFF9CA5B0), radius = 43f * unit,
+                            center = Offset(cx, cy), style = Stroke(width = 5f * unit))
+                        drawCircle(Color(0xFF303741), radius = 38f * unit,
+                            center = Offset(cx, cy), style = Stroke(width = 1.2f * unit))
+                        val l = Path().apply {
+                            moveTo(cx - 25f*unit, cy - 29f*unit)
+                            lineTo(cx - 15f*unit, cy - 29f*unit)
+                            lineTo(cx - 15f*unit, cy + 18f*unit)
+                            lineTo(cx + 8f*unit, cy + 18f*unit)
+                            lineTo(cx + 15f*unit, cy + 27f*unit)
+                            lineTo(cx - 25f*unit, cy + 27f*unit)
+                            close()
+                        }
+                        drawPath(l, Brush.linearGradient(listOf(SilverHighlight, Silver, SilverEdge),
+                            start = Offset(cx - 24f*unit, cy - 28f*unit), end = Offset(cx + 12f*unit, cy + 28f*unit)))
+                        val u = Path().apply {
+                            moveTo(cx - 5f*unit, cy - 20f*unit)
+                            lineTo(cx - 5f*unit, cy + 8f*unit)
+                            quadraticTo(cx - 5f*unit, cy + 25f*unit, cx + 13f*unit, cy + 25f*unit)
+                            quadraticTo(cx + 29f*unit, cy + 25f*unit, cx + 29f*unit, cy + 8f*unit)
+                            lineTo(cx + 29f*unit, cy - 20f*unit)
+                        }
+                        drawPath(u, Color(0xFFB8C0CA), style = Stroke(width = 7f*unit))
+                        drawCircle(Color(0xFFE0E5EB), radius = 13f*unit, center = Offset(cx + 13f*unit, cy - 8f*unit),
+                            style = Stroke(width = 7f*unit))
+                    }
                     Text("${apps.size} apps", color=Muted, fontSize=11.sp)
                 }
             }
@@ -399,13 +419,13 @@ private fun AppOrb(app: LuoLauncherItem, size: androidx.compose.ui.unit.Dp, inte
         }
     }, contentAlignment=Alignment.Center) {
         Box(Modifier.fillMaxSize().shadow(11.dp,CircleShape,ambientColor=Color.Black,spotColor=Color.Black)
-            .clip(CircleShape).background(Brush.verticalGradient(listOf(SilverHighlight,SilverEdge,Color(0xFF303640),Color(0xFF15191F))))) {
+            .clip(CircleShape).background(Brush.verticalGradient(listOf(Color(0xFFAEB4BD),SilverEdge,Color(0xFF303640),Color(0xFF090B0F))))) {
             Box(Modifier.fillMaxSize().padding(1.4.dp).clip(CircleShape)
-                .background(Brush.verticalGradient(listOf(Color(0xFF747C86),OrbGraphite,Color(0xFF414750),Color(0xFF242930))))) {
+                .background(Brush.verticalGradient(listOf(Color(0xFF343B45),Color(0xFF10141A),Color(0xFF07090D),Color(0xFF030406))))) {
                 Box(Modifier.fillMaxSize().padding(1.dp).clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(Color(0xFF68707A),OrbGraphite,Color(0xFF383E47))))) {
+                    .background(Brush.linearGradient(listOf(Color(0xFF171D25),Color(0xFF090C11),Color(0xFF030406))))) {
                     Box(Modifier.fillMaxWidth().fillMaxHeight(.36f).align(Alignment.TopCenter)
-                        .background(Brush.verticalGradient(listOf(Color.White.copy(alpha=.16f),Color.Transparent))))
+                        .background(Brush.verticalGradient(listOf(Color.White.copy(alpha=.075f),Color.Transparent))))
                     if(app.moduleIconFile?.exists()==true) AsyncImage(model=app.moduleIconFile,contentDescription=app.title,
                         contentScale=ContentScale.Fit,modifier=Modifier.align(Alignment.Center).size(size*.48f))
                     else {
