@@ -145,7 +145,7 @@ internal fun luoLauncherTarget(app: LuoApp): Class<out Activity> = when (app) {
     LuoApp.Share -> LuoShareActivity::class.java
     LuoApp.Calculator -> LuoCalculatorActivity::class.java
     LuoApp.Code -> LuoCodeActivity::class.java
-    LuoApp.Scanner -> LuoScannerActivity::class.java
+    LuoApp.Scanner -> LuoWordActivity::class.java
 }
 
 class MainActivity : ComponentActivity() {
