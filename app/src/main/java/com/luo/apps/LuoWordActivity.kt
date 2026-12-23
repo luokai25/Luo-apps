@@ -61,6 +61,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -192,8 +193,8 @@ class LuoWordActivity : ComponentActivity() {
                 inputDraft = inputDraft,
                 historyEntries = historyEntries,
                 onOpen = { openLauncher.launch(arrayOf("*/*")) },
-                onScan = { startActivity(Intent(this, DocumentScanActivity::class.java)) },
-                onOcr = { startActivity(Intent(this, LuoScannerActivity::class.java)) },
+                onScan = { startActivity(Intent(this@LuoWordActivity, DocumentScanActivity::class.java)) },
+                onOcr = { startActivity(Intent(this@LuoWordActivity, LuoScannerActivity::class.java)) },
                 onSave = {
                     requestSave {
                         activeSession?.takeIf { it.canSave }?.let { session ->
@@ -269,7 +270,7 @@ class LuoWordActivity : ComponentActivity() {
                 onApplyLayout = {
                     layoutSettings = it
                     showLayoutDialog = false
-                    Toast.makeText(this, "Layout settings applied. Use Preview to inspect the export.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@LuoWordActivity, "Layout settings applied. Use Preview to inspect the export.", Toast.LENGTH_SHORT).show()
                 },
                 onDismissLayout = { showLayoutDialog = false },
                 onInsertImage = { imageLauncher.launch(arrayOf("image/png", "image/jpeg", "image/gif")) },

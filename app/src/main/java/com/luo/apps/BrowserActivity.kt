@@ -293,7 +293,7 @@ class BrowserActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme(
                 background = LuoPalette.background, surface = LuoPalette.surface,
                 primary = LuoPalette.silverHighlight, onBackground = LuoPalette.text, onSurface = LuoPalette.text
-            )) { LuoGlassBackdrop { LuoBrowserHome(this) } }
+            )) { LuoGlassBackdrop { LuoBrowserHome(this@BrowserActivity) } }
         }
     }
 

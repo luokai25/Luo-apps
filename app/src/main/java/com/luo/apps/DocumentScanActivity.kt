@@ -133,11 +133,11 @@ class DocumentScanActivity : ComponentActivity() {
                                     check(bitmap.compress(Bitmap.CompressFormat.JPEG, 92, output)) { "Could not encode processed page." }
                                     output.fd.sync()
                                 }
-                                uris += FileProvider.getUriForFile(this, "${packageName}.provider", file).toString()
+                                uris += FileProvider.getUriForFile(this@DocumentScanActivity, "${packageName}.provider", file).toString()
                             }
                             setResult(RESULT_OK, Intent().putStringArrayListExtra(EXTRA_SCANNER_HANDOFF_PAGES, uris))
                             finish()
-                        }.onFailure { Toast.makeText(this, "Could not send pages: ${it.localizedMessage}", Toast.LENGTH_LONG).show() }
+                        }.onFailure { Toast.makeText(this@DocumentScanActivity, "Could not send pages: ${it.localizedMessage}", Toast.LENGTH_LONG).show() }
                     }
                 ) }
             }
