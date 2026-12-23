@@ -210,56 +210,24 @@ private fun LuoTheme(content: @Composable () -> Unit) {
 
 @Composable
 private fun OdinBlackness(modifier: Modifier = Modifier) {
-    val motion = rememberInfiniteTransition(label = "odin-current")
-    val phase by motion.animateFloat(0f, 1f, infiniteRepeatable(tween(10500)), label = "storm")
-    Canvas(modifier) {
-        drawRect(Brush.verticalGradient(listOf(UpperInk, Ink, Color(0xFF030407))))
-        val w = size.width
-        val h = size.height
-        repeat(8) { index ->
-            val left = index % 2 == 0
-            val sign = if (left) 1f else -1f
-            val edge = if (left) -w * .025f else w * 1.025f
-            val drift = (phase + index * .173f) % 1f
-            val y = h * (.025f + index * .158f)
-            val reach = w * (.34f + .16f * kotlin.math.abs(kotlin.math.sin((drift + index) * 3.14f)))
-            val bolt = Path().apply {
-                moveTo(edge, y)
-                lineTo(edge + sign * reach * .22f, y + h * .035f)
-                lineTo(edge + sign * reach * .13f, y + h * .078f)
-                lineTo(edge + sign * reach * .48f, y + h * .115f)
-                lineTo(edge + sign * reach * .36f, y + h * .158f)
-                lineTo(edge + sign * reach * .78f, y + h * .205f)
-                lineTo(edge + sign * reach * .63f, y + h * .252f)
-                lineTo(edge + sign * reach, y + h * .30f)
-            }
-            val charge = .38f + .36f * (0.5f + 0.5f * kotlin.math.sin((phase * 6.283f) + index))
-            drawPath(bolt, Color(0xFFFF7900).copy(alpha = charge * .62f), style = Stroke(width = 42.dp.toPx()))
-            drawPath(bolt, Color(0xFFFF9E19).copy(alpha = charge * .94f), style = Stroke(width = 15.dp.toPx()))
-            drawPath(bolt, Color(0xFFFFC247).copy(alpha = charge), style = Stroke(width = 6.dp.toPx()))
-            drawPath(bolt, Color(0xFFFFE9B5).copy(alpha = (.58f + charge * .8f).coerceAtMost(1f)), style = Stroke(width = 2.1.dp.toPx()))
-            repeat(5) { branchIndex ->
-                val branchY = y + h * (.055f + branchIndex * .061f)
-                val startX = edge + sign * reach * (.12f + branchIndex * .17f)
-                val branchReach = w * (.10f + .045f * ((branchIndex + index) % 3))
-                val branch = Path().apply {
-                    moveTo(startX, branchY)
-                    lineTo(startX + sign * branchReach * .48f, branchY + h * .018f)
-                    lineTo(startX + sign * branchReach * .31f, branchY + h * .052f)
-                    lineTo(startX + sign * branchReach, branchY + h * .084f)
-                }
-                drawPath(branch, Color(0xFFFF7900).copy(alpha = charge * .46f), style = Stroke(width = 14.dp.toPx()))
-                drawPath(branch, Color(0xFFFFB52E).copy(alpha = charge * .96f), style = Stroke(width = 4.6.dp.toPx()))
-                drawPath(branch, Color(0xFFFFE6B0).copy(alpha = charge * .88f), style = Stroke(width = 1.25.dp.toPx()))
-            }
-            val flashX = edge + sign * reach * (.55f + drift * .25f)
-            val flashY = y + h * (.13f + drift * .12f)
-            drawCircle(Color(0xFFFFD98A).copy(alpha = charge), radius = 4.2.dp.toPx(), center = Offset(flashX, flashY))
-            drawCircle(Color(0xFFFF9E19).copy(alpha = charge * .35f), radius = 19.dp.toPx(), center = Offset(flashX, flashY))
-        }
-        drawRect(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = .18f), Color.Transparent, Color.Black.copy(alpha = .18f))))
+    // The supplied Odinforce artwork is animated with slow parallax and restrained surges.
+    val motion = rememberInfiniteTransition(label = "odinforce-artwork-motion")
+    val drift by motion.animateFloat(-1f, 1f, infiniteRepeatable(tween(14500), repeatMode = androidx.compose.animation.core.RepeatMode.Reverse), label = "odinforce-drift")
+    val surge by motion.animateFloat(0.90f, 1f, infiniteRepeatable(tween(1900), repeatMode = androidx.compose.animation.core.RepeatMode.Reverse), label = "odinforce-surge")
+    Box(modifier.background(Ink)) {
+        AsyncImage(model = R.drawable.odinforce_launcher, contentDescription = null, contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                scaleX = 1.045f + (surge - 0.90f) * 0.18f
+                scaleY = 1.045f + (surge - 0.90f) * 0.18f
+                translationX = drift * size.width * 0.012f
+                translationY = -drift * size.height * 0.009f
+                alpha = surge
+            })
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.20f), Color.Transparent, Color.Black.copy(alpha = 0.20f)))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.08f), Color.Transparent, Color.Black.copy(alpha = 0.16f)))))
     }
 }
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LuoHome(
@@ -289,36 +257,12 @@ private fun LuoHome(
             .padding(horizontal=16.dp, vertical=12.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement=Arrangement.spacedBy(0.dp)) {
-                    Canvas(Modifier.size(width = 44.dp, height = 42.dp)) {
-                        val cx = size.width * .5f
-                        val cy = size.height * .5f
-                        val unit = size.minDimension / 100f
-                        drawCircle(Color(0xFF9CA5B0), radius = 43f * unit,
-                            center = Offset(cx, cy), style = Stroke(width = 5f * unit))
-                        drawCircle(Color(0xFF303741), radius = 38f * unit,
-                            center = Offset(cx, cy), style = Stroke(width = 1.2f * unit))
-                        val l = Path().apply {
-                            moveTo(cx - 25f*unit, cy - 29f*unit)
-                            lineTo(cx - 15f*unit, cy - 29f*unit)
-                            lineTo(cx - 15f*unit, cy + 18f*unit)
-                            lineTo(cx + 8f*unit, cy + 18f*unit)
-                            lineTo(cx + 15f*unit, cy + 27f*unit)
-                            lineTo(cx - 25f*unit, cy + 27f*unit)
-                            close()
-                        }
-                        drawPath(l, Brush.linearGradient(listOf(SilverHighlight, Silver, SilverEdge),
-                            start = Offset(cx - 24f*unit, cy - 28f*unit), end = Offset(cx + 12f*unit, cy + 28f*unit)))
-                        val u = Path().apply {
-                            moveTo(cx - 5f*unit, cy - 20f*unit)
-                            lineTo(cx - 5f*unit, cy + 8f*unit)
-                            quadraticTo(cx - 5f*unit, cy + 25f*unit, cx + 13f*unit, cy + 25f*unit)
-                            quadraticTo(cx + 29f*unit, cy + 25f*unit, cx + 29f*unit, cy + 8f*unit)
-                            lineTo(cx + 29f*unit, cy - 20f*unit)
-                        }
-                        drawPath(u, Color(0xFFB8C0CA), style = Stroke(width = 7f*unit))
-                        drawCircle(Color(0xFFE0E5EB), radius = 13f*unit, center = Offset(cx + 13f*unit, cy - 8f*unit),
-                            style = Stroke(width = 7f*unit))
-                    }
+                    AsyncImage(
+                        model = R.drawable.luo_wordmark,
+                        contentDescription = "Luo",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.width(88.dp).height(54.dp)
+                    )
                     Text("${apps.size} apps", color=Muted, fontSize=11.sp)
                 }
             }
