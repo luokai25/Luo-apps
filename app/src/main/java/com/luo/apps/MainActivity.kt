@@ -216,13 +216,13 @@ private fun OdinBlackness(modifier: Modifier = Modifier) {
         drawRect(Brush.verticalGradient(listOf(UpperInk, Ink, Color(0xFF030407))))
         val w = size.width
         val h = size.height
-        repeat(6) { index ->
+        repeat(8) { index ->
             val left = index % 2 == 0
             val sign = if (left) 1f else -1f
             val edge = if (left) -w * .025f else w * 1.025f
             val drift = (phase + index * .173f) % 1f
             val y = h * (.025f + index * .158f)
-            val reach = w * (.19f + .085f * kotlin.math.abs(kotlin.math.sin((drift + index) * 3.14f)))
+            val reach = w * (.34f + .16f * kotlin.math.abs(kotlin.math.sin((drift + index) * 3.14f)))
             val bolt = Path().apply {
                 moveTo(edge, y)
                 lineTo(edge + sign * reach * .22f, y + h * .035f)
@@ -233,29 +233,29 @@ private fun OdinBlackness(modifier: Modifier = Modifier) {
                 lineTo(edge + sign * reach * .63f, y + h * .252f)
                 lineTo(edge + sign * reach, y + h * .30f)
             }
-            val charge = .20f + .18f * (0.5f + 0.5f * kotlin.math.sin((phase * 6.283f) + index))
-            drawPath(bolt, Color(0xFFFF7900).copy(alpha = charge * .62f), style = Stroke(width = 25.dp.toPx()))
-            drawPath(bolt, Color(0xFFFF9E19).copy(alpha = charge * .94f), style = Stroke(width = 9.dp.toPx()))
-            drawPath(bolt, Color(0xFFFFC247).copy(alpha = charge), style = Stroke(width = 4.dp.toPx()))
-            drawPath(bolt, Color(0xFFFFE9B5).copy(alpha = (.58f + charge * .8f).coerceAtMost(1f)), style = Stroke(width = 1.35.dp.toPx()))
-            repeat(4) { branchIndex ->
+            val charge = .38f + .36f * (0.5f + 0.5f * kotlin.math.sin((phase * 6.283f) + index))
+            drawPath(bolt, Color(0xFFFF7900).copy(alpha = charge * .62f), style = Stroke(width = 42.dp.toPx()))
+            drawPath(bolt, Color(0xFFFF9E19).copy(alpha = charge * .94f), style = Stroke(width = 15.dp.toPx()))
+            drawPath(bolt, Color(0xFFFFC247).copy(alpha = charge), style = Stroke(width = 6.dp.toPx()))
+            drawPath(bolt, Color(0xFFFFE9B5).copy(alpha = (.58f + charge * .8f).coerceAtMost(1f)), style = Stroke(width = 2.1.dp.toPx()))
+            repeat(5) { branchIndex ->
                 val branchY = y + h * (.055f + branchIndex * .061f)
                 val startX = edge + sign * reach * (.12f + branchIndex * .17f)
-                val branchReach = w * (.065f + .035f * ((branchIndex + index) % 3))
+                val branchReach = w * (.10f + .045f * ((branchIndex + index) % 3))
                 val branch = Path().apply {
                     moveTo(startX, branchY)
                     lineTo(startX + sign * branchReach * .48f, branchY + h * .018f)
                     lineTo(startX + sign * branchReach * .31f, branchY + h * .052f)
                     lineTo(startX + sign * branchReach, branchY + h * .084f)
                 }
-                drawPath(branch, Color(0xFFFF7900).copy(alpha = charge * .46f), style = Stroke(width = 9.dp.toPx()))
-                drawPath(branch, Color(0xFFFFB52E).copy(alpha = charge * .96f), style = Stroke(width = 3.dp.toPx()))
-                drawPath(branch, Color(0xFFFFE6B0).copy(alpha = charge * .88f), style = Stroke(width = .85.dp.toPx()))
+                drawPath(branch, Color(0xFFFF7900).copy(alpha = charge * .46f), style = Stroke(width = 14.dp.toPx()))
+                drawPath(branch, Color(0xFFFFB52E).copy(alpha = charge * .96f), style = Stroke(width = 4.6.dp.toPx()))
+                drawPath(branch, Color(0xFFFFE6B0).copy(alpha = charge * .88f), style = Stroke(width = 1.25.dp.toPx()))
             }
             val flashX = edge + sign * reach * (.55f + drift * .25f)
             val flashY = y + h * (.13f + drift * .12f)
-            drawCircle(Color(0xFFFFD98A).copy(alpha = charge), radius = 3.2.dp.toPx(), center = Offset(flashX, flashY))
-            drawCircle(Color(0xFFFF9E19).copy(alpha = charge * .35f), radius = 13.dp.toPx(), center = Offset(flashX, flashY))
+            drawCircle(Color(0xFFFFD98A).copy(alpha = charge), radius = 4.2.dp.toPx(), center = Offset(flashX, flashY))
+            drawCircle(Color(0xFFFF9E19).copy(alpha = charge * .35f), radius = 19.dp.toPx(), center = Offset(flashX, flashY))
         }
         drawRect(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = .18f), Color.Transparent, Color.Black.copy(alpha = .18f))))
     }
@@ -423,7 +423,7 @@ private fun AppOrb(app: LuoLauncherItem, size: androidx.compose.ui.unit.Dp, inte
             Box(Modifier.fillMaxSize().padding(1.4.dp).clip(CircleShape)
                 .background(Brush.verticalGradient(listOf(Color(0xFF343B45),Color(0xFF10141A),Color(0xFF07090D),Color(0xFF030406))))) {
                 Box(Modifier.fillMaxSize().padding(1.dp).clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(Color(0xFF171D25),Color(0xFF090C11),Color(0xFF030406))))) {
+                    .background(Brush.linearGradient(listOf(Color(0xFF07090C),Color(0xFF030406),Color(0xFF010203))))) {
                     Box(Modifier.fillMaxWidth().fillMaxHeight(.36f).align(Alignment.TopCenter)
                         .background(Brush.verticalGradient(listOf(Color.White.copy(alpha=.075f),Color.Transparent))))
                     if(app.moduleIconFile?.exists()==true) AsyncImage(model=app.moduleIconFile,contentDescription=app.title,

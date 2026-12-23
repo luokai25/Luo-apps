@@ -46,7 +46,7 @@ internal object LuoPalette {
     val upper = Color(0xFF11141A)
     val surface = Color(0xFF15191F)
     val surfaceRaised = Color(0xFF1B2028)
-    val iconFace = Color(0xFF171B21)
+    val iconFace = Color(0xFF030406)
     val text = Color(0xFFF0F1F4)
     val silverHighlight = Color(0xFFAEB4BD)
     val silverBorder = Color(0xFF858C96)
@@ -67,13 +67,13 @@ fun LuoGlassBackdrop(content: @Composable BoxScope.() -> Unit) {
             val h = size.height
             drawRect(Brush.verticalGradient(listOf(LuoPalette.upper, LuoPalette.background, Color(0xFF030406))))
             // Large, branching Odinforce discharges remain behind app content.
-            repeat(7) { index ->
+            repeat(9) { index ->
                 val fromLeft = index % 2 == 0
                 val sign = if (fromLeft) 1f else -1f
                 val edge = if (fromLeft) -w * .035f else w * 1.035f
                 val travel = (phase + index * .137f) % 1f
                 val y = h * (.025f + index * .145f)
-                val reach = w * (.34f + .18f * kotlin.math.abs(kotlin.math.sin((travel + index) * 3.1f)))
+                val reach = w * (.46f + .22f * kotlin.math.abs(kotlin.math.sin((travel + index) * 3.1f)))
                 val bolt = Path().apply {
                     moveTo(edge, y)
                     lineTo(edge + sign * reach * .16f, y + h * .045f)
@@ -85,23 +85,23 @@ fun LuoGlassBackdrop(content: @Composable BoxScope.() -> Unit) {
                     lineTo(edge + sign * reach, y + h * .345f)
                 }
                 val pulse = .56f + .34f * (0.5f + 0.5f * kotlin.math.sin(phase * 6.283f + index))
-                drawPath(bolt, Color(0xFFFF7900).copy(alpha = .24f * pulse), style = Stroke(width = 34.dp.toPx()))
-                drawPath(bolt, Color(0xFFFF9B1A).copy(alpha = .38f * pulse), style = Stroke(width = 13.dp.toPx()))
-                drawPath(bolt, Color(0xFFFFC247).copy(alpha = .48f * pulse), style = Stroke(width = 5.dp.toPx()))
-                drawPath(bolt, Color(0xFFFFE7B0).copy(alpha = .64f * pulse), style = Stroke(width = 1.7.dp.toPx()))
-                repeat(3) { branchIndex ->
+                drawPath(bolt, Color(0xFFFF7900).copy(alpha = .42f * pulse), style = Stroke(width = 48.dp.toPx()))
+                drawPath(bolt, Color(0xFFFF9B1A).copy(alpha = .58f * pulse), style = Stroke(width = 19.dp.toPx()))
+                drawPath(bolt, Color(0xFFFFC247).copy(alpha = .72f * pulse), style = Stroke(width = 7.dp.toPx()))
+                drawPath(bolt, Color(0xFFFFE7B0).copy(alpha = .86f * pulse), style = Stroke(width = 2.3.dp.toPx()))
+                repeat(5) { branchIndex ->
                     val branchY = y + h * (.075f + branchIndex * .085f)
                     val startX = edge + sign * reach * (.12f + branchIndex * .25f)
-                    val branchReach = w * (.12f + .035f * ((index + branchIndex) % 3))
+                    val branchReach = w * (.16f + .055f * ((index + branchIndex) % 3))
                     val branch = Path().apply {
                         moveTo(startX, branchY)
                         lineTo(startX + sign * branchReach * .34f, branchY + h * .018f)
                         lineTo(startX + sign * branchReach * .25f, branchY + h * .062f)
                         lineTo(startX + sign * branchReach, branchY + h * .095f)
                     }
-                    drawPath(branch, Color(0xFFFF8A0A).copy(alpha = .23f * pulse), style = Stroke(width = 12.dp.toPx()))
-                    drawPath(branch, Color(0xFFFFC247).copy(alpha = .43f * pulse), style = Stroke(width = 3.4.dp.toPx()))
-                    drawPath(branch, Color(0xFFFFE6B0).copy(alpha = .55f * pulse), style = Stroke(width = 1.dp.toPx()))
+                    drawPath(branch, Color(0xFFFF8A0A).copy(alpha = .38f * pulse), style = Stroke(width = 17.dp.toPx()))
+                    drawPath(branch, Color(0xFFFFC247).copy(alpha = .65f * pulse), style = Stroke(width = 4.6.dp.toPx()))
+                    drawPath(branch, Color(0xFFFFE6B0).copy(alpha = .78f * pulse), style = Stroke(width = 1.4.dp.toPx()))
                 }
             }
             // Keep the center legible while the energy frames the interface.
