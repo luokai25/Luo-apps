@@ -36,9 +36,9 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
-private val RecoveryBg = Color(0xFF090B10)
-private val RecoveryText = Color(0xFFE9EDF4)
-private val RecoveryMuted = Color(0xFFA3ADBA)
+private val RecoveryBg = LuoPalette.background
+private val RecoveryText = LuoPalette.text
+private val RecoveryMuted = LuoPalette.muted
 private val RecoveryMagic = "LUOVLT01".toByteArray(Charsets.US_ASCII)
 private const val RecoveryIterations = 250_000
 private const val RecoveryMaxBytes = 512L * 1024L * 1024L
@@ -71,7 +71,7 @@ class VaultRecoveryActivity : ComponentActivity() {
         cacheDir.listFiles()?.filter { it.name.startsWith("luo-recovery-") && System.currentTimeMillis() - it.lastModified() > 60 * 60 * 1000L }
             ?.forEach { runCatching { it.deleteRecursively() } }
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(background = RecoveryBg, surface = Color(0xFF171B22), primary = RecoveryText)) {
+            MaterialTheme(colorScheme = darkColorScheme(background = RecoveryBg, surface = LuoPalette.surface, primary = RecoveryText)) {
                 VaultRecoveryScreen(onBack = { finish() })
             }
         }

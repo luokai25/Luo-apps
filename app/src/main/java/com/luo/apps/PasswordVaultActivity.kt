@@ -45,9 +45,9 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-private val PasswordBg = Color(0xFF090B10)
-private val PasswordText = Color(0xFFE9EDF4)
-private val PasswordMuted = Color(0xFFA3ADBA)
+private val PasswordBg = LuoPalette.background
+private val PasswordText = LuoPalette.text
+private val PasswordMuted = LuoPalette.muted
 private val PasswordVaultFileLock = Any()
 private data class PasswordMeta(val id: String, val title: String)
 private data class PasswordRecord(
@@ -83,7 +83,7 @@ class PasswordVaultActivity : ComponentActivity() {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         recoverPasswordFileTransactions(this)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(background = PasswordBg, surface = Color(0xFF171B22), primary = PasswordText)) {
+            MaterialTheme(colorScheme = darkColorScheme(background = PasswordBg, surface = LuoPalette.surface, primary = PasswordText)) {
                 PasswordVaultScreen(onBack = { finish() })
             }
         }

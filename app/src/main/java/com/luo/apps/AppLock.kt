@@ -107,7 +107,7 @@ class AppLockActivity : FragmentActivity() {
             }
             val remainingMillis = AppLockRateLimitPolicy.remainingMillis(rateState, clockMillis)
             val remainingSeconds = AppLockRateLimitPolicy.remainingSeconds(remainingMillis)
-            MaterialTheme(colorScheme = darkColorScheme(background = Color(0xFF090B10), surface = Color(0xFF171B22), primary = Color(0xFFE9EDF4))) {
+            MaterialTheme(colorScheme = darkColorScheme(background = LuoPalette.background, surface = LuoPalette.surface, primary = LuoPalette.silverHighlight)) {
                 var pin by remember { mutableStateOf("") }
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF263244), Color(0xFF090B10)))), contentAlignment = Alignment.Center) {
                     Column(Modifier.fillMaxWidth().padding(26.dp), horizontalAlignment = Alignment.CenterHorizontally) {

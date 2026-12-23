@@ -29,9 +29,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 
-private val BrowserBg = Color(0xFF090B10)
-private val BrowserText = Color(0xFFE9EDF4)
-private val BrowserMuted = Color(0xFFA3ADBA)
+private val BrowserBg = LuoPalette.background
+private val BrowserText = LuoPalette.text
+private val BrowserMuted = LuoPalette.muted
 
 class VaultBrowserActivity : ComponentActivity() {
     private var browserView: WebView? = null
@@ -41,7 +41,7 @@ class VaultBrowserActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(background = BrowserBg, surface = Color(0xFF171B22), primary = BrowserText)) {
+            MaterialTheme(colorScheme = darkColorScheme(background = BrowserBg, surface = LuoPalette.surface, primary = BrowserText)) {
                 VaultBrowserScreen(
                     onBack = { finish() },
                     onWebViewCreated = { browserView = it }

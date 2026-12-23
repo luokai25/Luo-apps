@@ -104,9 +104,9 @@ internal fun <T> moveLuoScanItem(items: MutableList<T>, fromIndex: Int, toIndex:
     return true
 }
 
-private val ScanBg = ComposeColor(0xFF080A0E)
-private val ScanText = ComposeColor(0xFFF0F3F8)
-private val ScanMuted = ComposeColor(0xFFAAB4C2)
+private val ScanBg = LuoPalette.background
+private val ScanText = LuoPalette.text
+private val ScanMuted = LuoPalette.muted
 
 class DocumentScanActivity : ComponentActivity() {
     companion object {
@@ -119,7 +119,7 @@ class DocumentScanActivity : ComponentActivity() {
         window.navigationBarColor = Color.BLACK
         val handoff = intent.getBooleanExtra(EXTRA_SCANNER_HANDOFF, false)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(background = ScanBg, surface = ComposeColor(0xFF171B22), primary = ScanText)) {
+            MaterialTheme(colorScheme = darkColorScheme(background = ScanBg, surface = LuoPalette.surface, primary = ScanText)) {
                 LuoDocumentScanScreen(
                     onClose = { finish() },
                     handoffMode = handoff,

@@ -90,9 +90,9 @@ private fun decodeOrientedBitmap(context: android.content.Context, uri: Uri, opt
     return oriented
 }
 
-private val EditorBackground = Color(0xFF090B0F)
-private val EditorSilver = Color(0xFFE8EDF5)
-private val EditorMuted = Color(0xFF9AA3B1)
+private val EditorBackground = LuoPalette.background
+private val EditorSilver = LuoPalette.text
+private val EditorMuted = LuoPalette.muted
 
 internal data class GalleryAdjustmentLayer(
     val id: String,
@@ -397,7 +397,7 @@ class GalleryPhotoEditorActivity : ComponentActivity() {
             return
         }
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(background = EditorBackground, surface = Color(0xFF171B22), primary = EditorSilver)) {
+            MaterialTheme(colorScheme = darkColorScheme(background = EditorBackground, surface = LuoPalette.surface, primary = EditorSilver)) {
                 LuoGlassBackdrop {
                 LuoEditorScreen(
                     source = source,

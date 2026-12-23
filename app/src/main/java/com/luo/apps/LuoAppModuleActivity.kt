@@ -44,13 +44,13 @@ class LuoAppModuleActivity : ComponentActivity() {
             var canGoBack by remember { mutableStateOf(false) }
             BackHandler(enabled = canGoBack) { webView?.goBack() }
             MaterialTheme(colorScheme = darkColorScheme(
-                background = Color(0xFF08090C),
-                surface = Color(0xFF151820),
-                primary = Color(0xFFB9D8FF),
-                onBackground = Color(0xFFE8EDF5),
-                onSurface = Color(0xFFE8EDF5)
+                background = LuoPalette.background,
+                surface = LuoPalette.surface,
+                primary = LuoPalette.silverHighlight,
+                onBackground = LuoPalette.text,
+                onSurface = LuoPalette.text
             )) {
-                Column(Modifier.fillMaxSize().background(Color(0xFF08090C))) {
+                Column(Modifier.fillMaxSize().background(LuoPalette.background)) {
                     Row(
                         Modifier.fillMaxWidth().background(Color(0xFF11151C)).padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically

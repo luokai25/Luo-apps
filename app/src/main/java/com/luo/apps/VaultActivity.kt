@@ -39,9 +39,9 @@ import android.webkit.MimeTypeMap
 import org.json.JSONArray
 import org.json.JSONObject
 
-private val VaultBg = Color(0xFF090B10)
-private val VaultText = Color(0xFFE9EDF4)
-private val VaultMuted = Color(0xFFA3ADBA)
+private val VaultBg = LuoPalette.background
+private val VaultText = LuoPalette.text
+private val VaultMuted = LuoPalette.muted
 internal data class VaultEntry(val id: String, val name: String, val size: Long)
 
 class VaultActivity : ComponentActivity() {
@@ -98,7 +98,7 @@ class VaultActivity : ComponentActivity() {
         val incomingBody = intent.getStringExtra(VaultIntents.EXTRA_TEXT_BODY)
         val incomingPrivateFile = intent.getStringExtra(VaultIntents.EXTRA_PRIVATE_FILE_PATH)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(background = VaultBg, surface = Color(0xFF171B22), primary = VaultText)) {
+            MaterialTheme(colorScheme = darkColorScheme(background = VaultBg, surface = LuoPalette.surface, primary = VaultText)) {
                 LuoVaultScreen(onClose = { finish() }, initialUris = incomingUris, initialTextTitle = incomingTitle, initialTextBody = incomingBody, initialPrivateFilePath = incomingPrivateFile)
             }
         }
