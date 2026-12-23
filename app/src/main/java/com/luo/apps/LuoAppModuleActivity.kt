@@ -49,10 +49,10 @@ class LuoAppModuleActivity : ComponentActivity() {
                 primary = LuoPalette.silverHighlight,
                 onBackground = LuoPalette.text,
                 onSurface = LuoPalette.text
-            )) {
-                Column(Modifier.fillMaxSize().background(LuoPalette.background)) {
+            )) { LuoGlassBackdrop {
+                Column(Modifier.fillMaxSize().background(Color.Transparent)) {
                     Row(
-                        Modifier.fillMaxWidth().background(Color(0xFF11151C)).padding(horizontal = 12.dp, vertical = 10.dp),
+                        Modifier.fillMaxWidth().background(LuoPalette.upper).padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(onClick = { finish() }) {

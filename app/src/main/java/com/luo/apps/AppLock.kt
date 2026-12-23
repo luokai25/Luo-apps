@@ -109,11 +109,12 @@ class AppLockActivity : FragmentActivity() {
             val remainingSeconds = AppLockRateLimitPolicy.remainingSeconds(remainingMillis)
             MaterialTheme(colorScheme = darkColorScheme(background = LuoPalette.background, surface = LuoPalette.surface, primary = LuoPalette.silverHighlight)) {
                 var pin by remember { mutableStateOf("") }
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF263244), Color(0xFF090B10)))), contentAlignment = Alignment.Center) {
+                LuoGlassBackdrop {
+                Box(Modifier.fillMaxSize().background(Color.Transparent), contentAlignment = Alignment.Center) {
                     Column(Modifier.fillMaxWidth().padding(26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Rounded.Lock, null, tint = Color(0xFFE9EDF4), modifier = Modifier.size(48.dp))
+                        Icon(Icons.Rounded.Lock, null, tint = LuoPalette.text, modifier = Modifier.size(48.dp))
                         Text("LUO APPS", color = Color(0xFFE9EDF4), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, modifier = Modifier.padding(top = 16.dp))
-                        Text("Your apps are protected", color = Color(0xFFA3ADBA), fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp, bottom = 22.dp))
+                        Text("Your apps are protected", color = LuoPalette.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp, bottom = 22.dp))
                         OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(12) }, label = { Text("App password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
                         if (remainingMillis > 0L) {
                             Text("Too many incorrect attempts. Try again in ${remainingSeconds} seconds.", color = Color(0xFFFFB36B), fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))

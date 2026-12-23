@@ -120,7 +120,7 @@ class DocumentScanActivity : ComponentActivity() {
         val handoff = intent.getBooleanExtra(EXTRA_SCANNER_HANDOFF, false)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = ScanBg, surface = LuoPalette.surface, primary = ScanText)) {
-                LuoDocumentScanScreen(
+                LuoGlassBackdrop { LuoDocumentScanScreen(
                     onClose = { finish() },
                     handoffMode = handoff,
                     onSendToScanner = { bitmaps ->
@@ -139,7 +139,7 @@ class DocumentScanActivity : ComponentActivity() {
                             finish()
                         }.onFailure { Toast.makeText(this, "Could not send pages: ${it.localizedMessage}", Toast.LENGTH_LONG).show() }
                     }
-                )
+                ) }
             }
         }
     }

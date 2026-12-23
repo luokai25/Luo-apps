@@ -145,11 +145,11 @@ class GalleryVideoEditorActivity : ComponentActivity() {
         }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = VideoEditorBg, surface = VideoEditorSurface, primary = VideoEditorBlue)) {
-                GalleryVideoEditorScreen(
+                LuoGlassBackdrop { GalleryVideoEditorScreen(
                     source = source,
                     requestedProjectId = intent.getStringExtra(EXTRA_PROJECT_ID),
                     onClose = { finish() }
-                )
+                ) }
             }
         }
     }
