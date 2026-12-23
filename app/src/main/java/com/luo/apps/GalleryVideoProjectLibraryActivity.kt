@@ -37,11 +37,11 @@ import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
-private val ProjectLibraryBg = Color(0xFF090B10)
-private val ProjectLibrarySurface = Color(0xFF171B22)
-private val ProjectLibrarySilver = Color(0xFFE9EDF4)
-private val ProjectLibraryMuted = Color(0xFFA3ADBA)
-private val ProjectLibraryBlue = Color(0xFF8CCBFF)
+private val ProjectLibraryBg = LuoPalette.background
+private val ProjectLibrarySurface = LuoPalette.surface
+private val ProjectLibrarySilver = LuoPalette.text
+private val ProjectLibraryMuted = LuoPalette.muted
+private val ProjectLibraryBlue = LuoPalette.silverHighlight
 
 private fun readProjectSourceDurationMs(context: android.content.Context, uri: Uri): Long {
     val retriever = MediaMetadataRetriever()
@@ -60,7 +60,7 @@ class GalleryVideoProjectLibraryActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = ProjectLibraryBg, surface = ProjectLibrarySurface, primary = ProjectLibraryBlue)) {
-                GalleryVideoProjectLibraryScreen(onClose = { finish() })
+                LuoGlassBackdrop { GalleryVideoProjectLibraryScreen(onClose = { finish() }) }
             }
         }
     }
