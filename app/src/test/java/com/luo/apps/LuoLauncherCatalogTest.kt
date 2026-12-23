@@ -10,7 +10,7 @@ class LuoLauncherCatalogTest {
             "Luo Gallery", "Luo Camera", "Luo Music", "Luo Notes", "Luo Settings",
             "Luo Files", "Luo Planner", "Luo Recorder", "Luo Network", "Luo AI",
             "Luo Browser", "Luo Mail", "Luo Paint", "Luo Share", "Luo Calculator",
-            "Luo Code", "Luo MD Scanner"
+            "Luo Code", "Luo Word"
         )
         assertEquals(17, LuoApp.entries.size)
         assertEquals(expectedTitles, LuoApp.entries.map { it.title }.toSet())
