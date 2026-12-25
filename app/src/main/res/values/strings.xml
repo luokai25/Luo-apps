@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="app_name">LUO Apps</string>
     <string name="widget_luo_music_description">Luo Music playback controls and current track.</string>
     <string name="widget_luo_planner_description">Your next Luo Planner task and open task count.</string>
     <string name="widget_luo_notes_description">A quick view of your latest Luo Note.</string>

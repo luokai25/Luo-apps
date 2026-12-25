@@ -1,6 +1,8 @@
-# Luo Apps
+# LUO Apps
 
-**Luo Apps by Luo's Creations** is a collection of native Android experiences inside one app, with Luo Mail now entering its first implementation milestone. The launcher opens directly to an icon-only app field; each icon opens its own full-screen experience.
+![LUO chrome wordmark](app/src/main/res/drawable-nodpi/luo_center_mark.webp)
+
+**LUO Apps** is a collection of native Android experiences inside one app. Its visual identity uses the supplied liquid-chrome LUO wordmark, deep graphite surfaces and restrained silver detailing. The launcher opens directly to an icon-only app field; each icon opens its own full-screen experience.
 
 ## The seventeen apps
 
@@ -44,6 +46,10 @@
 ## Updates
 
 The updater displays the Luo Apps name and available version number instead of raw GitHub URLs. After approval, it downloads the matching release APK, validates the completed download and checksum, checks package identity/version/signature, then hands the APK to Android's package installer. If Android requests permission to install apps from Luo Apps, the pending download is retained and installation resumes when the user returns.
+
+## Universal Android release
+
+Every published release provides one signed universal APK: `Luo-Apps-<version>-universal.apk`. It bundles `arm64-v8a`, `armeabi-v7a`, and `x86_64`, so users install the same file without selecting a CPU architecture. A SHA-256 checksum and an exact APK composition/size report accompany it. The universal APK is larger than an architecture-specific APK because it includes native libraries for all supported architectures.
 
 ## Automatic GitHub Releases
 

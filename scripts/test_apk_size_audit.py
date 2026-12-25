@@ -30,6 +30,29 @@ class ApkSizeAuditTest(unittest.TestCase):
             self.assertIn("arm64-v8a", report)
             self.assertIn("libodr_jni.so", report)
 
+    def test_audits_universal_apk_with_all_supported_abis(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = self.make_apk(Path(temporary), "Luo-Apps-1.0.0-universal.apk", [
+                ("classes.dex", b"dex"),
+                ("lib/arm64-v8a/libone.so", b"a"),
+                ("lib/armeabi-v7a/libone.so", b"b"),
+                ("lib/x86_64/libone.so", b"c"),
+            ])
+            result = audit_apk(path)
+            self.assertEqual("universal", result["abi"])
+            self.assertEqual(["arm64-v8a", "armeabi-v7a", "x86_64"], result["abis"])
+            self.assertEqual(3, result["native_count"])
+            self.assertIn("universal", render_report([result]))
+
+    def test_rejects_universal_apk_missing_an_abi(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = self.make_apk(Path(temporary), "Luo-Apps-1.0.0-universal.apk", [
+                ("lib/arm64-v8a/libone.so", b"a"),
+                ("lib/x86_64/libone.so", b"b"),
+            ])
+            with self.assertRaisesRegex(ValueError, "universal APK must contain exactly"):
+                audit_apk(path)
+
     def test_rejects_mixed_abi_apk(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = self.make_apk(Path(temporary), "Luo-Apps-1.0.0-arm64-v8a.apk", [

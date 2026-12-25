@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Audit split Luo Apps APKs without third-party dependencies.
+"""Audit universal Luo Apps APKs without third-party dependencies.
 
-The report records exact APK bytes, SHA-256, ABI contents, compressed/uncompressed
-payload totals, DEX/native-library counts and the largest compressed ZIP entries.
-A split APK containing another ABI is rejected before it can be published.
+The report records exact APK bytes, SHA-256, bundled ABI contents, compressed and
+uncompressed payload totals, DEX/native-library counts and largest ZIP entries.
+The published universal APK must contain every supported ABI and no unknown ABI.
 """
 from __future__ import annotations
 
@@ -53,9 +53,10 @@ def file_sha256(path: Path) -> str:
 
 
 def audit_apk(path: Path) -> dict[str, Any]:
-    expected_abi = next((abi for abi in SUPPORTED_ABIS if path.name.endswith(f"-{abi}.apk")), None)
+    is_universal = path.name.endswith("-universal.apk")
+    expected_abi = "universal" if is_universal else next((abi for abi in SUPPORTED_ABIS if path.name.endswith(f"-{abi}.apk")), None)
     if expected_abi is None:
-        raise ValueError(f"{path.name}: filename must end with one supported ABI suffix")
+        raise ValueError(f"{path.name}: filename must end with -universal.apk or a supported ABI suffix")
     try:
         with zipfile.ZipFile(path, "r") as archive:
             entries = [entry for entry in archive.infolist() if not entry.is_dir()]
@@ -69,7 +70,10 @@ def audit_apk(path: Path) -> dict[str, Any]:
                 for entry in entries
                 if len(parts := entry.filename.split("/")) >= 3 and parts[0] == "lib"
             })
-            if actual_abis != [expected_abi]:
+            if is_universal:
+                if actual_abis != sorted(SUPPORTED_ABIS):
+                    raise ValueError(f"{path.name}: universal APK must contain exactly {sorted(SUPPORTED_ABIS)}, found {actual_abis or 'no native ABI'}")
+            elif actual_abis != [expected_abi]:
                 raise ValueError(f"{path.name}: expected only {expected_abi}, found {actual_abis or 'no native ABI'}")
             categories: dict[str, dict[str, int]] = {}
             for entry in entries:
@@ -82,6 +86,7 @@ def audit_apk(path: Path) -> dict[str, Any]:
             return {
                 "path": path,
                 "abi": expected_abi,
+                "abis": actual_abis,
                 "apk_bytes": path.stat().st_size,
                 "sha256": file_sha256(path),
                 "entries": len(entries),
@@ -102,12 +107,12 @@ def render_report(results: list[dict[str, Any]]) -> str:
         "",
         "Generated from the exact APK files prepared for this release. Sizes are measured, not estimated.",
         "",
-        "| ABI | APK size | ZIP payload (compressed) | Uncompressed payload | DEX | Native libraries | SHA-256 |",
+        "| Package | APK size | ZIP payload (compressed) | Uncompressed payload | DEX | Native libraries | SHA-256 |",
         "|---|---:|---:|---:|---:|---:|---|",
     ]
     for result in results:
         lines.append(
-            f"| {result['abi']} | {human_bytes(result['apk_bytes'])} | {human_bytes(result['compressed_payload'])} | "
+            f"| {result['abi']} ({', '.join(result['abis'])}) | {human_bytes(result['apk_bytes'])} | {human_bytes(result['compressed_payload'])} | "
             f"{human_bytes(result['uncompressed_payload'])} | {result['dex_count']} | {result['native_count']} | {result['sha256']} |"
         )
     for result in results:
