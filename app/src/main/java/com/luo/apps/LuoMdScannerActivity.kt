@@ -790,7 +790,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
         LuoMdScannerRoute.PageDetail -> "Page " + (selectedPageIndex + 1)
     }
 
-    Column(Modifier.fillMaxSize().background(MdBg).animateContentSize()) {
+    Column(Modifier.fillMaxSize().background(Color.Transparent).animateContentSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(Modifier.size(42.dp).clickable {
                 if (route == LuoMdScannerRoute.Home) onClose()

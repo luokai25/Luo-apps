@@ -576,7 +576,7 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(CodeBg).padding(horizontal = 14.dp, vertical = 10.dp)) {
+    Column(Modifier.fillMaxSize().background(Color.Transparent).padding(horizontal = 14.dp, vertical = 10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             CodeIconButton(Icons.Rounded.ArrowBack, "Back", onClose)
             Column(Modifier.weight(1f).padding(start = 11.dp)) {

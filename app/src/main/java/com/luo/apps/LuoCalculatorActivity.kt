@@ -62,7 +62,7 @@ class LuoCalculatorActivity : ComponentActivity() {
                 onBackground = CalcSilver,
                 onSurface = CalcSilver
             )) {
-                LuoCalculatorScreen(onClose = ::finish)
+                LuoGlassBackdrop { LuoCalculatorScreen(onClose = ::finish) }
             }
         }
     }
@@ -115,7 +115,7 @@ private fun LuoCalculatorScreen(onClose: () -> Unit) {
     )
 
     Column(
-        Modifier.fillMaxSize().background(CalcBackground).padding(horizontal = 18.dp, vertical = 12.dp)
+        Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Surface(

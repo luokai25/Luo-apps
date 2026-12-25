@@ -178,7 +178,7 @@ private fun GalleryExperienceScreen(onBack: () -> Unit) {
     }
     val albums = remember(memories) { memories.groupBy { it.album.ifBlank { "Unknown album" } }.toList().sortedByDescending { it.second.size } }
 
-    Column(Modifier.fillMaxSize().background(VisionBg).padding(horizontal = 15.dp)) {
+    Column(Modifier.fillMaxSize().background(Color.Transparent).padding(horizontal = 15.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Back", tint = VisionText) }
             Column(Modifier.weight(1f)) {

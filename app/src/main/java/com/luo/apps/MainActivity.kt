@@ -7,7 +7,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -48,16 +47,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.text.font.FontFamily
@@ -208,25 +200,6 @@ private fun LuoTheme(content: @Composable () -> Unit) {
     )
 }
 
-@Composable
-private fun OdinBlackness(modifier: Modifier = Modifier) {
-    // The supplied Odinforce artwork is animated with slow parallax and restrained surges.
-    val motion = rememberInfiniteTransition(label = "odinforce-artwork-motion")
-    val drift by motion.animateFloat(-1f, 1f, infiniteRepeatable(tween(14500), repeatMode = androidx.compose.animation.core.RepeatMode.Reverse), label = "odinforce-drift")
-    val surge by motion.animateFloat(0.90f, 1f, infiniteRepeatable(tween(1900), repeatMode = androidx.compose.animation.core.RepeatMode.Reverse), label = "odinforce-surge")
-    Box(modifier.background(Ink)) {
-        AsyncImage(model = R.drawable.odinforce_launcher, contentDescription = null, contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().graphicsLayer {
-                scaleX = 1.045f + (surge - 0.90f) * 0.18f
-                scaleY = 1.045f + (surge - 0.90f) * 0.18f
-                translationX = drift * size.width * 0.012f
-                translationY = -drift * size.height * 0.009f
-                alpha = surge
-            })
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.20f), Color.Transparent, Color.Black.copy(alpha = 0.20f)))))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.08f), Color.Transparent, Color.Black.copy(alpha = 0.16f)))))
-    }
-}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -252,20 +225,9 @@ private fun LuoHome(
         if(q.isEmpty()) apps else apps.filter { it.title.lowercase(java.util.Locale.ROOT).contains(q) }
     }
     Box(Modifier.fillMaxSize()) {
-        OdinBlackness(Modifier.fillMaxSize())
+        LuoGlassBackdrop {}
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal=16.dp, vertical=12.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement=Arrangement.spacedBy(0.dp)) {
-                    AsyncImage(
-                        model = R.drawable.luo_wordmark,
-                        contentDescription = "Luo",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.width(88.dp).height(54.dp)
-                    )
-                    Text("${apps.size} apps", color=Muted, fontSize=11.sp)
-                }
-            }
             Surface(Modifier.fillMaxWidth(), shape=RoundedCornerShape(17.dp),
                 color=Color(0xFF11151B).copy(alpha=.96f),
                 border=BorderStroke(.7.dp, Color(0xFF4B535E).copy(alpha=.48f)), shadowElevation=2.dp) {
