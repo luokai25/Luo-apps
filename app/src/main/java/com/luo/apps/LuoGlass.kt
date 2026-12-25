@@ -77,39 +77,21 @@ private val LuoTypography = Typography().let { base ->
 @Composable
 fun LuoGlassBackdrop(content: @Composable BoxScope.() -> Unit) {
     MaterialTheme(typography = LuoTypography) {
-        Box(
-        Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(Color(0xFF11141A), LuoPalette.background, Color(0xFF050608)))
-        )
-    ) {
-        // Restrained silver and warm-metal ambient light ties every workspace together
-        // without competing with photos, documents, video, or editor canvases.
-        Box(
-            Modifier.align(Alignment.TopStart).offset(x = (-150).dp, y = (-150).dp)
-                .size(430.dp)
-                .background(
-                    Brush.radialGradient(listOf(Color(0x1EAEB4BD), Color(0x087B8490), Color.Transparent)),
-                    CircleShape
+        Box(Modifier.fillMaxSize().background(LuoPalette.background)) {
+            AsyncImage(
+                model = R.drawable.luo_identity_background,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.66f }
+            )
+            Box(
+                Modifier.matchParentSize().background(
+                    Brush.verticalGradient(
+                        listOf(Color(0x1008090C), Color(0x2408090C), Color(0x4608090C))
+                    )
                 )
-        )
-        Box(
-            Modifier.align(Alignment.BottomEnd).offset(x = 170.dp, y = 190.dp)
-                .size(440.dp)
-                .background(
-                    Brush.radialGradient(listOf(Color(0x18FFB52E), Color(0x087B5420), Color.Transparent)),
-                    CircleShape
-                )
-        )
-        AsyncImage(
-            model = R.drawable.luo_center_mark,
-            contentDescription = null,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.align(Alignment.Center)
-                .fillMaxWidth(0.72f)
-                .aspectRatio(1f)
-                .graphicsLayer { alpha = 0.105f }
-        )
-        content()
+            )
+            content()
         }
     }
 }
