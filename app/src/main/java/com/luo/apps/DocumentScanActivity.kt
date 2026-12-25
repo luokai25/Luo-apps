@@ -414,7 +414,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit, handoffMode: Boolean, onS
         label = "scanGuidePosition"
     )
 
-    Column(Modifier.fillMaxSize().background(Color.Transparent).statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxSize().background(ComposeColor.Transparent).statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { if (!saving) { currentBitmap?.recycle(); pages.forEach { runCatching { it.recycle() } }; onClose() } }, enabled = !saving && !processing && !previewBusy) { Icon(Icons.Rounded.ArrowBack, "Back", tint = ScanText) }
             Column(Modifier.weight(1f)) {

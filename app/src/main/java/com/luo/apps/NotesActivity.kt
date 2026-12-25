@@ -1093,7 +1093,7 @@ private fun NoteEditor(
     }
     Column(
         Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
-            .background(NotesBg).padding(horizontal = 18.dp)
+            .background(Color.Transparent).padding(horizontal = 18.dp)
     ) {
         Row(
             Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
