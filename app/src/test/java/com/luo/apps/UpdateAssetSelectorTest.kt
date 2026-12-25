@@ -38,23 +38,33 @@ class UpdateAssetSelectorTest {
         assertEquals("luo-apps-1.0.684-universal.apk.sha256", selection.checksumName)
     }
 
-    @Test fun supportsLegacyUnsuffixedUniversalApk() {
+    @Test fun recognizesStandardSingleApkAndChecksumCaseInsensitively() {
         val selection = UpdateAssetSelector.select(
             tag = "1.0.684",
             supportedAbis = listOf("arm64-v8a"),
-            availableAssetNames = setOf("luo-apps-1.0.684.apk", "luo-apps-1.0.684.apk.sha256")
+            availableAssetNames = setOf("Luo-Apps-1.0.684.apk", "Luo-Apps-1.0.684.apk.sha256")
         )
 
-        assertEquals("luo-apps-1.0.684.apk", selection.apkName)
+        assertEquals("Luo-Apps-1.0.684.apk", selection.apkName)
         assertNull(selection.abi)
         assertEquals("luo-apps-1.0.684.apk.sha256", selection.checksumName)
+    }
+
+    @Test fun keepsPreviousUniversalAssetNameCompatible() {
+        val selection = UpdateAssetSelector.select(
+            tag = "1.0.684",
+            supportedAbis = emptyList(),
+            availableAssetNames = setOf("luo-apps-1.0.684-universal.apk")
+        )
+
+        assertNull(selection.checksumName)
     }
 
     @Test fun allowsGithubAssetDigestWhenChecksumSidecarIsAbsent() {
         val selection = UpdateAssetSelector.select(
             tag = "1.0.684",
             supportedAbis = emptyList(),
-            availableAssetNames = setOf("luo-apps-1.0.684-universal.apk")
+            availableAssetNames = setOf("Luo-Apps-1.0.684.apk")
         )
 
         assertNull(selection.checksumName)

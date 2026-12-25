@@ -28,21 +28,21 @@ internal object UpdateAssetSelector {
             }
         }
 
-        val universalName = "luo-apps-$tag-universal.apk"
-        val legacyName = "luo-apps-$tag.apk"
-        val selectedUniversal = normalizedNames[universalName]
-            ?: normalizedNames[legacyName]
+        val standardName = "luo-apps-$tag.apk"
+        val previousName = "luo-apps-$tag-universal.apk"
+        val selectedApk = normalizedNames[standardName]
+            ?: normalizedNames[previousName]
             ?: error(
                 "The latest release does not contain a recognized APK asset. " +
-                    "Expected Luo-Apps-$tag-universal.apk or a device-specific ABI APK."
+                    "Expected Luo-Apps-$tag.apk or a device-specific ABI APK."
             )
         val checksumName = when {
-            normalizedNames["$universalName.sha256"] != null -> "$universalName.sha256"
-            normalizedNames["$legacyName.sha256"] != null -> "$legacyName.sha256"
+            normalizedNames["$standardName.sha256"] != null -> "$standardName.sha256"
+            normalizedNames["$previousName.sha256"] != null -> "$previousName.sha256"
             else -> null
         }
         return UpdateAssetSelection(
-            apkName = selectedUniversal,
+            apkName = selectedApk,
             abi = null,
             checksumName = checksumName
         )

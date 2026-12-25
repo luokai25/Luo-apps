@@ -47,9 +47,9 @@
 
 The updater displays the Luo Apps name and available version number instead of raw GitHub URLs. After approval, it downloads the matching release APK, validates the completed download and checksum, checks package identity/version/signature, then hands the APK to Android's package installer. If Android requests permission to install apps from Luo Apps, the pending download is retained and installation resumes when the user returns.
 
-## Universal Android release
+## Single APK releases
 
-Every published release provides one signed universal APK: `Luo-Apps-<version>-universal.apk`. It bundles `arm64-v8a`, `armeabi-v7a`, and `x86_64`, so users install the same file without selecting a CPU architecture. A SHA-256 checksum and an exact APK composition/size report accompany it. The universal APK is larger than an architecture-specific APK because it includes native libraries for all supported architectures.
+Every published release provides one signed update APK: `Luo-Apps-<version>.apk`. It includes `arm64-v8a`, `armeabi-v7a`, and `x86_64` native libraries, so users install the same Luo Apps update without choosing a device-specific download. A SHA-256 checksum and an exact APK composition/size report accompany it. The APK is larger than an architecture-specific build because it contains native libraries for all supported architectures.
 
 ## Automatic GitHub Releases
 

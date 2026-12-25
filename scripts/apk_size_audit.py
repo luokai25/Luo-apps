@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Audit universal Luo Apps APKs without third-party dependencies.
+"""Audit Luo Apps release APKs without third-party dependencies.
 
 The report records exact APK bytes, SHA-256, bundled ABI contents, compressed and
 uncompressed payload totals, DEX/native-library counts and largest ZIP entries.
-The published universal APK must contain every supported ABI and no unknown ABI.
+The single release APK must contain every supported ABI and no unknown ABI.
 """
 from __future__ import annotations
 
@@ -53,10 +53,11 @@ def file_sha256(path: Path) -> str:
 
 
 def audit_apk(path: Path) -> dict[str, Any]:
-    is_universal = path.name.endswith("-universal.apk")
-    expected_abi = "universal" if is_universal else next((abi for abi in SUPPORTED_ABIS if path.name.endswith(f"-{abi}.apk")), None)
-    if expected_abi is None:
-        raise ValueError(f"{path.name}: filename must end with -universal.apk or a supported ABI suffix")
+    abi_suffix = next((abi for abi in SUPPORTED_ABIS if path.name.endswith(f"-{abi}.apk")), None)
+    is_single_apk = abi_suffix is None
+    expected_abi = "all" if is_single_apk else abi_suffix
+    if not path.name.lower().endswith(".apk"):
+        raise ValueError(f"{path.name}: expected an APK filename")
     try:
         with zipfile.ZipFile(path, "r") as archive:
             entries = [entry for entry in archive.infolist() if not entry.is_dir()]
@@ -70,9 +71,9 @@ def audit_apk(path: Path) -> dict[str, Any]:
                 for entry in entries
                 if len(parts := entry.filename.split("/")) >= 3 and parts[0] == "lib"
             })
-            if is_universal:
+            if is_single_apk:
                 if actual_abis != sorted(SUPPORTED_ABIS):
-                    raise ValueError(f"{path.name}: universal APK must contain exactly {sorted(SUPPORTED_ABIS)}, found {actual_abis or 'no native ABI'}")
+                    raise ValueError(f"{path.name}: single APK must contain exactly {sorted(SUPPORTED_ABIS)}, found {actual_abis or 'no native ABI'}")
             elif actual_abis != [expected_abi]:
                 raise ValueError(f"{path.name}: expected only {expected_abi}, found {actual_abis or 'no native ABI'}")
             categories: dict[str, dict[str, int]] = {}

@@ -192,25 +192,25 @@ jobs:
       - name: Run release unit tests
         run: gradle testReleaseUnitTest
 
-      - name: Build one signed universal release APK
+      - name: Build one signed release APK
         run: gradle assembleRelease
 
-      - name: Prepare the universal APK and checksum
+      - name: Prepare the release APK and checksum
         run: |
           mkdir -p release-assets
           SOURCE="app/build/outputs/apk/release/app-release.apk"
-          TARGET="release-assets/Luo-Apps-${LUO_VERSION_NAME}-universal.apk"
+          TARGET="release-assets/Luo-Apps-${LUO_VERSION_NAME}.apk"
           if [ ! -f "$SOURCE" ]; then
-            echo "::error::Expected universal APK was not generated: $SOURCE"
+            echo "::error::Expected release APK was not generated: $SOURCE"
             find app/build/outputs/apk/release -maxdepth 2 -type f -print
             exit 1
           fi
           cp "$SOURCE" "$TARGET"
-          (cd release-assets && sha256sum "Luo-Apps-${LUO_VERSION_NAME}-universal.apk" > "Luo-Apps-${LUO_VERSION_NAME}-universal.apk.sha256")
+          (cd release-assets && sha256sum "Luo-Apps-${LUO_VERSION_NAME}.apk" > "Luo-Apps-${LUO_VERSION_NAME}.apk.sha256")
 
-      - name: Audit universal APK size and all bundled ABI contents
+      - name: Audit release APK size and all bundled ABI contents
         run: |
-          python3 scripts/apk_size_audit.py --output release-assets/APK-SIZE-REPORT.md release-assets/Luo-Apps-${LUO_VERSION_NAME}-universal.apk
+          python3 scripts/apk_size_audit.py --output release-assets/APK-SIZE-REPORT.md release-assets/Luo-Apps-${LUO_VERSION_NAME}.apk
           cat release-assets/APK-SIZE-REPORT.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Preserve APK, checksum and size report as workflow artifacts
