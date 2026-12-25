@@ -15,8 +15,35 @@ val downloadManropeFont by tasks.registering {
         val target = fontFile.get().asFile
         if (!target.isFile || target.length() < 10_000L) {
             target.parentFile.mkdirs()
-            URL("https://raw.githubusercontent.com/google/fonts/main/ofl/manrope/Manrope%5Bwght%5D.ttf")
-                .openStream().use { input -> target.outputStream().use { output -> input.copyTo(output) } }
+            val fontUrl = URL("https://raw.githubusercontent.com/google/fonts/main/ofl/manrope/Manrope%5Bwght%5D.ttf")
+            var lastFailure: Exception? = null
+            var downloaded = false
+            for (attempt in 0 until 5) {
+                val temporary = target.resolveSibling("${target.name}.download")
+                try {
+                    val connection = fontUrl.openConnection().apply {
+                        connectTimeout = 15_000
+                        readTimeout = 30_000
+                    }
+                    connection.getInputStream().use { input ->
+                        temporary.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    check(temporary.isFile && temporary.length() > 10_000L) {
+                        "Manrope font download returned an invalid file."
+                    }
+                    temporary.copyTo(target, overwrite = true)
+                    temporary.delete()
+                    downloaded = true
+                    break
+                } catch (failure: Exception) {
+                    lastFailure = failure
+                    temporary.delete()
+                    if (attempt < 4) Thread.sleep(1_000L shl attempt)
+                }
+            }
+            check(downloaded) {
+                "Manrope font download failed after 5 attempts: ${lastFailure?.message}"
+            }
         }
         check(target.isFile && target.length() > 10_000L) {
             "Manrope font download failed or returned an invalid file."
