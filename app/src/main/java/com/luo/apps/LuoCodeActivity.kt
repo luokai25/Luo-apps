@@ -53,11 +53,11 @@ import java.io.InputStream
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 
-private val CodeBg = Color(0xFF080A0F)
-private val CodePanel = Color(0xFF141923)
-private val CodePanel2 = Color(0xFF1B2330)
-private val CodeText = Color(0xFFE8EDF5)
-private val CodeMuted = Color(0xFF8995A7)
+private val CodeBg = LuoPalette.background
+private val CodePanel = LuoPalette.surface
+private val CodePanel2 = LuoPalette.surfaceRaised
+private val CodeText = LuoPalette.text
+private val CodeMuted = LuoPalette.muted
 private val CodeBlue = Color(0xFF82B8FF)
 private val CodeGreen = Color(0xFF9ED7B0)
 private val CodePurple = Color(0xFFC6A7FF)

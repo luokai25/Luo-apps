@@ -49,15 +49,37 @@ internal object LuoPalette {
 /** Shared Luo identity backdrop used by the launcher and every app surface. */
 @Composable
 fun LuoGlassBackdrop(content: @Composable BoxScope.() -> Unit) {
-    Box(Modifier.fillMaxSize().background(LuoPalette.background)) {
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(Color(0xFF11141A), LuoPalette.background, Color(0xFF050608)))
+        )
+    ) {
+        // Restrained silver and warm-metal ambient light ties every workspace together
+        // without competing with photos, documents, video, or editor canvases.
+        Box(
+            Modifier.align(Alignment.TopStart).offset(x = (-150).dp, y = (-150).dp)
+                .size(430.dp)
+                .background(
+                    Brush.radialGradient(listOf(Color(0x1EAEB4BD), Color(0x087B8490), Color.Transparent)),
+                    CircleShape
+                )
+        )
+        Box(
+            Modifier.align(Alignment.BottomEnd).offset(x = 170.dp, y = 190.dp)
+                .size(440.dp)
+                .background(
+                    Brush.radialGradient(listOf(Color(0x18FFB52E), Color(0x087B5420), Color.Transparent)),
+                    CircleShape
+                )
+        )
         AsyncImage(
             model = R.drawable.luo_center_mark,
             contentDescription = null,
             contentScale = ContentScale.Fit,
             modifier = Modifier.align(Alignment.Center)
-                .fillMaxWidth(0.88f)
-                .aspectRatio(1.61f)
-                .graphicsLayer { alpha = 0.22f }
+                .fillMaxWidth(0.72f)
+                .aspectRatio(1f)
+                .graphicsLayer { alpha = 0.105f }
         )
         content()
     }
@@ -77,12 +99,28 @@ fun LuoGlassPanel(
         color = Color.Transparent,
         tonalElevation = 0.dp,
         shadowElevation = if (subtle) 5.dp else 12.dp,
-        border = BorderStroke(1.dp, Brush.linearGradient(listOf(Color(0x99FFFFFF), Color(0x24FFFFFF), Color(0x557B8089), Color(0x66FFFFFF))))
+        border = BorderStroke(
+            1.dp,
+            Brush.linearGradient(listOf(Color(0x77AEB4BD), Color(0x26858C96), Color(0x55858C96), Color(0x66858C96)))
+        )
     ) {
-        Box(Modifier.fillMaxWidth().clip(shape).background(
-            Brush.linearGradient(if (subtle) listOf(Color(0x3AFFFFFF), Color(0x12FFFFFF), Color(0x1C777D87)) else listOf(Color(0x4AFFFFFF), Color(0x18FFFFFF), Color(0x243A3D43), Color(0x187D828C)))
-        )) {
-            Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0x22FFFFFF), Color.Transparent, Color(0x0DFFFFFF)))))
+        Box(
+            Modifier.fillMaxWidth().clip(shape).background(
+                Brush.linearGradient(
+                    if (subtle) listOf(Color(0xE611141A), Color(0xE808090C), Color(0xE6171C23))
+                    else listOf(Color(0xF0181D25), Color(0xF008090C), Color(0xF01B2028))
+                )
+            )
+        ) {
+            Box(
+                Modifier.fillMaxWidth().height(1.dp).align(Alignment.TopCenter)
+                    .background(Brush.horizontalGradient(listOf(Color.Transparent, Color(0x66AEB4BD), Color.Transparent)))
+            )
+            Box(
+                Modifier.matchParentSize().background(
+                    Brush.verticalGradient(listOf(Color(0x12FFFFFF), Color.Transparent, Color(0x10000000)))
+                )
+            )
             content()
         }
     }
@@ -127,8 +165,8 @@ fun LuoGlassIconButton(onClick: () -> Unit, icon: @Composable () -> Unit) {
         Surface(
             modifier = Modifier.fillMaxSize(),
             shape = CircleShape,
-            color = Color(0x2AFFFFFF),
-            border = BorderStroke(1.dp, Brush.linearGradient(listOf(Color(0xAAFFFFFF), Color(0x337A7F88)))),
+            color = Color(0xFF15191F),
+            border = BorderStroke(1.dp, Brush.linearGradient(listOf(Color(0x77AEB4BD), Color(0x22858C96), Color(0x55858C96)))),
             tonalElevation = 0.dp,
             shadowElevation = 9.dp
         ) { Box(contentAlignment = Alignment.Center) { icon() } }

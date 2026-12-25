@@ -189,8 +189,13 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun LuoTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = darkColorScheme(background = Ink, surface = Color(0xFF15191F),
-            primary = SilverHighlight, onBackground = Silver, onSurface = Silver),
+        colorScheme = darkColorScheme(
+            background = LuoPalette.background,
+            surface = LuoPalette.surface,
+            primary = LuoPalette.silverHighlight,
+            onBackground = LuoPalette.text,
+            onSurface = LuoPalette.text
+        ),
         typography = Typography(
             headlineMedium = androidx.compose.ui.text.TextStyle(fontFamily = ManropeFamily, fontWeight = FontWeight.Medium, letterSpacing = 3.sp),
             titleMedium = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium),
@@ -227,7 +232,19 @@ private fun LuoHome(
     Box(Modifier.fillMaxSize()) {
         LuoGlassBackdrop {}
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal=16.dp, vertical=12.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            .padding(horizontal=16.dp, vertical=10.dp), verticalArrangement=Arrangement.spacedBy(9.dp)) {
+            Box(Modifier.fillMaxWidth().height(43.dp), contentAlignment=Alignment.Center) {
+                Text(
+                    "LUO",
+                    style = androidx.compose.ui.text.TextStyle(
+                        brush = Brush.linearGradient(listOf(Color(0xFFF0F1F4), Color(0xFF858C96), Color(0xFFD9DDE3), Color(0xFF9299A4))),
+                        fontFamily = ManropeFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 27.sp,
+                        letterSpacing = 7.sp
+                    )
+                )
+            }
             Surface(Modifier.fillMaxWidth(), shape=RoundedCornerShape(17.dp),
                 color=Color(0xFF11151B).copy(alpha=.96f),
                 border=BorderStroke(.7.dp, Color(0xFF4B535E).copy(alpha=.48f)), shadowElevation=2.dp) {
@@ -236,7 +253,7 @@ private fun LuoHome(
                     Icon(Icons.Rounded.Search, null, tint=Muted, modifier=Modifier.size(21.dp))
                     androidx.compose.foundation.text.BasicTextField(
                         value=searchQuery, onValueChange={searchQuery=it}, modifier=Modifier.weight(1f),
-                        singleLine=true, textStyle=androidx.compose.ui.text.TextStyle(color=Silver,fontSize=15.sp,fontFamily=FontFamily.SansSerif),
+                        singleLine=true, textStyle=androidx.compose.ui.text.TextStyle(color=Silver,fontSize=15.sp,fontFamily=ManropeFamily),
                         cursorBrush=Brush.verticalGradient(listOf(SilverHighlight,SilverEdge)),
                         decorationBox={ inner -> Box { if(searchQuery.isEmpty()) Text("Search apps",color=Muted,fontSize=15.sp); inner() } }
                     )
