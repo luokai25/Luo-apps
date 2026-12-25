@@ -136,7 +136,7 @@ private fun GalleryVideoProjectLibraryScreen(onClose: () -> Unit) {
     }
 
     Column(
-        Modifier.fillMaxSize().background(ProjectLibraryBg).statusBarsPadding().navigationBarsPadding().padding(horizontal = 18.dp)
+        Modifier.fillMaxSize().background(Color.Transparent).statusBarsPadding().navigationBarsPadding().padding(horizontal = 18.dp)
     ) {
         Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 22.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(Icons.Rounded.ArrowBack, "Back", tint = ProjectLibrarySilver) }

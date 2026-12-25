@@ -670,7 +670,7 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
     }
 
     Column(
-        Modifier.fillMaxSize().background(VideoEditorBg).statusBarsPadding().navigationBarsPadding()
+        Modifier.fillMaxSize().background(Color.Transparent).statusBarsPadding().navigationBarsPadding()
             .verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {

@@ -563,7 +563,7 @@ private fun LuoEditorScreen(
     }
 
     Column(
-        Modifier.fillMaxSize().background(EditorBackground).statusBarsPadding().navigationBarsPadding()
+        Modifier.fillMaxSize().background(Color.Transparent).statusBarsPadding().navigationBarsPadding()
             .verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)
     ) {
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
