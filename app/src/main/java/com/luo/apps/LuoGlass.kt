@@ -29,6 +29,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -45,11 +48,34 @@ internal object LuoPalette {
     val amber = Color(0xFFFFB52E)
 }
 
+private val LuoFontFamily = FontFamily(Font(R.font.manrope, FontWeight.Normal))
+private val LuoTypography = Typography().let { base ->
+    base.copy(
+        displayLarge = base.displayLarge.copy(fontFamily = LuoFontFamily),
+        displayMedium = base.displayMedium.copy(fontFamily = LuoFontFamily),
+        displaySmall = base.displaySmall.copy(fontFamily = LuoFontFamily),
+        headlineLarge = base.headlineLarge.copy(fontFamily = LuoFontFamily),
+        headlineMedium = base.headlineMedium.copy(fontFamily = LuoFontFamily),
+        headlineSmall = base.headlineSmall.copy(fontFamily = LuoFontFamily),
+        titleLarge = base.titleLarge.copy(fontFamily = LuoFontFamily),
+        titleMedium = base.titleMedium.copy(fontFamily = LuoFontFamily),
+        titleSmall = base.titleSmall.copy(fontFamily = LuoFontFamily),
+        bodyLarge = base.bodyLarge.copy(fontFamily = LuoFontFamily),
+        bodyMedium = base.bodyMedium.copy(fontFamily = LuoFontFamily),
+        bodySmall = base.bodySmall.copy(fontFamily = LuoFontFamily),
+        labelLarge = base.labelLarge.copy(fontFamily = LuoFontFamily),
+        labelMedium = base.labelMedium.copy(fontFamily = LuoFontFamily),
+        labelSmall = base.labelSmall.copy(fontFamily = LuoFontFamily)
+    )
+}
+
+
 
 /** Shared Luo identity backdrop used by the launcher and every app surface. */
 @Composable
 fun LuoGlassBackdrop(content: @Composable BoxScope.() -> Unit) {
-    Box(
+    MaterialTheme(typography = LuoTypography) {
+        Box(
         Modifier.fillMaxSize().background(
             Brush.verticalGradient(listOf(Color(0xFF11141A), LuoPalette.background, Color(0xFF050608)))
         )
@@ -82,6 +108,7 @@ fun LuoGlassBackdrop(content: @Composable BoxScope.() -> Unit) {
                 .graphicsLayer { alpha = 0.105f }
         )
         content()
+        }
     }
 }
 
