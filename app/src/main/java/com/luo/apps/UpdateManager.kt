@@ -52,29 +52,18 @@ object UpdateManager {
                 assetsByName[asset.optString("name").lowercase()] = asset
             }
 
-            val selected = Build.SUPPORTED_ABIS.firstNotNullOfOrNull { abi ->
-                assetsByName["luo-apps-$tag-$abi.apk"]?.let { abi to it }
-            }
-            // Prefer a device-specific split when older releases provide one.
-            // New releases publish a single universal APK with the explicit -universal suffix.
-            // Keep the legacy unsuffixed universal name as a compatibility fallback.
-            val universal = assetsByName["luo-apps-$tag-universal.apk"]
-                ?: assetsByName["luo-apps-$tag.apk"]
-            val selectedAbi = selected?.first
-            val selectedAsset = selected?.second ?: universal
-                ?: error("The latest release does not contain a recognized APK asset. Expected Luo-Apps-$tag-universal.apk or a device-specific ABI APK.")
+            val selection = UpdateAssetSelector.select(
+                tag = tag,
+                supportedAbis = Build.SUPPORTED_ABIS.toList(),
+                availableAssetNames = assetsByName.keys
+            )
+            val selectedAbi = selection.abi
+            val selectedAsset = assetsByName.getValue(selection.apkName)
             val apkUrl = selectedAsset.optString("browser_download_url")
             if (apkUrl.isBlank()) error("The latest release APK has no download URL.")
             val digest = selectedAsset.optString("digest")
                 .takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:")
-            val checksumNames = if (selectedAbi != null) {
-                listOf("luo-apps-$tag-$selectedAbi.apk.sha256")
-            } else {
-                listOf(
-                    "luo-apps-$tag-universal.apk.sha256",
-                    "luo-apps-$tag.apk.sha256"
-                )
-            }
+            val checksumNames = listOfNotNull(selection.checksumName)
             val checksumUrl = checksumNames.firstNotNullOfOrNull { name ->
                 assetsByName[name]?.optString("browser_download_url")?.takeIf { it.isNotBlank() }
             }
