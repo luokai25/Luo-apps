@@ -301,7 +301,7 @@ private fun LuoVaultScreen(
                                             message = "Couldn't update the Vault index; please retry."
                                         }
                                     }
-                                }, enabled = !busy) { Icon(Icons.Rounded.Delete, "Delete permanently", tint = Color(0xFFFFA7A7)) }
+                                }, enabled = !busy) { Icon(Icons.Rounded.Delete, "Delete permanently", tint = LuoThemeColor(Color(0xFFFFA7A7))) }
                             }
                         }
                     }
