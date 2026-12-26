@@ -440,7 +440,7 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                     title = {
                         Column {
                             Text("Luo Paint", style = MaterialTheme.typography.titleLarge)
-                            Text("Digital studio", color = Color(0xFFAEB1B8), fontSize = 11.sp)
+                            Text("Digital studio", color = LuoThemeColor(Color(0xFFAEB1B8)), fontSize = 11.sp)
                         }
                     },
                     navigationIcon = {
@@ -510,11 +510,11 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                                     FilterChip(selected = brushPreset == preset, onClick = { brushPreset = preset; eraser = false }, label = { Text(preset) })
                                 }
                             }
-                            Text("Brush size · ${brushSize.toInt()} px", color = Color(0xFFC6C9CF), style = MaterialTheme.typography.labelSmall)
+                            Text("Brush size · ${brushSize.toInt()} px", color = LuoThemeColor(Color(0xFFC6C9CF)), style = MaterialTheme.typography.labelSmall)
                             Slider(value = brushSize, onValueChange = { brushSize = it }, valueRange = 1f..64f)
-                            Text("Opacity · ${(opacity * 100).toInt()}%", color = Color(0xFFC6C9CF), style = MaterialTheme.typography.labelSmall)
+                            Text("Opacity · ${(opacity * 100).toInt()}%", color = LuoThemeColor(Color(0xFFC6C9CF)), style = MaterialTheme.typography.labelSmall)
                             Slider(value = opacity, onValueChange = { opacity = it }, valueRange = 0.05f..1f)
-                            Text("Stroke stabilizer · ${(strokeStabilizer * 100).toInt()}%", color = Color(0xFFC6C9CF), style = MaterialTheme.typography.labelSmall)
+                            Text("Stroke stabilizer · ${(strokeStabilizer * 100).toInt()}%", color = LuoThemeColor(Color(0xFFC6C9CF)), style = MaterialTheme.typography.labelSmall)
                             Slider(value = strokeStabilizer, onValueChange = { strokeStabilizer = it }, valueRange = 0f..0.9f)
                         }
                         "Color" -> {
@@ -533,13 +533,13 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                                 }) { Text("Apply") }
                             }
                             if (hexColorError) Text("Enter a valid #RRGGBB or #AARRGGBB color.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
-                            Text("Quick palette · tap a color", color = Color(0xFFC6C9CF), style = MaterialTheme.typography.labelSmall)
+                            Text("Quick palette · tap a color", color = LuoThemeColor(Color(0xFFC6C9CF)), style = MaterialTheme.typography.labelSmall)
                             val presetColors = listOf(
-                                Color(0xFF080A0E), Color(0xFF525866), Color(0xFF9DA4B0), Color(0xFFFFFFFF),
-                                Color(0xFF7A1828), Color(0xFFE53955), Color(0xFFFF765E), Color(0xFFFF9B38),
-                                Color(0xFFFFD54F), Color(0xFFB7D94B), Color(0xFF36A66A), Color(0xFF20B7A5),
-                                Color(0xFF36B9D8), Color(0xFF3478D4), Color(0xFF4B4BC2), Color(0xFF8254C8),
-                                Color(0xFFC34FA8), Color(0xFFF08BAF), Color(0xFF8B6048)
+                                LuoThemeColor(Color(0xFF080A0E)), LuoThemeColor(Color(0xFF525866)), LuoThemeColor(Color(0xFF9DA4B0)), LuoThemeColor(Color(0xFFFFFFFF)),
+                                LuoThemeColor(Color(0xFF7A1828)), LuoThemeColor(Color(0xFFE53955)), LuoThemeColor(Color(0xFFFF765E)), LuoThemeColor(Color(0xFFFF9B38)),
+                                LuoThemeColor(Color(0xFFFFD54F)), LuoThemeColor(Color(0xFFB7D94B)), LuoThemeColor(Color(0xFF36A66A)), LuoThemeColor(Color(0xFF20B7A5)),
+                                LuoThemeColor(Color(0xFF36B9D8)), LuoThemeColor(Color(0xFF3478D4)), LuoThemeColor(Color(0xFF4B4BC2)), LuoThemeColor(Color(0xFF8254C8)),
+                                LuoThemeColor(Color(0xFFC34FA8)), LuoThemeColor(Color(0xFFF08BAF)), LuoThemeColor(Color(0xFF8B6048))
                             )
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                 presetColors.forEach { preset ->
@@ -552,8 +552,8 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                                 }
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Full spectrum · hue", color = Color(0xFFC6C9CF), style = MaterialTheme.typography.labelSmall)
-                                Text("${hue.toInt()}°", color = Color(0xFFC6C9CF), style = MaterialTheme.typography.labelSmall)
+                                Text("Full spectrum · hue", color = LuoThemeColor(Color(0xFFC6C9CF)), style = MaterialTheme.typography.labelSmall)
+                                Text("${hue.toInt()}°", color = LuoThemeColor(Color(0xFFC6C9CF)), style = MaterialTheme.typography.labelSmall)
                             }
                             Canvas(Modifier.fillMaxWidth().height(22.dp).clip(RoundedCornerShape(11.dp)).pointerInput(Unit) {
                                 detectDragGestures(
@@ -571,11 +571,11 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                             }
                         }
                         "Layers" -> {
-                            Text("${layers.size} layers · ${layers.sumOf { it.strokes.size }} strokes", color = Color(0xFFC6C9CF), style = MaterialTheme.typography.bodySmall)
+                            Text("${layers.size} layers · ${layers.sumOf { it.strokes.size }} strokes", color = LuoThemeColor(Color(0xFFC6C9CF)), style = MaterialTheme.typography.bodySmall)
                             Button(onClick = { showLayers = true }, modifier = Modifier.fillMaxWidth()) { Text("Open layer manager") }
                         }
                         "Photo" -> {
-                            Text(if (sourcePhotoBitmap == null) "Import a photo from Luo Gallery to turn it into a painting." else "${photoStyle} finish · original photo preserved" , color = Color(0xFFC6C9CF), style = MaterialTheme.typography.bodySmall)
+                            Text(if (sourcePhotoBitmap == null) "Import a photo from Luo Gallery to turn it into a painting." else "${photoStyle} finish · original photo preserved" , color = LuoThemeColor(Color(0xFFC6C9CF)), style = MaterialTheme.typography.bodySmall)
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = { photoPickerLauncher.launch(arrayOf("image/*")) }, enabled = !photoBusy, modifier = Modifier.weight(1f)) { Text("Import photo") }
                                 Button(onClick = { showPhotoStudio = true }, enabled = sourcePhotoBitmap != null && !photoBusy, modifier = Modifier.weight(1f)) { Text("Painting studio") }
@@ -587,16 +587,16 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp, vertical = 8.dp)) {
                 projectMessage?.let { message ->
-                    Text(message, color = Color(0xFFC6C9CF), style = MaterialTheme.typography.labelSmall)
+                    Text(message, color = LuoThemeColor(Color(0xFFC6C9CF)), style = MaterialTheme.typography.labelSmall)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("CANVAS · 1600 × 2200 export", color = Color(0xFF9DA1A9), style = MaterialTheme.typography.labelSmall)
-                    Text(layers.getOrNull(activeLayer)?.title ?: "Layer", color = Color(0xFFB9C8DA), style = MaterialTheme.typography.labelSmall)
+                    Text("CANVAS · 1600 × 2200 export", color = LuoThemeColor(Color(0xFF9DA1A9)), style = MaterialTheme.typography.labelSmall)
+                    Text(layers.getOrNull(activeLayer)?.title ?: "Layer", color = LuoThemeColor(Color(0xFFB9C8DA)), style = MaterialTheme.typography.labelSmall)
                 }
                 Spacer(Modifier.height(8.dp))
                 Box(
                     Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(18.dp))
-                        .background(Color.White).border(1.dp, Color(0x55AEB2BA), RoundedCornerShape(18.dp))
+                        .background(Color.White).border(1.dp, LuoThemeColor(Color(0x55AEB2BA)), RoundedCornerShape(18.dp))
                 ) {
                     Canvas(
                         Modifier.fillMaxSize().onSizeChanged { drawingSize = it }.pointerInput(activeLayer, selectedColor, brushSize, eraser, brushPreset, strokeStabilizer) {
@@ -695,7 +695,7 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("Touch or stylus · Pencil, ink, marker and airbrush starting brush profiles", color = Color(0xFF92969E), style = MaterialTheme.typography.labelSmall)
+                Text("Touch or stylus · Pencil, ink, marker and airbrush starting brush profiles", color = LuoThemeColor(Color(0xFF92969E)), style = MaterialTheme.typography.labelSmall)
             }
         }
 
@@ -705,7 +705,7 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                 title = { Text("Photo to Painting Studio") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Choose a painterly finish. Your original photo stays untouched.", color = Color(0xFFC6C9CF), style = MaterialTheme.typography.bodySmall)
+                        Text("Choose a painterly finish. Your original photo stays untouched.", color = LuoThemeColor(Color(0xFFC6C9CF)), style = MaterialTheme.typography.bodySmall)
                         (if (compareOriginal) sourcePhotoBitmap else photoBitmap)?.let { preview ->
                             Image(bitmap = preview.asImageBitmap(), contentDescription = if (compareOriginal) "Original photo preview" else "Painting preview", modifier = Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(14.dp)), contentScale = ContentScale.Fit)
                         }
@@ -718,11 +718,11 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                                 FilterChip(selected = photoStyle == style, onClick = { photoStyle = style; compareOriginal = false }, enabled = !photoBusy, label = { Text(style) })
                             }
                         }
-                        Text("Painting strength · ${(photoStrength * 100).toInt()}%", color = Color(0xFFC6C9CF), style = MaterialTheme.typography.labelMedium)
+                        Text("Painting strength · ${(photoStrength * 100).toInt()}%", color = LuoThemeColor(Color(0xFFC6C9CF)), style = MaterialTheme.typography.labelMedium)
                         Slider(value = photoStrength, onValueChange = { photoStrength = it }, valueRange = 0.15f..1f, enabled = !photoBusy)
                         if (photoBusy) {
                             LinearProgressIndicator(Modifier.fillMaxWidth())
-                            Text("Creating your painting on this device…", color = Color(0xFFC6C9CF), style = MaterialTheme.typography.labelSmall)
+                            Text("Creating your painting on this device…", color = LuoThemeColor(Color(0xFFC6C9CF)), style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 },
@@ -745,22 +745,22 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                 title = { Text("Layer manager") },
                 text = {
                     Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("The last layer in the list is the topmost layer.", color = Color(0xFFAEB1B8), style = MaterialTheme.typography.bodySmall)
+                        Text("The last layer in the list is the topmost layer.", color = LuoThemeColor(Color(0xFFAEB1B8)), style = MaterialTheme.typography.bodySmall)
                         layers.forEachIndexed { index, layer ->
-                            Surface(color = if (activeLayer == index) Color(0xFF293647) else Color(0xFF202833), shape = RoundedCornerShape(12.dp)) {
+                            Surface(color = if (activeLayer == index) LuoThemeColor(Color(0xFF293647)) else LuoThemeColor(Color(0xFF202833)), shape = RoundedCornerShape(12.dp)) {
                                 Column(Modifier.fillMaxWidth().padding(8.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         RadioButton(selected = activeLayer == index, onClick = { activeLayer = index })
                                         Column(Modifier.weight(1f)) {
                                             Text(layer.title, style = MaterialTheme.typography.bodyMedium)
-                                            Text("${(layer.opacity * 100).toInt()}% opacity · ${layer.strokes.size} strokes", color = Color(0xFFAEB1B8), style = MaterialTheme.typography.labelSmall)
+                                            Text("${(layer.opacity * 100).toInt()}% opacity · ${layer.strokes.size} strokes", color = LuoThemeColor(Color(0xFFAEB1B8)), style = MaterialTheme.typography.labelSmall)
                                         }
                                         Checkbox(checked = layer.visible, onCheckedChange = { layer.visible = it })
                                     }
                                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                        Text("Opacity", color = Color(0xFFAEB1B8), style = MaterialTheme.typography.labelSmall)
+                                        Text("Opacity", color = LuoThemeColor(Color(0xFFAEB1B8)), style = MaterialTheme.typography.labelSmall)
                                         Slider(value = layer.opacity, onValueChange = { layer.opacity = it }, valueRange = 0f..1f, modifier = Modifier.weight(1f))
-                                        Text("${(layer.opacity * 100).toInt()}%", color = Color(0xFFC6C9CF), style = MaterialTheme.typography.labelSmall)
+                                        Text("${(layer.opacity * 100).toInt()}%", color = LuoThemeColor(Color(0xFFC6C9CF)), style = MaterialTheme.typography.labelSmall)
                                     }
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                                         TextButton(enabled = index < layers.lastIndex, onClick = {
@@ -777,7 +777,7 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
                                         }) { Text("Down") }
                                         TextButton(onClick = { activeLayer = index; renameDraft = layer.title; showRenameLayer = true }) { Text("Rename") }
                                         Spacer(Modifier.weight(1f))
-                                        TextButton(enabled = layers.size > 1, onClick = { activeLayer = index; showDeleteLayer = true }, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFFF8D8D))) { Text("Delete") }
+                                        TextButton(enabled = layers.size > 1, onClick = { activeLayer = index; showDeleteLayer = true }, colors = ButtonDefaults.textButtonColors(contentColor = LuoThemeColor(Color(0xFFFF8D8D)))) { Text("Delete") }
                                     }
                                 }
                             }
@@ -800,7 +800,7 @@ private fun LuoPaintScreen(onBack: () -> Unit, initialImageUri: Uri? = null, ini
         if (showDeleteLayer) {
             AlertDialog(onDismissRequest = { showDeleteLayer = false }, title = { Text("Delete layer?") },
                 text = { Text("This permanently removes the selected layer and its strokes. This action cannot be undone.") },
-                confirmButton = { TextButton(onClick = { if (layers.size > 1 && activeLayer in layers.indices) { layers.removeAt(activeLayer); activeLayer = activeLayer.coerceAtMost(layers.lastIndex) }; showDeleteLayer = false }, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFFF8D8D))) { Text("Delete layer") } },
+                confirmButton = { TextButton(onClick = { if (layers.size > 1 && activeLayer in layers.indices) { layers.removeAt(activeLayer); activeLayer = activeLayer.coerceAtMost(layers.lastIndex) }; showDeleteLayer = false }, colors = ButtonDefaults.textButtonColors(contentColor = LuoThemeColor(Color(0xFFFF8D8D)))) { Text("Delete layer") } },
                 dismissButton = { TextButton(onClick = { showDeleteLayer = false }) { Text("Keep layer") } }, containerColor = PaintPanel)
         }
     }
@@ -813,7 +813,7 @@ private fun ColorSwatch(color: Color, onClick: () -> Unit) {
         modifier = Modifier.size(30.dp),
         shape = CircleShape,
         color = color,
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x88FFFFFF))
+        border = androidx.compose.foundation.BorderStroke(1.dp, LuoThemeColor(Color(0x88FFFFFF)))
     ) {}
 }
 
