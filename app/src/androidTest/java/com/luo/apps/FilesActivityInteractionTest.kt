@@ -22,14 +22,18 @@ class FilesActivityInteractionTest {
         val device = UiDevice.getInstance(instrumentation)
         val shell = instrumentation.uiAutomation
         val packageName = context.packageName
-        val fixtureRoot = File(Environment.getExternalStorageDirectory(), "LuoFilesInstrumentedTest")
+        val fixtureRoot = File(Environment.getExternalStorageDirectory(), "LuoFilesInstrumentedTest-${System.currentTimeMillis()}")
         val fixtureFolder = File(fixtureRoot, "Workspace")
         val fixtureFile = File(fixtureFolder, "Readable-note.txt")
         val createdFolder = File(fixtureFolder, "CreatedByUITest")
 
         fixtureFolder.mkdirs()
         fixtureFile.writeText("Original content visible to the user.")
-        shell.executeShellCommand("appops set $packageName MANAGE_EXTERNAL_STORAGE allow").close()
+        fun runShell(command: String) {
+            val output = shell.executeShellCommand(command)
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes() }
+        }
+        runShell("appops set $packageName MANAGE_EXTERNAL_STORAGE allow")
 
         try {
             context.startActivity(Intent(context, FilesActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -75,7 +79,7 @@ class FilesActivityInteractionTest {
         } finally {
             device.pressBack()
             fixtureRoot.deleteRecursively()
-            shell.executeShellCommand("appops set $packageName MANAGE_EXTERNAL_STORAGE default").close()
+            runShell("appops set $packageName MANAGE_EXTERNAL_STORAGE default")
         }
     }
 }
