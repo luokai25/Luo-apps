@@ -667,18 +667,18 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                     Text("LUO FILES", color = FilesSilver, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.4.sp)
                     Text(if (rootUri == null) "Your files, under your control" else visible.size.toString() + " items · " + formatFileSize(rows.filter { !it.folder }.sumOf { it.size }), color = FilesMuted, fontSize = 11.sp)
                 }
-                IconButton(onClick = { requestBroadAccess() }) { Icon(Icons.Rounded.LockOpen, "Storage access", tint = if (broadAccess) Color(0xFF8DDBB0) else FilesSilver) }
+                IconButton(onClick = { requestBroadAccess() }) { Icon(Icons.Rounded.LockOpen, "Storage access", tint = if (broadAccess) LuoThemeColor(Color(0xFF8DDBB0)) else FilesSilver) }
                 IconButton(onClick = { chooseFolder.launch(rootUri) }) { Icon(Icons.Rounded.FolderOpen, "Choose folder", tint = FilesSilver) }
             }
             Surface(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                color = Color(0xAA171D27),
+                color = LuoThemeColor(Color(0xAA171D27)),
                 shape = RoundedCornerShape(22.dp),
-                border = BorderStroke(1.dp, Color(0x3382B9FF))
+                border = BorderStroke(1.dp, LuoThemeColor(Color(0x3382B9FF)))
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Description, null, tint = Color(0xFF82B9FF), modifier = Modifier.size(22.dp))
+                        Icon(Icons.Rounded.Description, null, tint = LuoThemeColor(Color(0xFF82B9FF)), modifier = Modifier.size(22.dp))
                         Column(Modifier.weight(1f).padding(start = 9.dp)) {
                             Text("LUO DOCUMENT COLLECTIONS", color = FilesSilver, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
                             Text(scannerDocuments.size.toString() + " active documents · synced with Luo Scanner", color = FilesMuted, fontSize = 10.sp)
@@ -709,9 +709,9 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                         } else scannerDocuments
                         visibleScannerDocuments.take(6).forEach { doc ->
                             Surface(
-                                color = Color(0xFF101722),
+                                color = LuoThemeColor(Color(0xFF101722)),
                                 shape = RoundedCornerShape(16.dp),
-                                border = BorderStroke(1.dp, Color(0x2282B9FF)),
+                                border = BorderStroke(1.dp, LuoThemeColor(Color(0x2282B9FF))),
                                 modifier = Modifier.fillMaxWidth().clickable {
                                     context.startActivity(LuoDocumentWorkspace.openInScanner(context, doc.id))
                                 }
@@ -730,31 +730,31 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                                             contentScale = ContentScale.Crop
                                         )
                                     } else {
-                                        Surface(color = Color(0xFF26364A), shape = RoundedCornerShape(10.dp), modifier = Modifier.size(58.dp, 74.dp)) {
+                                        Surface(color = LuoThemeColor(Color(0xFF26364A)), shape = RoundedCornerShape(10.dp), modifier = Modifier.size(58.dp, 74.dp)) {
                                             Box(contentAlignment = Alignment.Center) {
-                                                Icon(Icons.Rounded.Description, null, tint = Color(0xFFB7D7FF), modifier = Modifier.size(27.dp))
+                                                Icon(Icons.Rounded.Description, null, tint = LuoThemeColor(Color(0xFFB7D7FF)), modifier = Modifier.size(27.dp))
                                             }
                                         }
                                     }
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                         Text(doc.title, color = FilesSilver, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                        if (doc.id == scannerFocusId) Text("OPENED FROM LUO SCANNER", color = Color(0xFF82B9FF), fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                                        if (doc.id == scannerFocusId) Text("OPENED FROM LUO SCANNER", color = LuoThemeColor(Color(0xFF82B9FF)), fontSize = 8.sp, fontWeight = FontWeight.Bold)
                                         Text(doc.folder + " · " + doc.pages.size + " pages", color = FilesMuted, fontSize = 9.sp, maxLines = 1)
-                                        if (doc.tags.isNotEmpty()) Text(doc.tags.take(3).joinToString("  ·  ") { "#$it" }, color = Color(0xFF9FCBFF), fontSize = 9.sp, maxLines = 1)
+                                        if (doc.tags.isNotEmpty()) Text(doc.tags.take(3).joinToString("  ·  ") { "#$it" }, color = LuoThemeColor(Color(0xFF9FCBFF)), fontSize = 9.sp, maxLines = 1)
                                         Text("Updated · " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(doc.updatedAt)), color = FilesMuted, fontSize = 8.sp)
                                         val related = scannerDocuments.filter { other ->
                                             other.id != doc.id && (other.folder == doc.folder || other.tags.intersect(doc.tags.toSet()).isNotEmpty())
                                         }.take(2)
-                                        if (related.isNotEmpty()) Text("Related · " + related.joinToString(", ") { it.title }, color = Color(0xFF9FCBFF), fontSize = 8.sp, maxLines = 1)
+                                        if (related.isNotEmpty()) Text("Related · " + related.joinToString(", ") { it.title }, color = LuoThemeColor(Color(0xFF9FCBFF)), fontSize = 8.sp, maxLines = 1)
                                     }
                                     IconButton(onClick = { context.startActivity(LuoDocumentWorkspace.openInAi(context, doc.id)) }) {
-                                        Icon(Icons.Rounded.AutoAwesome, "Ask Luo AI", tint = Color(0xFF82B9FF))
+                                        Icon(Icons.Rounded.AutoAwesome, "Ask Luo AI", tint = LuoThemeColor(Color(0xFF82B9FF)))
                                     }
                                 }
                             }
                         }
                         val duplicates = scannerDocuments.groupBy { it.markdown.trim().lowercase() }.values.filter { it.size > 1 && it.first().markdown.isNotBlank() }.flatten()
-                        if (duplicates.isNotEmpty()) Text("Possible duplicate documents: " + duplicates.map { it.title }.distinct().take(3).joinToString(", "), color = Color(0xFFFFD78A), fontSize = 10.sp)
+                        if (duplicates.isNotEmpty()) Text("Possible duplicate documents: " + duplicates.map { it.title }.distinct().take(3).joinToString(", "), color = LuoThemeColor(Color(0xFFFFD78A)), fontSize = 10.sp)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { context.startActivity(Intent(context, LuoScannerActivity::class.java)) }, modifier = Modifier.weight(1f)) {
@@ -771,7 +771,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
             }
             if (rootUri == null) {
                 Spacer(Modifier.height(24.dp))
-                Surface(Modifier.fillMaxWidth(), color = Color(0xAA171B22), shape = RoundedCornerShape(26.dp), border = BorderStroke(1.dp, Color(0x22FFFFFF))) {
+                Surface(Modifier.fillMaxWidth(), color = LuoThemeColor(Color(0xAA171B22)), shape = RoundedCornerShape(26.dp), border = BorderStroke(1.dp, LuoThemeColor(Color(0x22FFFFFF)))) {
                     Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Rounded.FolderSpecial, null, tint = FilesSilver, modifier = Modifier.size(54.dp))
                         Text("A better home for every file", color = FilesSilver, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp))
@@ -851,7 +851,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                             transferMode = "MOVE"
                             chooseTransferDestination.launch(null)
                         }) { Icon(Icons.Rounded.DriveFileMove, "Move to folder", tint = FilesSilver) }
-                        IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Rounded.Delete, "Delete", tint = Color(0xFFFF8D8D)) }
+                        IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Rounded.Delete, "Delete", tint = LuoThemeColor(Color(0xFFFF8D8D))) }
                         IconButton(onClick = {
                             val chosen = visible.filter { it.file.uri.toString() in selected && !it.folder }
                             val folder = currentFolder
@@ -920,7 +920,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                             ),
                             shape = RoundedCornerShape(17.dp)
                         ) {
-                            Surface(Modifier.fillMaxWidth().animateContentSize(), shape = RoundedCornerShape(17.dp), color = if (chosen) Color(0x554F535B) else Color(0x99171B22), border = BorderStroke(1.dp, Color(0x1FFFFFFF))) {
+                            Surface(Modifier.fillMaxWidth().animateContentSize(), shape = RoundedCornerShape(17.dp), color = if (chosen) LuoThemeColor(Color(0x554F535B)) else LuoThemeColor(Color(0x99171B22)), border = BorderStroke(1.dp, LuoThemeColor(Color(0x1FFFFFFF)))) {
                                 Row(Modifier.padding(horizontal = 13.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Icon(if (row.folder) Icons.Rounded.Folder else fileIcon(row.name), null, tint = FilesSilver, modifier = Modifier.size(25.dp))
                                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -931,7 +931,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                                         IconButton(onClick = {
                                             favorites = if (key in favorites) favorites - key else favorites + key
                                             prefs.edit().putStringSet("favorites", favorites).apply()
-                                        }) { Icon(if (key in favorites) Icons.Rounded.Star else Icons.Rounded.StarBorder, "Favorite", tint = if (key in favorites) Color(0xFFFFD36E) else FilesMuted) }
+                                        }) { Icon(if (key in favorites) Icons.Rounded.Star else Icons.Rounded.StarBorder, "Favorite", tint = if (key in favorites) LuoThemeColor(Color(0xFFFFD36E)) else FilesMuted) }
                                         IconButton(onClick = {
                                             if (!row.folder && !LuoShare.shareUris(context, listOf(row.file.uri), row.file.type, "Share file")) {
                                                 Toast.makeText(context, "Couldn't share this file.", Toast.LENGTH_LONG).show()
@@ -1024,7 +1024,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                             else Icon(if (audioPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null)
                             Text(if (audioPreparing) "Loading…" else if (audioPlaying) "Pause" else "Play")
                         }
-                        audioError?.let { Text(it, color = Color(0xFFFF8D8D), fontSize = 11.sp) }
+                        audioError?.let { Text(it, color = LuoThemeColor(Color(0xFFFF8D8D)), fontSize = 11.sp) }
                     }
                 } else if (target.name?.substringAfterLast('.', "")?.equals("pdf", true) == true && pdfPreview != null) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1125,7 +1125,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true
                     )
-                    secureExportError?.let { Text(it, color = Color(0xFFFFA0A0), fontSize = 11.sp) }
+                    secureExportError?.let { Text(it, color = LuoThemeColor(Color(0xFFFFA0A0)), fontSize = 11.sp) }
                     if (secureExportBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
             },
@@ -1259,7 +1259,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                         color = FilesMuted,
                         fontSize = 11.sp
                     )
-                    if (!selectionValid) Text(if (needsOne) "Choose exactly one PDF for this operation." else "Choose at least two PDFs to merge.", color = Color(0xFFFFB6A8), fontSize = 11.sp)
+                    if (!selectionValid) Text(if (needsOne) "Choose exactly one PDF for this operation." else "Choose at least two PDFs to merge.", color = LuoThemeColor(Color(0xFFFFB6A8)), fontSize = 11.sp)
                 }
             },
             confirmButton = {
@@ -1293,7 +1293,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                     if (plan.rasterizePdfs) Text("PDF pages will be exported as ${convertFormat.uppercase()} images.", color = FilesMuted, fontSize = 11.sp)
                     if (plan.extractVideoFrames) Text("A representative frame from each video will be exported as JPG.", color = FilesMuted, fontSize = 11.sp)
                     if (plan.unsupportedCount > 0) {
-                        Text("${plan.unsupportedCount} selected item(s) have no verified route for this output and will be left unchanged.", color = Color(0xFFFFC477), fontSize = 11.sp)
+                        Text("${plan.unsupportedCount} selected item(s) have no verified route for this output and will be left unchanged.", color = LuoThemeColor(Color(0xFFFFC477)), fontSize = 11.sp)
                         plan.itemPlans.filterNot { it.supported }.take(3).forEach { item ->
                             Text("• ${item.sourceName}: ${item.unsupportedReason}", color = FilesMuted, fontSize = 10.sp, maxLines = 2)
                         }
@@ -1413,7 +1413,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                             busy = false
                         }
                     }
-                }) { Text("Delete", color = Color(0xFFFF8D8D)) }
+                }) { Text("Delete", color = LuoThemeColor(Color(0xFFFF8D8D))) }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
         )
@@ -1463,15 +1463,15 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                         plan.take(8).forEach { item ->
                             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                 Text(item.originalName, color = FilesMuted, fontSize = 11.sp, maxLines = 1)
-                                Text(item.newName ?: (item.error ?: "Invalid name"), color = if (item.error == null) FilesSilver else Color(0xFFFF9D91), fontSize = 12.sp, maxLines = 2)
+                                Text(item.newName ?: (item.error ?: "Invalid name"), color = if (item.error == null) FilesSilver else LuoThemeColor(Color(0xFFFF9D91)), fontSize = 12.sp, maxLines = 2)
                             }
                         }
                         if (plan.size > 8) Text("And ${plan.size - 8} more…", color = FilesMuted, fontSize = 11.sp)
                     } else {
-                        Text(planResult.exceptionOrNull()?.localizedMessage ?: "Invalid rename pattern.", color = Color(0xFFFF9D91), fontSize = 12.sp)
+                        Text(planResult.exceptionOrNull()?.localizedMessage ?: "Invalid rename pattern.", color = LuoThemeColor(Color(0xFFFF9D91)), fontSize = 12.sp)
                     }
                     if (plan?.any { it.error != null } == true) {
-                        Text("Fix all name conflicts before applying. Luo Files will attempt to restore earlier names if a provider rejects part of the batch.", color = Color(0xFFFFB6A8), fontSize = 11.sp)
+                        Text("Fix all name conflicts before applying. Luo Files will attempt to restore earlier names if a provider rejects part of the batch.", color = LuoThemeColor(Color(0xFFFFB6A8)), fontSize = 11.sp)
                     }
                 }
             },
