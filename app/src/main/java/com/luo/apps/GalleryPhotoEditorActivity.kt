@@ -581,7 +581,7 @@ private fun LuoEditorScreen(
         }
 
         Box(
-            Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(26.dp)).background(Color(0xFF171B22))
+            Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(26.dp)).background(LuoThemeColor(Color(0xFF171B22)))
                 .transformable(canvasTransformState)
                 .pointerInput(edit.cropRatio, bitmap) {
                     if (edit.cropRatio != null && bitmap != null) {
@@ -736,11 +736,11 @@ private fun LuoEditorScreen(
             if (gestureParameterHint != null && !compareOriginal) {
                 Text(gestureParameterHint!!, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)
-                        .background(Color(0xD9151D28), RoundedCornerShape(18.dp)).padding(horizontal = 12.dp, vertical = 7.dp))
+                        .background(LuoThemeColor(Color(0xD9151D28)), RoundedCornerShape(18.dp)).padding(horizontal = 12.dp, vertical = 7.dp))
             }
             if (compareOriginal && bitmap != null) {
                 Text("ORIGINAL", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(16.dp).background(Color(0xAA090B0F), RoundedCornerShape(20.dp)).padding(horizontal = 10.dp, vertical = 6.dp))
+                    modifier = Modifier.align(Alignment.TopEnd).padding(16.dp).background(LuoThemeColor(Color(0xAA090B0F)), RoundedCornerShape(20.dp)).padding(horizontal = 10.dp, vertical = 6.dp))
             }
         }
 
@@ -916,7 +916,7 @@ private fun LuoEditorScreen(
                 Text("Save edited image", fontWeight = FontWeight.SemiBold)
             }
         }
-        if (error != null) Text(error!!, color = Color(0xFFFFB4AB), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+        if (error != null) Text(error!!, color = LuoThemeColor(Color(0xFFFFB4AB)), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
         Spacer(Modifier.height(18.dp))
     }
     if (showRecipeDialog) {
