@@ -712,7 +712,7 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
                 ) {
                     Surface(
                         Modifier.size(42.dp).clip(RoundedCornerShape(15.dp)).clickable(onClick = onClose),
-                        color = Color(0x35FFFFFF)
+                        color = LuoThemeColor(Color(0x35FFFFFF))
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.ArrowBack, "Back", tint = NotesText)
@@ -756,8 +756,8 @@ private fun LuoNotesScreen(onClose: () -> Unit) {
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = NotesText,
                         unfocusedTextColor = NotesText,
-                        focusedBorderColor = Color(0x77FFFFFF),
-                        unfocusedBorderColor = Color(0x35FFFFFF),
+                        focusedBorderColor = LuoThemeColor(Color(0x77FFFFFF)),
+                        unfocusedBorderColor = LuoThemeColor(Color(0x35FFFFFF)),
                         cursorColor = NotesText
                     )
                 )
@@ -989,7 +989,7 @@ private fun NoteCard(
             modifier = Modifier.fillMaxWidth(),
             color = Color(note.tint),
             shape = RoundedCornerShape(20.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x35FFFFFF))
+            border = androidx.compose.foundation.BorderStroke(1.dp, LuoThemeColor(Color(0x35FFFFFF)))
         ) {
         Column(Modifier.padding(15.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -998,7 +998,7 @@ private fun NoteCard(
                     color = NotesText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f), maxLines = 1
                 )
-                if (note.pinned && !inTrash) Icon(Icons.Rounded.PushPin, null, tint = Color(0xFFFFD66B), modifier = Modifier.size(16.dp))
+                if (note.pinned && !inTrash) Icon(Icons.Rounded.PushPin, null, tint = LuoThemeColor(Color(0xFFFFD66B)), modifier = Modifier.size(16.dp))
                 if (note.kind == "CHECKLIST") Icon(Icons.Rounded.Checklist, null, tint = NotesMuted, modifier = Modifier.padding(start = 5.dp).size(17.dp))
                 Box {
                     IconButton(onClick = { actionsOpen = true }, modifier = Modifier.size(32.dp)) {
@@ -1035,12 +1035,12 @@ private fun NoteCard(
     if (confirmPermanentDelete) {
         AlertDialog(
             onDismissRequest = { confirmPermanentDelete = false },
-            containerColor = Color(0xFF1A1F27),
+            containerColor = LuoThemeColor(Color(0xFF1A1F27)),
             title = { Text("Delete this note permanently?", color = NotesText) },
             text = { Text("This action cannot be undone. The note and its checklist content will be erased from this device.", color = NotesMuted) },
             confirmButton = {
                 TextButton(onClick = { confirmPermanentDelete = false; onDelete() }) {
-                    Text("Delete permanently", color = Color(0xFFFFA2A2))
+                    Text("Delete permanently", color = LuoThemeColor(Color(0xFFFFA2A2)))
                 }
             },
             dismissButton = {
@@ -1107,7 +1107,7 @@ private fun NoteEditor(
             IconButton(onClick = onProtect) { Icon(Icons.Rounded.Lock, "Encrypt a copy in Luo Vault", tint = NotesText) }
             IconButton(onClick = onShare) { Icon(Icons.Rounded.Share, "Share note", tint = NotesText) }
             IconButton(onClick = { changeNote { it.copy(pinned = !it.pinned) } }) {
-                Icon(Icons.Rounded.PushPin, "Pin note", tint = if (note.pinned) Color(0xFFFFD66B) else NotesMuted)
+                Icon(Icons.Rounded.PushPin, "Pin note", tint = if (note.pinned) LuoThemeColor(Color(0xFFFFD66B)) else NotesMuted)
             }
             Box {
                 var menuOpen by remember { mutableStateOf(false) }
@@ -1218,7 +1218,7 @@ private fun NoteEditor(
                             ),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedTextColor = NotesText, unfocusedTextColor = NotesText,
-                                focusedBorderColor = Color(0x35FFFFFF), unfocusedBorderColor = Color.Transparent,
+                                focusedBorderColor = LuoThemeColor(Color(0x35FFFFFF)), unfocusedBorderColor = Color.Transparent,
                                 cursorColor = NotesText
                             )
                         )
@@ -1260,7 +1260,7 @@ private fun NoteEditor(
             leadingIcon = { Icon(Icons.Rounded.Folder, null, tint = NotesMuted) },
             colors = OutlinedTextFieldDefaults.colors(
                 focusedTextColor = NotesText, unfocusedTextColor = NotesText,
-                focusedBorderColor = Color(0x33FFFFFF), unfocusedBorderColor = Color(0x35FFFFFF),
+                focusedBorderColor = LuoThemeColor(Color(0x33FFFFFF)), unfocusedBorderColor = LuoThemeColor(Color(0x35FFFFFF)),
                 cursorColor = NotesText
             )
         )
@@ -1273,7 +1273,7 @@ private fun NoteEditor(
             leadingIcon = { Icon(Icons.Rounded.Label, null, tint = NotesMuted) },
             colors = OutlinedTextFieldDefaults.colors(
                 focusedTextColor = NotesText, unfocusedTextColor = NotesText,
-                focusedBorderColor = Color(0x33FFFFFF), unfocusedBorderColor = Color(0x35FFFFFF),
+                focusedBorderColor = LuoThemeColor(Color(0x33FFFFFF)), unfocusedBorderColor = LuoThemeColor(Color(0x35FFFFFF)),
                 cursorColor = NotesText
             )
         )
@@ -1290,7 +1290,7 @@ private fun NoteEditor(
                     shape = RoundedCornerShape(50),
                     border = androidx.compose.foundation.BorderStroke(
                         if (note.tint == tint) 2.dp else 1.dp,
-                        if (note.tint == tint) NotesText else Color(0x55FFFFFF)
+                        if (note.tint == tint) NotesText else LuoThemeColor(Color(0x55FFFFFF))
                     )
                 ) {}
             }
@@ -1306,7 +1306,7 @@ private fun NoteEditor(
                 } else {
                     LazyColumn(Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(revisions, key = { it.id }) { revision ->
-                            Column(Modifier.fillMaxWidth().background(Color(0xFF171B22), RoundedCornerShape(13.dp)).padding(12.dp)) {
+                            Column(Modifier.fillMaxWidth().background(LuoThemeColor(Color(0xFF171B22)), RoundedCornerShape(13.dp)).padding(12.dp)) {
                                 Text(SimpleDateFormat("d MMM yyyy · HH:mm", Locale.getDefault()).format(Date(revision.createdAt)), color = NotesMuted, fontSize = 10.sp)
                                 Text(revision.title.ifBlank { "Untitled version" }, color = NotesText, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
                                 Text(revision.body.take(180).ifBlank { "No body text" }, color = NotesMuted, fontSize = 11.sp, maxLines = 3, modifier = Modifier.padding(top = 4.dp))
