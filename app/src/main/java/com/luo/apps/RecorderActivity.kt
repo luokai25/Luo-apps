@@ -45,9 +45,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val RecorderBg = LuoPalette.background
-private val RecorderText = LuoPalette.text
-private val RecorderMuted = LuoPalette.muted
+private val RecorderBg get() = LuoPalette.background
+private val RecorderText get() = LuoPalette.text
+private val RecorderMuted get() = LuoPalette.muted
 private data class RecordingItem(val uri: android.net.Uri, val title: String, val date: Long, val duration: Long)
 
 class RecorderActivity : ComponentActivity() {

@@ -75,9 +75,9 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicInteger
 import java.io.File
 
-private val CamBg = LuoPalette.background
-private val CamText = LuoPalette.text
-private val CamMuted = LuoPalette.muted
+private val CamBg get() = LuoPalette.background
+private val CamText get() = LuoPalette.text
+private val CamMuted get() = LuoPalette.muted
 
 internal const val CAMERA_PRIVATE_PREFS = "camera_private_captures"
 internal const val PENDING_PRIVATE_PHOTO = "pending_private_photo"

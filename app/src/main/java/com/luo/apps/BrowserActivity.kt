@@ -79,11 +79,11 @@ import android.view.ViewGroup
 import android.webkit.WebResourceResponse
 import androidx.compose.runtime.key
 
-private val BrowserInk = LuoThemeColor(Color(0xFF08090C))
-private val BrowserPanel = LuoThemeColor(Color(0xFF11141A))
-private val BrowserText = LuoThemeColor(Color(0xFFF0F1F4))
-private val BrowserMuted = LuoThemeColor(Color(0xFF9299A4))
-private val BrowserAccent = LuoThemeColor(Color(0xFFAEB4BD))
+private val BrowserInk get() = LuoThemeColor(Color(0xFF08090C))
+private val BrowserPanel get() = LuoThemeColor(Color(0xFF11141A))
+private val BrowserText get() = LuoThemeColor(Color(0xFFF0F1F4))
+private val BrowserMuted get() = LuoThemeColor(Color(0xFF9299A4))
+private val BrowserAccent get() = LuoThemeColor(Color(0xFFAEB4BD))
 private const val MAX_TABS = 20
 private const val MAX_ACTIVE_DOWNLOADS = 3
 

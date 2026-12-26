@@ -41,9 +41,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-private val NetworkBg = LuoPalette.background
-private val NetworkText = LuoPalette.text
-private val NetworkMuted = LuoPalette.muted
+private val NetworkBg get() = LuoPalette.background
+private val NetworkText get() = LuoPalette.text
+private val NetworkMuted get() = LuoPalette.muted
 private data class DeviceSnapshot(
     val connected: Boolean = false, val transport: String = "Unavailable", val validated: Boolean = false,
     val metered: Boolean = false, val down: Long = -1, val up: Long = -1, val battery: Int = -1,

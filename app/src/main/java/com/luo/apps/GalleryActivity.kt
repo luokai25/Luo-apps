@@ -97,9 +97,9 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private val GalleryBg = LuoPalette.background
-private val GallerySilver = LuoPalette.text
-private val GalleryMuted = LuoPalette.muted
+private val GalleryBg get() = LuoPalette.background
+private val GallerySilver get() = LuoPalette.text
+private val GalleryMuted get() = LuoPalette.muted
 
 @Composable
 private fun GalleryCategoryChip(label: String, selected: Boolean, onClick: () -> Unit) {

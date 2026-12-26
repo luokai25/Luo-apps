@@ -53,9 +53,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-private val MusicBg = LuoPalette.background
-private val MusicSilver = LuoPalette.text
-private val MusicMuted = LuoPalette.muted
+private val MusicBg get() = LuoPalette.background
+private val MusicSilver get() = LuoPalette.text
+private val MusicMuted get() = LuoPalette.muted
 private data class MusicTrack(val uri: Uri, val title: String, val artist: String, val album: String, val durationMs: Long)
 
 class MusicActivity : ComponentActivity() {
