@@ -147,7 +147,7 @@ private val LuoTypography = Typography().let { base ->
 
 /** Shared Luo identity backdrop used by the launcher and every app surface. */
 @Composable
-fun LuoGlassBackdrop(content: @Composable BoxScope.() -> Unit) {
+fun LuoGlassBackdrop(showCenterMark: Boolean = true, content: @Composable BoxScope.() -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val view = androidx.compose.ui.platform.LocalView.current
     LuoThemePrefs.refresh(context)
@@ -176,15 +176,17 @@ fun LuoGlassBackdrop(content: @Composable BoxScope.() -> Unit) {
     MaterialTheme(colorScheme = scheme, typography = LuoTypography) {
         // Render the supplied high-resolution chrome mark as a separate transparent layer.
         Box(Modifier.fillMaxSize().background(LuoPalette.background)) {
-            AsyncImage(
-                model = R.drawable.luo_center_mark,
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.align(Alignment.Center)
-                    .fillMaxWidth(0.88f)
-                    .aspectRatio(1f)
-                    .graphicsLayer { alpha = 1f }
-            )
+            if (showCenterMark) {
+                AsyncImage(
+                    model = R.drawable.luo_center_mark,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.align(Alignment.Center)
+                        .fillMaxWidth(0.88f)
+                        .aspectRatio(1f)
+                        .graphicsLayer { alpha = 1f }
+                )
+            }
             content()
         }
     }

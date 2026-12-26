@@ -297,7 +297,7 @@ class BrowserActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme(
                 background = LuoPalette.background, surface = LuoPalette.surface,
                 primary = LuoPalette.silverHighlight, onBackground = LuoPalette.text, onSurface = LuoPalette.text
-            )) { LuoGlassBackdrop { LuoBrowserHome(this@BrowserActivity) } }
+            )) { LuoGlassBackdrop(showCenterMark = false) { LuoBrowserHome(this@BrowserActivity) } }
         }
     }
 
@@ -485,8 +485,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
         activeTab.webView?.goBack()
     }
 
-    LuoGlassBackdrop {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -901,7 +900,6 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                 }
             }
         }
-    }
 }
 
 @Composable
@@ -927,11 +925,11 @@ private fun BrowserStartPage(
             .padding(horizontal = 22.dp, vertical = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Spacer(Modifier.height(54.dp))
+        Spacer(Modifier.height(20.dp))
         Image(
-            painter = painterResource(R.drawable.luo_browser_wordmark),
+            painter = painterResource(R.drawable.luo_center_mark),
             contentDescription = "LUO liquid-chrome wordmark",
-            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+            modifier = Modifier.fillMaxWidth().height(190.dp),
             contentScale = ContentScale.Fit
         )
         Text(
