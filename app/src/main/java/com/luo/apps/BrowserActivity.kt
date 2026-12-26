@@ -581,7 +581,6 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                     BrowserStartPage(
                         notice = notice,
                         onSearch = { query -> updateTab(activeTab, query) },
-                        onOpenExample = { updateTab(activeTab, "https://www.wikipedia.org") },
                         onOpenSite = { url -> updateTab(activeTab, url) }
                     )
                 } else {
@@ -906,7 +905,6 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
 private fun BrowserStartPage(
     notice: String,
     onSearch: (String) -> Unit,
-    onOpenExample: () -> Unit,
     onOpenSite: (String) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
@@ -982,14 +980,6 @@ private fun BrowserStartPage(
             fontSize = 11.sp
         )
         Spacer(Modifier.height(30.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("QUICK ACCESS", color = BrowserMuted, fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp)
-            Spacer(Modifier.weight(1f))
-            Text("Try Wikipedia", color = BrowserAccent, fontSize = 11.sp,
-                modifier = Modifier.clickable(onClick = onOpenExample).padding(6.dp))
-        }
-        Spacer(Modifier.height(8.dp))
         BrowserWebsiteDirectory(onOpenSite = onOpenSite)
         Spacer(Modifier.height(18.dp))
         Text(notice, color = BrowserMuted, fontSize = 10.sp, lineHeight = 15.sp,
