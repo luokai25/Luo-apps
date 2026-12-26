@@ -18,7 +18,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -352,9 +352,9 @@ private fun LuoHome(
                                     )
                                 }
                             }
-                            .combinedClickable(interactionSource=itemInteraction, indication=null,
-                                onClick={app.builtIn?.let(onOpen) ?: app.moduleId?.let(onOpenModule)},
-                                onLongClick={})
+                            .clickable(interactionSource=itemInteraction, indication=null) {
+                                app.builtIn?.let(onOpen) ?: app.moduleId?.let(onOpenModule)
+                            }
                             .padding(vertical=2.dp),
                             horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)) {
                             Box {
