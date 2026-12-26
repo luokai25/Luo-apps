@@ -15,7 +15,7 @@ class LauncherReorderTest {
     @Test fun droppingEarlierItemOnLaterAppUsesItsVisibleSlot() {
         val original = listOf("camera", "files", "gallery", "music")
         assertEquals(
-            listOf("files", "camera", "gallery", "music"),
+            listOf("files", "gallery", "camera", "music"),
             luoLauncherMoveItem(original, "camera", "gallery")
         )
     }
