@@ -24,6 +24,16 @@ class LuoSearchPageTest {
         assertFalse(html.contains("duckduckgo.com"))
     }
 
+    @Test fun usesTheBlackAndSilverLuoSearchIdentity() {
+        val html = LuoSearchPage.html("Luo browser")
+        assertTrue(html.contains("background:#08090c"))
+        assertTrue(html.contains("background:#11141a"))
+        assertTrue(html.contains("brand-word"))
+        assertTrue(html.contains(">LUO</div>"))
+        assertFalse(html.contains("radial-gradient"))
+        assertFalse(html.contains("google.com"))
+    }
+
     @Test fun rendersAnHonestUnavailableStateWhenTheLuoApiIsNotConfigured() {
         val html = LuoSearchPage.html("hello world", message = "Luo Search is not connected yet.")
         assertTrue(html.contains("Search is not ready"))

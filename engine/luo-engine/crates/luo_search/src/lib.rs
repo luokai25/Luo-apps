@@ -1175,6 +1175,39 @@ mod tests {
     }
 
     #[test]
+    fn exact_title_phrase_ranks_above_body_only_term_repetition() {
+        let mut index = SearchIndex::new();
+        index
+            .upsert(doc(
+                "title-match",
+                "Luo Browser",
+                "A concise overview of the product.",
+            ))
+            .unwrap();
+        index
+            .upsert(doc(
+                "body-match",
+                "Web platform notes",
+                &"Luo Browser architecture and navigation. ".repeat(12),
+            ))
+            .unwrap();
+
+        let hits = index.search("luo browser", 5).unwrap();
+        assert_eq!(hits.first().map(|hit| hit.id.as_str()), Some("title-match"));
+    }
+
+    #[test]
+    fn equal_relevance_results_have_stable_url_order_and_minimum_limit() {
+        let mut index = SearchIndex::new();
+        index.upsert(doc("z-page", "Common topic", "common phrase")).unwrap();
+        index.upsert(doc("a-page", "Common topic", "common phrase")).unwrap();
+
+        let hits = index.search("common", 0).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].id, "a-page");
+    }
+
+    #[test]
     fn mixed_arabic_english_query_prefers_documents_covering_both_scripts() {
         let mut index = SearchIndex::new();
         index
