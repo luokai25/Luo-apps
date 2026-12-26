@@ -113,7 +113,13 @@ class SettingsActivity : ComponentActivity() {
         appPinConfigured = AppLockPrefs.hasPin(this)
         selectedLightTheme = LuoThemePrefs.isLight(this)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(background = SettingsBg, surface = LuoPalette.surface, primary = SettingsSilver)) {
+            MaterialTheme(colorScheme = if (selectedLightTheme) lightColorScheme(
+                background = SettingsBg, surface = LuoPalette.surface, primary = SettingsSilver,
+                onBackground = SettingsSilver, onSurface = SettingsSilver
+            ) else darkColorScheme(
+                background = SettingsBg, surface = LuoPalette.surface, primary = SettingsSilver,
+                onBackground = SettingsSilver, onSurface = SettingsSilver
+            )) {
                 LuoSettingsScreen(
                     version = BuildConfig.VERSION_NAME,
                     status = status,
