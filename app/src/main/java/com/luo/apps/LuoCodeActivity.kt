@@ -58,10 +58,10 @@ private val CodePanel = LuoPalette.surface
 private val CodePanel2 = LuoPalette.surfaceRaised
 private val CodeText = LuoPalette.text
 private val CodeMuted = LuoPalette.muted
-private val CodeBlue = Color(0xFF82B8FF)
-private val CodeGreen = Color(0xFF9ED7B0)
-private val CodePurple = Color(0xFFC6A7FF)
-private val CodeOrange = Color(0xFFFFC58A)
+private val CodeBlue = LuoThemeColor(Color(0xFF82B8FF))
+private val CodeGreen = LuoThemeColor(Color(0xFF9ED7B0))
+private val CodePurple = LuoThemeColor(Color(0xFFC6A7FF))
+private val CodeOrange = LuoThemeColor(Color(0xFFFFC58A))
 private const val CODE_MAX_FILE_BYTES = 1_500_000L
 private const val LUO_MODULE_BUILD_GUIDANCE = """
 You are Claude Code working inside Luo Code in Luo Apps. When the user's task is to create a standalone app intended to appear inside the Luo Apps launcher, build a Luo App Module in this selected project folder.
@@ -635,7 +635,7 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                     Surface(
                         shape = RoundedCornerShape(11.dp),
                         color = if (tab.uri == activeUri) CodePanel2 else CodePanel,
-                        border = if (tab.uri == activeUri) BorderStroke(1.dp, Color(0x6682B8FF)) else null,
+                        border = if (tab.uri == activeUri) BorderStroke(1.dp, LuoThemeColor(Color(0x6682B8FF))) else null,
                         modifier = Modifier.clickable { activeUri = tab.uri }
                     ) {
                         Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -675,10 +675,10 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
                     editorValue = TextFieldValue(next)
                 }) { Text("Redo") }
             }
-            Surface(Modifier.weight(1f).fillMaxWidth(), color = Color(0xFF0C1017), shape = RoundedCornerShape(17.dp), border = BorderStroke(1.dp, Color(0x22384C67))) {
+            Surface(Modifier.weight(1f).fillMaxWidth(), color = LuoThemeColor(Color(0xFF0C1017)), shape = RoundedCornerShape(17.dp), border = BorderStroke(1.dp, LuoThemeColor(Color(0x22384C67)))) {
                 Row(Modifier.fillMaxSize().padding(top = 9.dp, bottom = 9.dp)) {
                     val lineCount = editorValue.text.count { it == '\n' } + 1
-                    Text((1..lineCount).joinToString("\n"), color = Color(0xFF586579), fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 20.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.width(39.dp).padding(end = 9.dp, top = 4.dp))
+                    Text((1..lineCount).joinToString("\n"), color = LuoThemeColor(Color(0xFF586579)), fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 20.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.width(39.dp).padding(end = 9.dp, top = 4.dp))
                     BasicTextField(
                         value = editorValue,
                         onValueChange = { editorValue = it; editText(it.text) },
@@ -748,7 +748,7 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
 
         if (consoleVisible) {
             Spacer(Modifier.height(8.dp))
-            Surface(Modifier.fillMaxWidth().heightIn(min = 75.dp, max = 160.dp), color = Color(0xFF10151E), shape = RoundedCornerShape(13.dp)) {
+            Surface(Modifier.fillMaxWidth().heightIn(min = 75.dp, max = 160.dp), color = LuoThemeColor(Color(0xFF10151E)), shape = RoundedCornerShape(13.dp)) {
                 Column(Modifier.padding(11.dp)) {
                     Text("OUTPUT", color = CodeBlue, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
                     Spacer(Modifier.height(5.dp))
@@ -776,7 +776,7 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
         onDismissRequest = { deleteEntry = null },
         title = { Text("Delete " + (deleteEntry?.name ?: "item") + "?") },
         text = { Text("The selected storage provider may permanently delete this item. This cannot always be undone.") },
-        confirmButton = { TextButton(onClick = ::deleteItem) { Text("Delete", color = Color(0xFFFF9292)) } },
+        confirmButton = { TextButton(onClick = ::deleteItem) { Text("Delete", color = LuoThemeColor(Color(0xFFFF9292))) } },
         dismissButton = { TextButton(onClick = { deleteEntry = null }) { Text("Cancel") } }
     )
     if (commandDialog) AlertDialog(
@@ -1180,14 +1180,14 @@ private fun LuoCodeScreen(onClose: () -> Unit) {
 
 @Composable
 private fun CodeIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit) {
-    Surface(Modifier.size(39.dp).clickable(onClick = onClick), shape = CircleShape, color = Color(0xFF202834), border = BorderStroke(1.dp, Color(0x3382B8FF))) {
+    Surface(Modifier.size(39.dp).clickable(onClick = onClick), shape = CircleShape, color = LuoThemeColor(Color(0xFF202834)), border = BorderStroke(1.dp, LuoThemeColor(Color(0x3382B8FF)))) {
         Box(contentAlignment = Alignment.Center) { Icon(icon, description, tint = CodeText, modifier = Modifier.size(18.dp)) }
     }
 }
 
 @Composable
 private fun CodeChip(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    Surface(Modifier.clickable(onClick = onClick), color = CodePanel, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, Color(0x223E526C))) {
+    Surface(Modifier.clickable(onClick = onClick), color = CodePanel, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, LuoThemeColor(Color(0x223E526C)))) {
         Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, tint = CodeBlue, modifier = Modifier.size(15.dp))
             Spacer(Modifier.width(6.dp))
@@ -1198,7 +1198,7 @@ private fun CodeChip(label: String, icon: androidx.compose.ui.graphics.vector.Im
 
 @Composable
 private fun codeColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = CodeBlue, unfocusedBorderColor = Color(0x44576880),
+    focusedBorderColor = CodeBlue, unfocusedBorderColor = LuoThemeColor(Color(0x44576880)),
     focusedTextColor = CodeText, unfocusedTextColor = CodeText, cursorColor = CodeBlue
 )
 
