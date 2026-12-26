@@ -121,7 +121,7 @@ private fun LuoCalculatorScreen(onClose: () -> Unit) {
             Surface(
                 modifier = Modifier.size(42.dp).clickable(onClick = onClose),
                 shape = CircleShape,
-                color = Color(0x22FFFFFF)
+                color = LuoThemeColor(Color(0x22FFFFFF))
             ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.ArrowBack, "Back", tint = CalcSilver) } }
             Column(Modifier.weight(1f).padding(start = 13.dp)) {
                 Text("LUO CALCULATOR", color = CalcSilver, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
@@ -130,7 +130,7 @@ private fun LuoCalculatorScreen(onClose: () -> Unit) {
             Surface(
                 modifier = Modifier.size(42.dp).clickable { showHistory = !showHistory },
                 shape = CircleShape,
-                color = if (showHistory) Color(0x3383B8FF) else Color(0x22FFFFFF)
+                color = if (showHistory) LuoThemeColor(Color(0x3383B8FF)) else LuoThemeColor(Color(0x22FFFFFF))
             ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.History, "History", tint = CalcSilver) } }
         }
 
@@ -182,7 +182,7 @@ private fun LuoCalculatorScreen(onClose: () -> Unit) {
                 )
                 Text(
                     error ?: result ?: " ",
-                    color = if (error != null) Color(0xFFFF8A8A) else CalcSilver,
+                    color = if (error != null) LuoThemeColor(Color(0xFFFF8A8A)) else CalcSilver,
                     fontSize = if (error != null) 14.sp else 43.sp,
                     fontWeight = FontWeight.Light,
                     textAlign = TextAlign.End,
@@ -198,11 +198,11 @@ private fun LuoCalculatorScreen(onClose: () -> Unit) {
                         val isUtility = key in listOf("AC", "(", ")", "%")
                         val bg = when {
                             key == "=" -> CalcBlue
-                            isOperator -> Color(0xFF28384D)
-                            isUtility -> Color(0xFF252B35)
+                            isOperator -> LuoThemeColor(Color(0xFF28384D))
+                            isUtility -> LuoThemeColor(Color(0xFF252B35))
                             else -> CalcPanel
                         }
-                        val fg = if (key == "=") Color(0xFF07111E) else CalcSilver
+                        val fg = if (key == "=") LuoThemeColor(Color(0xFF07111E)) else CalcSilver
                         Surface(
                             modifier = Modifier.weight(1f).height(68.dp).clickable {
                                 when (key) {
@@ -233,7 +233,7 @@ private fun LuoCalculatorScreen(onClose: () -> Unit) {
                         justEvaluated = false
                     },
                     shape = CircleShape,
-                    color = Color(0xFF252B35)
+                    color = LuoThemeColor(Color(0xFF252B35))
                 ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Backspace, "Delete last character", tint = CalcSilver) } }
             }
         }
