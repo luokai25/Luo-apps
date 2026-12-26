@@ -110,7 +110,7 @@ internal fun LuoThemeColor(color: Color): Color {
 }
 
 internal object LuoPalette {
-    val background get() = if (LuoThemePrefs.isLight) Color(0xFFF4F5F7) else Color(0xFF08090C)
+    val background get() = if (LuoThemePrefs.isLight) Color(0xFFFFFFFF) else Color(0xFF000000)
     val upper get() = if (LuoThemePrefs.isLight) Color(0xFFE8EBEF) else Color(0xFF11141A)
     val surface get() = if (LuoThemePrefs.isLight) Color(0xFFFFFFFF) else Color(0xFF15191F)
     val surfaceRaised get() = if (LuoThemePrefs.isLight) Color(0xFFDDE1E6) else Color(0xFF1B2028)
@@ -155,7 +155,7 @@ fun LuoGlassBackdrop(content: @Composable BoxScope.() -> Unit) {
     SideEffect {
         val window = (view.context as? android.app.Activity)?.window
         if (window != null) {
-            window.statusBarColor = if (lightAppearance) android.graphics.Color.rgb(244, 245, 247) else android.graphics.Color.BLACK
+            window.statusBarColor = if (lightAppearance) android.graphics.Color.WHITE else android.graphics.Color.BLACK
             window.navigationBarColor = if (lightAppearance) android.graphics.Color.rgb(244, 245, 247) else android.graphics.Color.BLACK
             @Suppress("DEPRECATION")
             view.systemUiVisibility = if (lightAppearance) {
