@@ -103,11 +103,11 @@ import java.io.OutputStream
 import org.json.JSONArray
 import coil.compose.AsyncImage
 
-private val MdBg = Color(0xFF080A0F)
-private val MdPanel = Color(0xFF171D27)
-private val MdText = Color(0xFFEAF0F8)
-private val MdMuted = Color(0xFF8D9AAF)
-private val MdBlue = Color(0xFF82B9FF)
+private val MdBg = LuoThemeColor(Color(0xFF080A0F))
+private val MdPanel = LuoThemeColor(Color(0xFF171D27))
+private val MdText = LuoThemeColor(Color(0xFFEAF0F8))
+private val MdMuted = LuoThemeColor(Color(0xFF8D9AAF))
+private val MdBlue = LuoThemeColor(Color(0xFF82B9FF))
 private const val MD_SCANNER_MAX_PAGES = 300
 internal const val MD_SCANNER_MAX_PAGE_BYTES = 64L * 1024L * 1024L
 
@@ -799,7 +799,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                     LuoMdScannerRoute.Export -> LuoMdScannerRoute.Editor
                     else -> LuoMdScannerRoute.Home
                 }
-            }, CircleShape, color = Color(0x22FFFFFF)) {
+            }, CircleShape, color = LuoThemeColor(Color(0x22FFFFFF))) {
                 Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.ArrowBack, "Back", tint = MdText) }
             }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -825,15 +825,15 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Surface(
-                        color = Color(0xFF111722),
+                        color = LuoThemeColor(Color(0xFF111722)),
                         shape = RoundedCornerShape(28.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x5582B9FF)),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, LuoThemeColor(Color(0x5582B9FF))),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("LIQUID PAPER STUDIO", color = MdBlue, fontSize = 10.sp, letterSpacing = 1.7.sp, modifier = Modifier.weight(1f))
-                                Surface(color = Color(0x332E5D8E), shape = RoundedCornerShape(30.dp)) {
+                                Surface(color = LuoThemeColor(Color(0x332E5D8E)), shape = RoundedCornerShape(30.dp)) {
                                     Text("PRIVATE WORKSPACE", color = MdBlue, fontSize = 8.sp, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
                                 }
                             }
@@ -842,12 +842,12 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                                     Text("Scan it. Read it. Own the text.", color = MdText, fontSize = 25.sp, fontWeight = FontWeight.SemiBold, lineHeight = 31.sp)
                                     Text("Turn camera pages and existing photos into editable Markdown — with offline Arabic and English OCR.", color = MdMuted, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 6.dp))
                                 }
-                                Surface(color = Color(0xFFE8EDF4), shape = RoundedCornerShape(13.dp), modifier = Modifier.size(width = 76.dp, height = 96.dp)) {
+                                Surface(color = LuoThemeColor(Color(0xFFE8EDF4)), shape = RoundedCornerShape(13.dp), modifier = Modifier.size(width = 76.dp, height = 96.dp)) {
                                     Column(Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        Box(Modifier.fillMaxWidth().height(4.dp).background(Color(0xFF82B9FF), RoundedCornerShape(4.dp)))
-                                        repeat(5) { index -> Box(Modifier.fillMaxWidth(if (index == 2) 0.62f else 0.92f).height(3.dp).background(Color(0xFF9AA6B6), RoundedCornerShape(4.dp))) }
+                                        Box(Modifier.fillMaxWidth().height(4.dp).background(LuoThemeColor(Color(0xFF82B9FF)), RoundedCornerShape(4.dp)))
+                                        repeat(5) { index -> Box(Modifier.fillMaxWidth(if (index == 2) 0.62f else 0.92f).height(3.dp).background(LuoThemeColor(Color(0xFF9AA6B6)), RoundedCornerShape(4.dp))) }
                                         Spacer(Modifier.weight(1f))
-                                        Text("LUO", color = Color(0xFF253348), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                        Text("LUO", color = LuoThemeColor(Color(0xFF253348)), fontSize = 9.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -869,7 +869,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                             }
                         }
                     }
-                    Surface(color = Color(0xFF101722), shape = RoundedCornerShape(18.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x3382B9FF)), modifier = Modifier.fillMaxWidth()) {
+                    Surface(color = LuoThemeColor(Color(0xFF101722)), shape = RoundedCornerShape(18.dp), border = androidx.compose.foundation.BorderStroke(1.dp, LuoThemeColor(Color(0x3382B9FF))), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("WORKSPACE ADAPTED FOR · $workspaceTask", color = MdBlue, fontSize = 9.sp, letterSpacing = 1.2.sp)
                             Text(when {
@@ -939,7 +939,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                             }
                         }
                     }
-                    Surface(color = Color(0xFF101722), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+                    Surface(color = LuoThemeColor(Color(0xFF101722)), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("BUILT FOR LONG DOCUMENTS", color = MdBlue, fontSize = 10.sp, letterSpacing = 1.3.sp)
                             Text("Offline OCR • Arabic + English • Up to 300 pages • Automatic recovery", color = MdText, fontSize = 13.sp, lineHeight = 20.sp)
@@ -982,7 +982,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                     }.sortedByDescending { it.updatedAt }
                     if (visibleDocuments.isEmpty()) {
                         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Surface(color = MdPanel, shape = RoundedCornerShape(24.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x3382B9FF))) {
+                            Surface(color = MdPanel, shape = RoundedCornerShape(24.dp), border = androidx.compose.foundation.BorderStroke(1.dp, LuoThemeColor(Color(0x3382B9FF)))) {
                                 Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(9.dp)) {
                                     Icon(Icons.Rounded.Description, null, tint = MdBlue, modifier = Modifier.size(42.dp))
                                     Text("Your paper library starts here", color = MdText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
@@ -997,15 +997,15 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                                 Surface(color = MdPanel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                                     Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Surface(color = Color(0xFFE8EDF4), shape = RoundedCornerShape(9.dp), modifier = Modifier.size(width = 48.dp, height = 62.dp)) {
+                                            Surface(color = LuoThemeColor(Color(0xFFE8EDF4)), shape = RoundedCornerShape(9.dp), modifier = Modifier.size(width = 48.dp, height = 62.dp)) {
                                                 if (document.pages.isNotEmpty()) {
                                                     AsyncImage(model = document.pageUris().firstOrNull(), contentDescription = "Document page preview", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                                                 } else {
                                                     Column(Modifier.padding(7.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                        Box(Modifier.fillMaxWidth().height(3.dp).background(Color(0xFF82B9FF), RoundedCornerShape(3.dp)))
-                                                        repeat(4) { Box(Modifier.fillMaxWidth(if (it == 2) 0.58f else 0.9f).height(2.dp).background(Color(0xFF9AA6B6), RoundedCornerShape(2.dp))) }
+                                                        Box(Modifier.fillMaxWidth().height(3.dp).background(LuoThemeColor(Color(0xFF82B9FF)), RoundedCornerShape(3.dp)))
+                                                        repeat(4) { Box(Modifier.fillMaxWidth(if (it == 2) 0.58f else 0.9f).height(2.dp).background(LuoThemeColor(Color(0xFF9AA6B6)), RoundedCornerShape(2.dp))) }
                                                         Spacer(Modifier.weight(1f))
-                                                        Text("LUO", color = Color(0xFF253348), fontSize = 7.sp, fontWeight = FontWeight.Bold)
+                                                        Text("LUO", color = LuoThemeColor(Color(0xFF253348)), fontSize = 7.sp, fontWeight = FontWeight.Bold)
                                                     }
                                                 }
                                             }
@@ -1351,8 +1351,8 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                     versions.forEachIndexed { index, version ->
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
                             Column(Modifier.width(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(Modifier.size(11.dp).background(if (index == 0) MdBlue else Color(0xFF64758A), CircleShape))
-                                if (index != versions.lastIndex) Box(Modifier.width(1.dp).height(172.dp).background(Color(0x554C6685)))
+                                Box(Modifier.size(11.dp).background(if (index == 0) MdBlue else LuoThemeColor(Color(0xFF64758A)), CircleShape))
+                                if (index != versions.lastIndex) Box(Modifier.width(1.dp).height(172.dp).background(LuoThemeColor(Color(0x554C6685))))
                             }
                             Surface(color = MdPanel, shape = RoundedCornerShape(18.dp), modifier = Modifier.weight(1f)) {
                                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -1396,27 +1396,27 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                     Text(snapshot?.title ?: documentTitle, color = MdText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                     Text("Previous snapshot → Current document · ${removed.size} removal(s) · ${added.size} addition(s)", color = MdMuted, fontSize = 11.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Surface(color = Color(0xFF291A1D), shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) {
+                        Surface(color = LuoThemeColor(Color(0xFF291A1D)), shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("REMOVED", color = Color(0xFFFFA4A4), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                Text("REMOVED", color = LuoThemeColor(Color(0xFFFFA4A4)), fontSize = 9.sp, fontWeight = FontWeight.Bold)
                                 if (removed.isEmpty()) Text("Nothing removed", color = MdMuted, fontSize = 11.sp)
-                                removed.forEach { line -> Text("−  " + line.text, color = Color(0xFFFFB0B0), fontSize = 10.sp, lineHeight = 14.sp) }
+                                removed.forEach { line -> Text("−  " + line.text, color = LuoThemeColor(Color(0xFFFFB0B0)), fontSize = 10.sp, lineHeight = 14.sp) }
                             }
                         }
-                        Surface(color = Color(0xFF14251F), shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) {
+                        Surface(color = LuoThemeColor(Color(0xFF14251F)), shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("ADDED", color = Color(0xFF9FE5C1), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                Text("ADDED", color = LuoThemeColor(Color(0xFF9FE5C1)), fontSize = 9.sp, fontWeight = FontWeight.Bold)
                                 if (added.isEmpty()) Text("Nothing added", color = MdMuted, fontSize = 11.sp)
-                                added.forEach { line -> Text("+  " + line.text, color = Color(0xFF9FE5C1), fontSize = 10.sp, lineHeight = 14.sp) }
+                                added.forEach { line -> Text("+  " + line.text, color = LuoThemeColor(Color(0xFF9FE5C1)), fontSize = 10.sp, lineHeight = 14.sp) }
                             }
                         }
                     }
-                    Surface(color = Color(0xFF0D131D), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                    Surface(color = LuoThemeColor(Color(0xFF0D131D)), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text("ORDERED CHANGE TRACK", color = MdBlue, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                             if (diff.isEmpty()) Text("The two versions contain identical text.", color = MdMuted, fontSize = 11.sp)
                             diff.forEach { line ->
-                                val tint = when (line.prefix) { "+" -> Color(0xFF9FE5C1); "−" -> Color(0xFFFFA4A4); else -> MdMuted }
+                                val tint = when (line.prefix) { "+" -> LuoThemeColor(Color(0xFF9FE5C1)); "−" -> LuoThemeColor(Color(0xFFFFA4A4)); else -> MdMuted }
                                 Surface(color = tint.copy(alpha = if (line.prefix == " ") 0.06f else 0.12f), shape = RoundedCornerShape(7.dp), modifier = Modifier.fillMaxWidth()) {
                                     Text((if (line.prefix == " ") "  " else line.prefix + "  ") + line.text, color = if (line.prefix == " ") MdText else tint, fontSize = 10.sp, lineHeight = 14.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
                                 }
@@ -1510,21 +1510,21 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                         }
                     }
                     if (showExportPreview && markdown.isNotBlank()) {
-                        Surface(color = Color(0xFFE8EDF4), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+                        Surface(color = LuoThemeColor(Color(0xFFE8EDF4)), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("LUO DOCUMENT · EXPORT PROOF", color = Color(0xFF26364B), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
-                                    Text(pendingExportFormat.uppercase(), color = Color(0xFF315E8F), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                    Text("LUO DOCUMENT · EXPORT PROOF", color = LuoThemeColor(Color(0xFF26364B)), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+                                    Text(pendingExportFormat.uppercase(), color = LuoThemeColor(Color(0xFF315E8F)), fontSize = 9.sp, fontWeight = FontWeight.Bold)
                                 }
-                                Text(documentTitle.ifBlank { "Untitled document" }, color = Color(0xFF182333), fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                                Text("$pageCount scanned pages · $wordCount words · ${markdown.length} characters", color = Color(0xFF526174), fontSize = 10.sp)
-                                Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFB9C5D2)))
-                                Text(markdown.take(4200), color = Color(0xFF253348), fontSize = 10.sp, lineHeight = 15.sp)
-                                Text("END OF PREVIEW · Original source document remains unchanged", color = Color(0xFF526174), fontSize = 8.sp, letterSpacing = .5.sp)
+                                Text(documentTitle.ifBlank { "Untitled document" }, color = LuoThemeColor(Color(0xFF182333)), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                Text("$pageCount scanned pages · $wordCount words · ${markdown.length} characters", color = LuoThemeColor(Color(0xFF526174)), fontSize = 10.sp)
+                                Box(Modifier.fillMaxWidth().height(1.dp).background(LuoThemeColor(Color(0xFFB9C5D2))))
+                                Text(markdown.take(4200), color = LuoThemeColor(Color(0xFF253348)), fontSize = 10.sp, lineHeight = 15.sp)
+                                Text("END OF PREVIEW · Original source document remains unchanged", color = LuoThemeColor(Color(0xFF526174)), fontSize = 8.sp, letterSpacing = .5.sp)
                             }
                         }
                         Text("This is a content proof for the selected format. Page layout may vary by export format.", color = MdMuted, fontSize = 10.sp)
-                        Button(onClick = ::savePreparedExport, enabled = !isProcessing, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = MdBlue, contentColor = Color(0xFF08111D))) {
+                        Button(onClick = ::savePreparedExport, enabled = !isProcessing, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = MdBlue, contentColor = LuoThemeColor(Color(0xFF08111D)))) {
                             Icon(Icons.Rounded.SaveAlt, null)
                             Spacer(Modifier.width(8.dp))
                             Text(if (secureExportRequested) "Continue to password protection" else "Save ${pendingExportFormat.uppercase()}")
@@ -1545,14 +1545,14 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                             Text("RECOGNITION LANGUAGE", color = MdBlue, fontSize = 10.sp, letterSpacing = 1.3.sp)
                             Text("Choose the OCR engine for the next run.", color = MdMuted, fontSize = 12.sp)
                             Surface(Modifier.fillMaxWidth().clickable(enabled = !isProcessing) { useArabicOcr = true },
-                                color = if (useArabicOcr) Color(0xFF29476A) else Color(0xFF202630), shape = RoundedCornerShape(13.dp)) {
+                                color = if (useArabicOcr) LuoThemeColor(Color(0xFF29476A)) else LuoThemeColor(Color(0xFF202630)), shape = RoundedCornerShape(13.dp)) {
                                 Column(Modifier.padding(13.dp)) {
                                     Text("Arabic + English", color = MdText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                                     Text("Offline Tesseract OCR with bundled language models.", color = MdMuted, fontSize = 11.sp)
                                 }
                             }
                             Surface(Modifier.fillMaxWidth().clickable(enabled = !isProcessing) { useArabicOcr = false },
-                                color = if (!useArabicOcr) Color(0xFF29476A) else Color(0xFF202630), shape = RoundedCornerShape(13.dp)) {
+                                color = if (!useArabicOcr) LuoThemeColor(Color(0xFF29476A)) else LuoThemeColor(Color(0xFF202630)), shape = RoundedCornerShape(13.dp)) {
                                 Column(Modifier.padding(13.dp)) {
                                     Text("English · Fast", color = MdText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                                     Text("On-device ML Kit recognition. Internet is not required for processing.", color = MdMuted, fontSize = 11.sp)
@@ -1568,7 +1568,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                             Text("OCR checkpoints and the current Markdown are saved locally so an interrupted run can recover completed pages.", color = MdMuted, fontSize = 12.sp, lineHeight = 18.sp)
                         }
                     }
-                    Surface(color = Color(0xFF101722), shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
+                    Surface(color = LuoThemeColor(Color(0xFF101722)), shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("LUO SCANNER", color = MdText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                             Text("Private, on-device document-to-Markdown workspace.", color = MdMuted, fontSize = 12.sp)
@@ -1652,7 +1652,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
                         Text("The PDF uses AES-256-GCM encryption. Luo cannot recover a forgotten password.", color = MdMuted, fontSize = 12.sp)
                         OutlinedTextField(secureExportPassword, { secureExportPassword = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Password · at least 10 characters") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
                         OutlinedTextField(secureExportConfirm, { secureExportConfirm = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Confirm password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
-                        if (secureExportConfirm.isNotEmpty() && secureExportPassword != secureExportConfirm) Text("Passwords do not match.", color = Color(0xFFFFA0A0), fontSize = 11.sp)
+                        if (secureExportConfirm.isNotEmpty() && secureExportPassword != secureExportConfirm) Text("Passwords do not match.", color = LuoThemeColor(Color(0xFFFFA0A0)), fontSize = 11.sp)
                     }
                 },
                 confirmButton = {
@@ -1692,7 +1692,7 @@ private fun LuoScannerScreen(onClose: () -> Unit) {
             )
         }
 
-        Row(Modifier.fillMaxWidth().background(Color(0xFF0D1118)).padding(horizontal = 8.dp, vertical = 7.dp),
+        Row(Modifier.fillMaxWidth().background(LuoThemeColor(Color(0xFF0D1118))).padding(horizontal = 8.dp, vertical = 7.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             MdBottomTab(Icons.Rounded.Home, "Home", route == LuoMdScannerRoute.Home, Modifier.weight(1f)) { route = LuoMdScannerRoute.Home }
             MdBottomTab(Icons.Rounded.FolderOpen, "Library", route == LuoMdScannerRoute.Library, Modifier.weight(1f)) { persistCurrentDocument(); route = LuoMdScannerRoute.Library }
@@ -1724,7 +1724,7 @@ private fun LuoScannerInsightSection(
                 }
                 val page = currentPage
                 Surface(
-                    color = Color(0xFF101722),
+                    color = LuoThemeColor(Color(0xFF101722)),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth().clickable(enabled = page != null) { page?.let(onOpenPage) }
                 ) {
@@ -1750,7 +1750,7 @@ private fun MdBottomTab(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    Surface(modifier = modifier.clickable(onClick = onClick), color = if (selected) Color(0xFF263D57) else Color.Transparent,
+    Surface(modifier = modifier.clickable(onClick = onClick), color = if (selected) LuoThemeColor(Color(0xFF263D57)) else Color.Transparent,
         shape = RoundedCornerShape(14.dp)) {
         Column(Modifier.padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Icon(icon, null, tint = if (selected) MdBlue else MdMuted, modifier = Modifier.size(19.dp))
@@ -1761,7 +1761,7 @@ private fun MdBottomTab(
 
 @Composable
 private fun TextButtonLike(label: String, onClick: () -> Unit) {
-    Surface(Modifier.clickable(onClick = onClick), color = Color(0xFF24364B), shape = RoundedCornerShape(10.dp)) {
+    Surface(Modifier.clickable(onClick = onClick), color = LuoThemeColor(Color(0xFF24364B)), shape = RoundedCornerShape(10.dp)) {
         Text(label, color = MdBlue, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
     }
 }
@@ -1786,8 +1786,8 @@ private fun LuoMarkdownPreview(markdown: String, modifier: Modifier = Modifier) 
                                 index++
                             }
                             if (index < lines.size) index++
-                            Surface(color = Color(0xFF0B1018), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                Text(code.joinToString("\n"), color = Color(0xFFD6E3F2), fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(11.dp))
+                            Surface(color = LuoThemeColor(Color(0xFF0B1018)), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                Text(code.joinToString("\n"), color = LuoThemeColor(Color(0xFFD6E3F2)), fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(11.dp))
                             }
                         }
                         line.trimStart().startsWith("|") -> {
@@ -1799,7 +1799,7 @@ private fun LuoMarkdownPreview(markdown: String, modifier: Modifier = Modifier) 
                             val rows = block.map { it.trim().trim('|').split('|').map(String::trim) }.filterNot { row ->
                                 row.isNotEmpty() && row.all { cell -> cell.isNotEmpty() && cell.all { it == '-' || it == ':' || it == ' ' } }
                             }
-                            Surface(color = Color(0xFF101722), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            Surface(color = LuoThemeColor(Color(0xFF101722)), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                     rows.forEachIndexed { rowIndex, cells ->
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2091,7 +2091,7 @@ private fun MdAction(
     Surface(
         modifier = modifier.height(46.dp).clickable(enabled = enabled, onClick = onClick),
         shape = RoundedCornerShape(15.dp),
-        color = if (enabled) Color(0xFF24364B) else Color(0xFF202630)
+        color = if (enabled) LuoThemeColor(Color(0xFF24364B)) else LuoThemeColor(Color(0xFF202630))
     ) {
         Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, tint = if (enabled) MdBlue else MdMuted, modifier = Modifier.size(17.dp))
