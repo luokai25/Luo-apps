@@ -55,7 +55,7 @@ internal object LuoThemePrefs {
     }
 }
 
-/** Maps the shared monochrome surface and text tokens for Light mode while preserving semantic accents. */
+/** Maps shared monochrome surface and text tokens for Light mode while preserving semantic accent colors. */
 internal fun LuoThemeColor(color: Color): Color {
     if (!LuoThemePrefs.isLight) return color
     return when (color) {
@@ -65,11 +65,11 @@ internal fun LuoThemeColor(color: Color): Color {
         Color(0xFF202833), Color(0xFF202A38), Color(0xFF151D28), Color(0xFF081018),
         Color(0xFF0C121B), Color(0xFF10151D), Color(0xFF10151E), Color(0xFF080B12),
         Color(0xFF111925), Color(0xFF182434), Color(0xFF1A2634), Color(0xFF203044),
-        Color(0xFF111D2A), Color(0xFF151A21), Color(0xFF0D1118), Color(0xFF0B1018),
-        Color(0xFF07090D), Color(0xFF080A0F), Color(0xFF0A0D13), Color(0xFF090B0F),
-        Color(0xFF05070A), Color(0xFF080B10), Color(0xFF0C1017), Color(0xFF0D131D),
-        Color(0xFF07111E), Color(0xFF0D131D), Color(0xFF111923), Color(0xFF172333),
-        Color(0xFF14251F), Color(0xFF291A1D) -> Color(0xFFF4F5F7)
+        Color(0xFF111D2A), Color(0xFF151A21), Color(0xFF0B1018), Color(0xFF07090D),
+        Color(0xFF080A0F), Color(0xFF0A0D13), Color(0xFF090B0F), Color(0xFF05070A),
+        Color(0xFF080B10), Color(0xFF0C1017), Color(0xFF07111E), Color(0xFF111923),
+        Color(0xFF172333), Color(0xFF14251F), Color(0xFF291A1D), Color(0xFF11151B),
+        Color(0xFF090B10) -> Color(0xFFF4F5F7)
         Color(0xFF253348), Color(0xFF20384E), Color(0xFF29476A), Color(0xFF24364B),
         Color(0xFF1B2634), Color(0xFF26364A), Color(0xFF26364B), Color(0xFF28384D),
         Color(0xFF29435C), Color(0xFF263D57), Color(0xFF315E8F), Color(0xFF315F91),
@@ -82,12 +82,12 @@ internal fun LuoThemeColor(color: Color): Color {
         Color(0xFFE9EDF2), Color(0xFFE2E4E8), Color(0xFFF0F4FA), Color(0xFFF4F8FF),
         Color(0xFFDCEBFA), Color(0xFFE5EFFB), Color(0xFFDCEEFF), Color(0xFFE6EDF7),
         Color(0xFFEAF0F8), Color(0xFFD6E3F2), Color(0xFFD9E4F0), Color(0xFFE4EAF1),
-        Color(0xFFE1ECF8), Color(0xFFE6EDF7), Color(0xFFD5DEE8), Color(0xFFE8EDF5) -> Color(0xFF171A20)
+        Color(0xFFE1ECF8), Color(0xFFD5DEE8) -> Color(0xFF171A20)
         Color(0xFFA8B6C8), Color(0xFF9BA8B8), Color(0xFFB8C4D2), Color(0xFFB8C5D5),
-        Color(0xFFB8C4D2), Color(0xFF9AA6B6), Color(0xFF9CAABD), Color(0xFF9EACBD),
-        Color(0xFF9BAFC6), Color(0xFF91A0B4), Color(0xFF9BAFC6), Color(0xFFB9C5D2),
-        Color(0xFFBFC2C8), Color(0xFFB9BDC5), Color(0xFFC4C7CD), Color(0xFFC6C9CF),
-        Color(0xFFCFD2D8), Color(0xFFD2D8E2), Color(0xFFCFD9E7), Color(0xFFD6D8DD) -> Color(0xFF626B77)
+        Color(0xFF9AA6B6), Color(0xFF9CAABD), Color(0xFF9EACBD), Color(0xFF9BAFC6),
+        Color(0xFF91A0B4), Color(0xFFB9C5D2), Color(0xFFBFC2C8), Color(0xFFB9BDC5),
+        Color(0xFFC4C7CD), Color(0xFFC6C9CF), Color(0xFFCFD2D8), Color(0xFFD2D8E2),
+        Color(0xFFCFD9E7), Color(0xFFD6D8DD) -> Color(0xFF626B77)
         Color(0x33FFFFFF) -> Color(0x33000000)
         Color(0x22FFFFFF) -> Color(0x22000000)
         Color(0x35FFFFFF) -> Color(0x35000000)
@@ -103,8 +103,7 @@ internal fun LuoThemeColor(color: Color): Color {
         Color(0x2EFFFFFF) -> Color(0x2E000000)
         Color(0x18FFFFFF) -> Color(0x18000000)
         Color(0x14FFFFFF) -> Color(0x14000000)
-        Color(0xB8222429) -> Color(0xB8E5E8EC)
-        Color(0xB81A1B1F) -> Color(0xB8E5E8EC)
+        Color(0xB8222429), Color(0xB81A1B1F) -> Color(0xB8E5E8EC)
         else -> color
     }
 }
