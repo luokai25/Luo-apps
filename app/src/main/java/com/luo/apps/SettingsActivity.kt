@@ -41,9 +41,9 @@ import androidx.core.content.ContextCompat
 import java.io.File
 import java.util.concurrent.Executors
 
-private val SettingsBg = LuoPalette.background
-private val SettingsSilver = LuoPalette.text
-private val SettingsMuted = LuoPalette.muted
+private val SettingsBg get() = LuoPalette.background
+private val SettingsSilver get() = LuoPalette.text
+private val SettingsMuted get() = LuoPalette.muted
 
 @Composable
 private fun LuoWidgetAddRow(label: String, description: String, onAdd: () -> Unit) {
@@ -70,6 +70,7 @@ class SettingsActivity : ComponentActivity() {
     private var awaitingPermissionReturn = false
     private var appLockEnabled by mutableStateOf(false)
     private var appPinConfigured by mutableStateOf(false)
+    private var selectedLightTheme by mutableStateOf(false)
 
     private val installResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         installerLaunched = false
@@ -110,6 +111,7 @@ class SettingsActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         appLockEnabled = AppLockPrefs.isEnabled(this)
         appPinConfigured = AppLockPrefs.hasPin(this)
+        selectedLightTheme = LuoThemePrefs.isLight(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = SettingsBg, surface = LuoPalette.surface, primary = SettingsSilver)) {
                 LuoSettingsScreen(
@@ -117,6 +119,8 @@ class SettingsActivity : ComponentActivity() {
                     status = status,
                     appLockEnabled = appLockEnabled,
                     appPinConfigured = appPinConfigured,
+                    lightTheme = selectedLightTheme,
+                    onThemeChange = { light -> LuoThemePrefs.setLight(this, light); selectedLightTheme = light },
                     onToggleAppLock = { enabled -> AppLockPrefs.setEnabled(this, enabled); appLockEnabled = enabled; refreshLuoWidgets(this) },
                     onSaveAppPin = { pin -> AppLockPrefs.setPin(this, pin); appPinConfigured = true; refreshLuoWidgets(this) },
                     permissionSummary = permissionSummary,
@@ -313,6 +317,8 @@ private fun LuoSettingsScreen(
     status: String,
     appLockEnabled: Boolean,
     appPinConfigured: Boolean,
+    lightTheme: Boolean,
+    onThemeChange: (Boolean) -> Unit,
     onToggleAppLock: (Boolean) -> Unit,
     onSaveAppPin: (String) -> Unit,
     permissionSummary: String,
@@ -349,7 +355,18 @@ private fun LuoSettingsScreen(
             }
             Text("Your Luo.", color = SettingsSilver, fontSize = 30.sp, fontWeight = FontWeight.Light)
             Text("One home for seventeen dedicated apps.", color = SettingsMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(18.dp))
+            LuoGlassPanel(Modifier.fillMaxWidth(), radius = 22.dp) {
+                Column(Modifier.padding(17.dp)) {
+                    Text("Appearance", color = SettingsSilver, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Choose how Luo Apps looks across the launcher and apps.", color = SettingsMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp, bottom = 12.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        FilterChip(selected = !lightTheme, onClick = { onThemeChange(false) }, label = { Text("Dark") })
+                        FilterChip(selected = lightTheme, onClick = { onThemeChange(true) }, label = { Text("Light") })
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
             SettingsInfoCard(Icons.Rounded.Apps, "Luo Apps", "Version " + version, "Gallery · Camera · Music · Notes · Files · Planner · Recorder · Network · AI · Browser · Mail · Paint · Share · Calculator · Code · MD Scanner · Settings")
             Spacer(Modifier.height(12.dp))
             SettingsInfoCard(Icons.Rounded.Security, "Your privacy", "Your local media stays on your device", "Luo Apps only reads media after you grant access.")
