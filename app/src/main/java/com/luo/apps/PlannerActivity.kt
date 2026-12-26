@@ -169,7 +169,7 @@ private fun LuoPlannerScreen(store: PlannerStore, onClose: () -> Unit) {
                         }
                         Text((progress * 100).toInt().toString() + "%", color = PlannerSilver, fontSize = 25.sp, fontWeight = FontWeight.Light)
                     }
-                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(top = 15.dp).height(7.dp), color = PlannerSilver, trackColor = Color(0x33FFFFFF))
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(top = 15.dp).height(7.dp), color = PlannerSilver, trackColor = LuoThemeColor(Color(0x33FFFFFF)))
                     Text(dayCompleted.toString() + " of " + dayTasks.size + " scheduled today completed · " + dueToday + " still due", color = PlannerMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
                 }
             }
@@ -355,7 +355,7 @@ private fun CalendarMonthCard(
                             Box(Modifier.weight(1f).padding(2.dp).aspectRatio(1f).background(if (selected) PlannerSilver else Color.Transparent, CircleShape).clickable { onSelectDay(day) }, contentAlignment = Alignment.Center) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                                     Text(number.toString(), color = if (selected) PlannerBg else PlannerSilver, fontSize = 11.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
-                                    if (hasTasks) Box(Modifier.padding(top = 2.dp).size(3.dp).background(if (selected) PlannerBg else Color(0xFFD6D8DD), CircleShape))
+                                    if (hasTasks) Box(Modifier.padding(top = 2.dp).size(3.dp).background(if (selected) PlannerBg else LuoThemeColor(Color(0xFFD6D8DD)), CircleShape))
                                 }
                             }
                         } else Spacer(Modifier.weight(1f).padding(2.dp).aspectRatio(1f))
