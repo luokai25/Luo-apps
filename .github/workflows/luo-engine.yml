@@ -15,6 +15,7 @@ on:
     paths:
       - 'engine/luo-engine/**'
       - '.github/workflows/luo-engine.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
