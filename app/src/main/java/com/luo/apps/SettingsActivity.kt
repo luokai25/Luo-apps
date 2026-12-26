@@ -345,7 +345,7 @@ private fun LuoSettingsScreen(
                 .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)
         ) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 26.dp), verticalAlignment = Alignment.CenterVertically) {
-                Surface(Modifier.size(44.dp).clickable(onClick = onBack), shape = CircleShape, color = Color(0x35FFFFFF), border = BorderStroke(1.dp, Color(0x33FFFFFF)) ) {
+                Surface(Modifier.size(44.dp).clickable(onClick = onBack), shape = CircleShape, color = LuoThemeColor(Color(0x35FFFFFF)), border = BorderStroke(1.dp, LuoThemeColor(Color(0x33FFFFFF))) ) {
                     Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.ArrowBack, "Back", tint = SettingsSilver) }
                 }
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
@@ -374,8 +374,8 @@ private fun LuoSettingsScreen(
             Surface(
                 Modifier.fillMaxWidth().clickable { showWidgetsGuide = true },
                 shape = RoundedCornerShape(22.dp),
-                color = Color(0x2BFFFFFF),
-                border = BorderStroke(1.dp, Color(0x24FFFFFF))
+                color = LuoThemeColor(Color(0x2BFFFFFF)),
+                border = BorderStroke(1.dp, LuoThemeColor(Color(0x24FFFFFF)))
             ) {
                 Row(Modifier.padding(17.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Widgets, null, tint = SettingsSilver, modifier = Modifier.size(25.dp))
@@ -391,7 +391,7 @@ private fun LuoSettingsScreen(
 
             SettingsInfoCard(Icons.Rounded.Security, "App permissions", "Review what Luo Apps can access", permissionSummary)
             Spacer(Modifier.height(12.dp))
-            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = Color(0x2BFFFFFF), border = BorderStroke(1.dp, Color(0x24FFFFFF))) {
+            Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = LuoThemeColor(Color(0x2BFFFFFF)), border = BorderStroke(1.dp, LuoThemeColor(Color(0x24FFFFFF)))) {
                 Column(Modifier.padding(17.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Security, null, tint = SettingsSilver, modifier = Modifier.size(25.dp))
@@ -402,7 +402,7 @@ private fun LuoSettingsScreen(
                         Switch(checked = appLockEnabled, onCheckedChange = onToggleAppLock, enabled = appPinConfigured)
                     }
                     Text(if (appPinConfigured) if (appLockEnabled) "Protection is enabled. Settings stays accessible so you can change your lock." else "Password saved. Turn on protection whenever you're ready." else "Set a password first. Fingerprint unlock can then be used when supported.", color = SettingsMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 9.dp))
-                    OutlinedButton(onClick = { pinInput = ""; pinConfirm = ""; pinError = ""; showPinDialog = true }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Color(0x55FFFFFF))) {
+                    OutlinedButton(onClick = { pinInput = ""; pinConfirm = ""; pinError = ""; showPinDialog = true }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, LuoThemeColor(Color(0x55FFFFFF)))) {
                         Text(if (appPinConfigured) "Change app password" else "Set app password", color = SettingsSilver)
                     }
                 }
@@ -411,7 +411,7 @@ private fun LuoSettingsScreen(
                 onClick = onManagePermissions,
                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(48.dp),
                 shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, Color(0x55FFFFFF))
+                border = BorderStroke(1.dp, LuoThemeColor(Color(0x55FFFFFF)))
             ) {
                 Icon(Icons.Rounded.Security, null)
                 Spacer(Modifier.width(8.dp))
@@ -437,7 +437,7 @@ private fun LuoSettingsScreen(
                     onClick = onResumeInstall,
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(52.dp),
                     shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, Color(0x66FFFFFF))
+                    border = BorderStroke(1.dp, LuoThemeColor(Color(0x66FFFFFF)))
                 ) {
                     Icon(Icons.Rounded.SystemUpdateAlt, null)
                     Spacer(Modifier.width(8.dp))
@@ -445,7 +445,7 @@ private fun LuoSettingsScreen(
                 }
             }
             if (downloading) {
-                LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 18.dp), color = SettingsSilver, trackColor = Color(0x33FFFFFF))
+                LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 18.dp), color = SettingsSilver, trackColor = LuoThemeColor(Color(0x33FFFFFF)))
                 Text("Downloading and verifying Luo Apps…", color = SettingsMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
             }
         }
@@ -477,7 +477,7 @@ private fun LuoSettingsScreen(
     if (showWidgetsGuide) {
         AlertDialog(
             onDismissRequest = { showWidgetsGuide = false },
-            containerColor = Color(0xFF171D27),
+            containerColor = LuoThemeColor(Color(0xFF171D27)),
             title = { Text("Luo Widgets", color = SettingsSilver) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -497,7 +497,7 @@ private fun LuoSettingsScreen(
     if (update != null) {
         AlertDialog(
             onDismissRequest = { if (!downloading) onDismissUpdate() },
-            containerColor = Color(0xFF1A1F27),
+            containerColor = LuoThemeColor(Color(0xFF1A1F27)),
             title = { Text("Luo Apps", color = SettingsSilver, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
