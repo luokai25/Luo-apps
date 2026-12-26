@@ -397,7 +397,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                 placeholder = { Text("Search your music", color = MusicMuted) },
                 leadingIcon = { Icon(Icons.Rounded.Search, null, tint = MusicMuted) },
                 colors = OutlinedTextFieldDefaults.colors(focusedTextColor = MusicSilver, unfocusedTextColor = MusicSilver,
-                    focusedBorderColor = Color(0x66FFFFFF), unfocusedBorderColor = Color(0x35FFFFFF), cursorColor = MusicSilver)
+                    focusedBorderColor = LuoThemeColor(Color(0x66FFFFFF)), unfocusedBorderColor = LuoThemeColor(Color(0x35FFFFFF)), cursorColor = MusicSilver)
             )
 
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -458,7 +458,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                         items(visibleTracks, key = { it.uri.toString() }) { item ->
                             Row(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                                    .background(if (currentTrack?.uri == item.uri) Color(0x332F3A49) else Color(0x00171B22))
+                                    .background(if (currentTrack?.uri == item.uri) LuoThemeColor(Color(0x332F3A49)) else LuoThemeColor(Color(0x00171B22)))
                                     .luoMotionGestures(
                                         swipeDirections = setOf(LuoMotionSwipe.LEFT, LuoMotionSwipe.RIGHT),
                                         onSwipe = { direction ->
@@ -481,7 +481,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                                     }.padding(horizontal = 12.dp, vertical = 11.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x333B3E44)), contentAlignment = Alignment.Center) {
+                                Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(LuoThemeColor(Color(0x333B3E44))), contentAlignment = Alignment.Center) {
                                     Icon(if (currentTrack?.uri == item.uri && playing) Icons.Rounded.GraphicEq else Icons.Rounded.MusicNote, null, tint = MusicSilver)
                                 }
                                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -516,7 +516,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                                         Icon(
                                             if (item.uri.toString() in favoriteUris) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                                             contentDescription = if (item.uri.toString() in favoriteUris) "Remove favourite" else "Add favourite",
-                                            tint = if (item.uri.toString() in favoriteUris) Color(0xFFFFD66B) else MusicMuted
+                                            tint = if (item.uri.toString() in favoriteUris) LuoThemeColor(Color(0xFFFFD66B)) else MusicMuted
                                         )
                                     }
                                     IconButton(onClick = { swipedTrackKey = null }) {
@@ -536,7 +536,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
             LuoGlassPanel(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp), radius = 24.dp) {
                 Column(Modifier.padding(horizontal = 15.dp, vertical = 13.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(Color(0xFF73777F), Color(0xFF202124)))), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(LuoThemeColor(Color(0xFF73777F)), LuoThemeColor(Color(0xFF202124))))), contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.GraphicEq, null, tint = MusicSilver, modifier = Modifier.size(24.dp))
                         }
                         Column(Modifier.weight(1f).padding(start = 11.dp)) {
@@ -554,7 +554,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                                 Icon(
                                     if (track.uri.toString() in favoriteUris) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                                     contentDescription = "Toggle favourite",
-                                    tint = if (track.uri.toString() in favoriteUris) Color(0xFFFFD66B) else MusicMuted
+                                    tint = if (track.uri.toString() in favoriteUris) LuoThemeColor(Color(0xFFFFD66B)) else MusicMuted
                                 )
                             }
                         }
@@ -657,7 +657,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                     }
                 }
             }
-            if (error != null) Text(error!!, color = Color(0xFFFFB4AB), fontSize = 11.sp, modifier = Modifier.padding(bottom = 8.dp))
+            if (error != null) Text(error!!, color = LuoThemeColor(Color(0xFFFFB4AB)), fontSize = 11.sp, modifier = Modifier.padding(bottom = 8.dp))
             if (showPlaylistManager) {
                 AlertDialog(
                     onDismissRequest = { showPlaylistManager = false },
@@ -681,7 +681,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                                         playlistToDelete = name
                                         showPlaylistManager = false
                                         showDeletePlaylist = true
-                                    }) { Icon(Icons.Rounded.Delete, "Delete playlist", tint = Color(0xFFFFB4AB)) }
+                                    }) { Icon(Icons.Rounded.Delete, "Delete playlist", tint = LuoThemeColor(Color(0xFFFFB4AB))) }
                                 }
                             }
                         }
@@ -696,7 +696,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedTextField(value = renamePlaylistText, onValueChange = { renamePlaylistText = it.take(32); playlistNameError = null }, singleLine = true, label = { Text("New name") }, isError = playlistNameError != null)
-                            playlistNameError?.let { Text(it, color = Color(0xFFFFB4AB), fontSize = 11.sp) }
+                            playlistNameError?.let { Text(it, color = LuoThemeColor(Color(0xFFFFB4AB)), fontSize = 11.sp) }
                         }
                     },
                     confirmButton = {
@@ -741,7 +741,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                             }
                             showDeletePlaylist = false
                             playlistToDelete = null
-                        }) { Text("Delete", color = Color(0xFFFFB4AB)) }
+                        }) { Text("Delete", color = LuoThemeColor(Color(0xFFFFB4AB))) }
                     },
                     dismissButton = { TextButton(onClick = { showDeletePlaylist = false; playlistToDelete = null }) { Text("Cancel") } }
                 )
@@ -799,7 +799,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                                 itemsIndexed(queueTracks, key = { _, item -> item.uri.toString() }) { index, item ->
                                     Row(
                                         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                            .background(if (item.uri == currentTrack?.uri) Color(0x332F3A49) else Color.Transparent)
+                                            .background(if (item.uri == currentTrack?.uri) LuoThemeColor(Color(0x332F3A49)) else Color.Transparent)
                                             .clickable { playTrack(item) }.padding(9.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -905,7 +905,7 @@ private fun LuoMusicScreen(onClose: () -> Unit) {
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedTextField(value = newPlaylistName, onValueChange = { newPlaylistName = it.take(32); playlistNameError = null }, singleLine = true, label = { Text("Playlist name") }, isError = playlistNameError != null)
-                            playlistNameError?.let { Text(it, color = Color(0xFFFFB4AB), fontSize = 11.sp) }
+                            playlistNameError?.let { Text(it, color = LuoThemeColor(Color(0xFFFFB4AB)), fontSize = 11.sp) }
                         }
                     },
                     confirmButton = {
@@ -1026,8 +1026,8 @@ private fun timeLabel(milliseconds: Long): String {
 
 @Composable
 private fun MusicIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit) {
-    Surface(Modifier.size(42.dp).clickable(onClick = onClick), shape = CircleShape, color = Color(0x35FFFFFF),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x44FFFFFF))) {
+    Surface(Modifier.size(42.dp).clickable(onClick = onClick), shape = CircleShape, color = LuoThemeColor(Color(0x35FFFFFF)),
+        border = androidx.compose.foundation.BorderStroke(1.dp, LuoThemeColor(Color(0x44FFFFFF)))) {
         Box(contentAlignment = Alignment.Center) { Icon(icon, description, tint = MusicSilver, modifier = Modifier.size(20.dp)) }
     }
 }
