@@ -293,6 +293,7 @@ private fun LuoHome(
                         var menu by remember(app.stableKey) { mutableStateOf(false) }
                         val itemInteraction = remember(app.stableKey) { MutableInteractionSource() }
                         var dragOffset by remember(app.stableKey) { mutableStateOf(Offset.Zero) }
+                        var dragStartCenter by remember(app.stableKey) { mutableStateOf(Offset.Zero) }
                         Column(Modifier.fillMaxWidth().heightIn(min=80.dp)
                             .onGloballyPositioned { itemBounds[app.stableKey] = it.boundsInRoot() }
                             .graphicsLayer {
@@ -309,12 +310,12 @@ private fun LuoHome(
                                         onDragStart = {
                                             draggingKey = app.stableKey
                                             hoveredKey = app.stableKey
+                                            dragStartCenter = itemBounds[app.stableKey]?.center ?: Offset.Zero
                                             dragOffset = Offset.Zero
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         },
                                         onDragEnd = {
-                                            val origin = itemBounds[app.stableKey]
-                                            val center = origin?.center?.plus(dragOffset)
+                                            val center = dragStartCenter + dragOffset
                                             val target = center?.let { point ->
                                                 itemBounds.entries.firstOrNull { (key, rect) -> key != app.stableKey && rect.contains(point) }?.key
                                             }
@@ -344,7 +345,7 @@ private fun LuoHome(
                                         onDrag = { change, amount ->
                                             change.consume()
                                             dragOffset += amount
-                                            val center = itemBounds[app.stableKey]?.center?.plus(dragOffset)
+                                            val center = dragStartCenter + dragOffset
                                             hoveredKey = center?.let { point ->
                                                 itemBounds.entries.firstOrNull { (key, rect) -> key != app.stableKey && rect.contains(point) }?.key
                                             }
