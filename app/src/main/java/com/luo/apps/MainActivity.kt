@@ -52,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -319,15 +320,22 @@ private fun LuoHome(
                             animationSpec = spring(dampingRatio = .72f, stiffness = 360f),
                             label = "launcher-shadow"
                         )
+                        val isDropTarget = hoveredKey == app.stableKey
+                        val targetScale by animateFloatAsState(
+                            targetValue = if (isDropTarget && !isDragging) 1.045f else 1f,
+                            animationSpec = spring(dampingRatio = .68f, stiffness = 520f),
+                            label = "launcher-drop-target"
+                        )
                         Column(Modifier.fillMaxWidth().heightIn(min=80.dp)
                             .animateItem()
+                            .zIndex(if (isDragging) 2f else 0f)
                             .onGloballyPositioned { itemBounds[app.stableKey] = it.boundsInRoot() }
                             .graphicsLayer {
                                 translationX = if(isDragging) dragOffset.x else 0f
                                 translationY = if(isDragging) dragOffset.y else 0f
-                                scaleX = liftScale
-                                scaleY = liftScale
-                                shadowElevation = liftShadow
+                                scaleX = if (isDragging) liftScale else targetScale
+                                scaleY = if (isDragging) liftScale else targetScale
+                                shadowElevation = if (isDragging) liftShadow else if (isDropTarget) 8f else 0f
                             }
                             .pointerInput(app.stableKey, searchQuery, orderedApps) {
                                 if (searchQuery.isEmpty()) {
@@ -413,8 +421,13 @@ private fun LuoHome(
                                     .onGloballyPositioned { itemBounds[emptyKey] = it.boundsInRoot() }
                                     .clip(RoundedCornerShape(16.dp))
                                     .background(
-                                        if (hoveredKey == emptyKey) SilverHighlight.copy(alpha = .16f)
+                                        if (hoveredKey == emptyKey) SilverHighlight.copy(alpha = .18f)
                                         else Color.Transparent
+                                    )
+                                    .then(
+                                        if (hoveredKey == emptyKey) Modifier.border(
+                                            1.dp, SilverHighlight.copy(alpha = .72f), RoundedCornerShape(16.dp)
+                                        ) else Modifier
                                     )
                             )
                         }
