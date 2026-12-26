@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.animateItemPlacement
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -104,6 +105,17 @@ internal fun luoAncientLauncherColumnCount(availableWidthDp: Float, minCellWidth
 /** Computes the number of rows needed for any non-negative app count. */
 internal fun luoAncientLauncherRowCount(appCount: Int, columns: Int): Int =
     if (appCount <= 0 || columns <= 0) 0 else 1 + (appCount - 1) / columns
+
+/** Moves an item to a grid target without ever inserting beyond the final valid index. */
+internal fun luoLauncherMoveItem(keys: List<String>, movingKey: String, targetKey: String, emptyTarget: Boolean = false): List<String> {
+    val from = keys.indexOf(movingKey)
+    if (from < 0 || movingKey == targetKey) return keys
+    val result = keys.toMutableList()
+    result.removeAt(from)
+    val targetIndex = if (emptyTarget) result.size else result.indexOf(targetKey).let { if (it < 0) result.size else it }
+    result.add(targetIndex.coerceIn(0, result.size), movingKey)
+    return result
+}
 
 internal enum class LuoApp(val title: String, val icon: ImageVector) {
     Gallery("Luo Gallery", Icons.Rounded.PhotoLibrary),
@@ -290,19 +302,33 @@ private fun LuoHome(
                     contentPadding=PaddingValues(top=6.dp,bottom=16.dp),
                     horizontalArrangement=Arrangement.spacedBy(9.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     items(items=filtered,key={it.stableKey}) { app ->
+                        DisposableEffect(app.stableKey) {
+                            onDispose { itemBounds.remove(app.stableKey) }
+                        }
                         var menu by remember(app.stableKey) { mutableStateOf(false) }
                         val itemInteraction = remember(app.stableKey) { MutableInteractionSource() }
                         var dragOffset by remember(app.stableKey) { mutableStateOf(Offset.Zero) }
                         var dragStartCenter by remember(app.stableKey) { mutableStateOf(Offset.Zero) }
+                        val isDragging = draggingKey == app.stableKey
+                        val liftScale by animateFloatAsState(
+                            targetValue = if (isDragging) 1.12f else 1f,
+                            animationSpec = spring(dampingRatio = .62f, stiffness = 420f),
+                            label = "launcher-lift"
+                        )
+                        val liftShadow by animateFloatAsState(
+                            targetValue = if (isDragging) 26f else 0f,
+                            animationSpec = spring(dampingRatio = .72f, stiffness = 360f),
+                            label = "launcher-shadow"
+                        )
                         Column(Modifier.fillMaxWidth().heightIn(min=80.dp)
+                            .animateItemPlacement(animationSpec = spring(dampingRatio = .82f, stiffness = 430f))
                             .onGloballyPositioned { itemBounds[app.stableKey] = it.boundsInRoot() }
                             .graphicsLayer {
-                                val active = draggingKey == app.stableKey
-                                translationX = if(active) dragOffset.x else 0f
-                                translationY = if(active) dragOffset.y else 0f
-                                scaleX = if(active) 1.08f else 1f
-                                scaleY = if(active) 1.08f else 1f
-                                shadowElevation = if(active) 18f else 0f
+                                translationX = if(isDragging) dragOffset.x else 0f
+                                translationY = if(isDragging) dragOffset.y else 0f
+                                scaleX = liftScale
+                                scaleY = liftScale
+                                shadowElevation = liftShadow
                             }
                             .pointerInput(app.stableKey, searchQuery, orderedApps) {
                                 if (searchQuery.isEmpty()) {
@@ -320,14 +346,16 @@ private fun LuoHome(
                                                 itemBounds.entries.firstOrNull { (key, rect) -> key != app.stableKey && rect.contains(point) }?.key
                                             }
                                             if (target != null) {
-                                                val keys = orderedApps.map { it.stableKey }.toMutableList()
-                                                val from = keys.indexOf(app.stableKey)
-                                                val to = if (target.startsWith("empty-slot-")) keys.size else keys.indexOf(target)
-                                                if (from >= 0 && to >= 0 && from != to) {
-                                                    val moved = keys.removeAt(from)
-                                                    keys.add(to, moved)
-                                                    orderedKeys = keys
-                                                    orderPrefs.edit().putString("order", keys.joinToString("\n")).apply()
+                                                val keys = orderedApps.map { it.stableKey }
+                                                val moved = luoLauncherMoveItem(
+                                                    keys = keys,
+                                                    movingKey = app.stableKey,
+                                                    targetKey = target,
+                                                    emptyTarget = target.startsWith("empty-slot-")
+                                                )
+                                                if (moved != keys) {
+                                                    orderedKeys = moved
+                                                    orderPrefs.edit().putString("order", moved.joinToString("\n")).apply()
                                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 }
                                             } else if (dragOffset.getDistance() < 12.dp.toPx()) {
@@ -381,8 +409,12 @@ private fun LuoHome(
                             key = { slot -> "empty-slot-$slot" }
                         ) { slot ->
                             val emptyKey = "empty-slot-$slot"
+                            DisposableEffect(emptyKey) {
+                                onDispose { itemBounds.remove(emptyKey) }
+                            }
                             Box(
                                 Modifier.fillMaxWidth().heightIn(min = 80.dp)
+                                    .animateItemPlacement(animationSpec = spring(dampingRatio = .82f, stiffness = 430f))
                                     .onGloballyPositioned { itemBounds[emptyKey] = it.boundsInRoot() }
                                     .clip(RoundedCornerShape(16.dp))
                                     .background(
