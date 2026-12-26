@@ -106,7 +106,7 @@ fun LuoGlassBackdrop(content: @Composable BoxScope.() -> Unit) {
         // Render the supplied high-resolution chrome mark as a separate transparent layer.
         Box(Modifier.fillMaxSize().background(LuoPalette.background)) {
             AsyncImage(
-                model = R.drawable.luo_brand_mark,
+                model = R.drawable.luo_center_mark,
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.align(Alignment.Center)
