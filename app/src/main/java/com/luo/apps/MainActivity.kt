@@ -17,7 +17,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.animateItemPlacement
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -321,7 +320,7 @@ private fun LuoHome(
                             label = "launcher-shadow"
                         )
                         Column(Modifier.fillMaxWidth().heightIn(min=80.dp)
-                            .animateItemPlacement(animationSpec = spring(dampingRatio = .82f, stiffness = 430f))
+                            .animateItem()
                             .onGloballyPositioned { itemBounds[app.stableKey] = it.boundsInRoot() }
                             .graphicsLayer {
                                 translationX = if(isDragging) dragOffset.x else 0f
@@ -342,9 +341,7 @@ private fun LuoHome(
                                         },
                                         onDragEnd = {
                                             val center = dragStartCenter + dragOffset
-                                            val target = center?.let { point ->
-                                                itemBounds.entries.firstOrNull { (key, rect) -> key != app.stableKey && rect.contains(point) }?.key
-                                            }
+                                            val target = itemBounds.entries.firstOrNull { (key, rect) -> key != app.stableKey && rect.contains(center) }?.key
                                             if (target != null) {
                                                 val keys = orderedApps.map { it.stableKey }
                                                 val moved = luoLauncherMoveItem(
@@ -374,9 +371,7 @@ private fun LuoHome(
                                             change.consume()
                                             dragOffset += amount
                                             val center = dragStartCenter + dragOffset
-                                            hoveredKey = center?.let { point ->
-                                                itemBounds.entries.firstOrNull { (key, rect) -> key != app.stableKey && rect.contains(point) }?.key
-                                            }
+                                            hoveredKey = itemBounds.entries.firstOrNull { (key, rect) -> key != app.stableKey && rect.contains(center) }?.key
                                         }
                                     )
                                 }
@@ -387,7 +382,7 @@ private fun LuoHome(
                             .padding(vertical=2.dp),
                             horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)) {
                             Box {
-                                AppOrb(app,56.dp,itemInteraction, enableTilt = draggingKey != app.stableKey)
+                                AppOrb(app,56.dp,itemInteraction, enableTilt = false)
                                 if (hoveredKey == app.stableKey) Box(Modifier.matchParentSize().clip(CircleShape).background(SilverHighlight.copy(alpha=.12f)))
                                 DropdownMenu(expanded=menu,onDismissRequest={menu=false}) {
                                     DropdownMenuItem(text={Text("Open app")},onClick={
