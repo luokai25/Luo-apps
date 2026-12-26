@@ -81,7 +81,6 @@ class FilesActivity : ComponentActivity() {
                     secondary = FilesMuted,
                     onSecondary = FilesBg
                 ),
-                typography = LuoTypography
             ) { LuoFilesScreen { finish() } }
         }
     }
