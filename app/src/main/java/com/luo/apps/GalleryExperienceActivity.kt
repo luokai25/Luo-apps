@@ -104,11 +104,11 @@ internal fun galleryConfidence(score: Int): String = when {
     else -> "Low signal"
 }
 
-private val VisionBg = Color(0xFF080B10)
-private val VisionPanel = Color(0xFF151D28)
-private val VisionBlue = Color(0xFF8CCBFF)
-private val VisionText = Color(0xFFE8EDF5)
-private val VisionMuted = Color(0xFF9CAABD)
+private val VisionBg = LuoThemeColor(Color(0xFF080B10))
+private val VisionPanel = LuoThemeColor(Color(0xFF151D28))
+private val VisionBlue = LuoThemeColor(Color(0xFF8CCBFF))
+private val VisionText = LuoThemeColor(Color(0xFFE8EDF5))
+private val VisionMuted = LuoThemeColor(Color(0xFF9CAABD))
 
 class GalleryExperienceActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -190,7 +190,7 @@ private fun GalleryExperienceScreen(onBack: () -> Unit) {
         Row(Modifier.fillMaxWidth().clip(CircleShape).background(VisionPanel).padding(4.dp)) {
             listOf("Timeline", "Universe", "Intelligence", "Studio").forEach { name ->
                 val active = section == name
-                Box(Modifier.weight(1f).clip(CircleShape).background(if (active) Color(0xFF29435C) else Color.Transparent)
+                Box(Modifier.weight(1f).clip(CircleShape).background(if (active) LuoThemeColor(Color(0xFF29435C)) else Color.Transparent)
                     .clickable { section = name }.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
                     Text(name, color = if (active) VisionText else VisionMuted, fontSize = 9.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
                 }
@@ -257,7 +257,7 @@ private fun GalleryExperienceScreen(onBack: () -> Unit) {
                 onDragCancel = { edgeNavigationTravel = 0f }
             )
         }, contentAlignment = Alignment.Center) {
-            Box(Modifier.width(42.dp).height(3.dp).clip(CircleShape).background(Color(0x668CCBFF)))
+            Box(Modifier.width(42.dp).height(3.dp).clip(CircleShape).background(LuoThemeColor(Color(0x668CCBFF))))
         }
     }
     tagTarget?.let { target ->
