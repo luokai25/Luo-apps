@@ -701,9 +701,9 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 CamControl(Icons.Rounded.Close, "Close camera", onClick = onClose)
                 Spacer(Modifier.weight(1f))
-                Surface(shape = RoundedCornerShape(30.dp), color = Color(0x66080A0E), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x33FFFFFF))) {
+                Surface(shape = RoundedCornerShape(30.dp), color = LuoThemeColor(Color(0x66080A0E)), border = androidx.compose.foundation.BorderStroke(1.dp, LuoThemeColor(Color(0x33FFFFFF)))) {
                     Row(Modifier.padding(horizontal = 11.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(6.dp).background(if (recording != null) Color(0xFFFF6268) else Color(0xFF8FE2C0), CircleShape))
+                        Box(Modifier.size(6.dp).background(if (recording != null) LuoThemeColor(Color(0xFFFF6268)) else LuoThemeColor(Color(0xFF8FE2C0)), CircleShape))
                         Spacer(Modifier.width(7.dp))
                         Text(if (recording != null) "REC" else "LIVE", color = CamText, fontSize = 9.sp, letterSpacing = 1.1.sp)
                     }
@@ -717,18 +717,18 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                 LuoGlassPanel(modifier = Modifier.fillMaxWidth(), radius = 28.dp, subtle = true) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                         val thumbnailUri = lastPhotoUri
-                        Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(Color(0x332A2F38)).clickable(enabled = thumbnailUri != null) { showPhotoReview = true }, contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(LuoThemeColor(Color(0x332A2F38))).clickable(enabled = thumbnailUri != null) { showPhotoReview = true }, contentAlignment = Alignment.Center) {
                             if (thumbnailUri != null) AsyncImage(model = thumbnailUri, contentDescription = "Review last photo", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                             else Icon(Icons.Rounded.PhotoLibrary, null, tint = CamMuted, modifier = Modifier.size(22.dp))
                         }
                         Spacer(Modifier.weight(1f))
-                        Box(Modifier.size(78.dp).border(3.dp, if (recording != null) Color(0xFFFF5D62) else CamText, CircleShape).padding(6.dp).clip(CircleShape)
-                            .background(if (busy) CamMuted else if (recording != null) Color(0xFFFF5D62) else CamText)
+                        Box(Modifier.size(78.dp).border(3.dp, if (recording != null) LuoThemeColor(Color(0xFFFF5D62)) else CamText, CircleShape).padding(6.dp).clip(CircleShape)
+                            .background(if (busy) CamMuted else if (recording != null) LuoThemeColor(Color(0xFFFF5D62)) else CamText)
                             .clickable(enabled = permitted && (!busy || mode == "VIDEO")) {
                                 if (mode == "PHOTO") { if (timer == 0) takePhoto() else countdown = timer } else toggleVideoRecording()
                             }, contentAlignment = Alignment.Center) {
                             if (countdown > 0) Text(countdown.toString(), color = CamBg, fontSize = 24.sp)
-                            else if (mode == "VIDEO") Text(if (recording == null) "●" else "■", color = if (recording == null) Color(0xFFFF5D62) else Color.White, fontSize = 25.sp)
+                            else if (mode == "VIDEO") Text(if (recording == null) "●" else "■", color = if (recording == null) LuoThemeColor(Color(0xFFFF5D62)) else Color.White, fontSize = 25.sp)
                         }
                         Spacer(Modifier.weight(1f))
                         Spacer(Modifier.width(48.dp))
@@ -737,7 +737,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         listOf("PHOTO", "VIDEO").forEach { option ->
                             val selected = mode == option
                             Surface(onClick = { if (recording == null) { countdown = 0; mode = option } }, enabled = recording == null,
-                                shape = RoundedCornerShape(24.dp), color = if (selected) Color(0xFFE9EDF4) else Color.Transparent) {
+                                shape = RoundedCornerShape(24.dp), color = if (selected) LuoThemeColor(Color(0xFFE9EDF4)) else Color.Transparent) {
                                 Text(option, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = if (selected) CamBg else CamText, fontSize = 10.sp, letterSpacing = 1.3.sp)
                             }
                         }
@@ -749,7 +749,7 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
         }
         if (showQuickControls) {
             Dialog(onDismissRequest = { showQuickControls = false }) {
-                Surface(shape = RoundedCornerShape(28.dp), color = Color(0xFF151A21), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x33FFFFFF))) {
+                Surface(shape = RoundedCornerShape(28.dp), color = LuoThemeColor(Color(0xFF151A21)), border = androidx.compose.foundation.BorderStroke(1.dp, LuoThemeColor(Color(0x33FFFFFF)))) {
                     Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("CAMERA CONTROLS", color = CamText, fontSize = 12.sp, letterSpacing = 1.6.sp, modifier = Modifier.weight(1f))
@@ -758,13 +758,13 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                         val activeCapability = cameraCapabilities.firstOrNull()
                         Surface(
                             shape = RoundedCornerShape(18.dp),
-                            color = Color(0xFF202833),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x22FFFFFF))
+                            color = LuoThemeColor(Color(0xFF202833)),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, LuoThemeColor(Color(0x22FFFFFF)))
                         ) {
                             Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Text(
                                     activeCapability?.qualityTier?.name?.replace("_", " ") ?: "CAMERA CAPABILITIES",
-                                    color = Color(0xFF9CCFEA),
+                                    color = LuoThemeColor(Color(0xFF9CCFEA)),
                                     fontSize = 10.sp,
                                     letterSpacing = 1.1.sp
                                 )
@@ -848,8 +848,8 @@ private fun LuoCameraScreen(onClose: () -> Unit) {
                                         zoom = if (limits != null) factor.coerceIn(limits.minZoomRatio, limits.maxZoomRatio) else factor
                                     },
                                     shape = CircleShape,
-                                    color = if (selected) Color(0xFFE9EDF4) else Color(0xFF202833),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x33FFFFFF))
+                                    color = if (selected) LuoThemeColor(Color(0xFFE9EDF4)) else LuoThemeColor(Color(0xFF202833)),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, LuoThemeColor(Color(0x33FFFFFF)))
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Text(if (factor == 1f) "1×" else factor.toString() + "×", color = if (selected) CamBg else CamText, fontSize = 11.sp)
@@ -990,10 +990,10 @@ private fun CameraProfileChip(
         Surface(
             modifier = Modifier.size(iconSize),
             shape = CircleShape,
-            color = if (selected) Color(0xFFE9EDF4) else Color(0x77080A0E),
+            color = if (selected) LuoThemeColor(Color(0xFFE9EDF4)) else LuoThemeColor(Color(0x77080A0E)),
             border = androidx.compose.foundation.BorderStroke(
                 if (selected) 2.dp else 1.dp,
-                if (selected) Color(0xFF8FD7FF) else Color(0x55FFFFFF)
+                if (selected) LuoThemeColor(Color(0xFF8FD7FF)) else LuoThemeColor(Color(0x55FFFFFF))
             )
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -1055,8 +1055,8 @@ private fun CameraModelGlyph(profile: CameraEmulationProfile?, color: Color) {
 
 @Composable
 private fun CamControl(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Surface(modifier = Modifier.size(42.dp).clickable(enabled = enabled, onClick = onClick), shape = CircleShape, color = Color(0x77080A0E),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x55FFFFFF))) {
+    Surface(modifier = Modifier.size(42.dp).clickable(enabled = enabled, onClick = onClick), shape = CircleShape, color = LuoThemeColor(Color(0x77080A0E)),
+        border = androidx.compose.foundation.BorderStroke(1.dp, LuoThemeColor(Color(0x55FFFFFF)))) {
         Box(contentAlignment = Alignment.Center) { Icon(icon, contentDescription = description, tint = if (enabled) CamText else CamMuted.copy(alpha = 0.45f), modifier = Modifier.size(19.dp)) }
     }
 }
