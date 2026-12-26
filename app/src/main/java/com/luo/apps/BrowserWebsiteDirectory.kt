@@ -347,12 +347,12 @@ internal fun BrowserWebsiteDirectory(onOpenSite: (String) -> Unit) {
     var selectedCategory by remember { mutableStateOf("All") }
     val categories = remember { listOf("All", "Favorites") + browserWebsites.map { it.category }.distinct() }
     val popular = remember {
-        setOf("YouTube", "Spotify", "ChatGPT", "Claude", "Instagram", "Facebook",
+        listOf("YouTube", "Spotify", "ChatGPT", "Claude", "Instagram", "Facebook",
             "TikTok", "Wikipedia", "GitHub", "Netflix", "Reddit", "Discord")
     }
     val normalizedQuery = normalizeWebsiteSearch(query)
     val visible = remember(normalizedQuery, selectedCategory, favorites, showAllSites) {
-        val source = if (showAllSites) browserWebsites else browserWebsites.filter { it.name in popular }
+        val source = if (showAllSites) browserWebsites else popular.mapNotNull { name -> browserWebsites.firstOrNull { it.name == name } }
         source.filter { site ->
             val categoryMatch = when {
                 !showAllSites -> true
