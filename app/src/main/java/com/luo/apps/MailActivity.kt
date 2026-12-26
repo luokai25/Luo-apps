@@ -228,7 +228,7 @@ private fun LuoMailScreen(onBack: () -> Unit) {
             onPrimary = MailInk,
             onBackground = MailSilver,
             onSurface = MailSilver,
-            secondary = Color(0xFFBFC2C8)
+            secondary = LuoThemeColor(Color(0xFFBFC2C8))
         )
     ) {
         Scaffold(
@@ -283,7 +283,7 @@ private fun LuoMailScreen(onBack: () -> Unit) {
                 if (draftStorageError) {
                     Text(
                         "Local draft storage needs attention. Existing data was preserved; saving is paused to prevent data loss.",
-                        color = Color(0xFFFFC56D),
+                        color = LuoThemeColor(Color(0xFFFFC56D)),
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 8.dp)
                     )
@@ -330,8 +330,8 @@ private fun LuoMailScreen(onBack: () -> Unit) {
                                         Surface(
                                             modifier = Modifier.weight(1f).clickable { section = item },
                                             shape = RoundedCornerShape(14.dp),
-                                            color = if (selected) Color(0xFF34363B) else MailPanel,
-                                            border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) Color(0xFFB9BDC5) else Color(0x22FFFFFF))
+                                            color = if (selected) LuoThemeColor(Color(0xFF34363B)) else MailPanel,
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) LuoThemeColor(Color(0xFFB9BDC5)) else LuoThemeColor(Color(0x22FFFFFF)))
                                         ) {
                                             Column(Modifier.padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                                 Icon(sectionIcon(item), contentDescription = null, tint = if (selected) MailSilver else MailMuted)
@@ -454,7 +454,7 @@ private fun LuoMailScreen(onBack: () -> Unit) {
                         Text("DEVICE ID", color = MailSilver, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelSmall)
                         when {
                             identityLoading -> Text("Creating secure device identity…", color = MailMuted)
-                            identityError -> Text("Could not access Android Keystore. No replacement identity was created.", color = Color(0xFFFFC56D))
+                            identityError -> Text("Could not access Android Keystore. No replacement identity was created.", color = LuoThemeColor(Color(0xFFFFC56D)))
                             deviceIdentity != null -> {
                                 Text(deviceIdentity!!.identityId, color = MailSilver, style = MaterialTheme.typography.bodySmall)
                                 Text("PUBLIC-KEY FINGERPRINT", color = MailSilver, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelSmall)
@@ -488,17 +488,17 @@ private fun LuoMailScreen(onBack: () -> Unit) {
 private fun ServiceStatusCard(onClick: () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        color = Color(0xFF292B30),
+        color = LuoThemeColor(Color(0xFF292B30)),
         shape = RoundedCornerShape(18.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x44C6C9CF))
+        border = androidx.compose.foundation.BorderStroke(1.dp, LuoThemeColor(Color(0x44C6C9CF)))
     ) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(9.dp).background(Color(0xFFFFC56D), RoundedCornerShape(50)))
+            Box(Modifier.size(9.dp).background(LuoThemeColor(Color(0xFFFFC56D)), RoundedCornerShape(50)))
             Column(Modifier.weight(1f)) {
                 Text("Luo Mail security setup", fontWeight = FontWeight.SemiBold, color = MailSilver)
                 Text("Encrypted drafts and device identity · Messaging is not live yet", color = MailMuted, style = MaterialTheme.typography.bodySmall)
             }
-            Text("Details", color = Color(0xFFC6C9CF), style = MaterialTheme.typography.labelMedium)
+            Text("Details", color = LuoThemeColor(Color(0xFFC6C9CF)), style = MaterialTheme.typography.labelMedium)
         }
     }
 }
@@ -577,7 +577,7 @@ private fun ComposeMailSurface(
             }
         }
         if (attachmentError != null) {
-            Text(attachmentError, color = Color(0xFFFFC56D), style = MaterialTheme.typography.labelSmall)
+            Text(attachmentError, color = LuoThemeColor(Color(0xFFFFC56D)), style = MaterialTheme.typography.labelSmall)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedButton(onClick = onSaveDraft, enabled = draftSavingEnabled, modifier = Modifier.weight(1f)) {
@@ -589,7 +589,7 @@ private fun ComposeMailSurface(
                 onClick = {},
                 enabled = false,
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(disabledContainerColor = Color(0xFF343B46), disabledContentColor = MailMuted)
+                colors = ButtonDefaults.buttonColors(disabledContainerColor = LuoThemeColor(Color(0xFF343B46)), disabledContentColor = MailMuted)
             ) {
                 Icon(Icons.Rounded.Send, contentDescription = null)
                 Spacer(Modifier.width(7.dp))
@@ -619,8 +619,8 @@ private fun formatAttachmentSize(bytes: Long): String = when {
 
 @Composable
 private fun mailFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = Color(0xFFCFD2D8),
-    unfocusedBorderColor = Color(0xFF656970),
+    focusedBorderColor = LuoThemeColor(Color(0xFFCFD2D8)),
+    unfocusedBorderColor = LuoThemeColor(Color(0xFF656970)),
     focusedLabelColor = MailSilver,
     unfocusedLabelColor = MailMuted,
     focusedTextColor = MailSilver,
@@ -652,7 +652,7 @@ private fun EmptyMailboxState(title: String, description: String) {
     ) {
         Surface(shape = RoundedCornerShape(24.dp), color = MailPanel) {
             Box(Modifier.size(76.dp), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Inbox, contentDescription = null, tint = Color(0xFFC6C9CF), modifier = Modifier.size(34.dp))
+                Icon(Icons.Rounded.Inbox, contentDescription = null, tint = LuoThemeColor(Color(0xFFC6C9CF)), modifier = Modifier.size(34.dp))
             }
         }
         Spacer(Modifier.height(18.dp))
