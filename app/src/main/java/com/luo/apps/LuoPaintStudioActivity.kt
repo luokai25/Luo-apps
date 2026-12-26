@@ -80,9 +80,9 @@ private fun PaintStudioHome(onNewCanvas: () -> Unit, onPhoto: () -> Unit, onProj
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Surface(Modifier.fillMaxWidth().shadow(22.dp, RoundedCornerShape(28.dp)), shape = RoundedCornerShape(28.dp),
-                color = Color(0xB8222429), border = BorderStroke(1.dp, Color(0x33E8EDF5))) {
+                color = LuoThemeColor(Color(0xB8222429)), border = BorderStroke(1.dp, LuoThemeColor(Color(0x33E8EDF5)))) {
                 Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("YOUR CREATIVE SPACE", color = Color(0xFFC4C7CD), fontSize = 10.sp, letterSpacing = 2.sp)
+                    Text("YOUR CREATIVE SPACE", color = LuoThemeColor(Color(0xFFC4C7CD)), fontSize = 10.sp, letterSpacing = 2.sp)
                     Text("Turn ideas into art.", color = StudioSilver, fontSize = 29.sp)
                     Text("Draw from a blank canvas, transform a photo into a painting, or continue a saved Luo Paint project.", color = StudioMuted, fontSize = 13.sp)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -104,11 +104,11 @@ private fun PaintStudioHome(onNewCanvas: () -> Unit, onPhoto: () -> Unit, onProj
 private fun StudioActionCard(icon: ImageVector, title: String, description: String, onClick: () -> Unit) {
     Surface(
         Modifier.fillMaxWidth().shadow(14.dp, RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp)).clickable(onClick = onClick),
-        color = Color(0xB81A1B1F), shape = RoundedCornerShape(22.dp),
-        border = BorderStroke(1.dp, Color(0x22E8EDF5))
+        color = LuoThemeColor(Color(0xB81A1B1F)), shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, LuoThemeColor(Color(0x22E8EDF5)))
     ) {
         Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(UiBrush.linearGradient(listOf(Color(0xFF55585F), Color(0xFF202124)))), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(UiBrush.linearGradient(listOf(LuoThemeColor(Color(0xFF55585F)), LuoThemeColor(Color(0xFF202124))))), contentAlignment = Alignment.Center) {
                 Icon(icon, contentDescription = null, tint = StudioSilver, modifier = Modifier.size(25.dp))
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
