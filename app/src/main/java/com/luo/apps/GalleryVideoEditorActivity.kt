@@ -733,7 +733,7 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
                     val position = index / 28f
                     val safeDuration = durationMs.coerceAtLeast(1L).toFloat()
                     val selected = position >= trimStartMs.toFloat() / safeDuration && position <= trimEndMs.toFloat() / safeDuration
-                    Box(Modifier.weight(1f).height(if (index % 3 == 0) 24.dp else 15.dp).background(if (selected) VideoEditorBlue else Color(0xFF414A56), RoundedCornerShape(3.dp)))
+                    Box(Modifier.weight(1f).height(if (index % 3 == 0) 24.dp else 15.dp).background(if (selected) VideoEditorBlue else LuoThemeColor(Color(0xFF414A56)), RoundedCornerShape(3.dp)))
                 }
             }
         }
@@ -859,7 +859,7 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
                     if (selectedExtraClip == index) selectedExtraClip = -1
                     else if (selectedExtraClip > index) selectedExtraClip -= 1
                 }, enabled = !exporting) {
-                    Text("Remove", color = Color(0xFFFFA2A2), fontSize = 10.sp)
+                    Text("Remove", color = LuoThemeColor(Color(0xFFFFA2A2)), fontSize = 10.sp)
                 }
             }
             if (selectedExtraClip == index && uri !in missingSavedClips) {
@@ -892,7 +892,7 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
                 }
             }
         }
-        VideoTrackRow("AUDIO", "Source clip sound", Color(0xFF9BC9A8))
+        VideoTrackRow("AUDIO", "Source clip sound", LuoThemeColor(Color(0xFF9BC9A8)))
         Row(
             Modifier.fillMaxWidth().padding(top = 10.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -912,7 +912,7 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
                     audioPlayer.pause()
                     savedAudioTrack = null
                     audioTrackStatus = "Music track removed"
-                }, enabled = !exporting) { Text("Remove", color = Color(0xFFFFA2A2)) }
+                }, enabled = !exporting) { Text("Remove", color = LuoThemeColor(Color(0xFFFFA2A2))) }
             }
         }
         savedAudioTrack?.let { track ->
@@ -971,19 +971,19 @@ private fun GalleryVideoEditorScreen(source: Uri, requestedProjectId: String?, o
             Text("Rendering edited video… ${(exportProgress * 100).toInt()}%", color = VideoEditorMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
         }
         projectStatus?.let {
-            Text(it, color = if (projectLoadFailed || missingSavedClips.isNotEmpty()) Color(0xFFFFC078) else Color(0xFF9BC9A8), fontSize = 10.sp, modifier = Modifier.padding(bottom = 6.dp))
+            Text(it, color = if (projectLoadFailed || missingSavedClips.isNotEmpty()) LuoThemeColor(Color(0xFFFFC078)) else LuoThemeColor(Color(0xFF9BC9A8)), fontSize = 10.sp, modifier = Modifier.padding(bottom = 6.dp))
         }
         exportMessage?.let {
-            Text(it, color = if (it.startsWith("Saved")) Color(0xFF9BC9A8) else Color(0xFFFFA2A2), fontSize = 12.sp, modifier = Modifier.padding(bottom = 10.dp))
+            Text(it, color = if (it.startsWith("Saved")) LuoThemeColor(Color(0xFF9BC9A8)) else LuoThemeColor(Color(0xFFFFA2A2)), fontSize = 12.sp, modifier = Modifier.padding(bottom = 10.dp))
         }
         Button(
             onClick = { exportTrim() },
             enabled = !exporting && missingSavedClips.isEmpty() && trimEndMs > trimStartMs && durationMs > 0L,
             modifier = Modifier.fillMaxWidth().height(54.dp),
             shape = RoundedCornerShape(18.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = VideoEditorBlue, contentColor = Color(0xFF081018))
+            colors = ButtonDefaults.buttonColors(containerColor = VideoEditorBlue, contentColor = LuoThemeColor(Color(0xFF081018)))
         ) {
-            if (exporting) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color(0xFF081018))
+            if (exporting) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = LuoThemeColor(Color(0xFF081018)))
             else Icon(Icons.Rounded.SaveAlt, contentDescription = null)
             Spacer(Modifier.width(9.dp))
             Text(if (exporting) "Exporting…" else "Export edited video", fontWeight = FontWeight.Bold)
