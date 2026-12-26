@@ -519,7 +519,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 14.dp)
                     .clip(RoundedCornerShape(19.dp))
-                    .background(LuoThemeColor(Color(0xFF182434)))
+                    .background(LuoThemeColor(Color(0xFF11141A)))
                     .border(1.dp, LuoThemeColor(Color(0x66C6C9CF)), RoundedCornerShape(19.dp))
                     .padding(horizontal = 13.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -564,7 +564,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                     progress = { activeTab.progress.coerceIn(0, 100) / 100f },
                     modifier = Modifier.fillMaxWidth().padding(top = 5.dp),
                     color = BrowserAccent,
-                    trackColor = LuoThemeColor(Color(0xFF1A2634))
+                    trackColor = LuoThemeColor(Color(0xFF252A31))
                 )
             } else {
                 Spacer(Modifier.height(5.dp))
@@ -615,9 +615,9 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
 
             Row(
                 Modifier.fillMaxWidth()
-                    .background(LuoThemeColor(Color(0xF20C121B)))
+                    .background(LuoThemeColor(Color(0xF208090C)))
                     .navigationBarsPadding()
-                    .border(1.dp, LuoThemeColor(Color(0x223C3F45)), RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                    .border(1.dp, LuoThemeColor(Color(0x33858C96)), RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -637,7 +637,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                 Surface(
                     onClick = { showTabs = true },
                     shape = RoundedCornerShape(11.dp),
-                    color = LuoThemeColor(Color(0xFF203044))
+                    color = LuoThemeColor(Color(0xFF252A31))
                 ) {
                     Text("${tabs.size}", color = BrowserText, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
@@ -707,7 +707,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                                 Surface(
                                     onClick = { libraryMode = mode; libraryRevision++ },
                                     shape = RoundedCornerShape(12.dp),
-                                    color = if (libraryMode == mode) LuoThemeColor(Color(0xFF3A3D43)) else LuoThemeColor(Color(0xFF17191D))
+                                    color = if (libraryMode == mode) LuoThemeColor(Color(0xFF3A3D43)) else LuoThemeColor(Color(0xFF11141A))
                                 ) {
                                     Text(mode, color = if (libraryMode == mode) BrowserText else BrowserMuted,
                                         fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
@@ -742,7 +742,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                                     }
                                     Row(
                                         Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
-                                            .background(LuoThemeColor(Color(0xFF17191D)))
+                                            .background(LuoThemeColor(Color(0xFF11141A)))
                                             .clickable {
                                                 updateTab(activeTab, url)
                                                 showLibrary = false
@@ -801,7 +801,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                             LazyColumn(modifier = Modifier.heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(activity.browserDownloads, key = { it.id }) { item ->
                                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
-                                        .background(LuoThemeColor(Color(0xFF17191D))).padding(11.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        .background(LuoThemeColor(Color(0xFF11141A))).padding(11.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Column(Modifier.weight(1f)) {
                                                 Text(item.fileName, color = BrowserText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
@@ -870,7 +870,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                             items(tabs, key = { it.id }) { tab ->
                                 Row(
                                     Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                                        .background(if (tab.id == activeTabId) LuoThemeColor(Color(0xFF20364A)) else LuoThemeColor(Color(0xFF17191D)))
+                                        .background(if (tab.id == activeTabId) LuoThemeColor(Color(0xFF252A31)) else LuoThemeColor(Color(0xFF11141A)))
                                         .clickable { activeTabId = tab.id; showTabs = false }
                                         .padding(11.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -930,7 +930,7 @@ private fun BrowserStartPage(
             }
         }
         Surface(
-            color = LuoThemeColor(Color(0xFF111D2A)),
+            color = LuoThemeColor(Color(0xFF11141A)),
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {

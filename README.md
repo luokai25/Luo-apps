@@ -16,7 +16,7 @@
 8. **Luo Recorder** — native audio recording, saved recording library, asynchronous playback, gesture-revealed share/rename/delete actions, and long-press sharing.
 9. **Luo Network** — live network traffic rates and device diagnostics for connection state, battery, memory and Android thermal status where the device exposes it.
 10. **Luo AI** — a contextual, device-side helper and app launcher with the L-U-O character identity. It is not presented as a cloud LLM chatbot.
-11. **Luo Browser** — native Android browser host using System WebView while the independent Luo Engine is developed.
+11. **Luo Browser** — search-first Android browser with a LUO-branded, Google-inspired home layout, unified search/address field, quick-access directory, tabs, history, bookmarks and resumable downloads. Real websites still use Android System WebView while the independent Luo Engine is developed.
 12. **Luo Mail** — private Luo-to-Luo messaging in development. Encrypted local drafts and device identity foundations exist; cross-user sending is not enabled.
 13. **Luo Paint** — an early digital drawing studio with touch/stylus drawing, editable brush size and opacity, full hue/saturation/value color selection, shade variations, multiple layers, undo/redo, eraser and PNG export. Advanced brush engines and professional art tools remain in development.
 14. **Luo Share** — a standalone universal file-transfer app with multi-file selection, a bounded-memory streaming core and SHA-256 integrity foundation. QR/LAN, Bluetooth and worldwide internet transports are being implemented in stages; they are not yet advertised as operational.

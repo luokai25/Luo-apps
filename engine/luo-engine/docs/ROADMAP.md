@@ -9,26 +9,17 @@
 
 ## Phase 1 — HTML and DOM
 - [x] Initial explicit-state HTML-like tokenizer (limited subset; not HTML Living Standard complete).
-- [x] Limited fragment-parser recovery: implied paragraph/list/heading closures, closing a matching open ancestor with its descendants, and ignoring unmatched end tags; this remains a small subset, not HTML Living Standard tree construction.
+- [x] Limited fragment-parser recovery (not full HTML Living Standard tree construction).
 - [ ] Standards-aligned tree construction, insertion modes, foster parenting, adoption-agency handling, foreign content and comprehensive error recovery.
 - [x] Initial DOM node types, attributes, mutation, traversal (limited subset).
 - [ ] Events and document lifecycle.
 - [ ] Web Platform Tests harness.
 
 ## Phase 2 — CSS and layout
-- [x] Initial CSS tokenizer crate with source ranges and focused tests (subset; not CSS Syntax Level 3 complete).
+- [x] Initial CSS tokenizer, qualified-rule parser, bounded declaration parser, selector matching, cascade, computed-style stage, custom-property substitution, length conversion, block-flow layout and initial geometry regression tests.
 - [ ] Standards-complete CSS tokenization and escape handling.
-- [x] Initial top-level qualified stylesheet-rule parser with source ordering and bounded block scanning (at-rules are skipped, not interpreted).
-- [x] Initial bounded CSS declaration-list parser with malformed-declaration recovery and `!important` recognition (property-specific validation and stylesheet parsing remain pending).
-- [x] Initial bounded selector parser and DOM matching for type/universal, ID, class, attribute existence/equality, selector lists, and descendant/child/sibling combinators (pseudo-classes, pseudo-elements, namespaces, attribute flags, and browser-complete selector semantics remain pending).
-- [x] Initial author cascade with selector specificity, source order, `!important`, inline-style priority, and case-sensitive custom properties (origins/layers/animations remain pending).
-- [x] First computed-style stage: inherited-property propagation, a bounded initial-value registry, CSS-wide `inherit`/`initial`/`unset`, and custom-property inheritance; bounded `var()` substitution with nested fallbacks and cyclic/missing-reference fallback handling is implemented; `revert`, full invalid-at-computed-value semantics, property validation, and property-specific computed values remain pending.
-- [x] Initial length conversion for `px`, `em`, `rem`, `vw`, and `vh`, with finite-number checks and percentages kept unresolved until a property-specific percentage basis is available; the first layout pass resolves width and box-edge percentages, while height percentages remain auto without a definite containing height.
-- [x] First block-flow layout tree and box model (block stacking, width/height, margins, padding, borders, display:none).
-- [x] Initial approximate text wrapping and layout-tree construction with explicit parent computed-style callback; font metrics are provisional, not shaped text.
-- [ ] Standards-complete inline formatting, margin collapsing, floats, positioning, tables, Flexbox, Grid.
+- [ ] Standards-complete inline formatting, margin collapsing, floats, positioning, tables, Flexbox and Grid.
 - [ ] Font shaping and text measurement.
-- [x] Initial layout geometry, box-sizing, percentage resolution, malformed viewport, and wrapping regression tests.
 - [ ] Layout and paint regression tests against browser reference engines.
 
 ## Phase 3 — JavaScript and Web APIs
@@ -39,10 +30,11 @@
 
 ## Phase 4 — Networking and security
 - [ ] URL parser and origin model.
-- [ ] HTTP(S), TLS validation, redirects, cache, cookies.
-- [ ] Typed IPC and process separation.
-- [ ] Renderer sandbox and site isolation.
-- [ ] CSP, permissions, quotas, crash recovery.
+- [x] Initial HTTPS fetch foundation with DNS validation/pinning, TLS verification, redirect control and response-size budgets.
+- [x] Conservative single-origin crawl coordinator with robots policy, polite scheduling, queue bounds and durable state.
+- [ ] Complete HTTP(S), cache and cookie architecture for browser navigation.
+- [ ] Typed IPC, renderer sandbox and site isolation.
+- [ ] CSP, permissions, quotas, crash recovery and security review.
 
 ## Phase 5 — Rendering and media
 - [ ] Display list, raster and compositor.
@@ -53,13 +45,30 @@
 ## Phase 6 — Luo Browser
 - [x] Initial Android Luo Browser host shell using Android System WebView; this is a host prototype and does not embed Luo Engine yet.
 - [x] Initial tabs, navigation, history, bookmarks and resumable downloads in the Android host.
-- [ ] Replace/augment the platform WebView with the Luo Engine only after engine security, compatibility and embedding gates are met.
-- [ ] Profiles, private mode, permissions and tracking protection.
+- [x] Search-first LUO home screen with centered wordmark, unified search field and compact quick-access directory.
+- [x] Black-and-silver LUO visual tokens shared by the home screen and first-party search results.
+- [ ] Browser host regression suite for tab switching, renderer death/recovery, search submission and persistent library lifecycle.
+- [ ] Profiles, private mode with true storage partitioning, permissions and tracking protection.
 - [ ] Accessibility, touch, keyboard and autofill.
+- [ ] Replace/augment platform WebView with Luo Engine only after security, compatibility and embedding gates are met.
 - [ ] Windows and Linux host shells.
 
-## Phase 7 — Compatibility and evolution
+## Phase 7 — Search quality and engine service
+- [x] First-party search index with bounded persistent snapshots and deterministic result ordering.
+- [x] HTTPS fetch foundation with DNS validation/pinning, TLS verification, redirect control and response-size budgets.
+- [x] Conservative single-origin crawler foundation with robots policy, polite scheduling, queue bounds and durable state.
+- [ ] Add offline relevance fixtures for exact-title, title-prefix, phrase, partial-term coverage and deterministic tie-breaking.
+- [ ] Add ingestion fixtures for malformed HTML, duplicate URLs, canonical links, language metadata and oversized documents.
+- [ ] Add operational observability for crawl backlog, fetch failures, robots denials, index freshness and search latency.
+- [ ] Add an authenticated/abuse-resistant production API boundary and rate limits before public deployment.
+- [ ] Multi-origin crawl policy with per-origin robots caching and strict redirect revalidation; never weaken the current same-origin default to increase crawl volume.
+- [ ] Search quality evaluation set with human-reviewed relevance judgements before changing ranking weights.
+
+## Phase 8 — Compatibility and evolution
 - [ ] Continuous WPT and Test262.
 - [ ] Real-site compatibility matrix.
 - [ ] Security review and fuzzing.
 - [ ] Replace third-party components only when Luo alternatives demonstrate measurable correctness and performance.
+
+## Release rule
+The custom engine is experimental. Android System WebView remains the production renderer until the security, compatibility and embedding gates above are met. A passing Rust unit-test suite does not establish browser compatibility or production safety.

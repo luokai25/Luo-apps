@@ -1,59 +1,56 @@
-# Luo Browser — visual direction
+# Luo Browser — visual and interaction contract
 
-## Product character
-Luo Browser should feel like a premium instrument for exploring the web: calm, precise, cinematic, fast, and unmistakably part of Luo. The interface uses deep midnight surfaces, cool silver typography, restrained ice-blue light, subtle glass depth, and generous spacing. Avoid visual noise, oversized gradients, and decorative effects that compete with page content.
+## Product direction
+Luo Browser uses the familiar, low-friction search-first home layout people already understand: a quiet top identity row, a centered wordmark, one prominent search/address field, and a compact grid of useful shortcuts. The layout should feel immediately familiar without reproducing Google's trademarks, logos, proprietary assets, or exact source code. The product identity is LUO throughout.
 
-## Core shell
-- **Top identity row:** compact LUO wordmark, privacy centre, and contextual tools.
-- **Address / search field:** dominant rounded control with clear focus, secure-origin indicator, suggestions, and distinct search-vs-navigation handling.
-- **Tab system:** compact tab counter and a dedicated tab overview with previews, groups, and close actions.
-- **Bottom navigation:** back, forward, refresh/stop, tab switcher, and new tab; controls adapt to navigation state.
-- **Home launchpad:** editable shortcuts, recently visited items, reading list, bookmarks, and downloads.
-- **Privacy centre:** visible site identity, permissions, tracker controls, certificate status, and clear explanations.
-- **Page surface:** content-first rendering; browser chrome recedes while scrolling and returns on interaction.
+The home screen is not a dashboard. Keep it focused: LUO wordmark, search, quick access, and restrained utility controls. Remove promotional hero copy, large status cards, decorative gradients, and unnecessary panels.
 
-## Interaction principles
-- One-handed reachability on phones; primary actions remain near the bottom.
-- Every icon has an accessible label and touch target.
-- Motion is short, purposeful, interruptible, and respects reduced-motion preferences.
-- Opening modal panels pauses page interaction where appropriate and preserves scroll position.
-- Empty, loading, offline, error, and permission-denied states are designed—not left blank.
+## LUO visual language
+Use the same black-and-silver identity as the current Luo Apps launcher and the approved LUO background artwork. The browser must not introduce a separate blue/cosmic theme.
 
-## Visual tokens
 | Token | Value |
 |---|---|
-| Background | #080B12 |
-| Elevated surface | #111925 |
-| Raised surface | #182434 |
-| Primary text | #F0F4FA |
-| Secondary text | #91A0B4 |
-| Accent | #80C8E8 |
-| Positive state | #75DAB4 |
-| Corner radii | 14 / 20 / 22 px |
-| Borders | low-contrast cool blue-gray |
+| Main background | #08090C |
+| Elevated surface | #11141A |
+| Icon surface | #555B64 |
+| Icon highlight | #AEB4BD |
+| Silver border | #858C96 |
+| Main text | #F0F1F4 |
+| Secondary text | #9299A4 |
+| Typeface | Manrope / platform sans fallback |
+| Search field | #11141A with a thin silver outline |
+| Motion | Short, subtle, interruptible |
 
-## Current implementation boundary
-The Android app now contains a **first working browser host** backed by Android System WebView. It can navigate HTTPS pages, run the JavaScript required by modern websites, maintain multiple in-memory WebView tabs, and provide back/forward/reload controls. This uses the device's installed WebView provider; it is not yet rendered by Luo Engine.
+The LUO wordmark is text-first and silver on pure black. Do not combine the wordmark with thunder artwork or place a decorative symbol through its letters. Do not substitute a generic browser logo.
 
-The initial host explicitly disables file and content-provider access, file-origin cross-access, mixed content, third-party cookies, geolocation, web permission grants, file chooser access, pop-up windows, and native JavaScript bridges. WebView remote debugging is enabled only in debug builds and disabled in release builds. It requires HTTPS, cancels TLS certificate errors, enables Android Safe Browsing, and blocks unsafe schemes and HTTPS-to-HTTP navigation. JavaScript remains enabled for site compatibility, so the browser still requires ongoing hardening and testing. Do not describe this milestone as a complete or vulnerability-free browser.
+## Browser shell
+- Home state: compact LUO identity row, centered LUO wordmark, one rounded search/address field, quick-access shortcuts, and minimal first-party search attribution.
+- Browsing state: editable address bar with HTTPS identity, back/forward, refresh/stop, tab overview, bookmark, history, downloads, share, and site-security controls.
+- Search results: a clean, black-and-silver results list with clear title, canonical URL, snippet, source attribution, and honest loading/empty/unavailable states.
+- Tab overview: preserve each tab's title and URL, make switching and closing predictable, and never discard another tab's state when the active tab changes.
+- Browser chrome should remain legible and reachable on small Android screens. Respect system font scaling, touch targets, keyboard navigation, and reduced motion.
 
-## Next implementation milestones
-1. Tab overview with real tab model and lifecycle.
-2. Address-bar editing, search-provider abstraction, and safe URL canonicalization.
-3. Bookmarks and reading list with encrypted/private storage options.
-4. Site identity and permission centre backed by actual origin state.
-5. Renderer surface integration only after the engine host API and isolation boundary are ready.
+## Search behaviour
+- A single field accepts either a search query or a URL.
+- URL parsing and navigation policy remain centralized in BrowserAddress / NavigationController; UI changes must not bypass validation.
+- Search uses Luo's first-party index and curated directory. Never silently send queries to Google, Bing, or another third-party search provider.
+- Clearly disclose when the curated directory is being used because the full-page index is not configured or unavailable.
+- Search result URLs are revalidated before they become clickable links. Only safe HTTPS destinations are opened.
+- Search UI must distinguish loading, no results, unavailable service, and local-directory fallback states.
 
+## Production renderer and security boundary
+The current Android host uses Android System WebView for real websites. Luo Engine remains a separately tested Rust workspace and is not yet the production page renderer. Keep WebView in place until the custom engine has standards coverage, a reviewed origin model, sandbox/process isolation, secure networking, bounded resources, fuzzing, and security review.
 
-## First browser library milestone
+Preserve existing defensive host settings: HTTPS-only navigation, TLS error cancellation, Safe Browsing, no file/content access, no mixed content, no third-party cookies, denied geolocation/web permissions, no popup windows, no file chooser, and no JavaScript bridge. JavaScript and DOM storage remain enabled for modern-site compatibility and require continued testing.
 
-The Android browser host stores a bounded, on-device HTTPS browsing history (up to 300 visits) and up to 100 bookmarks using app-private SharedPreferences. It does not sync browsing data to an account or send it to a server. History can be cleared from the library dialog; bookmarks can be removed individually. Private browsing and per-profile storage separation remain future work and must not reuse this persistent library.
+## Data and privacy
+History and bookmarks remain bounded and app-private. Private browsing must eventually use a genuinely separate WebView data directory/profile and must never write to persistent history or bookmarks. Do not label a tab private until that isolation exists. Downloads remain HTTPS-only, bounded, redirect-validated, and independent of browser credentials.
 
-
-## Browser library and download milestone
-
-The browser stores a bounded on-device history (up to 300 visits) and up to 100 bookmarks using app-private SharedPreferences. History can be cleared and bookmarks removed individually.
-
-Downloads use a dedicated HTTPS-only `HttpURLConnection` transfer client rather than delegating redirects to the platform DownloadManager. Every redirect is resolved and validated before following it; HTTP downgrade, URL credentials, unsafe schemes, malformed MIME types, and unsafe filename characters are rejected. Browser cookies, authorization headers, and referrers are deliberately not copied into downloads. Each file is limited to 512 MiB, at most three downloads run concurrently, partial files are removed on cancellation or failure, and completed files are stored in the app-specific Downloads directory. The in-app list restores completed files on activity recreation, supports explicit opening through a narrowly scoped FileProvider URI, and allows deletion from that directory.
-
-Current limitations: downloads are cancelled when BrowserActivity is closed; background transfers, pause/resume, durable transfer metadata, and a public shared Downloads destination are not implemented. Downloads requiring an authenticated website session may fail because credentials are not forwarded. Private browsing and per-profile WebView cookie/storage isolation remain future work and must not reuse the persistent history or bookmarks.
+## Quality gates
+- Verify the home screen and search field on narrow and large Android screens.
+- Verify IME Search/Go submits once and clears focus.
+- Verify an empty query does nothing.
+- Verify search fallback messaging remains honest.
+- Verify navigation policy and search-result URL validation remain unchanged.
+- Verify tabs, history, bookmarks, downloads, and renderer recovery still work after UI changes.
+- Run Android unit tests, lint, and the signed-release build before publishing.
