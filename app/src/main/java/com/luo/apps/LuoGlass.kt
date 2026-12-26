@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -148,7 +149,20 @@ private val LuoTypography = Typography().let { base ->
 @Composable
 fun LuoGlassBackdrop(content: @Composable BoxScope.() -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val view = LocalView.current
     LuoThemePrefs.refresh(context)
+    val lightAppearance = LuoThemePrefs.isLight
+    SideEffect {
+        val window = (view.context as? android.app.Activity)?.window
+        if (window != null) {
+            window.statusBarColor = if (lightAppearance) android.graphics.Color.rgb(244, 245, 247) else android.graphics.Color.BLACK
+            window.navigationBarColor = if (lightAppearance) android.graphics.Color.rgb(244, 245, 247) else android.graphics.Color.BLACK
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = lightAppearance
+                isAppearanceLightNavigationBars = lightAppearance
+            }
+        }
+    }
     val scheme = if (LuoThemePrefs.isLight) androidx.compose.material3.lightColorScheme(
         background = LuoPalette.background, surface = LuoPalette.surface, primary = LuoPalette.silverHighlight,
         onBackground = LuoPalette.text, onSurface = LuoPalette.text
