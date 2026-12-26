@@ -282,7 +282,7 @@ private fun PasswordVaultScreen(onBack: () -> Unit) {
             },
             dismissButton = {
                 Row {
-                    TextButton(onClick = { deleteRecord(record) }) { Text("Delete", color = Color(0xFFFF9B9B)) }
+                    TextButton(onClick = { deleteRecord(record) }) { Text("Delete", color = LuoThemeColor(Color(0xFFFF9B9B))) }
                     TextButton(onClick = { detail = null; revealPassword = false }) { Text("Close") }
                 }
             }
