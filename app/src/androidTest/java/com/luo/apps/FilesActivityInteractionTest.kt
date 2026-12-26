@@ -1,7 +1,6 @@
 package com.luo.apps
 
 import android.content.Intent
-import android.os.Environment
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -11,7 +10,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class FilesActivityInteractionTest {
@@ -22,18 +20,20 @@ class FilesActivityInteractionTest {
         val device = UiDevice.getInstance(instrumentation)
         val shell = instrumentation.uiAutomation
         val packageName = context.packageName
-        val fixtureRoot = File(Environment.getExternalStorageDirectory(), "LuoFilesInstrumentedTest-${System.currentTimeMillis()}")
-        val fixtureFolder = File(fixtureRoot, "Workspace")
-        val fixtureFile = File(fixtureFolder, "Readable-note.txt")
-        val createdFolder = File(fixtureFolder, "CreatedByUITest")
+        val fixtureRoot = "/sdcard/LuoFilesInstrumentedTest-" + System.currentTimeMillis()
+        val fixtureFolder = "$fixtureRoot/Workspace"
+        val fixtureFile = "$fixtureFolder/Readable-note.txt"
+        val createdFolder = "$fixtureFolder/CreatedByUITest"
 
-        fixtureFolder.mkdirs()
-        fixtureFile.writeText("Original content visible to the user.")
-        fun runShell(command: String) {
+        fun runShell(command: String): String {
             val output = shell.executeShellCommand(command)
-            android.os.ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes() }
+            return android.os.ParcelFileDescriptor.AutoCloseInputStream(output).use {
+                it.bufferedReader().readText()
+            }
         }
         runShell("appops set $packageName MANAGE_EXTERNAL_STORAGE allow")
+        runShell("mkdir -p $fixtureFolder && echo 'Original content visible to the user.' > $fixtureFile")
+        assertTrue("Test fixture must be created", runShell("test -f $fixtureFile && echo ready").contains("ready"))
 
         try {
             context.startActivity(Intent(context, FilesActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -58,7 +58,7 @@ class FilesActivityInteractionTest {
             editor.text = "Edited content saved by Luo Files."
             device.findObject(By.text("Save changes")).click()
             assertTrue("Editor should save the updated file", device.wait(Until.hasObject(By.text("Edit text")), 5_000))
-            assertEquals("Edited content saved by Luo Files.", fixtureFile.readText())
+            assertEquals("Edited content saved by Luo Files.", runShell("cat $fixtureFile").trim())
             device.findObject(By.text("Close")).click()
 
             // Create-folder action must create a real directory, not only dismiss its dialog.
@@ -68,7 +68,7 @@ class FilesActivityInteractionTest {
             folderInput.text = "CreatedByUITest"
             device.findObject(By.text("Create")).click()
             Thread.sleep(1_000)
-            assertTrue("Created folder must exist on disk", createdFolder.isDirectory)
+            assertTrue("Created folder must exist on disk", runShell("test -d $createdFolder && echo ready").contains("ready"))
 
             // Exercise sort/filter and refresh controls without leaving the workspace.
             device.findObject(By.text("Favorites")).click()
@@ -79,7 +79,7 @@ class FilesActivityInteractionTest {
             assertTrue("Files activity must remain open after control interactions", device.wait(Until.hasObject(By.text("Search files and folders")), 5_000))
         } finally {
             device.pressBack()
-            fixtureRoot.deleteRecursively()
+            runShell("rm -rf $fixtureRoot")
             runShell("appops set $packageName MANAGE_EXTERNAL_STORAGE default")
         }
     }
