@@ -8,7 +8,12 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -220,6 +225,21 @@ private fun LuoHome(
     var selectedModule by remember { mutableStateOf<LuoAppModuleManifest?>(null) }
     var confirmUninstall by remember { mutableStateOf<LuoAppModuleManifest?>(null) }
     var searchQuery by remember { mutableStateOf("") }
+    val haptic = LocalHapticFeedback.current
+    val defaultOrder = remember {
+        listOf("Camera","Files","Gallery","Music","Notes","Recorder","Planner","Paint",
+            "Network","Browser","Mail","Share","Word","Code","Ai","Calculator","Settings")
+            .map { "builtin:$it" }
+    }
+    val orderPrefs = remember(context) {
+        context.getSharedPreferences("luo_launcher_layout", android.content.Context.MODE_PRIVATE)
+    }
+    var orderedKeys by remember(context) {
+        mutableStateOf(orderPrefs.getString("order", null)?.split("\\n")?.filter { it.isNotBlank() } ?: defaultOrder)
+    }
+    val itemBounds = remember { mutableStateMapOf<String, Rect>() }
+    var draggingKey by remember { mutableStateOf<String?>(null) }
+    var hoveredKey by remember { mutableStateOf<String?>(null) }
     val apps = remember(modules, context) {
         LuoApp.entries.map { LuoLauncherItem(it.title, it.icon, builtIn=it, stableKey="builtin:${it.name}") } +
             modules.sortedBy { it.name.lowercase(java.util.Locale.ROOT) }.map {
@@ -227,9 +247,13 @@ private fun LuoHome(
                     moduleIconFile=LuoAppModuleStore.iconFile(context,it), stableKey="module:${it.id}")
             }
     }
-    val filtered = remember(apps,searchQuery) {
+    val orderedApps = remember(apps, orderedKeys) {
+        val byKey = apps.associateBy { it.stableKey }
+        (orderedKeys.mapNotNull { byKey[it] } + apps.filter { it.stableKey !in orderedKeys })
+    }
+    val filtered = remember(orderedApps,searchQuery) {
         val q=searchQuery.trim().lowercase(java.util.Locale.ROOT)
-        if(q.isEmpty()) apps else apps.filter { it.title.lowercase(java.util.Locale.ROOT).contains(q) }
+        if(q.isEmpty()) orderedApps else orderedApps.filter { it.title.lowercase(java.util.Locale.ROOT).contains(q) }
     }
     Box(Modifier.fillMaxSize()) {
         LuoGlassBackdrop {}
@@ -268,13 +292,74 @@ private fun LuoHome(
                     items(items=filtered,key={it.stableKey}) { app ->
                         var menu by remember(app.stableKey) { mutableStateOf(false) }
                         val itemInteraction = remember(app.stableKey) { MutableInteractionSource() }
+                        var dragOffset by remember(app.stableKey) { mutableStateOf(Offset.Zero) }
                         Column(Modifier.fillMaxWidth().heightIn(min=80.dp)
+                            .onGloballyPositioned { itemBounds[app.stableKey] = it.boundsInRoot() }
+                            .graphicsLayer {
+                                val active = draggingKey == app.stableKey
+                                translationX = if(active) dragOffset.x else 0f
+                                translationY = if(active) dragOffset.y else 0f
+                                scaleX = if(active) 1.08f else 1f
+                                scaleY = if(active) 1.08f else 1f
+                                shadowElevation = if(active) 18f else 0f
+                            }
+                            .pointerInput(app.stableKey, searchQuery, orderedApps) {
+                                if (searchQuery.isEmpty()) {
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = {
+                                            draggingKey = app.stableKey
+                                            hoveredKey = app.stableKey
+                                            dragOffset = Offset.Zero
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        },
+                                        onDragEnd = {
+                                            val origin = itemBounds[app.stableKey]
+                                            val center = origin?.center?.plus(dragOffset)
+                                            val target = center?.let { point ->
+                                                itemBounds.entries.firstOrNull { (key, rect) -> key != app.stableKey && rect.contains(point) }?.key
+                                            }
+                                            if (target != null) {
+                                                val keys = orderedApps.map { it.stableKey }.toMutableList()
+                                                val from = keys.indexOf(app.stableKey)
+                                                val to = keys.indexOf(target)
+                                                if (from >= 0 && to >= 0 && from != to) {
+                                                    val moved = keys.removeAt(from)
+                                                    keys.add(to, moved)
+                                                    orderedKeys = keys
+                                                    orderPrefs.edit().putString("order", keys.joinToString("\\n")).apply()
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                }
+                                            } else if (dragOffset.getDistance() < 12.dp.toPx()) {
+                                                menu = true
+                                            }
+                                            draggingKey = null
+                                            hoveredKey = null
+                                            dragOffset = Offset.Zero
+                                        },
+                                        onDragCancel = {
+                                            draggingKey = null
+                                            hoveredKey = null
+                                            dragOffset = Offset.Zero
+                                        },
+                                        onDrag = { change, amount ->
+                                            change.consume()
+                                            dragOffset += amount
+                                            val center = itemBounds[app.stableKey]?.center?.plus(dragOffset)
+                                            hoveredKey = center?.let { point ->
+                                                itemBounds.entries.firstOrNull { (key, rect) -> key != app.stableKey && rect.contains(point) }?.key
+                                            }
+                                        }
+                                    )
+                                }
+                            }
                             .combinedClickable(interactionSource=itemInteraction, indication=null,
                                 onClick={app.builtIn?.let(onOpen) ?: app.moduleId?.let(onOpenModule)},
-                                onLongClick={menu=true}).padding(vertical=2.dp),
+                                onLongClick={})
+                            .padding(vertical=2.dp),
                             horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)) {
                             Box {
                                 AppOrb(app,56.dp,itemInteraction)
+                                if (hoveredKey == app.stableKey) Box(Modifier.matchParentSize().clip(CircleShape).background(SilverHighlight.copy(alpha=.12f)))
                                 DropdownMenu(expanded=menu,onDismissRequest={menu=false}) {
                                     DropdownMenuItem(text={Text("Open app")},onClick={
                                         menu=false; app.builtIn?.let(onOpen) ?: app.moduleId?.let(onOpenModule)
