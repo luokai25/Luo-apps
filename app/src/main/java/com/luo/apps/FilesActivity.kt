@@ -61,14 +61,29 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import java.util.zip.ZipInputStream
 
-private val FilesBg = LuoPalette.background
-private val FilesSilver = LuoPalette.text
-private val FilesMuted = LuoPalette.muted
+// Read theme tokens at composition time. Cached vals here can retain black text after
+// switching from Light to Dark mode (or vice versa) while the process stays alive.
+private val FilesBg get() = LuoPalette.background
+private val FilesSilver get() = LuoPalette.text
+private val FilesMuted get() = LuoPalette.muted
 
 class FilesActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme(colorScheme = darkColorScheme(background = FilesBg, surface = LuoPalette.surface, primary = FilesSilver)) { LuoFilesScreen { finish() } } }
+        setContent {
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    background = FilesBg,
+                    surface = LuoPalette.surface,
+                    primary = FilesSilver,
+                    onBackground = FilesSilver,
+                    onSurface = FilesSilver,
+                    secondary = FilesMuted,
+                    onSecondary = FilesBg
+                ),
+                typography = LuoTypography
+            ) { LuoFilesScreen { finish() } }
+        }
     }
 }
 
@@ -660,7 +675,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
         }
     }
 
-    LuoGlassBackdrop {
+    LuoGlassBackdrop(showCenterMark = false) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 18.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClose) { Icon(Icons.Rounded.ArrowBack, "Back", tint = FilesSilver) }
@@ -673,7 +688,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
             }
             Surface(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                color = LuoThemeColor(Color(0xAA11141A)),
+                color = LuoThemeColor(Color(0xFF11141A)),
                 shape = RoundedCornerShape(22.dp),
                 border = BorderStroke(1.dp, LuoThemeColor(Color(0x55858C96)))
             ) {
@@ -775,7 +790,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
             }
             if (rootUri == null) {
                 Spacer(Modifier.height(24.dp))
-                Surface(Modifier.fillMaxWidth(), color = LuoThemeColor(Color(0xAA171B22)), shape = RoundedCornerShape(26.dp), border = BorderStroke(1.dp, LuoThemeColor(Color(0x22FFFFFF)))) {
+                Surface(Modifier.fillMaxWidth(), color = LuoThemeColor(Color(0xFF171B22)), shape = RoundedCornerShape(26.dp), border = BorderStroke(1.dp, LuoThemeColor(Color(0x22FFFFFF)))) {
                     Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Rounded.FolderSpecial, null, tint = FilesSilver, modifier = Modifier.size(54.dp))
                         Text("A better home for every file", color = FilesSilver, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp))
@@ -947,7 +962,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                             ),
                             shape = RoundedCornerShape(17.dp)
                         ) {
-                            Surface(Modifier.fillMaxWidth().animateContentSize(), shape = RoundedCornerShape(17.dp), color = if (chosen) LuoThemeColor(Color(0x66555B64)) else LuoThemeColor(Color(0xCC11141A)), border = BorderStroke(1.dp, LuoThemeColor(Color(0x33858C96)))) {
+                            Surface(Modifier.fillMaxWidth().animateContentSize(), shape = RoundedCornerShape(17.dp), color = if (chosen) LuoThemeColor(Color(0x66555B64)) else LuoThemeColor(Color(0xFF11141A)), border = BorderStroke(1.dp, LuoThemeColor(Color(0x33858C96)))) {
                                 Row(Modifier.padding(horizontal = 13.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Surface(
                                         modifier = Modifier.size(42.dp),
