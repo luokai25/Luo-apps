@@ -1050,7 +1050,7 @@ private fun LuoWordScreen(
 ) {
     val context = LocalContext.current
     MaterialTheme {
-        Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF07090D)) {
+        Surface(modifier = Modifier.fillMaxSize(), color = LuoThemeColor(Color(0xFF07090D))) {
             Column(
                 modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1059,14 +1059,14 @@ private fun LuoWordScreen(
                     Box(
                         modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp))
                             .background(LuoPalette.surface)
-                            .border(1.dp, Color(0xFF596779), RoundedCornerShape(14.dp)),
+                            .border(1.dp, LuoThemeColor(Color(0xFF596779)), RoundedCornerShape(14.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(Icons.Rounded.Description, contentDescription = null, tint = LuoPalette.silverHighlight, modifier = Modifier.size(25.dp))
                     }
                     Column(modifier = Modifier.weight(1f).padding(start = 11.dp)) {
                         Text("Luo Word", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                        Text(session?.fileName ?: "Document workspace", color = Color(0xFF9BA8B8), fontSize = 12.sp, maxLines = 1)
+                        Text(session?.fileName ?: "Document workspace", color = LuoThemeColor(Color(0xFF9BA8B8)), fontSize = 12.sp, maxLines = 1)
                     }
                     IconButton(onClick = onOpen, enabled = !busy) {
                         Icon(Icons.Rounded.FolderOpen, contentDescription = "Open document", tint = LuoPalette.silverHighlight)
@@ -1088,7 +1088,7 @@ private fun LuoWordScreen(
                     if (session.canEdit && session.extension in setOf("docx", "pptx", "odt", "odp")) {
                         Text(
                             "Object editing: tap a supported image or frame, then drag its handles to move or resize. Press Delete to remove it.",
-                            color = Color(0xFF9BA8B8),
+                            color = LuoThemeColor(Color(0xFF9BA8B8)),
                             fontSize = 11.sp
                         )
                     }
@@ -1098,7 +1098,7 @@ private fun LuoWordScreen(
                             IconButton(onClick = { onPageChange(pageIndex - 1) }, enabled = pageIndex > 0) {
                                 Icon(Icons.Rounded.ChevronLeft, contentDescription = "Previous page", tint = Color.White)
                             }
-                            Text((pageIndex + 1).toString() + " / " + session.pages.size, color = Color(0xFFD9E4F0), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text((pageIndex + 1).toString() + " / " + session.pages.size, color = LuoThemeColor(Color(0xFFD9E4F0)), fontSize = 13.sp, fontWeight = FontWeight.Medium)
                             IconButton(onClick = { onPageChange(pageIndex + 1) }, enabled = pageIndex < session.pages.lastIndex) {
                                 Icon(Icons.Rounded.ChevronRight, contentDescription = "Next page", tint = Color.White)
                             }
@@ -1108,8 +1108,8 @@ private fun LuoWordScreen(
                     Box(
                         modifier = Modifier.weight(1f).fillMaxWidth()
                             .clip(RoundedCornerShape(18.dp))
-                            .background(Color(0xFFE9EDF2))
-                            .border(1.dp, Color(0xFF596779), RoundedCornerShape(18.dp))
+                            .background(LuoThemeColor(Color(0xFFE9EDF2)))
+                            .border(1.dp, LuoThemeColor(Color(0xFF596779)), RoundedCornerShape(18.dp))
                     ) {
                         androidx.compose.runtime.key(session.id) {
                             AndroidView(
@@ -1301,11 +1301,11 @@ private fun LuoWordScreen(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("PREVIEW ONLY", color = Color(0xFF8FC7FF), fontWeight = FontWeight.SemiBold)
+                            Text("PREVIEW ONLY", color = LuoThemeColor(Color(0xFF8FC7FF)), fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.width(10.dp))
                             Text(
                                 "Viewing is available; editing is not supported for this format.",
-                                color = Color(0xFF9EACBD),
+                                color = LuoThemeColor(Color(0xFF9EACBD)),
                                 fontSize = 12.sp
                             )
                         }
@@ -1315,8 +1315,8 @@ private fun LuoWordScreen(
                             onClick = onScan,
                             modifier = Modifier.weight(1f),
                             enabled = !busy,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF46566A)),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDCEBFA))
+                            border = androidx.compose.foundation.BorderStroke(1.dp, LuoThemeColor(Color(0xFF46566A))),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = LuoThemeColor(Color(0xFFDCEBFA)))
                         ) {
                             Icon(Icons.Rounded.DocumentScanner, contentDescription = null, modifier = Modifier.size(17.dp))
                             Text(" Scan pages", fontSize = 12.sp)
@@ -1325,8 +1325,8 @@ private fun LuoWordScreen(
                             onClick = onOcr,
                             modifier = Modifier.weight(1f),
                             enabled = !busy,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF46566A)),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDCEBFA))
+                            border = androidx.compose.foundation.BorderStroke(1.dp, LuoThemeColor(Color(0xFF46566A))),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = LuoThemeColor(Color(0xFFDCEBFA)))
                         ) {
                             Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(17.dp))
                             Text(" OCR to text", fontSize = 12.sp)
@@ -1337,7 +1337,7 @@ private fun LuoWordScreen(
                 if (busy) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(modifier = Modifier.size(17.dp), color = LuoPalette.silverHighlight, strokeWidth = 2.dp)
-                        Text("  Processing document…", color = Color(0xFF9BA8B8), fontSize = 12.sp)
+                        Text("  Processing document…", color = LuoThemeColor(Color(0xFF9BA8B8)), fontSize = 12.sp)
                     }
                 }
             }
@@ -1404,12 +1404,12 @@ private fun LuoWordScreen(
                             "pdf-transform-image", "sheet-sort", "sheet-filter", "sheet-clear-filter" -> "Apply"
                             else -> "Replace"
                         },
-                        color = Color(0xFF8FC7FF)
+                        color = LuoThemeColor(Color(0xFF8FC7FF))
                     )
                 }
             },
             dismissButton = {
-                TextButton(onClick = onDismissInputDialog) { Text("Cancel", color = Color(0xFFB8C4D2)) }
+                TextButton(onClick = onDismissInputDialog) { Text("Cancel", color = LuoThemeColor(Color(0xFFB8C4D2))) }
             }
         )
     }
@@ -1417,19 +1417,19 @@ private fun LuoWordScreen(
     if (showRedactionWarning) {
         AlertDialog(
             onDismissRequest = onCancelRedaction,
-            containerColor = Color(0xFF111722),
+            containerColor = LuoThemeColor(Color(0xFF111722)),
             title = { Text("Permanent PDF redaction", color = Color.White, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
                     "The black areas will be burned into the PDF pages. The exported file is rasterized, removing the original text layer, links, forms, attachments and hidden page content. This cannot be undone in the redacted copy. Luo Word keeps the pre-redaction source in local version history.",
-                    color = Color(0xFFD5DEE8)
+                    color = LuoThemeColor(Color(0xFFD5DEE8))
                 )
             },
             confirmButton = {
-                TextButton(onClick = onConfirmRedaction) { Text("Continue", color = Color(0xFF8FC7FF)) }
+                TextButton(onClick = onConfirmRedaction) { Text("Continue", color = LuoThemeColor(Color(0xFF8FC7FF))) }
             },
             dismissButton = {
-                TextButton(onClick = onCancelRedaction) { Text("Cancel", color = Color(0xFFB8C4D2)) }
+                TextButton(onClick = onCancelRedaction) { Text("Cancel", color = LuoThemeColor(Color(0xFFB8C4D2))) }
             }
         )
     }
@@ -1437,79 +1437,79 @@ private fun LuoWordScreen(
     if (showReview) {
         AlertDialog(
             onDismissRequest = onDismissReview,
-            containerColor = Color(0xFF111722),
+            containerColor = LuoThemeColor(Color(0xFF111722)),
             title = { Text("Document review", color = Color.White, fontWeight = FontWeight.Bold) },
             text = {
                 if (reviewChanges.isEmpty()) {
-                    Text("No unsaved edits or annotations are recorded in this session.", color = Color(0xFFB8C4D2))
+                    Text("No unsaved edits or annotations are recorded in this session.", color = LuoThemeColor(Color(0xFFB8C4D2)))
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         item {
                             Text(
                                 "Luo Word review log · additions, removals and revisions. Native Microsoft Word Track Changes markup is not yet written.",
-                                color = Color(0xFF9BA8B8),
+                                color = LuoThemeColor(Color(0xFF9BA8B8)),
                                 fontSize = 12.sp
                             )
                         }
                         items(reviewChanges) { change ->
                             val markerColor = when (change.title) {
-                                "Addition" -> Color(0xFF78D6A5)
-                                "Removal", "Pending permanent redaction" -> Color(0xFFFF8A80)
-                                "Revision", "Document layout", "PDF typography revision" -> Color(0xFF8FC7FF)
-                                else -> Color(0xFFC2B2FF)
+                                "Addition" -> LuoThemeColor(Color(0xFF78D6A5))
+                                "Removal", "Pending permanent redaction" -> LuoThemeColor(Color(0xFFFF8A80))
+                                "Revision", "Document layout", "PDF typography revision" -> LuoThemeColor(Color(0xFF8FC7FF))
+                                else -> LuoThemeColor(Color(0xFFC2B2FF))
                             }
                             Column(
                                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFF1B2634)).padding(11.dp)
+                                    .background(LuoThemeColor(Color(0xFF1B2634))).padding(11.dp)
                             ) {
                                 Text(change.title.uppercase(), color = markerColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                Text(change.detail, color = Color(0xFFE4EAF1), fontSize = 13.sp)
+                                Text(change.detail, color = LuoThemeColor(Color(0xFFE4EAF1)), fontSize = 13.sp)
                             }
                         }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = onDismissReview) { Text("Close", color = Color(0xFF8FC7FF)) } }
+            confirmButton = { TextButton(onClick = onDismissReview) { Text("Close", color = LuoThemeColor(Color(0xFF8FC7FF))) } }
         )
     }
 
     if (showHistory) {
         AlertDialog(
             onDismissRequest = onDismissHistory,
-            containerColor = Color(0xFF111722),
+            containerColor = LuoThemeColor(Color(0xFF111722)),
             title = { Text("Version history", color = Color.White, fontWeight = FontWeight.Bold) },
             text = {
                 if (historyEntries.isEmpty()) {
-                    Text("Saved versions will appear here after the first successful save.", color = Color(0xFFB8C4D2))
+                    Text("Saved versions will appear here after the first successful save.", color = LuoThemeColor(Color(0xFFB8C4D2)))
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(historyEntries) { entry ->
                             Row(
                                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFF1B2634)).padding(10.dp),
+                                    .background(LuoThemeColor(Color(0xFF1B2634))).padding(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(entry.file.name.substringAfter('-', entry.file.name), color = Color.White, fontSize = 12.sp, maxLines = 1)
-                                    Text(entry.displayTime, color = Color(0xFF9BA8B8), fontSize = 11.sp)
+                                    Text(entry.displayTime, color = LuoThemeColor(Color(0xFF9BA8B8)), fontSize = 11.sp)
                                 }
-                                TextButton(onClick = { onRestore(entry) }) { Text("Restore", color = Color(0xFF8FC7FF)) }
+                                TextButton(onClick = { onRestore(entry) }) { Text("Restore", color = LuoThemeColor(Color(0xFF8FC7FF))) }
                             }
                         }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = onDismissHistory) { Text("Close", color = Color(0xFF8FC7FF)) } }
+            confirmButton = { TextButton(onClick = onDismissHistory) { Text("Close", color = LuoThemeColor(Color(0xFF8FC7FF))) } }
         )
     }
 
     if (errorMessage != null) {
         AlertDialog(
             onDismissRequest = onDismissError,
-            containerColor = Color(0xFF111722),
+            containerColor = LuoThemeColor(Color(0xFF111722)),
             title = { Text("Luo Word", color = Color.White) },
-            text = { Text(errorMessage, color = Color(0xFFD5DEE8)) },
-            confirmButton = { TextButton(onClick = onDismissError) { Text("OK", color = Color(0xFF8FC7FF)) } }
+            text = { Text(errorMessage, color = LuoThemeColor(Color(0xFFD5DEE8))) },
+            confirmButton = { TextButton(onClick = onDismissError) { Text("OK", color = LuoThemeColor(Color(0xFF8FC7FF))) } }
         )
     }
 }
@@ -1519,31 +1519,31 @@ private fun LuoWordEmptyState(onOpen: () -> Unit, onScan: () -> Unit, onOcr: () 
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             modifier = Modifier.size(86.dp).clip(RoundedCornerShape(28.dp))
-                .background(Color(0xFF151D28))
-                .border(1.dp, Color(0xFF53667C), RoundedCornerShape(28.dp)),
+                .background(LuoThemeColor(Color(0xFF151D28)))
+                .border(1.dp, LuoThemeColor(Color(0xFF53667C)), RoundedCornerShape(28.dp)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Rounded.Description, contentDescription = null, tint = Color(0xFF8FC7FF), modifier = Modifier.size(43.dp))
+            Icon(Icons.Rounded.Description, contentDescription = null, tint = LuoThemeColor(Color(0xFF8FC7FF)), modifier = Modifier.size(43.dp))
         }
         Spacer(Modifier.height(18.dp))
         Text("Your document workspace", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
         Text(
             "Open a PDF, Word file, spreadsheet, presentation, image or supported attachment.",
-            color = Color(0xFF9BA8B8),
+            color = LuoThemeColor(Color(0xFF9BA8B8)),
             fontSize = 13.sp,
             lineHeight = 19.sp
         )
         Spacer(Modifier.height(20.dp))
-        Button(onClick = onOpen, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF315F91), contentColor = Color.White)) {
+        Button(onClick = onOpen, colors = ButtonDefaults.buttonColors(containerColor = LuoThemeColor(Color(0xFF315F91)), contentColor = Color.White)) {
             Icon(Icons.Rounded.FolderOpen, contentDescription = null)
             Text("  Open document")
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onScan, colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDCEBFA))) {
+            OutlinedButton(onClick = onScan, colors = ButtonDefaults.outlinedButtonColors(contentColor = LuoThemeColor(Color(0xFFDCEBFA)))) {
                 Icon(Icons.Rounded.DocumentScanner, contentDescription = null, modifier = Modifier.size(17.dp))
                 Text(" Scan")
             }
-            OutlinedButton(onClick = onOcr, colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDCEBFA))) {
+            OutlinedButton(onClick = onOcr, colors = ButtonDefaults.outlinedButtonColors(contentColor = LuoThemeColor(Color(0xFFDCEBFA)))) {
                 Text(" OCR")
             }
         }
@@ -1554,9 +1554,9 @@ private fun LuoWordEmptyState(onOpen: () -> Unit, onScan: () -> Unit, onOcr: () 
 private fun LuoWordTag(label: String) {
     Text(
         label,
-        modifier = Modifier.clip(CircleShape).background(Color(0xFF172333))
-            .border(1.dp, Color(0xFF40536B), CircleShape).padding(horizontal = 10.dp, vertical = 5.dp),
-        color = Color(0xFFC9DDF2),
+        modifier = Modifier.clip(CircleShape).background(LuoThemeColor(Color(0xFF172333)))
+            .border(1.dp, LuoThemeColor(Color(0xFF40536B)), CircleShape).padding(horizontal = 10.dp, vertical = 5.dp),
+        color = LuoThemeColor(Color(0xFFC9DDF2)),
         fontSize = 10.sp,
         fontWeight = FontWeight.Medium
     )
@@ -1574,11 +1574,11 @@ private fun LuoWordToolButton(
         onClick = onClick,
         enabled = !disabled,
         shape = RoundedCornerShape(13.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, if (primary) Color(0xFF5E91C5) else Color(0xFF3A485B)),
+        border = androidx.compose.foundation.BorderStroke(1.dp, if (primary) LuoThemeColor(Color(0xFF5E91C5)) else LuoThemeColor(Color(0xFF3A485B))),
         colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = if (primary) Color(0xFF244B73) else Color(0xFF111923),
-            contentColor = Color(0xFFE1ECF8),
-            disabledContentColor = Color(0xFF667384)
+            containerColor = if (primary) LuoThemeColor(Color(0xFF244B73)) else LuoThemeColor(Color(0xFF111923)),
+            contentColor = LuoThemeColor(Color(0xFFE1ECF8)),
+            disabledContentColor = LuoThemeColor(Color(0xFF667384))
         ),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 7.dp)
     ) {
