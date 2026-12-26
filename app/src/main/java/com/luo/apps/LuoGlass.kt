@@ -37,16 +37,33 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+internal object LuoThemePrefs {
+    private const val FILE = "luo_appearance"
+    private const val KEY_LIGHT = "light_theme"
+    var isLight by androidx.compose.runtime.mutableStateOf(false)
+        private set
+
+    fun isLight(context: android.content.Context): Boolean =
+        context.getSharedPreferences(FILE, android.content.Context.MODE_PRIVATE).getBoolean(KEY_LIGHT, false)
+
+    fun refresh(context: android.content.Context) { isLight = isLight(context) }
+
+    fun setLight(context: android.content.Context, light: Boolean) {
+        context.getSharedPreferences(FILE, android.content.Context.MODE_PRIVATE).edit().putBoolean(KEY_LIGHT, light).apply()
+        isLight = light
+    }
+}
+
 internal object LuoPalette {
-    val background = Color(0xFF08090C)
-    val upper = Color(0xFF11141A)
-    val surface = Color(0xFF15191F)
-    val surfaceRaised = Color(0xFF1B2028)
-    val iconFace = Color(0xFF030406)
-    val text = Color(0xFFF0F1F4)
-    val silverHighlight = Color(0xFFAEB4BD)
-    val silverBorder = Color(0xFF858C96)
-    val muted = Color(0xFF9299A4)
+    val background get() = if (LuoThemePrefs.isLight) Color(0xFFF4F5F7) else Color(0xFF08090C)
+    val upper get() = if (LuoThemePrefs.isLight) Color(0xFFE8EBEF) else Color(0xFF11141A)
+    val surface get() = if (LuoThemePrefs.isLight) Color(0xFFFFFFFF) else Color(0xFF15191F)
+    val surfaceRaised get() = if (LuoThemePrefs.isLight) Color(0xFFDDE1E6) else Color(0xFF1B2028)
+    val iconFace get() = Color(0xFF030406)
+    val text get() = if (LuoThemePrefs.isLight) Color(0xFF171A20) else Color(0xFFF0F1F4)
+    val silverHighlight get() = if (LuoThemePrefs.isLight) Color(0xFF505965) else Color(0xFFAEB4BD)
+    val silverBorder get() = if (LuoThemePrefs.isLight) Color(0xFF9AA2AC) else Color(0xFF858C96)
+    val muted get() = if (LuoThemePrefs.isLight) Color(0xFF626B77) else Color(0xFF9299A4)
     val amber = Color(0xFFFFB52E)
 }
 
@@ -76,18 +93,26 @@ private val LuoTypography = Typography().let { base ->
 /** Shared Luo identity backdrop used by the launcher and every app surface. */
 @Composable
 fun LuoGlassBackdrop(content: @Composable BoxScope.() -> Unit) {
-    MaterialTheme(typography = LuoTypography) {
-        // Keep the canvas genuinely black. The supplied chrome LUO mark is a
-        // separate transparent overlay, never baked into a background image.
-        Box(Modifier.fillMaxSize().background(Color(0xFF000000))) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LuoThemePrefs.refresh(context)
+    val scheme = if (LuoThemePrefs.isLight) androidx.compose.material3.lightColorScheme(
+        background = LuoPalette.background, surface = LuoPalette.surface, primary = LuoPalette.silverHighlight,
+        onBackground = LuoPalette.text, onSurface = LuoPalette.text
+    ) else androidx.compose.material3.darkColorScheme(
+        background = LuoPalette.background, surface = LuoPalette.surface, primary = LuoPalette.silverHighlight,
+        onBackground = LuoPalette.text, onSurface = LuoPalette.text
+    )
+    MaterialTheme(colorScheme = scheme, typography = LuoTypography) {
+        // Render the supplied high-resolution chrome mark as a separate transparent layer.
+        Box(Modifier.fillMaxSize().background(LuoPalette.background)) {
             AsyncImage(
-                model = R.drawable.luo_center_mark,
+                model = R.drawable.luo_brand_mark,
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.align(Alignment.Center)
                     .fillMaxWidth(0.88f)
                     .aspectRatio(1f)
-                    .graphicsLayer { alpha = 0.88f }
+                    .graphicsLayer { alpha = 0.18f }
             )
             content()
         }
