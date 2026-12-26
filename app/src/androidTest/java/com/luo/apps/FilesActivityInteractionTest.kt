@@ -32,8 +32,8 @@ class FilesActivityInteractionTest {
             }
         }
         runShell("appops set $packageName MANAGE_EXTERNAL_STORAGE allow")
-        runShell("mkdir -p $fixtureFolder && echo 'Original content visible to the user.' > $fixtureFile")
-        assertTrue("Test fixture must be created", runShell("test -f $fixtureFile && echo ready").contains("ready"))
+        val fixtureSetup = runShell("mkdir -p $fixtureFolder 2>&1 && echo 'Original content visible to the user.' > $fixtureFile 2>&1; echo setup-exit:$?; ls -ld $fixtureFolder $fixtureFile 2>&1")
+        assertTrue("Test fixture must be created. Shell result: $fixtureSetup", fixtureSetup.contains("setup-exit:0") && fixtureSetup.contains("Readable-note.txt"))
 
         try {
             context.startActivity(Intent(context, FilesActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
