@@ -236,8 +236,8 @@ private fun LuoHome(
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal=16.dp, vertical=10.dp), verticalArrangement=Arrangement.spacedBy(9.dp)) {
             Surface(Modifier.fillMaxWidth(), shape=RoundedCornerShape(17.dp),
-                color=Color(0xFF11151B).copy(alpha=.96f),
-                border=BorderStroke(.7.dp, Color(0xFF4B535E).copy(alpha=.48f)), shadowElevation=2.dp) {
+                color=LuoThemeColor(Color(0xFF11151B)).copy(alpha=.96f),
+                border=BorderStroke(.7.dp, LuoThemeColor(Color(0xFF4B535E)).copy(alpha=.48f)), shadowElevation=2.dp) {
                 Row(Modifier.height(53.dp).padding(horizontal=14.dp),
                     verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(11.dp)) {
                     Icon(Icons.Rounded.Search, null, tint=Muted, modifier=Modifier.size(21.dp))
@@ -332,19 +332,19 @@ private fun AppOrb(app: LuoLauncherItem, size: androidx.compose.ui.unit.Dp, inte
         }
     }, contentAlignment=Alignment.Center) {
         Box(Modifier.fillMaxSize().shadow(11.dp,CircleShape,ambientColor=Color.Black,spotColor=Color.Black)
-            .clip(CircleShape).background(Brush.verticalGradient(listOf(Color(0xFFAEB4BD),SilverEdge,Color(0xFF303640),Color(0xFF090B0F))))) {
+            .clip(CircleShape).background(Brush.verticalGradient(listOf(LuoThemeColor(Color(0xFFAEB4BD)),SilverEdge,LuoThemeColor(Color(0xFF303640)),LuoThemeColor(Color(0xFF090B0F)))))) {
             Box(Modifier.fillMaxSize().padding(1.4.dp).clip(CircleShape)
-                .background(Brush.verticalGradient(listOf(Color(0xFF343B45),Color(0xFF10141A),Color(0xFF07090D),Color(0xFF030406))))) {
+                .background(Brush.verticalGradient(listOf(LuoThemeColor(Color(0xFF343B45)),LuoThemeColor(Color(0xFF10141A)),LuoThemeColor(Color(0xFF07090D)),LuoThemeColor(Color(0xFF030406)))))) {
                 Box(Modifier.fillMaxSize().padding(1.dp).clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(Color(0xFF07090C),Color(0xFF030406),Color(0xFF010203))))) {
+                    .background(Brush.linearGradient(listOf(LuoThemeColor(Color(0xFF07090C)),LuoThemeColor(Color(0xFF030406)),LuoThemeColor(Color(0xFF010203)))))) {
                     Box(Modifier.fillMaxWidth().fillMaxHeight(.36f).align(Alignment.TopCenter)
                         .background(Brush.verticalGradient(listOf(Color.White.copy(alpha=.075f),Color.Transparent))))
                     if(app.moduleIconFile?.exists()==true) AsyncImage(model=app.moduleIconFile,contentDescription=app.title,
                         contentScale=ContentScale.Fit,modifier=Modifier.align(Alignment.Center).size(size*.48f))
                     else {
-                        Icon(app.icon,app.title,tint=Color(0xFF252A31),
+                        Icon(app.icon,app.title,tint=LuoThemeColor(Color(0xFF252A31)),
                             modifier=Modifier.align(Alignment.Center).offset(x=.7.dp,y=1.4.dp).size(size*.40f))
-                        Icon(app.icon,app.title,tint=Color(0xFFE5E9EE),
+                        Icon(app.icon,app.title,tint=LuoThemeColor(Color(0xFFE5E9EE)),
                             modifier=Modifier.align(Alignment.Center).offset(x=(-.3).dp,y=(-.5).dp).size(size*.40f))
                     }
                 }
