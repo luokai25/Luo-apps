@@ -75,11 +75,11 @@ import android.view.ViewGroup
 import android.webkit.WebResourceResponse
 import androidx.compose.runtime.key
 
-private val BrowserInk = Color(0xFF080B12)
-private val BrowserPanel = Color(0xFF111925)
-private val BrowserText = Color(0xFFF0F4FA)
-private val BrowserMuted = Color(0xFF91A0B4)
-private val BrowserAccent = Color(0xFFE2E4E8)
+private val BrowserInk = LuoThemeColor(Color(0xFF080B12))
+private val BrowserPanel = LuoThemeColor(Color(0xFF111925))
+private val BrowserText = LuoThemeColor(Color(0xFFF0F4FA))
+private val BrowserMuted = LuoThemeColor(Color(0xFF91A0B4))
+private val BrowserAccent = LuoThemeColor(Color(0xFFE2E4E8))
 private const val MAX_TABS = 20
 private const val MAX_ACTIVE_DOWNLOADS = 3
 
@@ -519,8 +519,8 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 14.dp)
                     .clip(RoundedCornerShape(19.dp))
-                    .background(Color(0xFF182434))
-                    .border(1.dp, Color(0x66C6C9CF), RoundedCornerShape(19.dp))
+                    .background(LuoThemeColor(Color(0xFF182434)))
+                    .border(1.dp, LuoThemeColor(Color(0x66C6C9CF)), RoundedCornerShape(19.dp))
                     .padding(horizontal = 13.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -564,7 +564,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                     progress = { activeTab.progress.coerceIn(0, 100) / 100f },
                     modifier = Modifier.fillMaxWidth().padding(top = 5.dp),
                     color = BrowserAccent,
-                    trackColor = Color(0xFF1A2634)
+                    trackColor = LuoThemeColor(Color(0xFF1A2634))
                 )
             } else {
                 Spacer(Modifier.height(5.dp))
@@ -592,9 +592,9 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
 
                 if (activeTab.error != null) {
                     Surface(
-                        color = Color(0xF216202D),
+                        color = LuoThemeColor(Color(0xF216202D)),
                         shape = RoundedCornerShape(16.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x66C6C9CF)),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, LuoThemeColor(Color(0x66C6C9CF))),
                         modifier = Modifier.align(Alignment.BottomCenter).padding(14.dp).fillMaxWidth()
                     ) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -615,9 +615,9 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
 
             Row(
                 Modifier.fillMaxWidth()
-                    .background(Color(0xF20C121B))
+                    .background(LuoThemeColor(Color(0xF20C121B)))
                     .navigationBarsPadding()
-                    .border(1.dp, Color(0x223C3F45), RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                    .border(1.dp, LuoThemeColor(Color(0x223C3F45)), RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -637,7 +637,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                 Surface(
                     onClick = { showTabs = true },
                     shape = RoundedCornerShape(11.dp),
-                    color = Color(0xFF203044)
+                    color = LuoThemeColor(Color(0xFF203044))
                 ) {
                     Text("${tabs.size}", color = BrowserText, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
@@ -662,7 +662,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                 Surface(
                     color = BrowserPanel,
                     shape = RoundedCornerShape(24.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x66C6C9CF))
+                    border = androidx.compose.foundation.BorderStroke(1.dp, LuoThemeColor(Color(0x66C6C9CF)))
                 ) {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Connection & site security", color = BrowserText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
@@ -688,7 +688,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                 Surface(
                     color = BrowserPanel,
                     shape = RoundedCornerShape(24.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x66C6C9CF))
+                    border = androidx.compose.foundation.BorderStroke(1.dp, LuoThemeColor(Color(0x66C6C9CF)))
                 ) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -707,7 +707,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                                 Surface(
                                     onClick = { libraryMode = mode; libraryRevision++ },
                                     shape = RoundedCornerShape(12.dp),
-                                    color = if (libraryMode == mode) Color(0xFF3A3D43) else Color(0xFF17191D)
+                                    color = if (libraryMode == mode) LuoThemeColor(Color(0xFF3A3D43)) else LuoThemeColor(Color(0xFF17191D))
                                 ) {
                                     Text(mode, color = if (libraryMode == mode) BrowserText else BrowserMuted,
                                         fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
@@ -742,7 +742,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                                     }
                                     Row(
                                         Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
-                                            .background(Color(0xFF17191D))
+                                            .background(LuoThemeColor(Color(0xFF17191D)))
                                             .clickable {
                                                 updateTab(activeTab, url)
                                                 showLibrary = false
@@ -782,7 +782,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                 Surface(
                     color = BrowserPanel,
                     shape = RoundedCornerShape(24.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x66C6C9CF))
+                    border = androidx.compose.foundation.BorderStroke(1.dp, LuoThemeColor(Color(0x66C6C9CF)))
                 ) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -801,7 +801,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                             LazyColumn(modifier = Modifier.heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(activity.browserDownloads, key = { it.id }) { item ->
                                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
-                                        .background(Color(0xFF17191D)).padding(11.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        .background(LuoThemeColor(Color(0xFF17191D))).padding(11.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Column(Modifier.weight(1f)) {
                                                 Text(item.fileName, color = BrowserText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
@@ -837,7 +837,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                                             if (fraction == null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = BrowserAccent)
                                             else LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(), color = BrowserAccent)
                                         }
-                                        item.error?.let { Text(it, color = Color(0xFFFFA7A7), fontSize = 10.sp) }
+                                        item.error?.let { Text(it, color = LuoThemeColor(Color(0xFFFFA7A7)), fontSize = 10.sp) }
                                     }
                                 }
                             }
@@ -852,7 +852,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                 Surface(
                     color = BrowserPanel,
                     shape = RoundedCornerShape(24.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x66C6C9CF))
+                    border = androidx.compose.foundation.BorderStroke(1.dp, LuoThemeColor(Color(0x66C6C9CF)))
                 ) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -870,7 +870,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                             items(tabs, key = { it.id }) { tab ->
                                 Row(
                                     Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                                        .background(if (tab.id == activeTabId) Color(0xFF20364A) else Color(0xFF17191D))
+                                        .background(if (tab.id == activeTabId) LuoThemeColor(Color(0xFF20364A)) else LuoThemeColor(Color(0xFF17191D)))
                                         .clickable { activeTabId = tab.id; showTabs = false }
                                         .padding(11.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -916,7 +916,7 @@ private fun BrowserStartPage(
         Surface(
             color = BrowserPanel.copy(alpha = 0.9f),
             shape = RoundedCornerShape(20.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x336D7179)),
+            border = androidx.compose.foundation.BorderStroke(1.dp, LuoThemeColor(Color(0x336D7179))),
             modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenExample)
         ) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -930,7 +930,7 @@ private fun BrowserStartPage(
             }
         }
         Surface(
-            color = Color(0xFF111D2A),
+            color = LuoThemeColor(Color(0xFF111D2A)),
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
