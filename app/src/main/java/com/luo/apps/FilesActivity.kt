@@ -320,6 +320,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
     var folderStack by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var rows by remember { mutableStateOf<List<LuoFileRow>>(emptyList()) }
     var query by remember { mutableStateOf("") }
+    var collectionsExpanded by remember { mutableStateOf(false) }
     var sort by remember { mutableStateOf("NAME") }
     var viewFilter by remember { mutableStateOf("ALL") }
     var favorites by remember { mutableStateOf(prefs.getStringSet("favorites", emptySet())?.toSet() ?: emptySet()) }
@@ -672,89 +673,92 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
             }
             Surface(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                color = LuoThemeColor(Color(0xAA171D27)),
+                color = LuoThemeColor(Color(0xAA11141A)),
                 shape = RoundedCornerShape(22.dp),
-                border = BorderStroke(1.dp, LuoThemeColor(Color(0x3382B9FF)))
+                border = BorderStroke(1.dp, LuoThemeColor(Color(0x55858C96)))
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Description, null, tint = LuoThemeColor(Color(0xFF82B9FF)), modifier = Modifier.size(22.dp))
+                        Icon(Icons.Rounded.Description, null, tint = LuoThemeColor(Color(0xFFAEB4BD)), modifier = Modifier.size(22.dp))
                         Column(Modifier.weight(1f).padding(start = 9.dp)) {
                             Text("LUO DOCUMENT COLLECTIONS", color = FilesSilver, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
                             Text(scannerDocuments.size.toString() + " active documents · synced with Luo Scanner", color = FilesMuted, fontSize = 10.sp)
                         }
+                        TextButton(onClick = { collectionsExpanded = !collectionsExpanded }) { Text(if (collectionsExpanded) "Collapse" else "Explore") }
                         TextButton(onClick = { context.startActivity(Intent(context, LuoScannerActivity::class.java)) }) { Text("Open") }
                     }
-                    if (scannerDocuments.isEmpty()) {
-                        Text("Scanned documents, tags, smart groups and timelines will appear here.", color = FilesMuted, fontSize = 11.sp)
-                    } else {
-                        val collections = scannerDocuments.map { it.folder }.distinct().take(8)
-                        val smartTags = scannerDocuments.flatMap { it.tags }.distinct().take(8)
-                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            collections.forEach { collection ->
-                                AssistChip(onClick = {
-                                    val first = scannerDocuments.firstOrNull { it.folder == collection }
-                                    if (first != null) context.startActivity(LuoDocumentWorkspace.openInScanner(context, first.id))
-                                }, label = { Text(collection) }, leadingIcon = { Icon(Icons.Rounded.Folder, null) })
-                            }
-                            smartTags.forEach { tag ->
-                                AssistChip(onClick = {
-                                    val first = scannerDocuments.firstOrNull { tag in it.tags }
-                                    if (first != null) context.startActivity(LuoDocumentWorkspace.openInScanner(context, first.id))
-                                }, label = { Text("#" + tag) }, leadingIcon = { Icon(Icons.Rounded.Label, null) })
-                            }
-                        }
-                        val visibleScannerDocuments = if (scannerFocusId != null) {
-                            scannerDocuments.sortedBy { it.id != scannerFocusId }
-                        } else scannerDocuments
-                        visibleScannerDocuments.take(6).forEach { doc ->
-                            Surface(
-                                color = LuoThemeColor(Color(0xFF101722)),
-                                shape = RoundedCornerShape(16.dp),
-                                border = BorderStroke(1.dp, LuoThemeColor(Color(0x2282B9FF))),
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    context.startActivity(LuoDocumentWorkspace.openInScanner(context, doc.id))
+                    if (collectionsExpanded) {
+                        if (scannerDocuments.isEmpty()) {
+                            Text("Scanned documents, tags, smart groups and timelines will appear here.", color = FilesMuted, fontSize = 11.sp)
+                        } else {
+                            val collections = scannerDocuments.map { it.folder }.distinct().take(8)
+                            val smartTags = scannerDocuments.flatMap { it.tags }.distinct().take(8)
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                collections.forEach { collection ->
+                                    AssistChip(onClick = {
+                                        val first = scannerDocuments.firstOrNull { it.folder == collection }
+                                        if (first != null) context.startActivity(LuoDocumentWorkspace.openInScanner(context, first.id))
+                                    }, label = { Text(collection) }, leadingIcon = { Icon(Icons.Rounded.Folder, null) })
                                 }
-                            ) {
-                                Row(
-                                    Modifier.fillMaxWidth().padding(9.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                smartTags.forEach { tag ->
+                                    AssistChip(onClick = {
+                                        val first = scannerDocuments.firstOrNull { tag in it.tags }
+                                        if (first != null) context.startActivity(LuoDocumentWorkspace.openInScanner(context, first.id))
+                                    }, label = { Text("#" + tag) }, leadingIcon = { Icon(Icons.Rounded.Label, null) })
+                                }
+                            }
+                            val visibleScannerDocuments = if (scannerFocusId != null) {
+                                scannerDocuments.sortedBy { it.id != scannerFocusId }
+                            } else scannerDocuments
+                            visibleScannerDocuments.take(6).forEach { doc ->
+                                Surface(
+                                    color = LuoThemeColor(Color(0xFF11141A)),
+                                    shape = RoundedCornerShape(16.dp),
+                                    border = BorderStroke(1.dp, LuoThemeColor(Color(0x33858C96))),
+                                    modifier = Modifier.fillMaxWidth().clickable {
+                                        context.startActivity(LuoDocumentWorkspace.openInScanner(context, doc.id))
+                                    }
                                 ) {
-                                    val previewUri = doc.pages.firstOrNull()?.let { runCatching { Uri.parse(it) }.getOrNull() }
-                                    if (previewUri != null) {
-                                        AsyncImage(
-                                            model = previewUri,
-                                            contentDescription = "Preview of " + doc.title,
-                                            modifier = Modifier.size(58.dp, 74.dp),
-                                            contentScale = ContentScale.Crop
-                                        )
-                                    } else {
-                                        Surface(color = LuoThemeColor(Color(0xFF26364A)), shape = RoundedCornerShape(10.dp), modifier = Modifier.size(58.dp, 74.dp)) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(Icons.Rounded.Description, null, tint = LuoThemeColor(Color(0xFFB7D7FF)), modifier = Modifier.size(27.dp))
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        val previewUri = doc.pages.firstOrNull()?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                                        if (previewUri != null) {
+                                            AsyncImage(
+                                                model = previewUri,
+                                                contentDescription = "Preview of " + doc.title,
+                                                modifier = Modifier.size(58.dp, 74.dp),
+                                                contentScale = ContentScale.Crop
+                                            )
+                                        } else {
+                                            Surface(color = LuoThemeColor(Color(0xFF555B64)), shape = RoundedCornerShape(10.dp), modifier = Modifier.size(58.dp, 74.dp)) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(Icons.Rounded.Description, null, tint = LuoThemeColor(Color(0xFFF0F1F4)), modifier = Modifier.size(27.dp))
+                                                }
                                             }
                                         }
-                                    }
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Text(doc.title, color = FilesSilver, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                        if (doc.id == scannerFocusId) Text("OPENED FROM LUO SCANNER", color = LuoThemeColor(Color(0xFF82B9FF)), fontSize = 8.sp, fontWeight = FontWeight.Bold)
-                                        Text(doc.folder + " · " + doc.pages.size + " pages", color = FilesMuted, fontSize = 9.sp, maxLines = 1)
-                                        if (doc.tags.isNotEmpty()) Text(doc.tags.take(3).joinToString("  ·  ") { "#$it" }, color = LuoThemeColor(Color(0xFF9FCBFF)), fontSize = 9.sp, maxLines = 1)
-                                        Text("Updated · " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(doc.updatedAt)), color = FilesMuted, fontSize = 8.sp)
-                                        val related = scannerDocuments.filter { other ->
-                                            other.id != doc.id && (other.folder == doc.folder || other.tags.intersect(doc.tags.toSet()).isNotEmpty())
-                                        }.take(2)
-                                        if (related.isNotEmpty()) Text("Related · " + related.joinToString(", ") { it.title }, color = LuoThemeColor(Color(0xFF9FCBFF)), fontSize = 8.sp, maxLines = 1)
-                                    }
-                                    IconButton(onClick = { context.startActivity(LuoDocumentWorkspace.openInAi(context, doc.id)) }) {
-                                        Icon(Icons.Rounded.AutoAwesome, "Ask Luo AI", tint = LuoThemeColor(Color(0xFF82B9FF)))
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Text(doc.title, color = FilesSilver, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                            if (doc.id == scannerFocusId) Text("OPENED FROM LUO SCANNER", color = LuoThemeColor(Color(0xFFAEB4BD)), fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                                            Text(doc.folder + " · " + doc.pages.size + " pages", color = FilesMuted, fontSize = 9.sp, maxLines = 1)
+                                            if (doc.tags.isNotEmpty()) Text(doc.tags.take(3).joinToString("  ·  ") { "#$it" }, color = LuoThemeColor(Color(0xFF9299A4)), fontSize = 9.sp, maxLines = 1)
+                                            Text("Updated · " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(doc.updatedAt)), color = FilesMuted, fontSize = 8.sp)
+                                            val related = scannerDocuments.filter { other ->
+                                                other.id != doc.id && (other.folder == doc.folder || other.tags.intersect(doc.tags.toSet()).isNotEmpty())
+                                            }.take(2)
+                                            if (related.isNotEmpty()) Text("Related · " + related.joinToString(", ") { it.title }, color = LuoThemeColor(Color(0xFF9299A4)), fontSize = 8.sp, maxLines = 1)
+                                        }
+                                        IconButton(onClick = { context.startActivity(LuoDocumentWorkspace.openInAi(context, doc.id)) }) {
+                                            Icon(Icons.Rounded.AutoAwesome, "Ask Luo AI", tint = LuoThemeColor(Color(0xFFAEB4BD)))
+                                        }
                                     }
                                 }
                             }
+                            val duplicates = scannerDocuments.groupBy { it.markdown.trim().lowercase() }.values.filter { it.size > 1 && it.first().markdown.isNotBlank() }.flatten()
+                            if (duplicates.isNotEmpty()) Text("Possible duplicate documents: " + duplicates.map { it.title }.distinct().take(3).joinToString(", "), color = LuoThemeColor(Color(0xFFFFD78A)), fontSize = 10.sp)
                         }
-                        val duplicates = scannerDocuments.groupBy { it.markdown.trim().lowercase() }.values.filter { it.size > 1 && it.first().markdown.isNotBlank() }.flatten()
-                        if (duplicates.isNotEmpty()) Text("Possible duplicate documents: " + duplicates.map { it.title }.distinct().take(3).joinToString(", "), color = LuoThemeColor(Color(0xFFFFD78A)), fontSize = 10.sp)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { context.startActivity(Intent(context, LuoScannerActivity::class.java)) }, modifier = Modifier.weight(1f)) {
@@ -782,11 +786,33 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                 }
             } else {
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(onClick = { currentUri = folderStack.lastOrNull() ?: rootUri; folderStack = folderStack.dropLast(1); selected = emptySet() }, enabled = currentUri != rootUri) { Icon(Icons.Rounded.ArrowUpward, null); Text("Up") }
-                    Spacer(Modifier.width(10.dp))
-                    Text(currentFolder?.name ?: "Selected folder", color = FilesMuted, fontSize = 12.sp, maxLines = 1)
+                    IconButton(onClick = { currentUri = folderStack.lastOrNull() ?: rootUri; folderStack = folderStack.dropLast(1); selected = emptySet() }, enabled = currentUri != rootUri) {
+                        Icon(Icons.Rounded.ArrowUpward, "Go up", tint = FilesSilver)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(currentFolder?.name ?: "Selected folder", color = FilesSilver, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text("${visible.size} visible · ${rows.count { it.folder }} folders", color = FilesMuted, fontSize = 10.sp)
+                    }
+                    IconButton(onClick = { refresh++ }) { Icon(Icons.Rounded.Refresh, "Refresh folder", tint = FilesMuted) }
                 }
-                OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Search this folder") }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, shape = RoundedCornerShape(16.dp))
+                OutlinedTextField(
+                    query, { query = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    placeholder = { Text("Search files and folders") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                    shape = RoundedCornerShape(18.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = FilesSilver,
+                        unfocusedBorderColor = LuoThemeColor(Color(0xFF555B64)),
+                        focusedContainerColor = LuoThemeColor(Color(0xFF11141A)),
+                        unfocusedContainerColor = LuoThemeColor(Color(0xFF11141A)),
+                        focusedTextColor = FilesSilver,
+                        unfocusedTextColor = FilesSilver,
+                        focusedLeadingIconColor = FilesSilver,
+                        unfocusedLeadingIconColor = FilesMuted
+                    )
+                )
                 if (currentUri == rootUri) {
                     val quickNames = listOf("Download", "Documents", "Pictures", "DCIM", "Movies", "Music")
                     val quickFolders = rows.filter { it.folder && quickNames.any { name -> it.name.equals(name, true) } }
@@ -802,6 +828,7 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("SORT", color = FilesMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                     listOf("NAME", "RECENT", "SIZE").forEach { mode -> FilterChip(selected = sort == mode, onClick = { sort = mode }, label = { Text(mode.lowercase().replaceFirstChar { it.uppercase() }) }) }
                     Spacer(Modifier.weight(1f))
                     IconButton(onClick = { folderDialog = true }) { Icon(Icons.Rounded.CreateNewFolder, "New folder", tint = FilesSilver) }
@@ -920,12 +947,21 @@ private fun LuoFilesScreen(onClose: () -> Unit) {
                             ),
                             shape = RoundedCornerShape(17.dp)
                         ) {
-                            Surface(Modifier.fillMaxWidth().animateContentSize(), shape = RoundedCornerShape(17.dp), color = if (chosen) LuoThemeColor(Color(0x554F535B)) else LuoThemeColor(Color(0x99171B22)), border = BorderStroke(1.dp, LuoThemeColor(Color(0x1FFFFFFF)))) {
+                            Surface(Modifier.fillMaxWidth().animateContentSize(), shape = RoundedCornerShape(17.dp), color = if (chosen) LuoThemeColor(Color(0x66555B64)) else LuoThemeColor(Color(0xCC11141A)), border = BorderStroke(1.dp, LuoThemeColor(Color(0x33858C96)))) {
                                 Row(Modifier.padding(horizontal = 13.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(if (row.folder) Icons.Rounded.Folder else fileIcon(row.name), null, tint = FilesSilver, modifier = Modifier.size(25.dp))
-                                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                                        Text(row.name, color = FilesSilver, fontWeight = FontWeight.Medium, maxLines = 1)
-                                        Text(if (row.folder) "Folder" else formatFileSize(row.size) + " · " + (row.file.type ?: "File"), color = FilesMuted, fontSize = 10.sp, maxLines = 1)
+                                    Surface(
+                                        modifier = Modifier.size(42.dp),
+                                        shape = RoundedCornerShape(13.dp),
+                                        color = LuoThemeColor(Color(0xFF555B64)),
+                                        border = BorderStroke(1.dp, LuoThemeColor(Color(0xFF858C96)))
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(if (row.folder) Icons.Rounded.Folder else fileIcon(row.name), null, tint = LuoThemeColor(Color(0xFFF0F1F4)), modifier = Modifier.size(22.dp))
+                                        }
+                                    }
+                                    Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(row.name, color = FilesSilver, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        Text(if (row.folder) "FOLDER" else formatFileSize(row.size) + "  ·  " + (row.file.type ?: "FILE").uppercase(), color = FilesMuted, fontSize = 9.sp, maxLines = 1, letterSpacing = 0.35.sp)
                                     }
                                     if (swipedFileKey == key) {
                                         IconButton(onClick = {
