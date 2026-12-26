@@ -1,6 +1,6 @@
 # LUO Apps
 
-![LUO chrome wordmark](app/src/main/res/drawable-nodpi/luo_center_mark.webp)
+![LUO chrome wordmark](brand/luo-social-preview.jpg)
 
 **LUO Apps** is a collection of native Android experiences inside one app. Its visual identity uses the supplied liquid-chrome LUO wordmark, deep graphite surfaces and restrained silver detailing. The launcher opens directly to an icon-only app field; each icon opens its own full-screen experience.
 

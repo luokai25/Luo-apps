@@ -183,7 +183,7 @@ fun LuoGlassBackdrop(content: @Composable BoxScope.() -> Unit) {
                 modifier = Modifier.align(Alignment.Center)
                     .fillMaxWidth(0.88f)
                     .aspectRatio(1f)
-                    .graphicsLayer { alpha = 0.18f }
+                    .graphicsLayer { alpha = 1f }
             )
             content()
         }

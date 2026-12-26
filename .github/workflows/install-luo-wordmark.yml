@@ -1,0 +1,63 @@
+name: Install original transparent LUO artwork
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/install-luo-wordmark.yml'
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: install-luo-wordmark
+  cancel-in-progress: false
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Install the original cutout and source artwork
+        env:
+          LOGO_URL: https://d2ol7oe51mr4n9.cloudfront.net/user_39MJeWilQ3obeYoJPRipqwMMpnk/523caf88-479b-47cc-adb9-9bd76bfda49f.png
+          SOURCE_URL: https://d2ol7oe51mr4n9.cloudfront.net/user_39MJeWilQ3obeYoJPRipqwMMpnk/36a79a02-f5ef-4c33-85da-f330d07e7d41.jpg
+          PREVIEW_URL: https://d2ol7oe51mr4n9.cloudfront.net/user_39MJeWilQ3obeYoJPRipqwMMpnk/611e9119-bee2-4a16-b875-91870851fcf6.jpg
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/res/drawable-nodpi brand
+          curl --fail --location --retry 3 "$LOGO_URL" -o app/src/main/res/drawable-nodpi/luo_center_mark.png
+          curl --fail --location --retry 3 "$SOURCE_URL" -o brand/luo-original-source.jpg
+          curl --fail --location --retry 3 "$PREVIEW_URL" -o brand/luo-social-preview.jpg
+          python3 - <<'PY'
+          import struct
+          p = "app/src/main/res/drawable-nodpi/luo_center_mark.png"
+          with open(p, "rb") as f:
+              header = f.read(29)
+          if header[:8] != b"\x89PNG\r\n\x1a\n":
+              raise SystemExit("Logo asset is not a PNG")
+          width, height, depth, color_type = struct.unpack(">IIBB", header[16:26])
+          if color_type != 6:
+              raise SystemExit(f"Expected RGBA PNG with transparency, got color type {color_type}")
+          print(f"Verified transparent RGBA logo: {width}x{height}, {depth}-bit")
+          PY
+          rm -f app/src/main/res/drawable-nodpi/luo_center_mark.webp
+          git add -A app/src/main/res/drawable-nodpi/luo_center_mark.png app/src/main/res/drawable-nodpi/luo_center_mark.webp brand README.md
+          if git diff --cached --quiet; then
+            echo "Artwork is already installed."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "feat(branding): use original transparent chrome LUO wordmark"
+          git push origin HEAD:main
+
+      - name: Run Android CI on the artwork commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run android.yml --repo "$GITHUB_REPOSITORY" --ref main
