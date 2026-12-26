@@ -5,8 +5,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -17,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -341,82 +343,144 @@ internal fun BrowserWebsiteDirectory(onOpenSite: (String) -> Unit) {
         mutableStateOf(favoritesPreferences.getStringSet("favorites", emptySet()).orEmpty().toSet())
     }
     var query by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf("Popular") }
-    val categories = listOf("Popular", "Favorites", "All") + browserWebsites.map { it.category }.distinct()
-    val popular = setOf("YouTube", "Spotify", "ChatGPT", "Claude", "Instagram", "Facebook", "TikTok", "Wikipedia", "GitHub", "Netflix", "Reddit", "Discord")
+    var showAllSites by remember { mutableStateOf(false) }
+    var selectedCategory by remember { mutableStateOf("All") }
+    val categories = remember { listOf("All", "Favorites") + browserWebsites.map { it.category }.distinct() }
+    val popular = remember {
+        setOf("YouTube", "Spotify", "ChatGPT", "Claude", "Instagram", "Facebook",
+            "TikTok", "Wikipedia", "GitHub", "Netflix", "Reddit", "Discord")
+    }
     val normalizedQuery = normalizeWebsiteSearch(query)
-    val visible = remember(normalizedQuery, selectedCategory, favorites) {
-        browserWebsites.filter { site ->
-            val categoryMatch = when (selectedCategory) {
-                "Popular" -> site.name in popular
-                "Favorites" -> site.url in favorites
-                "All" -> true
+    val visible = remember(normalizedQuery, selectedCategory, favorites, showAllSites) {
+        val source = if (showAllSites) browserWebsites else browserWebsites.filter { it.name in popular }
+        source.filter { site ->
+            val categoryMatch = when {
+                !showAllSites -> true
+                selectedCategory == "Favorites" -> site.url in favorites
+                selectedCategory == "All" -> true
                 else -> site.category == selectedCategory
             }
-            val searchableText = normalizeWebsiteSearch(
-                listOf(site.name, site.category, site.url).plus(browserWebsiteAliases[site.name].orEmpty()).joinToString(" ")
+            val searchable = normalizeWebsiteSearch(
+                listOf(site.name, site.category, site.url)
+                    .plus(browserWebsiteAliases[site.name].orEmpty()).joinToString(" ")
             )
-            categoryMatch && (normalizedQuery.isBlank() || searchableText.contains(normalizedQuery))
+            categoryMatch && (normalizedQuery.isBlank() || searchable.contains(normalizedQuery))
         }
     }
+
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("EXPLORE THE WEB", color = Color(0xFF9BAFC5), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-        BasicTextField(
-            value = query,
-            onValueChange = { query = it },
-            singleLine = true,
-            textStyle = androidx.compose.ui.text.TextStyle(color = Color(0xFFF2F6FC), fontSize = 14.sp),
-            modifier = Modifier.fillMaxWidth().background(Color(0xFF111D2A), RoundedCornerShape(13.dp)).padding(horizontal = 14.dp, vertical = 13.dp),
-            decorationBox = { inner ->
-                if (query.isEmpty()) Text("Find a website in English or Arabic...", color = Color(0xFF71849A), fontSize = 14.sp)
-                inner()
-            }
-        )
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            categories.forEach { category ->
-                val active = category == selectedCategory
-                Text(category, color = if (active) Color(0xFF07111D) else Color(0xFFB9C8D8),
-                    fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.background(if (active) Color(0xFF9DCBFF) else Color(0xFF142233), RoundedCornerShape(30.dp))
-                        .clickable { selectedCategory = category }.padding(horizontal = 12.dp, vertical = 8.dp))
-            }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (showAllSites) "EXPLORE THE WEB" else "QUICK ACCESS",
+                color = LuoPalette.muted,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.8.sp
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                if (showAllSites) "DONE" else "SEE ALL",
+                color = LuoPalette.silverHighlight,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp,
+                modifier = Modifier.clickable {
+                    showAllSites = !showAllSites
+                    if (showAllSites) selectedCategory = "All"
+                    query = ""
+                }.padding(6.dp)
+            )
         }
-        Text("${visible.size} websites • ${favorites.size} favorites", color = Color(0xFF71849A), fontSize = 10.sp)
-        Text("Luo Search is independent. Other search engines are optional websites, not Luo\u2019s search provider.", color = Color(0xFF71849A), fontSize = 10.sp, lineHeight = 14.sp)
-        LazyColumn(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 390.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp)
-        ) {
-            items(visible, key = { it.url }) { site ->
-                Row(
-                    Modifier.fillMaxWidth().background(Color(0xFF101A27), RoundedCornerShape(13.dp))
-                        .border(1.dp, Color(0x222F4A64), RoundedCornerShape(13.dp))
-                        .clickable { onOpenSite(site.url) }.padding(11.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(Modifier.size(34.dp).background(Color(0xFF1D3044), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-                        Text(site.mark, color = Color(0xFFB9D9F8), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        if (showAllSites) {
+            BasicTextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(color = LuoPalette.text, fontSize = 13.sp),
+                modifier = Modifier.fillMaxWidth()
+                    .background(LuoPalette.surface, RoundedCornerShape(22.dp))
+                    .border(1.dp, LuoPalette.silverBorder.copy(alpha = 0.45f), RoundedCornerShape(22.dp))
+                    .padding(horizontal = 15.dp, vertical = 12.dp),
+                decorationBox = { inner ->
+                    if (query.isEmpty()) {
+                        Text("Find a website in English or Arabic", color = LuoPalette.muted, fontSize = 13.sp)
                     }
-                    Spacer(Modifier.width(11.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(site.name, color = Color(0xFFEAF1F8), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text(site.category, color = Color(0xFF8297AD), fontSize = 10.sp)
-                    }
+                    inner()
+                }
+            )
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                categories.forEach { category ->
+                    val active = category == selectedCategory
                     Text(
-                        if (site.url in favorites) "★" else "☆",
-                        color = if (site.url in favorites) Color(0xFFFFD27A) else Color(0xFF8297AD),
-                        fontSize = 19.sp,
-                        modifier = Modifier.clickable {
-                            val updated = favorites.toMutableSet().apply {
-                                if (!add(site.url)) remove(site.url)
-                            }.toSet()
-                            favorites = updated
-                            favoritesPreferences.edit().putStringSet("favorites", updated).apply()
-                        }.padding(horizontal = 10.dp, vertical = 4.dp)
+                        category,
+                        color = if (active) Color(0xFF08090C) else LuoPalette.muted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .background(
+                                if (active) LuoPalette.silverHighlight else LuoPalette.surface,
+                                RoundedCornerShape(30.dp)
+                            )
+                            .clickable { selectedCategory = category }
+                            .padding(horizontal = 11.dp, vertical = 8.dp)
                     )
-                    Text("OPEN", color = Color(0xFF9DCBFF), fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 }
             }
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(4),
+            modifier = Modifier.fillMaxWidth().heightIn(max = if (showAllSites) 440.dp else 250.dp),
+            userScrollEnabled = showAllSites,
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            items(visible, key = { it.url }) { site ->
+                Column(
+                    Modifier.fillMaxWidth().clickable { onOpenSite(site.url) }
+                        .padding(horizontal = 3.dp, vertical = 7.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Box(
+                        Modifier.size(43.dp)
+                            .background(LuoPalette.surfaceRaised, RoundedCornerShape(15.dp))
+                            .border(1.dp, LuoPalette.silverBorder.copy(alpha = 0.4f), RoundedCornerShape(15.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            site.mark,
+                            color = LuoPalette.silverHighlight,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = if (site.mark.length > 2) 10.sp else 14.sp
+                        )
+                        Text(
+                            if (site.url in favorites) "★" else "☆",
+                            color = LuoPalette.silverHighlight,
+                            fontSize = 10.sp,
+                            modifier = Modifier.align(Alignment.TopEnd).clickable {
+                                val updated = favorites.toMutableSet().apply {
+                                    if (!add(site.url)) remove(site.url)
+                                }.toSet()
+                                favorites = updated
+                                favoritesPreferences.edit().putStringSet("favorites", updated).apply()
+                            }.padding(end = 3.dp, top = 1.dp)
+                        )
+                    }
+                    Text(
+                        site.name,
+                        color = LuoPalette.text,
+                        fontSize = 9.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        if (visible.isEmpty()) {
+            Text("No websites match this filter.", color = LuoPalette.muted, fontSize = 11.sp)
         }
     }
 }
