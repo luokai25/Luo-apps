@@ -57,7 +57,8 @@
 - [x] First-party search index with bounded persistent snapshots and deterministic result ordering.
 - [x] HTTPS fetch foundation with DNS validation/pinning, TLS verification, redirect control and response-size budgets.
 - [x] Conservative single-origin crawler foundation with robots policy, polite scheduling, queue bounds and durable state.
-- [ ] Add offline relevance fixtures for exact-title, title-prefix, phrase, partial-term coverage and deterministic tie-breaking.
+- [x] Add exact-title and title-prefix ranking boosts with regression fixtures, while preserving phrase and coverage scoring.
+- [ ] Expand the offline relevance suite for multilingual queries, partial-term coverage, diverse document lengths, and larger deterministic tie-breaking sets.
 - [ ] Add ingestion fixtures for malformed HTML, duplicate URLs, canonical links, language metadata and oversized documents.
 - [ ] Add operational observability for crawl backlog, fetch failures, robots denials, index freshness and search latency.
 - [ ] Add an authenticated/abuse-resistant production API boundary and rate limits before public deployment.

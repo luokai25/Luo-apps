@@ -328,8 +328,19 @@ impl SearchIndex {
                 // when a common query term matches a large portion of the index.
                 let title_terms = tokenize(&indexed.document.title);
                 let title_phrase = contains_token_phrase(&title_terms, &query_terms);
+                let exact_title = title_terms == query_terms;
+                let title_prefix = title_terms.len() > query_terms.len()
+                    && title_terms.starts_with(&query_terms);
                 let phrase_boost = if title_phrase { 4.0 } else { 0.0 };
-                let relevance_score = score * (1.0 + coverage * 0.2) + phrase_boost;
+                let title_match_boost = if exact_title {
+                    8.0
+                } else if title_prefix {
+                    3.5
+                } else {
+                    0.0
+                };
+                let relevance_score =
+                    score * (1.0 + coverage * 0.2) + phrase_boost + title_match_boost;
                 Some(SearchHit {
                     id,
                     url: indexed.document.url.clone(),
@@ -1194,6 +1205,20 @@ mod tests {
 
         let hits = index.search("luo browser", 5).unwrap();
         assert_eq!(hits.first().map(|hit| hit.id.as_str()), Some("title-match"));
+    }
+
+    #[test]
+    fn exact_title_match_ranks_above_a_longer_title_with_the_same_prefix() {
+        let mut index = SearchIndex::new();
+        index
+            .upsert(doc("a-prefix", "Luo Browser Guide", "A short overview."))
+            .unwrap();
+        index
+            .upsert(doc("z-exact", "Luo Browser", "A short overview."))
+            .unwrap();
+
+        let hits = index.search("luo browser", 5).unwrap();
+        assert_eq!(hits.first().map(|hit| hit.id.as_str()), Some("z-exact"));
     }
 
     #[test]
