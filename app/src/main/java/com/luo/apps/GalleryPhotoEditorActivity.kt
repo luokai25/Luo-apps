@@ -90,9 +90,9 @@ private fun decodeOrientedBitmap(context: android.content.Context, uri: Uri, opt
     return oriented
 }
 
-private val EditorBackground = LuoPalette.background
-private val EditorSilver = LuoPalette.text
-private val EditorMuted = LuoPalette.muted
+private val EditorBackground get() = LuoPalette.background
+private val EditorSilver get() = LuoPalette.text
+private val EditorMuted get() = LuoPalette.muted
 
 internal data class GalleryAdjustmentLayer(
     val id: String,

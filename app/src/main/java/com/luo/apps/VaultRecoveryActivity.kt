@@ -36,9 +36,9 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
-private val RecoveryBg = LuoPalette.background
-private val RecoveryText = LuoPalette.text
-private val RecoveryMuted = LuoPalette.muted
+private val RecoveryBg get() = LuoPalette.background
+private val RecoveryText get() = LuoPalette.text
+private val RecoveryMuted get() = LuoPalette.muted
 private val RecoveryMagic = "LUOVLT01".toByteArray(Charsets.US_ASCII)
 private const val RecoveryIterations = 250_000
 private const val RecoveryMaxBytes = 512L * 1024L * 1024L

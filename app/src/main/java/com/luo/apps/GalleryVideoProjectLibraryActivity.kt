@@ -37,11 +37,11 @@ import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
-private val ProjectLibraryBg = LuoPalette.background
-private val ProjectLibrarySurface = LuoPalette.surface
-private val ProjectLibrarySilver = LuoPalette.text
-private val ProjectLibraryMuted = LuoPalette.muted
-private val ProjectLibraryBlue = LuoPalette.silverHighlight
+private val ProjectLibraryBg get() = LuoPalette.background
+private val ProjectLibrarySurface get() = LuoPalette.surface
+private val ProjectLibrarySilver get() = LuoPalette.text
+private val ProjectLibraryMuted get() = LuoPalette.muted
+private val ProjectLibraryBlue get() = LuoPalette.silverHighlight
 
 private fun readProjectSourceDurationMs(context: android.content.Context, uri: Uri): Long {
     val retriever = MediaMetadataRetriever()

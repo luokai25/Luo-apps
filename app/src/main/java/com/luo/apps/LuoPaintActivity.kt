@@ -65,8 +65,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val PaintInk = LuoPalette.background
-private val PaintPanel = LuoPalette.surface
+private val PaintInk get() = LuoPalette.background
+private val PaintPanel get() = LuoPalette.surface
 
 private data class LuoPaintStroke(val path: Path, val color: Color, val width: Float, val isEraser: Boolean = false, val brushPreset: String = "Ink")
 private class LuoPaintLayer(title: String) {

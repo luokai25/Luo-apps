@@ -103,11 +103,11 @@ import java.io.OutputStream
 import org.json.JSONArray
 import coil.compose.AsyncImage
 
-private val MdBg = LuoThemeColor(Color(0xFF080A0F))
-private val MdPanel = LuoThemeColor(Color(0xFF171D27))
-private val MdText = LuoThemeColor(Color(0xFFEAF0F8))
-private val MdMuted = LuoThemeColor(Color(0xFF8D9AAF))
-private val MdBlue = LuoThemeColor(Color(0xFF82B9FF))
+private val MdBg get() = LuoThemeColor(Color(0xFF080A0F))
+private val MdPanel get() = LuoThemeColor(Color(0xFF171D27))
+private val MdText get() = LuoThemeColor(Color(0xFFEAF0F8))
+private val MdMuted get() = LuoThemeColor(Color(0xFF8D9AAF))
+private val MdBlue get() = LuoThemeColor(Color(0xFF82B9FF))
 private const val MD_SCANNER_MAX_PAGES = 300
 internal const val MD_SCANNER_MAX_PAGE_BYTES = 64L * 1024L * 1024L
 

@@ -104,11 +104,11 @@ internal fun galleryConfidence(score: Int): String = when {
     else -> "Low signal"
 }
 
-private val VisionBg = LuoThemeColor(Color(0xFF080B10))
-private val VisionPanel = LuoThemeColor(Color(0xFF151D28))
-private val VisionBlue = LuoThemeColor(Color(0xFF8CCBFF))
-private val VisionText = LuoThemeColor(Color(0xFFE8EDF5))
-private val VisionMuted = LuoThemeColor(Color(0xFF9CAABD))
+private val VisionBg get() = LuoThemeColor(Color(0xFF080B10))
+private val VisionPanel get() = LuoThemeColor(Color(0xFF151D28))
+private val VisionBlue get() = LuoThemeColor(Color(0xFF8CCBFF))
+private val VisionText get() = LuoThemeColor(Color(0xFFE8EDF5))
+private val VisionMuted get() = LuoThemeColor(Color(0xFF9CAABD))
 
 class GalleryExperienceActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {

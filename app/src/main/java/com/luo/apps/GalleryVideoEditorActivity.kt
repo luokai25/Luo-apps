@@ -60,11 +60,11 @@ import java.io.File
 import java.io.FileInputStream
 import java.util.Locale
 
-private val VideoEditorBg = LuoPalette.background
-private val VideoEditorSurface = LuoPalette.surface
-private val VideoEditorSilver = LuoPalette.text
-private val VideoEditorMuted = LuoPalette.muted
-private val VideoEditorBlue = LuoPalette.silverHighlight
+private val VideoEditorBg get() = LuoPalette.background
+private val VideoEditorSurface get() = LuoPalette.surface
+private val VideoEditorSilver get() = LuoPalette.text
+private val VideoEditorMuted get() = LuoPalette.muted
+private val VideoEditorBlue get() = LuoPalette.silverHighlight
 
 private fun clippedVideoItem(uri: Uri, range: Pair<Long, Long>? = null): MediaItem {
     val builder = MediaItem.Builder().setUri(uri)
