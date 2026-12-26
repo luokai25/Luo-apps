@@ -358,7 +358,7 @@ private fun LuoHome(
                             .padding(vertical=2.dp),
                             horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)) {
                             Box {
-                                AppOrb(app,56.dp,itemInteraction)
+                                AppOrb(app,56.dp,itemInteraction, enableTilt = draggingKey != app.stableKey)
                                 if (hoveredKey == app.stableKey) Box(Modifier.matchParentSize().clip(CircleShape).background(SilverHighlight.copy(alpha=.12f)))
                                 DropdownMenu(expanded=menu,onDismissRequest={menu=false}) {
                                     DropdownMenuItem(text={Text("Open app")},onClick={
@@ -400,7 +400,7 @@ private fun LuoHome(
 }
 
 @Composable
-private fun AppOrb(app: LuoLauncherItem, size: androidx.compose.ui.unit.Dp, interaction: MutableInteractionSource) {
+private fun AppOrb(app: LuoLauncherItem, size: androidx.compose.ui.unit.Dp, interaction: MutableInteractionSource, enableTilt: Boolean = true) {
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if(pressed) .955f else 1f, spring(dampingRatio=.48f,stiffness=520f),label="orb-press")
     var tiltX by remember(app.stableKey) { mutableFloatStateOf(0f) }
@@ -409,8 +409,8 @@ private fun AppOrb(app: LuoLauncherItem, size: androidx.compose.ui.unit.Dp, inte
     val rotateY by animateFloatAsState(tiltY, spring(dampingRatio=.55f,stiffness=380f), label="orb-tilt-y")
     Box(Modifier.size(size).graphicsLayer {
         scaleX=scale; scaleY=scale; rotationX=rotateX; rotationY=rotateY; cameraDistance=12f*density
-    }.pointerInput(app.stableKey) {
-        detectDragGestures(onDragEnd={tiltX=0f;tiltY=0f},onDragCancel={tiltX=0f;tiltY=0f}) { change, drag ->
+    }.pointerInput(app.stableKey, enableTilt) {
+        if (enableTilt) detectDragGestures(onDragEnd={tiltX=0f;tiltY=0f},onDragCancel={tiltX=0f;tiltY=0f}) { change, drag ->
             change.consume()
             tiltY=(tiltY+drag.x*.18f).coerceIn(-4.5f,4.5f)
             tiltX=(tiltX-drag.y*.18f).coerceIn(-4.5f,4.5f)
