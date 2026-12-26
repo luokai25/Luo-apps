@@ -141,8 +141,13 @@ fun LuoGlassPanel(
         Box(
             Modifier.fillMaxWidth().clip(shape).background(
                 Brush.linearGradient(
-                    if (subtle) listOf(Color(0xE611141A), Color(0xE808090C), Color(0xE6171C23))
-                    else listOf(Color(0xF0181D25), Color(0xF008090C), Color(0xF01B2028))
+                    if (LuoThemePrefs.isLight) {
+                        if (subtle) listOf(Color(0xF7FFFFFF), Color(0xF1F0F2F5), Color(0xF7FFFFFF))
+                        else listOf(Color(0xFFFFFFFF), Color(0xFFF0F2F5), Color(0xFFFFFFFF))
+                    } else {
+                        if (subtle) listOf(Color(0xE611141A), Color(0xE808090C), Color(0xE6171C23))
+                        else listOf(Color(0xF0181D25), Color(0xF008090C), Color(0xF01B2028))
+                    }
                 )
             )
         ) {
@@ -199,7 +204,7 @@ fun LuoGlassIconButton(onClick: () -> Unit, icon: @Composable () -> Unit) {
         Surface(
             modifier = Modifier.fillMaxSize(),
             shape = CircleShape,
-            color = Color(0xFF15191F),
+            color = LuoPalette.surface,
             border = BorderStroke(1.dp, Brush.linearGradient(listOf(Color(0x77AEB4BD), Color(0x22858C96), Color(0x55858C96)))),
             tonalElevation = 0.dp,
             shadowElevation = 9.dp
