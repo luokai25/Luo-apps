@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Tab
 import androidx.compose.material3.*
@@ -75,11 +76,11 @@ import android.view.ViewGroup
 import android.webkit.WebResourceResponse
 import androidx.compose.runtime.key
 
-private val BrowserInk = LuoThemeColor(Color(0xFF080B12))
-private val BrowserPanel = LuoThemeColor(Color(0xFF111925))
-private val BrowserText = LuoThemeColor(Color(0xFFF0F4FA))
-private val BrowserMuted = LuoThemeColor(Color(0xFF91A0B4))
-private val BrowserAccent = LuoThemeColor(Color(0xFFE2E4E8))
+private val BrowserInk = LuoThemeColor(Color(0xFF08090C))
+private val BrowserPanel = LuoThemeColor(Color(0xFF11141A))
+private val BrowserText = LuoThemeColor(Color(0xFFF0F1F4))
+private val BrowserMuted = LuoThemeColor(Color(0xFF9299A4))
+private val BrowserAccent = LuoThemeColor(Color(0xFFAEB4BD))
 private const val MAX_TABS = 20
 private const val MAX_ACTIVE_DOWNLOADS = 3
 
@@ -516,6 +517,7 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                 }
             }
 
+            if (activeTab.address.isNotBlank() || activeTab.webView != null) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 14.dp)
                     .clip(RoundedCornerShape(19.dp))
@@ -558,6 +560,8 @@ private fun LuoBrowserHome(activity: BrowserActivity) {
                     }.padding(horizontal = 9.dp, vertical = 7.dp)
                 )
             }
+            }
+
 
             if (activeTab.isLoading || activeTab.progress in 1..99) {
                 LinearProgressIndicator(
@@ -904,41 +908,98 @@ private fun BrowserStartPage(
     onOpenExample: () -> Unit,
     onOpenSite: (String) -> Unit
 ) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        Spacer(Modifier.height(18.dp))
-        Text("THE WEB,\nON YOUR TERMS.", color = BrowserText, fontSize = 31.sp, lineHeight = 36.sp,
-            fontWeight = FontWeight.SemiBold, letterSpacing = (-0.8).sp)
-        Text("A first working window into the web. More Luo-native capabilities will arrive incrementally.",
-            color = BrowserMuted, fontSize = 13.sp)
-        Surface(
-            color = BrowserPanel.copy(alpha = 0.9f),
-            shape = RoundedCornerShape(20.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LuoThemeColor(Color(0x336D7179))),
-            modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenExample)
-        ) {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Language, null, tint = BrowserAccent, modifier = Modifier.size(25.dp))
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Open Wikipedia", color = BrowserText, fontWeight = FontWeight.SemiBold)
-                    Text("Test a real HTTPS website", color = BrowserMuted, fontSize = 11.sp)
-                }
-                Text("GO", color = BrowserAccent, fontWeight = FontWeight.Bold)
-            }
+    var query by remember { mutableStateOf("") }
+    val focusManager = LocalFocusManager.current
+
+    fun submitSearch() {
+        val value = query.trim()
+        if (value.isNotEmpty()) {
+            onSearch(value)
+            focusManager.clearFocus()
         }
+    }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 22.dp, vertical = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Spacer(Modifier.height(54.dp))
+        Text(
+            "LUO",
+            color = BrowserText,
+            fontSize = 58.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 9.sp,
+            lineHeight = 64.sp
+        )
+        Spacer(Modifier.height(5.dp))
+        Text(
+            "SEARCH THE WEB",
+            color = BrowserMuted,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = 4.sp
+        )
+        Spacer(Modifier.height(27.dp))
         Surface(
             color = LuoThemeColor(Color(0xFF11141A)),
-            shape = RoundedCornerShape(16.dp),
+            shape = CircleShape,
+            border = androidx.compose.foundation.BorderStroke(1.dp, LuoThemeColor(Color(0xFF858C96))),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text(notice, color = BrowserMuted, fontSize = 12.sp, modifier = Modifier.padding(14.dp))
+            Row(
+                Modifier.padding(start = 17.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.Search, contentDescription = "Search", tint = BrowserMuted,
+                    modifier = Modifier.size(21.dp))
+                Spacer(Modifier.width(12.dp))
+                BasicTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(color = BrowserText, fontSize = 15.sp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { submitSearch() }, onGo = { submitSearch() }),
+                    decorationBox = { inner ->
+                        Box {
+                            if (query.isEmpty()) {
+                                Text("Search or enter a website", color = BrowserMuted, fontSize = 14.sp)
+                            }
+                            inner()
+                        }
+                    }
+                )
+                IconButton(onClick = { submitSearch() }) {
+                    Icon(Icons.Rounded.Search, contentDescription = "Submit search", tint = BrowserAccent)
+                }
+            }
         }
+        Spacer(Modifier.height(13.dp))
+        Text(
+            "Private by design. Built around the LUO experience.",
+            color = BrowserMuted,
+            fontSize = 11.sp
+        )
+        Spacer(Modifier.height(30.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("QUICK ACCESS", color = BrowserMuted, fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp)
+            Spacer(Modifier.weight(1f))
+            Text("Try Wikipedia", color = BrowserAccent, fontSize = 11.sp,
+                modifier = Modifier.clickable(onClick = onOpenExample).padding(6.dp))
+        }
+        Spacer(Modifier.height(8.dp))
         BrowserWebsiteDirectory(onOpenSite = onOpenSite)
-        Text("HTTPS only in this first release • Android System WebView renderer",
-            color = BrowserMuted, fontSize = 10.sp)
+        Spacer(Modifier.height(18.dp))
+        Text(notice, color = BrowserMuted, fontSize = 10.sp, lineHeight = 15.sp,
+            modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(18.dp))
+        Text("LUO SEARCH  •  FIRST-PARTY WEB DISCOVERY", color = BrowserMuted.copy(alpha = 0.72f),
+            fontSize = 9.sp, letterSpacing = 1.4.sp)
+        Spacer(Modifier.height(22.dp))
     }
 }
 
