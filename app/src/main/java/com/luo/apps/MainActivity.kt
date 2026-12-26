@@ -235,7 +235,7 @@ private fun LuoHome(
         context.getSharedPreferences("luo_launcher_layout", android.content.Context.MODE_PRIVATE)
     }
     var orderedKeys by remember(context) {
-        mutableStateOf(orderPrefs.getString("order", null)?.split("\\n")?.filter { it.isNotBlank() } ?: defaultOrder)
+        mutableStateOf(orderPrefs.getString("order", null)?.split("\n")?.filter { it.isNotBlank() } ?: defaultOrder)
     }
     val itemBounds = remember { mutableStateMapOf<String, Rect>() }
     var draggingKey by remember { mutableStateOf<String?>(null) }
@@ -326,7 +326,7 @@ private fun LuoHome(
                                                     val moved = keys.removeAt(from)
                                                     keys.add(to, moved)
                                                     orderedKeys = keys
-                                                    orderPrefs.edit().putString("order", keys.joinToString("\\n")).apply()
+                                                    orderPrefs.edit().putString("order", keys.joinToString("\n")).apply()
                                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 }
                                             } else if (dragOffset.getDistance() < 12.dp.toPx()) {
