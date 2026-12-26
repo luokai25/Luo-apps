@@ -329,8 +329,8 @@ impl SearchIndex {
                 let title_terms = tokenize(&indexed.document.title);
                 let title_phrase = contains_token_phrase(&title_terms, &query_terms);
                 let exact_title = title_terms == query_terms;
-                let title_prefix = title_terms.len() > query_terms.len()
-                    && title_terms.starts_with(&query_terms);
+                let title_prefix =
+                    title_terms.len() > query_terms.len() && title_terms.starts_with(&query_terms);
                 let phrase_boost = if title_phrase { 4.0 } else { 0.0 };
                 let title_match_boost = if exact_title {
                     8.0
@@ -1224,8 +1224,12 @@ mod tests {
     #[test]
     fn equal_relevance_results_have_stable_url_order_and_minimum_limit() {
         let mut index = SearchIndex::new();
-        index.upsert(doc("z-page", "Common topic", "common phrase")).unwrap();
-        index.upsert(doc("a-page", "Common topic", "common phrase")).unwrap();
+        index
+            .upsert(doc("z-page", "Common topic", "common phrase"))
+            .unwrap();
+        index
+            .upsert(doc("a-page", "Common topic", "common phrase"))
+            .unwrap();
 
         let hits = index.search("common", 0).unwrap();
         assert_eq!(hits.len(), 1);
