@@ -77,19 +77,17 @@ private val LuoTypography = Typography().let { base ->
 @Composable
 fun LuoGlassBackdrop(content: @Composable BoxScope.() -> Unit) {
     MaterialTheme(typography = LuoTypography) {
-        Box(Modifier.fillMaxSize().background(LuoPalette.background)) {
+        // Keep the canvas genuinely black. The supplied chrome LUO mark is a
+        // separate transparent overlay, never baked into a background image.
+        Box(Modifier.fillMaxSize().background(Color(0xFF000000))) {
             AsyncImage(
-                model = R.drawable.luo_identity_background,
+                model = R.drawable.luo_center_mark,
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.66f }
-            )
-            Box(
-                Modifier.matchParentSize().background(
-                    Brush.verticalGradient(
-                        listOf(Color(0x1008090C), Color(0x2408090C), Color(0x4608090C))
-                    )
-                )
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.align(Alignment.Center)
+                    .fillMaxWidth(0.88f)
+                    .aspectRatio(1f)
+                    .graphicsLayer { alpha = 0.14f }
             )
             content()
         }
