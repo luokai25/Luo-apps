@@ -72,7 +72,7 @@ fun LuoAiAvatar(modifier: Modifier = Modifier) {
     androidx.compose.foundation.Canvas(modifier) {
         val w = size.width
         val h = size.height
-        val white = Color(0xFFF4F8FF)
+        val white = LuoThemeColor(Color(0xFFF4F8FF))
         val stroke = w * 0.075f
         // The L is Luo's body and silhouette.
         drawLine(white, androidx.compose.ui.geometry.Offset(w * .27f, h * .17f), androidx.compose.ui.geometry.Offset(w * .27f, h * .79f), stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
@@ -85,7 +85,7 @@ fun LuoAiAvatar(modifier: Modifier = Modifier) {
         // O is the eye, with a soft breathing pupil.
         val center = androidx.compose.ui.geometry.Offset(w * .65f, h * .29f)
         drawCircle(white, radius = w * .115f, center = center, style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke * .72f))
-        drawCircle(Color(0xFFE2E4E8), radius = w * .045f * eyeScale, center = center)
+        drawCircle(LuoThemeColor(Color(0xFFE2E4E8)), radius = w * .045f * eyeScale, center = center)
     }
 }
 
@@ -126,22 +126,22 @@ private fun LuoAiScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     LuoGlassBackdrop {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                LuoGlassIconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Back", tint = Color(0xFFF2F6FC)) }
+                LuoGlassIconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Back", tint = LuoThemeColor(Color(0xFFF2F6FC))) }
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    Text("LUO AI", color = Color(0xFFF2F6FC), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                    Text("Your little on-device helper", color = Color(0xFFA8B6C8), fontSize = 11.sp)
+                    Text("LUO AI", color = LuoThemeColor(Color(0xFFF2F6FC)), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                    Text("Your little on-device helper", color = LuoThemeColor(Color(0xFFA8B6C8)), fontSize = 11.sp)
                 }
-                Text("LOCAL", color = Color(0xFF9FE5C1), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                Text("LOCAL", color = LuoThemeColor(Color(0xFF9FE5C1)), fontSize = 9.sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(8.dp))
             LuoGlassPanel(Modifier.fillMaxWidth(), radius = 30.dp) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 25.dp, horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     LuoAiAvatar(Modifier.size(118.dp).scale(breathing))
-                    Text("Hey, I'm Luo.", color = Color(0xFFF2F6FC), fontSize = 26.sp, fontWeight = FontWeight.Light, modifier = Modifier.padding(top = 18.dp))
-                    Text("Tap what you want to do. I'll take you there.", color = Color(0xFFB8C5D5), fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                    Text("Hey, I'm Luo.", color = LuoThemeColor(Color(0xFFF2F6FC)), fontSize = 26.sp, fontWeight = FontWeight.Light, modifier = Modifier.padding(top = 18.dp))
+                    Text("Tap what you want to do. I'll take you there.", color = LuoThemeColor(Color(0xFFB8C5D5)), fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 15.dp)) {
-                        Box(Modifier.size(6.dp).background(Color(0xFF91E5B8), CircleShape))
-                        Text("Works on this device · No LLM · No cloud chat", color = Color(0xFFA8B6C8), fontSize = 9.sp, modifier = Modifier.padding(start = 7.dp))
+                        Box(Modifier.size(6.dp).background(LuoThemeColor(Color(0xFF91E5B8)), CircleShape))
+                        Text("Works on this device · No LLM · No cloud chat", color = LuoThemeColor(Color(0xFFA8B6C8)), fontSize = 9.sp, modifier = Modifier.padding(start = 7.dp))
                     }
                 }
             }
@@ -150,21 +150,21 @@ private fun LuoAiScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                 LuoGlassPanel(Modifier.fillMaxWidth().padding(top = 17.dp), radius = 21.dp, subtle = true) {
                     Column(Modifier.padding(15.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Description, null, tint = Color(0xFF9FCBFF), modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.Description, null, tint = LuoThemeColor(Color(0xFF9FCBFF)), modifier = Modifier.size(20.dp))
                             Column(Modifier.weight(1f).padding(start = 9.dp)) {
-                                Text("ASK YOUR DOCUMENT", color = Color(0xFF9FCBFF), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-                                Text(document.title, color = Color(0xFFF2F6FC), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Text("ASK YOUR DOCUMENT", color = LuoThemeColor(Color(0xFF9FCBFF)), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                                Text(document.title, color = LuoThemeColor(Color(0xFFF2F6FC)), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                             }
-                            Text(document.pages.size.toString() + " pages", color = Color(0xFFA8B6C8), fontSize = 10.sp)
+                            Text(document.pages.size.toString() + " pages", color = LuoThemeColor(Color(0xFFA8B6C8)), fontSize = 10.sp)
                         }
-                        Text("Answers are extracted only from this document. Every result points to a page when the OCR text includes page headings.", color = Color(0xFFA8B6C8), fontSize = 10.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 8.dp))
+                        Text("Answers are extracted only from this document. Every result points to a page when the OCR text includes page headings.", color = LuoThemeColor(Color(0xFFA8B6C8)), fontSize = 10.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 8.dp))
                         OutlinedTextField(
                             value = documentQuestion,
                             onValueChange = { documentQuestion = it; documentEvidence = emptyList(); documentAnswer = null },
                             modifier = Modifier.fillMaxWidth().padding(top = 9.dp),
                             placeholder = { Text("e.g. What is the payment deadline?", fontSize = 11.sp) },
                             singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color(0xFFF2F6FC), unfocusedTextColor = Color(0xFFF2F6FC), focusedBorderColor = Color(0xFF83B9F4), unfocusedBorderColor = Color(0x336D7179))
+                            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = LuoThemeColor(Color(0xFFF2F6FC)), unfocusedTextColor = LuoThemeColor(Color(0xFFF2F6FC)), focusedBorderColor = LuoThemeColor(Color(0xFF83B9F4)), unfocusedBorderColor = LuoThemeColor(Color(0x336D7179)))
                         )
                         Button(onClick = {
                             documentAnswer = LuoDocumentWorkspace.answerFromDocument(document.markdown, documentQuestion)
@@ -174,20 +174,20 @@ private fun LuoAiScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                             Text("Answer from source pages")
                         }
                         documentAnswer?.let { answer ->
-                            Surface(color = Color(0x6630445D), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                            Surface(color = LuoThemeColor(Color(0x6630445D)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                                 Column(Modifier.padding(11.dp)) {
-                                    Text(if (answer.isSummary) "EXTRACTIVE SUMMARY" else "SOURCE-BASED ANSWER", color = Color(0xFF9FCBFF), fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                    Text(answer.text, color = Color(0xFFF2F6FC), fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 5.dp))
-                                    Text("Heuristic match strength: ${answer.confidence}% · ${answer.sources.size} cited passage(s). This is not a calibrated probability.", color = Color(0xFFA8B6C8), fontSize = 9.sp, modifier = Modifier.padding(top = 6.dp))
+                                    Text(if (answer.isSummary) "EXTRACTIVE SUMMARY" else "SOURCE-BASED ANSWER", color = LuoThemeColor(Color(0xFF9FCBFF)), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                    Text(answer.text, color = LuoThemeColor(Color(0xFFF2F6FC)), fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 5.dp))
+                                    Text("Heuristic match strength: ${answer.confidence}% · ${answer.sources.size} cited passage(s). This is not a calibrated probability.", color = LuoThemeColor(Color(0xFFA8B6C8)), fontSize = 9.sp, modifier = Modifier.padding(top = 6.dp))
                                 }
                             }
                         }
                         if (documentQuestion.isNotBlank() && documentEvidence.isEmpty()) {
-                            Text("No answer has been verified yet. Run a search to see matching source passages.", color = Color(0xFFA8B6C8), fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
+                            Text("No answer has been verified yet. Run a search to see matching source passages.", color = LuoThemeColor(Color(0xFFA8B6C8)), fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
                         }
                         documentEvidence.forEach { evidence ->
                             Surface(
-                                color = Color(0x55232F40),
+                                color = LuoThemeColor(Color(0x55232F40)),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth().padding(top = 7.dp)
                                     .clickable(enabled = evidence.page != null) {
@@ -197,51 +197,51 @@ private fun LuoAiScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                                     }
                             ) {
                                 Column(Modifier.padding(10.dp)) {
-                                    Text(evidence.page?.let { "SOURCE · PAGE " + it } ?: "SOURCE · OCR LINE " + evidence.line, color = Color(0xFF9FCBFF), fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                    Text(evidence.text, color = Color(0xFFE6EDF7), fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 4.dp))
+                                    Text(evidence.page?.let { "SOURCE · PAGE " + it } ?: "SOURCE · OCR LINE " + evidence.line, color = LuoThemeColor(Color(0xFF9FCBFF)), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                    Text(evidence.text, color = LuoThemeColor(Color(0xFFE6EDF7)), fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 4.dp))
                                 }
                             }
                         }
-                        if (documentEvidence.isNotEmpty()) Text("These are source excerpts, not generated conclusions. Verify dates, totals and legal details against the scan.", color = Color(0xFFFFD78A), fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+                        if (documentEvidence.isNotEmpty()) Text("These are source excerpts, not generated conclusions. Verify dates, totals and legal details against the scan.", color = LuoThemeColor(Color(0xFFFFD78A)), fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
                     }
                 }
             }
             LuoGlassPanel(Modifier.fillMaxWidth().padding(top = 17.dp), radius = 21.dp, subtle = true) {
                 Column(Modifier.padding(13.dp)) {
-                    Text("TELL LUO WHAT TO OPEN", color = Color(0xFFCFD9E7), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+                    Text("TELL LUO WHAT TO OPEN", color = LuoThemeColor(Color(0xFFCFD9E7)), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
                     OutlinedTextField(
                         value = commandText,
                         onValueChange = { commandText = it },
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                         singleLine = true,
-                        placeholder = { Text("e.g. open Gallery, check battery, افتح الملفات", color = Color(0xFFA8B6C8), fontSize = 11.sp) },
-                        leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Color(0xFFA8B6C8)) },
-                        trailingIcon = { if (commandText.isNotBlank()) IconButton(onClick = { commandText = "" }) { Icon(Icons.Rounded.Close, "Clear", tint = Color(0xFFA8B6C8)) } },
-                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color(0xFFF2F6FC), unfocusedTextColor = Color(0xFFF2F6FC), focusedBorderColor = Color(0x88DDE8F5), unfocusedBorderColor = Color(0x336D7179), cursorColor = Color(0xFFF2F6FC))
+                        placeholder = { Text("e.g. open Gallery, check battery, افتح الملفات", color = LuoThemeColor(Color(0xFFA8B6C8)), fontSize = 11.sp) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, null, tint = LuoThemeColor(Color(0xFFA8B6C8))) },
+                        trailingIcon = { if (commandText.isNotBlank()) IconButton(onClick = { commandText = "" }) { Icon(Icons.Rounded.Close, "Clear", tint = LuoThemeColor(Color(0xFFA8B6C8))) } },
+                        colors = OutlinedTextFieldDefaults.colors(focusedTextColor = LuoThemeColor(Color(0xFFF2F6FC)), unfocusedTextColor = LuoThemeColor(Color(0xFFF2F6FC)), focusedBorderColor = LuoThemeColor(Color(0x88DDE8F5)), unfocusedBorderColor = LuoThemeColor(Color(0x336D7179)), cursorColor = LuoThemeColor(Color(0xFFF2F6FC)))
                     )
                     if (commandText.isNotBlank()) {
                         when {
                             directRoute != null -> Button(onClick = { onOpen(directRoute.target) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text(directRoute.title) }
-                            commandMatches.isNotEmpty() -> Text("I found more than one match. Choose one:", color = Color(0xFFFFD78A), fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
-                            else -> Text("I can open Luo apps and device tools. Try a different command.", color = Color(0xFFA8B6C8), fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+                            commandMatches.isNotEmpty() -> Text("I found more than one match. Choose one:", color = LuoThemeColor(Color(0xFFFFD78A)), fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+                            else -> Text("I can open Luo apps and device tools. Try a different command.", color = LuoThemeColor(Color(0xFFA8B6C8)), fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
                         }
                         if (directRoute == null) {
                             commandMatches.forEach { route ->
-                                TextButton(onClick = { onOpen(route.target) }, modifier = Modifier.fillMaxWidth()) { Text(route.title, color = Color(0xFFE5EFFB)) }
+                                TextButton(onClick = { onOpen(route.target) }, modifier = Modifier.fillMaxWidth()) { Text(route.title, color = LuoThemeColor(Color(0xFFE5EFFB))) }
                             }
                         }
                     }
                 }
             }
-            Text("QUICK ACTIONS", color = Color(0xFFCFD9E7), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp, modifier = Modifier.padding(top = 25.dp, bottom = 11.dp))
+            Text("QUICK ACTIONS", color = LuoThemeColor(Color(0xFFCFD9E7)), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp, modifier = Modifier.padding(top = 25.dp, bottom = 11.dp))
             actions.chunked(2).forEach { pair ->
                 Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     pair.forEach { action ->
                         LuoGlassPanel(Modifier.weight(1f).height(105.dp), radius = 19.dp, subtle = true) {
                             Column(Modifier.fillMaxSize().clickable { onOpen(action.target) }.padding(13.dp), verticalArrangement = Arrangement.Center) {
-                                Icon(action.icon, null, tint = Color(0xFFE5EFFB), modifier = Modifier.size(21.dp))
-                                Text(action.title, color = Color(0xFFF2F6FC), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
-                                Text(action.subtitle, color = Color(0xFFA8B6C8), fontSize = 9.sp, maxLines = 1)
+                                Icon(action.icon, null, tint = LuoThemeColor(Color(0xFFE5EFFB)), modifier = Modifier.size(21.dp))
+                                Text(action.title, color = LuoThemeColor(Color(0xFFF2F6FC)), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+                                Text(action.subtitle, color = LuoThemeColor(Color(0xFFA8B6C8)), fontSize = 9.sp, maxLines = 1)
                             }
                         }
                     }
@@ -250,8 +250,8 @@ private fun LuoAiScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
             Spacer(Modifier.weight(1f))
             LuoGlassPanel(Modifier.fillMaxWidth(), radius = 17.dp, subtle = true) {
                 Row(Modifier.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Lightbulb, null, tint = Color(0xFFDCE9F8), modifier = Modifier.size(18.dp))
-                    Text("Luo helps you navigate and use your apps. It doesn't pretend to be a general-purpose AI chatbot.", color = Color(0xFFB8C5D5), fontSize = 10.sp, lineHeight = 15.sp, modifier = Modifier.padding(start = 9.dp))
+                    Icon(Icons.Rounded.Lightbulb, null, tint = LuoThemeColor(Color(0xFFDCE9F8)), modifier = Modifier.size(18.dp))
+                    Text("Luo helps you navigate and use your apps. It doesn't pretend to be a general-purpose AI chatbot.", color = LuoThemeColor(Color(0xFFB8C5D5)), fontSize = 10.sp, lineHeight = 15.sp, modifier = Modifier.padding(start = 9.dp))
                 }
             }
             Spacer(Modifier.height(12.dp))
