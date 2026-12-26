@@ -67,7 +67,8 @@ class FilesActivityInteractionTest {
             val folderInput = device.findObject(By.clazz("android.widget.EditText"))
             folderInput.text = "CreatedByUITest"
             device.findObject(By.text("Create")).click()
-            assertTrue("Created folder must exist on disk", device.wait({ createdFolder.isDirectory }, 5_000))
+            Thread.sleep(1_000)
+            assertTrue("Created folder must exist on disk", createdFolder.isDirectory)
 
             // Exercise sort/filter and refresh controls without leaving the workspace.
             device.findObject(By.text("Favorites")).click()
