@@ -352,12 +352,12 @@ private fun LuoRecorderScreen(recording: Boolean, paused: Boolean, elapsed: Long
             }
             LuoGlassPanel(Modifier.fillMaxWidth(), radius = 28.dp) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 30.dp, horizontal = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(184.dp).then(if (recording && !paused) Modifier.scale(pulseScale) else Modifier).background(if (recording && !paused) Color(0x33FF5A64) else if (paused) Color(0x33E6B75B) else Color(0x1CFFFFFF), CircleShape), contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(142.dp).then(if (recording && !paused) Modifier.scale(2f - pulseScale) else Modifier).background(if (recording && !paused) Color(0x22FF5A64) else if (paused) Color(0x22E6B75B) else Color(0x14FFFFFF), CircleShape), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Mic, null, tint = if (recording && !paused) Color(0xFFFF737B) else if (paused) Color(0xFFE6B75B) else RecorderText, modifier = Modifier.size(58.dp))
+                    Box(Modifier.size(184.dp).then(if (recording && !paused) Modifier.scale(pulseScale) else Modifier).background(if (recording && !paused) LuoThemeColor(Color(0x33FF5A64)) else if (paused) LuoThemeColor(Color(0x33E6B75B)) else LuoThemeColor(Color(0x1CFFFFFF)), CircleShape), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(142.dp).then(if (recording && !paused) Modifier.scale(2f - pulseScale) else Modifier).background(if (recording && !paused) LuoThemeColor(Color(0x22FF5A64)) else if (paused) LuoThemeColor(Color(0x22E6B75B)) else LuoThemeColor(Color(0x14FFFFFF)), CircleShape), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Mic, null, tint = if (recording && !paused) LuoThemeColor(Color(0xFFFF737B)) else if (paused) LuoThemeColor(Color(0xFFE6B75B)) else RecorderText, modifier = Modifier.size(58.dp))
                         }
                     }
-                    Text(if (paused) "PAUSED" else if (recording) "RECORDING" else "READY TO RECORD", color = if (recording && !paused) Color(0xFFFF858C) else if (paused) Color(0xFFE6B75B) else RecorderMuted, fontSize = 11.sp, letterSpacing = 2.sp, modifier = Modifier.padding(top = 22.dp))
+                    Text(if (paused) "PAUSED" else if (recording) "RECORDING" else "READY TO RECORD", color = if (recording && !paused) LuoThemeColor(Color(0xFFFF858C)) else if (paused) LuoThemeColor(Color(0xFFE6B75B)) else RecorderMuted, fontSize = 11.sp, letterSpacing = 2.sp, modifier = Modifier.padding(top = 22.dp))
                     Text(formatRecordingTime(elapsed), color = RecorderText, fontSize = 38.sp, fontWeight = FontWeight.Light, modifier = Modifier.padding(top = 6.dp))
                     androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(48.dp).padding(top = 8.dp)) {
                         val count = waveform.size.coerceAtLeast(1)
@@ -366,7 +366,7 @@ private fun LuoRecorderScreen(recording: Boolean, paused: Boolean, elapsed: Long
                             val barHeight = (size.height * level.coerceIn(0f, 1f)).coerceAtLeast(2.dp.toPx())
                             val x = slot * index + slot / 2f
                             drawLine(
-                                color = if (recording && !paused) Color(0xFFFF737B) else if (paused) Color(0xFFE6B75B) else Color(0xFF9BAFC6),
+                                color = if (recording && !paused) LuoThemeColor(Color(0xFFFF737B)) else if (paused) LuoThemeColor(Color(0xFFE6B75B)) else LuoThemeColor(Color(0xFF9BAFC6)),
                                 start = androidx.compose.ui.geometry.Offset(x, (size.height - barHeight) / 2f),
                                 end = androidx.compose.ui.geometry.Offset(x, (size.height + barHeight) / 2f),
                                 strokeWidth = (slot * 0.55f).coerceAtLeast(2.dp.toPx()),
@@ -375,13 +375,13 @@ private fun LuoRecorderScreen(recording: Boolean, paused: Boolean, elapsed: Long
                         }
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 22.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Button(onClick = onRecord, modifier = Modifier.weight(1f).height(54.dp), shape = RoundedCornerShape(18.dp), colors = ButtonDefaults.buttonColors(containerColor = if (recording) Color(0xFFFF737B) else RecorderText, contentColor = RecorderBg)) {
+                        Button(onClick = onRecord, modifier = Modifier.weight(1f).height(54.dp), shape = RoundedCornerShape(18.dp), colors = ButtonDefaults.buttonColors(containerColor = if (recording) LuoThemeColor(Color(0xFFFF737B)) else RecorderText, contentColor = RecorderBg)) {
                             Icon(if (recording) Icons.Rounded.Stop else Icons.Rounded.FiberManualRecord, null)
                             Spacer(Modifier.width(7.dp))
                             Text(if (recording) "Finish" else "Record", fontWeight = FontWeight.SemiBold)
                         }
                         if (recording) {
-                            OutlinedButton(onClick = onPauseResume, modifier = Modifier.weight(1f).height(54.dp), shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, Color(0x66FFFFFF))) {
+                            OutlinedButton(onClick = onPauseResume, modifier = Modifier.weight(1f).height(54.dp), shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, LuoThemeColor(Color(0x66FFFFFF)))) {
                                 Icon(if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, null)
                                 Spacer(Modifier.width(6.dp))
                                 Text(if (paused) "Resume" else "Pause", color = RecorderText)
