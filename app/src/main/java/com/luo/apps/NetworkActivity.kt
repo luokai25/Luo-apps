@@ -187,14 +187,14 @@ private fun LuoNetworkScreen(onBack: () -> Unit, snapshot: () -> DeviceSnapshot)
                 LuoGlassPanel(Modifier.fillMaxWidth(), radius = 28.dp) {
                     Column(Modifier.padding(19.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(48.dp).background(Color(0x1FFFFFFF), RoundedCornerShape(17.dp)), contentAlignment = Alignment.Center) {
-                                Icon(if (data.connected) Icons.Rounded.Wifi else Icons.Rounded.WifiOff, null, tint = if (data.validated) Color(0xFF8FE7BD) else NetworkMuted, modifier = Modifier.size(25.dp))
+                            Box(Modifier.size(48.dp).background(LuoThemeColor(Color(0x1FFFFFFF)), RoundedCornerShape(17.dp)), contentAlignment = Alignment.Center) {
+                                Icon(if (data.connected) Icons.Rounded.Wifi else Icons.Rounded.WifiOff, null, tint = if (data.validated) LuoThemeColor(Color(0xFF8FE7BD)) else NetworkMuted, modifier = Modifier.size(25.dp))
                             }
                             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                                 Text(if (data.validated) "Internet connected" else if (data.connected) "Connected · Limited" else "You're offline", color = NetworkText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                                 Text(if (!data.connected) "No active network" else data.transport + if (data.metered) " · Metered" else " · Unmetered", color = NetworkMuted, fontSize = 11.sp)
                             }
-                            Text(if (data.validated) "ONLINE" else if (data.connected) "LIMITED" else "OFFLINE", color = if (data.validated) Color(0xFF8FE7BD) else NetworkMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            Text(if (data.validated) "ONLINE" else if (data.connected) "LIMITED" else "OFFLINE", color = if (data.validated) LuoThemeColor(Color(0xFF8FE7BD)) else NetworkMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                         }
                         Spacer(Modifier.height(20.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
