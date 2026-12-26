@@ -27,6 +27,7 @@ import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -63,8 +64,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -925,15 +928,12 @@ private fun BrowserStartPage(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(Modifier.height(54.dp))
-        Text(
-            "LUO",
-            color = BrowserText,
-            fontSize = 58.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 9.sp,
-            lineHeight = 64.sp
+        Image(
+            painter = painterResource(R.drawable.luo_browser_wordmark),
+            contentDescription = "LUO liquid-chrome wordmark",
+            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+            contentScale = ContentScale.Fit
         )
-        Spacer(Modifier.height(5.dp))
         Text(
             "SEARCH THE WEB",
             color = BrowserMuted,
@@ -979,7 +979,7 @@ private fun BrowserStartPage(
         }
         Spacer(Modifier.height(13.dp))
         Text(
-            "Private by design. Built around the LUO experience.",
+            "First-party search. Built around the LUO experience.",
             color = BrowserMuted,
             fontSize = 11.sp
         )

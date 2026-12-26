@@ -6,7 +6,7 @@ Luo Browser uses the familiar, low-friction search-first home layout people alre
 The home screen is not a dashboard. Keep it focused: LUO wordmark, search, quick access, and restrained utility controls. Remove promotional hero copy, large status cards, decorative gradients, and unnecessary panels.
 
 ## LUO visual language
-Use the same black-and-silver identity as the current Luo Apps launcher and the approved LUO background artwork. The browser must not introduce a separate blue/cosmic theme.
+Use the same black-and-silver identity as the current Luo Apps launcher and the approved LUO background artwork. The browser must not introduce a separate blue/cosmic theme. Keep the thunder artwork out of the Browser home; the approved black wordmark artwork is used by itself.
 
 | Token | Value |
 |---|---|
@@ -21,7 +21,7 @@ Use the same black-and-silver identity as the current Luo Apps launcher and the 
 | Search field | #11141A with a thin silver outline |
 | Motion | Short, subtle, interruptible |
 
-The LUO wordmark is text-first and silver on pure black. Do not combine the wordmark with thunder artwork or place a decorative symbol through its letters. Do not substitute a generic browser logo.
+Use the approved liquid-chrome LUO wordmark asset from brand/luo-social-preview.jpg on its pure-black background. Preserve its proportions and reflections. Do not redraw it as plain text, combine it with thunder artwork, place a decorative symbol through its letters, or substitute a generic browser logo.
 
 ## Browser shell
 - Home state: compact LUO identity row, centered LUO wordmark, one rounded search/address field, quick-access shortcuts, and minimal first-party search attribution.
