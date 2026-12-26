@@ -419,12 +419,12 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit, handoffMode: Boolean, onS
             IconButton(onClick = { if (!saving) { currentBitmap?.recycle(); pages.forEach { runCatching { it.recycle() } }; onClose() } }, enabled = !saving && !processing && !previewBusy) { Icon(Icons.Rounded.ArrowBack, "Back", tint = ScanText) }
             Column(Modifier.weight(1f)) {
                 Text(if (handoffMode) "LUO SCAN STUDIO" else "DOCUMENT SCAN", color = ScanText, fontSize = 12.sp, letterSpacing = 1.8.sp)
-                Text(if (currentBitmap == null) if (liveEdgeFound) "Page detected · corners tracking live" else "Move the camera over a page" else "Adjust the four page corners", color = if (liveEdgeFound && currentBitmap == null) ComposeColor(0xFF9BCBFF) else ScanMuted, fontSize = 11.sp)
+                Text(if (currentBitmap == null) if (liveEdgeFound) "Page detected · corners tracking live" else "Move the camera over a page" else "Adjust the four page corners", color = if (liveEdgeFound && currentBitmap == null) ComposeLuoThemeColor(Color(0xFF9BCBFF)) else ScanMuted, fontSize = 11.sp)
             }
             Text("${pages.size} PAGES", color = ScanMuted, fontSize = 10.sp)
         }
         if (currentBitmap == null) {
-            Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(ComposeColor(0xFF121720)), contentAlignment = Alignment.Center) {
+            Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(ComposeLuoThemeColor(Color(0xFF121720))), contentAlignment = Alignment.Center) {
                 if (permitted) {
                     AndroidView(factory = { ctx -> PreviewView(ctx).also { it.scaleType = PreviewView.ScaleType.FILL_CENTER; previewView = it } }, modifier = Modifier.fillMaxSize())
                     val cornerPulse by rememberInfiniteTransition(label = "live-corner-pulse").animateFloat(
@@ -438,7 +438,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit, handoffMode: Boolean, onS
                         val top = size.height * 0.10f
                         val bottom = size.height * 0.90f
                         val arm = size.width * 0.09f
-                        val color = ComposeColor(0xFF82B9FF)
+                        val color = ComposeLuoThemeColor(Color(0xFF82B9FF))
                         val stroke = 3.dp.toPx()
                         drawLine(color, Offset(left, top), Offset(left + arm, top), stroke)
                         drawLine(color, Offset(left, top), Offset(left, top + arm), stroke)
@@ -449,8 +449,8 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit, handoffMode: Boolean, onS
                         drawLine(color, Offset(right, bottom), Offset(right - arm, bottom), stroke)
                         drawLine(color, Offset(right, bottom), Offset(right, bottom - arm), stroke)
                         val scanY = size.height * guidePosition
-                        drawLine(ComposeColor(0x6682B9FF), Offset(left, scanY), Offset(right, scanY), 5.dp.toPx())
-                        drawLine(ComposeColor(0xFFB7D7FF), Offset(left, scanY), Offset(right, scanY), 1.dp.toPx())
+                        drawLine(ComposeLuoThemeColor(Color(0x6682B9FF)), Offset(left, scanY), Offset(right, scanY), 5.dp.toPx())
+                        drawLine(ComposeLuoThemeColor(Color(0xFFB7D7FF)), Offset(left, scanY), Offset(right, scanY), 1.dp.toPx())
                         if (liveEdgeFound) {
                             val tracked = liveCorners.map { Offset(it.x * size.width, it.y * size.height) }
                             val trackedPath = Path().apply {
@@ -458,10 +458,10 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit, handoffMode: Boolean, onS
                                 for (index in 1..3) lineTo(tracked[index].x, tracked[index].y)
                                 close()
                             }
-                            drawPath(trackedPath, ComposeColor(0xFF8CC8FF).copy(alpha = cornerPulse), style = Stroke(width = 3.dp.toPx()))
+                            drawPath(trackedPath, ComposeLuoThemeColor(Color(0xFF8CC8FF)).copy(alpha = cornerPulse), style = Stroke(width = 3.dp.toPx()))
                             tracked.forEach { point ->
-                                drawCircle(ComposeColor(0x6682B9FF), radius = 13.dp.toPx() * cornerPulse, center = point)
-                                drawCircle(ComposeColor(0xFFEAF5FF), radius = 5.dp.toPx(), center = point)
+                                drawCircle(ComposeLuoThemeColor(Color(0x6682B9FF)), radius = 13.dp.toPx() * cornerPulse, center = point)
+                                drawCircle(ComposeLuoThemeColor(Color(0xFFEAF5FF)), radius = 5.dp.toPx(), center = point)
                             }
                         }
                     }
@@ -470,8 +470,8 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit, handoffMode: Boolean, onS
                     Text("Camera access is needed to scan", color = ScanText, modifier = Modifier.padding(12.dp))
                     Button(onClick = { permission.launch(android.Manifest.permission.CAMERA) }) { Text("Allow camera") }
                 }
-                cameraError?.let { Text(it, color = ComposeColor(0xFFFFA0A0), modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)) }
-                if (pages.isNotEmpty()) Surface(Modifier.align(Alignment.TopEnd).padding(12.dp), color = ComposeColor(0xCC080A0E), shape = CircleShape) { Text("${pages.size} saved", color = ScanText, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp), fontSize = 11.sp) }
+                cameraError?.let { Text(it, color = ComposeLuoThemeColor(Color(0xFFFFA0A0)), modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)) }
+                if (pages.isNotEmpty()) Surface(Modifier.align(Alignment.TopEnd).padding(12.dp), color = ComposeLuoThemeColor(Color(0xCC080A0E)), shape = CircleShape) { Text("${pages.size} saved", color = ScanText, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp), fontSize = 11.sp) }
             }
             Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { importImage.launch("image/*") }) { Icon(Icons.Rounded.PhotoLibrary, "Import image", tint = ScanText) }
@@ -485,7 +485,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit, handoffMode: Boolean, onS
                 val bitmap = currentBitmap!!
                 val latestCorners = rememberUpdatedState(corners)
                 var activeCorner by remember(bitmap) { mutableIntStateOf(0) }
-                Box(Modifier.fillMaxWidth().aspectRatio(bitmap.width.toFloat() / bitmap.height.toFloat()).clip(RoundedCornerShape(16.dp)).background(ComposeColor(0xFF171B22))) {
+                Box(Modifier.fillMaxWidth().aspectRatio(bitmap.width.toFloat() / bitmap.height.toFloat()).clip(RoundedCornerShape(16.dp)).background(ComposeLuoThemeColor(Color(0xFF171B22)))) {
                     Image(bitmap.asImageBitmap(), contentDescription = "Captured page", modifier = Modifier.fillMaxSize())
                     Canvas(Modifier.fillMaxSize().pointerInput(bitmap) {
                         detectDragGestures(onDragStart = { pos ->
@@ -499,8 +499,8 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit, handoffMode: Boolean, onS
                     }) {
                         val pts = corners.map { Offset(it.x * size.width, it.y * size.height) }
                         val path = Path().apply { moveTo(pts[0].x,pts[0].y); for (i in 1..3) lineTo(pts[i].x,pts[i].y); close() }
-                        drawPath(path, ComposeColor(0xFFE9EDF4), style = Stroke(width = 3.dp.toPx()))
-                        pts.forEach { drawCircle(ComposeColor(0xFFE9EDF4), radius = 9.dp.toPx(), center = it); drawCircle(ComposeColor(0xFF101319), radius = 4.dp.toPx(), center = it) }
+                        drawPath(path, ComposeLuoThemeColor(Color(0xFFE9EDF4)), style = Stroke(width = 3.dp.toPx()))
+                        pts.forEach { drawCircle(ComposeLuoThemeColor(Color(0xFFE9EDF4)), radius = 9.dp.toPx(), center = it); drawCircle(ComposeLuoThemeColor(Color(0xFF101319)), radius = 4.dp.toPx(), center = it) }
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
@@ -516,18 +516,18 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit, handoffMode: Boolean, onS
                 if (sharpness?.known == true && sharpness?.blurry == true) {
                     Surface(
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                        color = ComposeColor(0xFF35291B),
+                        color = ComposeLuoThemeColor(Color(0xFF35291B)),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Row(
                             Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Rounded.WarningAmber, null, tint = ComposeColor(0xFFFFC477), modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.WarningAmber, null, tint = ComposeLuoThemeColor(Color(0xFFFFC477)), modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 "This photo may be blurry. Retaking it could improve the PDF.",
-                                color = ComposeColor(0xFFFFD9A6),
+                                color = ComposeLuoThemeColor(Color(0xFFFFD9A6)),
                                 fontSize = 12.sp
                             )
                         }
@@ -584,7 +584,7 @@ private fun LuoDocumentScanScreen(onClose: () -> Unit, handoffMode: Boolean, onS
         }
         if (pages.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             pages.forEachIndexed { index, page ->
-                Column(Modifier.width(124.dp).clip(RoundedCornerShape(12.dp)).background(ComposeColor(0xFF171B22)).padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.width(124.dp).clip(RoundedCornerShape(12.dp)).background(ComposeLuoThemeColor(Color(0xFF171B22))).padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Image(page.asImageBitmap(), contentDescription = "Scanned page ${index + 1}", modifier = Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(7.dp)))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         IconButton(
