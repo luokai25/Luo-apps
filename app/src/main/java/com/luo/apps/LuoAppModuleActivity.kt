@@ -60,7 +60,7 @@ class LuoAppModuleActivity : ComponentActivity() {
                         }
                         Column(Modifier.weight(1f)) {
                             Text(module.name, color = Color.White, style = MaterialTheme.typography.titleMedium)
-                            Text("Luo App Module • v${module.version}", color = Color(0xFF9CA9B8), style = MaterialTheme.typography.labelSmall)
+                            Text("Luo App Module • v${module.version}", color = LuoThemeColor(Color(0xFF9CA9B8)), style = MaterialTheme.typography.labelSmall)
                         }
                     }
                     AndroidView(
