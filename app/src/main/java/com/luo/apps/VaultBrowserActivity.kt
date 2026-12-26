@@ -152,7 +152,7 @@ private fun VaultBrowserScreen(
                         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onGo = { navigate(address) }),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = BrowserText, unfocusedTextColor = BrowserText,
-                            focusedBorderColor = Color(0x55FFFFFF), unfocusedBorderColor = Color.Transparent,
+                            focusedBorderColor = LuoThemeColor(Color(0x55FFFFFF)), unfocusedBorderColor = Color.Transparent,
                             cursorColor = BrowserText
                         )
                     )
