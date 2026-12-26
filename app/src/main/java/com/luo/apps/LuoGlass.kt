@@ -149,7 +149,7 @@ private val LuoTypography = Typography().let { base ->
 @Composable
 fun LuoGlassBackdrop(content: @Composable BoxScope.() -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val view = LocalView.current
+    val view = androidx.compose.ui.platform.LocalView.current
     LuoThemePrefs.refresh(context)
     val lightAppearance = LuoThemePrefs.isLight
     SideEffect {
@@ -157,9 +157,12 @@ fun LuoGlassBackdrop(content: @Composable BoxScope.() -> Unit) {
         if (window != null) {
             window.statusBarColor = if (lightAppearance) android.graphics.Color.rgb(244, 245, 247) else android.graphics.Color.BLACK
             window.navigationBarColor = if (lightAppearance) android.graphics.Color.rgb(244, 245, 247) else android.graphics.Color.BLACK
-            WindowCompat.getInsetsController(window, view).apply {
-                isAppearanceLightStatusBars = lightAppearance
-                isAppearanceLightNavigationBars = lightAppearance
+            @Suppress("DEPRECATION")
+            view.systemUiVisibility = if (lightAppearance) {
+                android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
+                    (if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0)
+            } else {
+                0
             }
         }
     }
