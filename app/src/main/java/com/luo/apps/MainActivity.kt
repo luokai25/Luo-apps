@@ -322,7 +322,7 @@ private fun LuoHome(
                                             if (target != null) {
                                                 val keys = orderedApps.map { it.stableKey }.toMutableList()
                                                 val from = keys.indexOf(app.stableKey)
-                                                val to = keys.indexOf(target)
+                                                val to = if (target.startsWith("empty-slot-")) keys.size else keys.indexOf(target)
                                                 if (from >= 0 && to >= 0 && from != to) {
                                                     val moved = keys.removeAt(from)
                                                     keys.add(to, moved)
@@ -373,6 +373,23 @@ private fun LuoHome(
                             Text(app.title.removePrefix("Luo "),color=Silver.copy(alpha=.94f),fontSize=12.sp,
                                 lineHeight=14.sp,fontWeight=FontWeight.Medium,maxLines=2,textAlign=TextAlign.Center,
                                 overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                    }
+                    if (searchQuery.isEmpty()) {
+                        items(
+                            count = (cols - (filtered.size % cols)) % cols,
+                            key = { slot -> "empty-slot-$slot" }
+                        ) { slot ->
+                            val emptyKey = "empty-slot-$slot"
+                            Box(
+                                Modifier.fillMaxWidth().heightIn(min = 80.dp)
+                                    .onGloballyPositioned { itemBounds[emptyKey] = it.boundsInRoot() }
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(
+                                        if (hoveredKey == emptyKey) SilverHighlight.copy(alpha = .16f)
+                                        else Color.Transparent
+                                    )
+                            )
                         }
                     }
                 }
