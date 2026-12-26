@@ -72,13 +72,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val Ink = Color(0xFF08090C)
-private val Silver = Color(0xFFF0F1F4)
-private val Muted = Color(0xFF9299A4)
-private val UpperInk = Color(0xFF11141A)
-private val OrbGraphite = Color(0xFF555B64)
-private val SilverEdge = Color(0xFF858C96)
-private val SilverHighlight = Color(0xFFAEB4BD)
+private val Ink get() = LuoPalette.background
+private val Silver get() = LuoPalette.text
+private val Muted get() = LuoPalette.muted
+private val UpperInk get() = LuoPalette.upper
+private val OrbGraphite get() = LuoPalette.surfaceRaised
+private val SilverEdge get() = LuoPalette.silverBorder
+private val SilverHighlight get() = LuoPalette.silverHighlight
 private val ManropeFamily = FontFamily(Font(R.font.manrope, FontWeight.Normal))
 
 private data class LuoLauncherItem(
@@ -188,13 +188,15 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun LuoTheme(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    LuoThemePrefs.refresh(context)
     MaterialTheme(
-        colorScheme = darkColorScheme(
-            background = LuoPalette.background,
-            surface = LuoPalette.surface,
-            primary = LuoPalette.silverHighlight,
-            onBackground = LuoPalette.text,
-            onSurface = LuoPalette.text
+        colorScheme = if (LuoThemePrefs.isLight) lightColorScheme(
+            background = LuoPalette.background, surface = LuoPalette.surface,
+            primary = LuoPalette.silverHighlight, onBackground = LuoPalette.text, onSurface = LuoPalette.text
+        ) else darkColorScheme(
+            background = LuoPalette.background, surface = LuoPalette.surface,
+            primary = LuoPalette.silverHighlight, onBackground = LuoPalette.text, onSurface = LuoPalette.text
         ),
         typography = Typography(
             headlineMedium = androidx.compose.ui.text.TextStyle(fontFamily = ManropeFamily, fontWeight = FontWeight.Medium, letterSpacing = 3.sp),
@@ -233,18 +235,6 @@ private fun LuoHome(
         LuoGlassBackdrop {}
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal=16.dp, vertical=10.dp), verticalArrangement=Arrangement.spacedBy(9.dp)) {
-            Box(Modifier.fillMaxWidth().height(43.dp), contentAlignment=Alignment.Center) {
-                Text(
-                    "LUO",
-                    style = androidx.compose.ui.text.TextStyle(
-                        brush = Brush.linearGradient(listOf(Color(0xFFF0F1F4), Color(0xFF858C96), Color(0xFFD9DDE3), Color(0xFF9299A4))),
-                        fontFamily = ManropeFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 27.sp,
-                        letterSpacing = 7.sp
-                    )
-                )
-            }
             Surface(Modifier.fillMaxWidth(), shape=RoundedCornerShape(17.dp),
                 color=Color(0xFF11151B).copy(alpha=.96f),
                 border=BorderStroke(.7.dp, Color(0xFF4B535E).copy(alpha=.48f)), shadowElevation=2.dp) {
