@@ -41,9 +41,9 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
-private val PlannerBg = LuoPalette.background
-private val PlannerSilver = LuoPalette.text
-private val PlannerMuted = LuoPalette.muted
+private val PlannerBg get() = LuoPalette.background
+private val PlannerSilver get() = LuoPalette.text
+private val PlannerMuted get() = LuoPalette.muted
 
 private data class LuoTask(val id: String, val title: String, val detail: String, val due: Long, val priority: Int, val done: Boolean, val created: Long, val repeat: Int = 0)
 

@@ -36,11 +36,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
 
-private val ShareInk = LuoPalette.background
-private val ShareText = LuoPalette.text
-private val ShareMuted = LuoPalette.muted
-private val ShareBlue = LuoPalette.silverHighlight
-private val SharePanel = LuoPalette.surface
+private val ShareInk get() = LuoPalette.background
+private val ShareText get() = LuoPalette.text
+private val ShareMuted get() = LuoPalette.muted
+private val ShareBlue get() = LuoPalette.silverHighlight
+private val SharePanel get() = LuoPalette.surface
 
 private data class LuoShareItem(val uri: Uri, val name: String, val size: Long?, val mime: String)
 

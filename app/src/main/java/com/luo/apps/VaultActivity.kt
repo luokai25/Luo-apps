@@ -39,9 +39,9 @@ import android.webkit.MimeTypeMap
 import org.json.JSONArray
 import org.json.JSONObject
 
-private val VaultBg = LuoPalette.background
-private val VaultText = LuoPalette.text
-private val VaultMuted = LuoPalette.muted
+private val VaultBg get() = LuoPalette.background
+private val VaultText get() = LuoPalette.text
+private val VaultMuted get() = LuoPalette.muted
 internal data class VaultEntry(val id: String, val name: String, val size: Long)
 
 class VaultActivity : ComponentActivity() {

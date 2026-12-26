@@ -45,9 +45,9 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-private val PasswordBg = LuoPalette.background
-private val PasswordText = LuoPalette.text
-private val PasswordMuted = LuoPalette.muted
+private val PasswordBg get() = LuoPalette.background
+private val PasswordText get() = LuoPalette.text
+private val PasswordMuted get() = LuoPalette.muted
 private val PasswordVaultFileLock = Any()
 private data class PasswordMeta(val id: String, val title: String)
 private data class PasswordRecord(

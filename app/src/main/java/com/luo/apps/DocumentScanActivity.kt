@@ -104,9 +104,9 @@ internal fun <T> moveLuoScanItem(items: MutableList<T>, fromIndex: Int, toIndex:
     return true
 }
 
-private val ScanBg = LuoPalette.background
-private val ScanText = LuoPalette.text
-private val ScanMuted = LuoPalette.muted
+private val ScanBg get() = LuoPalette.background
+private val ScanText get() = LuoPalette.text
+private val ScanMuted get() = LuoPalette.muted
 
 class DocumentScanActivity : ComponentActivity() {
     companion object {

@@ -53,15 +53,15 @@ import java.io.InputStream
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 
-private val CodeBg = LuoPalette.background
-private val CodePanel = LuoPalette.surface
-private val CodePanel2 = LuoPalette.surfaceRaised
-private val CodeText = LuoPalette.text
-private val CodeMuted = LuoPalette.muted
-private val CodeBlue = LuoThemeColor(Color(0xFF82B8FF))
-private val CodeGreen = LuoThemeColor(Color(0xFF9ED7B0))
-private val CodePurple = LuoThemeColor(Color(0xFFC6A7FF))
-private val CodeOrange = LuoThemeColor(Color(0xFFFFC58A))
+private val CodeBg get() = LuoPalette.background
+private val CodePanel get() = LuoPalette.surface
+private val CodePanel2 get() = LuoPalette.surfaceRaised
+private val CodeText get() = LuoPalette.text
+private val CodeMuted get() = LuoPalette.muted
+private val CodeBlue get() = LuoThemeColor(Color(0xFF82B8FF))
+private val CodeGreen get() = LuoThemeColor(Color(0xFF9ED7B0))
+private val CodePurple get() = LuoThemeColor(Color(0xFFC6A7FF))
+private val CodeOrange get() = LuoThemeColor(Color(0xFFFFC58A))
 private const val CODE_MAX_FILE_BYTES = 1_500_000L
 private const val LUO_MODULE_BUILD_GUIDANCE = """
 You are Claude Code working inside Luo Code in Luo Apps. When the user's task is to create a standalone app intended to appear inside the Luo Apps launcher, build a Luo App Module in this selected project folder.

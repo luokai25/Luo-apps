@@ -45,11 +45,11 @@ import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
 
-private val CalcBackground = LuoPalette.background
-private val CalcPanel = LuoPalette.surface
-private val CalcSilver = LuoPalette.text
-private val CalcMuted = LuoPalette.muted
-private val CalcBlue = LuoPalette.silverHighlight
+private val CalcBackground get() = LuoPalette.background
+private val CalcPanel get() = LuoPalette.surface
+private val CalcSilver get() = LuoPalette.text
+private val CalcMuted get() = LuoPalette.muted
+private val CalcBlue get() = LuoPalette.silverHighlight
 
 class LuoCalculatorActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
