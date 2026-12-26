@@ -336,7 +336,7 @@ private fun ShareHeroCard(fileCount: Int, totalBytes: Long) {
     Box(
         Modifier.fillMaxWidth()
             .background(
-                Brush.linearGradient(listOf(Color(0xFF172A43), Color(0xFF101722), Color(0xFF0B1019))),
+                Brush.linearGradient(listOf(LuoThemeColor(Color(0xFF172A43)), LuoThemeColor(Color(0xFF101722)), LuoThemeColor(Color(0xFF0B1019)))),
                 RoundedCornerShape(28.dp)
             )
             .border(1.dp, ShareBlue.copy(alpha = 0.22f), RoundedCornerShape(28.dp))
