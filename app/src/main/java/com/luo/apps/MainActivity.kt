@@ -111,10 +111,16 @@ internal fun luoAncientLauncherRowCount(appCount: Int, columns: Int): Int =
 internal fun luoLauncherMoveItem(keys: List<String>, movingKey: String, targetKey: String, emptyTarget: Boolean = false): List<String> {
     val from = keys.indexOf(movingKey)
     if (from < 0 || movingKey == targetKey) return keys
-    val requestedIndex = if (emptyTarget) keys.size else keys.indexOf(targetKey).let { if (it < 0) keys.size else it }
+    // An empty cell is a real destination at the end of the populated grid.
+    // A stale/nonexistent app target must be ignored rather than silently appending.
+    val targetIndex = if (emptyTarget) keys.size else keys.indexOf(targetKey)
+    if (targetIndex < 0) return keys
     val result = keys.toMutableList()
     result.removeAt(from)
-    result.add(requestedIndex.coerceIn(0, result.size), movingKey)
+    // Dropping on an app means taking that app's exact slot. Account for the
+    // source removal when it was positioned before the destination.
+    val insertionIndex = if (emptyTarget) result.size else targetIndex - if (from < targetIndex) 1 else 0
+    result.add(insertionIndex.coerceIn(0, result.size), movingKey)
     return result
 }
 
