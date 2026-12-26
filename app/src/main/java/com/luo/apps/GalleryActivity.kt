@@ -104,12 +104,12 @@ private val GalleryMuted = LuoPalette.muted
 @Composable
 private fun GalleryCategoryChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val fill by animateColorAsState(
-        targetValue = if (selected) Color(0xFF20384E) else Color(0x1FFFFFFF),
+        targetValue = if (selected) LuoThemeColor(Color(0xFF20384E)) else LuoThemeColor(Color(0x1FFFFFFF)),
         animationSpec = tween(190),
         label = "galleryCategoryFill"
     )
     val outline by animateColorAsState(
-        targetValue = if (selected) Color(0x998CCBFF) else Color(0x22FFFFFF),
+        targetValue = if (selected) LuoThemeColor(Color(0x998CCBFF)) else LuoThemeColor(Color(0x22FFFFFF)),
         animationSpec = tween(190),
         label = "galleryCategoryOutline"
     )
@@ -130,7 +130,7 @@ private fun GalleryCategoryChip(label: String, selected: Boolean, onClick: () ->
             ) {
                 Text(
                     label,
-                    color = if (selected) Color(0xFFDCEEFF) else GalleryMuted,
+                    color = if (selected) LuoThemeColor(Color(0xFFDCEEFF)) else GalleryMuted,
                     fontSize = 10.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     letterSpacing = 0.45.sp,
@@ -569,7 +569,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                     Icon(
                         Icons.Rounded.Collections,
                         if (showAlbumOverview) "Close albums" else "Browse albums",
-                        tint = if (showAlbumOverview) Color(0xFF8CCBFF) else GallerySilver,
+                        tint = if (showAlbumOverview) LuoThemeColor(Color(0xFF8CCBFF)) else GallerySilver,
                         modifier = Modifier.size(19.dp)
                     )
                 }
@@ -620,9 +620,9 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             if (hasLimitedGalleryAccess(context)) {
                 Surface(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
-                    color = Color(0x332F3A49),
+                    color = LuoThemeColor(Color(0x332F3A49)),
                     shape = RoundedCornerShape(14.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x336D7179))
+                    border = androidx.compose.foundation.BorderStroke(1.dp, LuoThemeColor(Color(0x336D7179)))
                 ) {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
@@ -786,7 +786,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                             selectedAlbum != "ALL" -> "ALBUM"
                             else -> "YOUR LIBRARY"
                         },
-                        color = Color(0xFF8CCBFF),
+                        color = LuoThemeColor(Color(0xFF8CCBFF)),
                         fontSize = 9.sp,
                         letterSpacing = 2.0.sp,
                         fontWeight = FontWeight.SemiBold
@@ -812,9 +812,9 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                     }
                 }
                 Surface(
-                    color = Color(0x1EFFFFFF),
+                    color = LuoThemeColor(Color(0x1EFFFFFF)),
                     shape = CircleShape,
-                    border = BorderStroke(1.dp, Color(0x22FFFFFF))
+                    border = BorderStroke(1.dp, LuoThemeColor(Color(0x22FFFFFF)))
                 ) {
                     Text(
                         "${visible.size} items",
@@ -827,9 +827,9 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             }
             Surface(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
-                color = Color(0x1BFFFFFF),
+                color = LuoThemeColor(Color(0x1BFFFFFF)),
                 shape = RoundedCornerShape(17.dp),
-                border = BorderStroke(1.dp, Color(0x338CCBFF))
+                border = BorderStroke(1.dp, LuoThemeColor(Color(0x338CCBFF)))
             ) {
                 Row(
                     Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 14.dp),
@@ -843,7 +843,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                         modifier = Modifier.weight(1f),
                         singleLine = true,
                         textStyle = TextStyle(color = GallerySilver, fontSize = 13.sp),
-                        cursorBrush = SolidColor(Color(0xFF8CCBFF)),
+                        cursorBrush = SolidColor(LuoThemeColor(Color(0xFF8CCBFF))),
                         decorationBox = { innerTextField ->
                             Box(contentAlignment = Alignment.CenterStart) {
                                 if (searchText.isEmpty()) {
@@ -959,12 +959,12 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = Color(0x1D8CCBFF),
-                                    border = BorderStroke(1.dp, Color(0x448CCBFF)),
+                                    color = LuoThemeColor(Color(0x1D8CCBFF)),
+                                    border = BorderStroke(1.dp, LuoThemeColor(Color(0x448CCBFF))),
                                     modifier = Modifier.size(84.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Rounded.FolderOpen, null, tint = Color(0xFF9BCBEE), modifier = Modifier.size(34.dp))
+                                        Icon(Icons.Rounded.FolderOpen, null, tint = LuoThemeColor(Color(0xFF9BCBEE)), modifier = Modifier.size(34.dp))
                                     }
                                 }
                                 Text("Your albums will appear here", color = GallerySilver, fontSize = 18.sp, fontWeight = FontWeight.Light,
@@ -1004,14 +1004,14 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                             ) {
                                 Box(
                                     Modifier.fillMaxSize()
-                                        .background(Brush.linearGradient(listOf(Color(0xFF202A38), Color(0xFF10151D))))
-                                        .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(19.dp))
+                                        .background(Brush.linearGradient(listOf(LuoThemeColor(Color(0xFF202A38)), LuoThemeColor(Color(0xFF10151D)))))
+                                        .border(1.dp, LuoThemeColor(Color(0x2EFFFFFF)), RoundedCornerShape(19.dp))
                                 ) {
                                     if (previews.isEmpty()) {
                                         Box(
                                             Modifier.fillMaxSize().background(
                                                 Brush.radialGradient(
-                                                    listOf(Color(0x554D8CC5), Color.Transparent),
+                                                    listOf(LuoThemeColor(Color(0x554D8CC5)), Color.Transparent),
                                                     radius = 430f
                                                 )
                                             ),
@@ -1020,7 +1020,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                             Icon(
                                                 if (isPersonalCollection) Icons.Rounded.Collections else Icons.Rounded.Folder,
                                                 contentDescription = null,
-                                                tint = Color(0xFF9BCBEE),
+                                                tint = LuoThemeColor(Color(0xFF9BCBEE)),
                                                 modifier = Modifier.size(42.dp)
                                             )
                                         }
@@ -1063,8 +1063,8 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                             Brush.verticalGradient(
                                                 colorStops = arrayOf(
                                                     0.38f to Color.Transparent,
-                                                    0.62f to Color(0x6610151D),
-                                                    1f to Color(0xF20A0D13)
+                                                    0.62f to LuoThemeColor(Color(0x6610151D)),
+                                                    1f to LuoThemeColor(Color(0xF20A0D13))
                                                 )
                                             )
                                         )
@@ -1083,14 +1083,14 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                                 Icon(
                                                     Icons.Rounded.Bookmark,
                                                     contentDescription = "Personal collection",
-                                                    tint = Color(0xFF9BCBEE),
+                                                    tint = LuoThemeColor(Color(0xFF9BCBEE)),
                                                     modifier = Modifier.size(13.dp)
                                                 )
                                             }
                                         }
                                         Text(
                                             "${albumItems.size} ${if (albumItems.size == 1) "item" else "items"}",
-                                            color = Color(0xFFD2D8E2),
+                                            color = LuoThemeColor(Color(0xFFD2D8E2)),
                                             fontSize = 10.sp
                                         )
                                     }
@@ -1139,17 +1139,17 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = Color(0x1D8CCBFF),
-                                border = BorderStroke(1.dp, Color(0x448CCBFF)),
+                                color = LuoThemeColor(Color(0x1D8CCBFF)),
+                                border = BorderStroke(1.dp, LuoThemeColor(Color(0x448CCBFF))),
                                 modifier = Modifier.size(92.dp)
                             ) {
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier.background(
-                                        Brush.radialGradient(listOf(Color(0x334F9DD8), Color.Transparent))
+                                        Brush.radialGradient(listOf(LuoThemeColor(Color(0x334F9DD8)), Color.Transparent))
                                     )
                                 ) {
-                                    Icon(state.third, contentDescription = null, tint = Color(0xFF9BCBEE), modifier = Modifier.size(37.dp))
+                                    Icon(state.third, contentDescription = null, tint = LuoThemeColor(Color(0xFF9BCBEE)), modifier = Modifier.size(37.dp))
                                 }
                             }
                             Text(
@@ -1232,7 +1232,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                             val scatterIndex = dayItems.indexOfFirst { it.uri == item.uri }.coerceAtLeast(0)
                             val isSelected = item.uri.toString() in selectedUris
                             val selectionTint by animateColorAsState(
-                                targetValue = if (isSelected) Color(0x335EA8E8) else Color.Transparent,
+                                targetValue = if (isSelected) LuoThemeColor(Color(0x335EA8E8)) else Color.Transparent,
                                 animationSpec = tween(170),
                                 label = "galleryTileSelection"
                             )
@@ -1261,7 +1261,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                 ),
                                 shape = RoundedCornerShape(13.dp)
                             ) {
-                                Box(Modifier.fillMaxSize().background(Color(0xFF171B22))) {
+                                Box(Modifier.fillMaxSize().background(LuoThemeColor(Color(0xFF171B22)))) {
                                 AsyncImage(model = item.uri, contentDescription = item.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                                 Column(modifier = Modifier.align(Alignment.TopStart).padding(5.dp)) {
                                     AnimatedVisibility(
@@ -1270,7 +1270,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                         exit = fadeOut() + slideOutHorizontally { -it / 3 }
                                     ) {
                                     Row(
-                                        Modifier.background(Color(0xDD090B10), RoundedCornerShape(50)).padding(horizontal = 3.dp),
+                                        Modifier.background(LuoThemeColor(Color(0xDD090B10)), RoundedCornerShape(50)).padding(horizontal = 3.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         IconButton(
@@ -1293,7 +1293,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                             Icon(
                                                 if (item.uri.toString() in favoriteUris) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                                                 if (item.uri.toString() in favoriteUris) "Remove favourite" else "Add favourite",
-                                                tint = if (item.uri.toString() in favoriteUris) Color(0xFFFFD66B) else Color.White,
+                                                tint = if (item.uri.toString() in favoriteUris) LuoThemeColor(Color(0xFFFFD66B)) else Color.White,
                                                 modifier = Modifier.size(17.dp)
                                             )
                                         }
@@ -1312,7 +1312,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                     Surface(
                                         modifier = Modifier.align(Alignment.TopStart).padding(5.dp).size(27.dp),
                                         shape = RoundedCornerShape(50),
-                                        color = if (item.uri.toString() in selectedUris) GallerySilver else Color(0x99090B10)
+                                        color = if (item.uri.toString() in selectedUris) GallerySilver else LuoThemeColor(Color(0x99090B10))
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
@@ -1327,7 +1327,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                 if (item.video) {
                                     Row(
                                         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
+                                            .background(Brush.verticalGradient(listOf(Color.Transparent, LuoThemeColor(Color(0xCC000000)))))
                                             .padding(horizontal = 7.dp, vertical = 6.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
@@ -1340,11 +1340,11 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                     Surface(
                                         modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(21.dp),
                                         shape = CircleShape,
-                                        color = Color(0xB8090B10),
-                                        border = BorderStroke(1.dp, Color(0x55FFD66B))
+                                        color = LuoThemeColor(Color(0xB8090B10)),
+                                        border = BorderStroke(1.dp, LuoThemeColor(Color(0x55FFD66B)))
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Rounded.Star, contentDescription = "Favourite", tint = Color(0xFFFFD66B), modifier = Modifier.size(12.dp))
+                                            Icon(Icons.Rounded.Star, contentDescription = "Favourite", tint = LuoThemeColor(Color(0xFFFFD66B)), modifier = Modifier.size(12.dp))
                                         }
                                     }
                                 }
@@ -1353,7 +1353,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                         .background(selectionTint)
                                         .border(
                                             width = if (isSelected) 2.dp else 0.5.dp,
-                                            color = if (isSelected) Color(0xFF8CCBFF) else Color(0x18FFFFFF),
+                                            color = if (isSelected) LuoThemeColor(Color(0xFF8CCBFF)) else LuoThemeColor(Color(0x18FFFFFF)),
                                             shape = RoundedCornerShape(13.dp)
                                         )
                                 )
@@ -1428,7 +1428,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                 }
             }
             androidx.compose.ui.window.Dialog(onDismissRequest = { slideshowActive = false; selected = null }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-                Column(Modifier.fillMaxSize().background(Color(0xF5090B10)).statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
+                Column(Modifier.fillMaxSize().background(LuoThemeColor(Color(0xF5090B10))).statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth()
                             .height(if (viewerChromeVisible) 48.dp else 0.dp)
@@ -1454,7 +1454,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                 Icon(
                                     if (slideshowActive) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                     contentDescription = if (slideshowActive) "Pause slideshow" else "Start slideshow",
-                                    tint = if (slideshowActive) Color(0xFF8CCBFF) else GallerySilver
+                                    tint = if (slideshowActive) LuoThemeColor(Color(0xFF8CCBFF)) else GallerySilver
                                 )
                             }
                         }
@@ -1463,7 +1463,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                 Icon(
                                     if (item.uri.toString() in favoriteUris) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                                     contentDescription = if (item.uri.toString() in favoriteUris) "Remove favourite" else "Add favourite",
-                                    tint = if (item.uri.toString() in favoriteUris) Color(0xFFFFD66B) else GallerySilver
+                                    tint = if (item.uri.toString() in favoriteUris) LuoThemeColor(Color(0xFFFFD66B)) else GallerySilver
                                 )
                             }
                         }
@@ -1478,7 +1478,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                         showMediaMenu = false
                                         requestTrash(listOf(item), restore = true)
                                     })
-                                    DropdownMenuItem(text = { Text("Delete permanently") }, leadingIcon = { Icon(Icons.Rounded.DeleteForever, null, tint = Color(0xFFFFA2A2)) }, onClick = {
+                                    DropdownMenuItem(text = { Text("Delete permanently") }, leadingIcon = { Icon(Icons.Rounded.DeleteForever, null, tint = LuoThemeColor(Color(0xFFFFA2A2))) }, onClick = {
                                         showMediaMenu = false
                                         deleteConfirmation = item
                                     })
@@ -1545,12 +1545,12 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                         showMediaMenu = false
                                         requestTrash(listOf(item), restore = true)
                                     })
-                                    DropdownMenuItem(text = { Text("Delete permanently") }, leadingIcon = { Icon(Icons.Rounded.DeleteForever, null, tint = Color(0xFFFFA2A2)) }, onClick = {
+                                    DropdownMenuItem(text = { Text("Delete permanently") }, leadingIcon = { Icon(Icons.Rounded.DeleteForever, null, tint = LuoThemeColor(Color(0xFFFFA2A2))) }, onClick = {
                                         showMediaMenu = false
                                         deleteConfirmation = item
                                     })
                                 } else {
-                                    DropdownMenuItem(text = { Text("Move to Recently Deleted") }, leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = Color(0xFFFFD08A)) }, onClick = {
+                                    DropdownMenuItem(text = { Text("Move to Recently Deleted") }, leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = LuoThemeColor(Color(0xFFFFD08A))) }, onClick = {
                                         showMediaMenu = false
                                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) requestTrash(listOf(item), restore = false)
                                         else deleteConfirmation = item
@@ -1709,8 +1709,8 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                     if (gestureDragging) {
                         Row(
                             Modifier.align(Alignment.CenterHorizontally).fillMaxWidth()
-                                .background(Color(0xE6101721), RoundedCornerShape(22.dp))
-                                .border(1.dp, Color(0x668CCBFF), RoundedCornerShape(22.dp))
+                                .background(LuoThemeColor(Color(0xE6101721)), RoundedCornerShape(22.dp))
+                                .border(1.dp, LuoThemeColor(Color(0x668CCBFF)), RoundedCornerShape(22.dp))
                                 .padding(horizontal = 5.dp, vertical = 9.dp),
                             horizontalArrangement = Arrangement.SpaceEvenly,
                             verticalAlignment = Alignment.CenterVertically
@@ -1723,7 +1723,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                         "Album" -> Icons.Rounded.Folder
                                         "Vault" -> Icons.Rounded.Lock
                                         else -> Icons.Rounded.Person
-                                    }, contentDescription = target, tint = Color(0xFFB9DDFB), modifier = Modifier.size(21.dp))
+                                    }, contentDescription = target, tint = LuoThemeColor(Color(0xFFB9DDFB)), modifier = Modifier.size(21.dp))
                                     Text(target, color = Color.White, fontSize = 9.sp)
                                     val highlighted = when (target) {
                                         "Group" -> activeGestureDropTarget == GalleryGestureDropTarget.GROUP
@@ -1732,7 +1732,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                         "Vault" -> activeGestureDropTarget == GalleryGestureDropTarget.VAULT
                                         else -> activeGestureDropTarget == GalleryGestureDropTarget.PEOPLE
                                     }
-                                    if (highlighted) Box(Modifier.padding(top = 3.dp).width(20.dp).height(2.dp).background(Color(0xFF8CCBFF), CircleShape))
+                                    if (highlighted) Box(Modifier.padding(top = 3.dp).width(20.dp).height(2.dp).background(LuoThemeColor(Color(0xFF8CCBFF)), CircleShape))
                                 }
                             }
                         }
@@ -1788,7 +1788,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                     label = "galleryFilmstripScale"
                                 )
                                 val thumbnailBorder by animateColorAsState(
-                                    targetValue = if (active) Color(0xFF8CCBFF) else Color(0x33FFFFFF),
+                                    targetValue = if (active) LuoThemeColor(Color(0xFF8CCBFF)) else LuoThemeColor(Color(0x33FFFFFF)),
                                     animationSpec = tween(180),
                                     label = "galleryFilmstripBorder"
                                 )
@@ -1797,7 +1797,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                         .size(width = 58.dp, height = 58.dp)
                                         .graphicsLayer { scaleX = thumbnailScale; scaleY = thumbnailScale }
                                         .clip(RoundedCornerShape(9.dp))
-                                        .background(Color(0xFF202630))
+                                        .background(LuoThemeColor(Color(0xFF202630)))
                                         .clickable {
                                             slideshowActive = false
                                             selected = thumbnail
@@ -1831,17 +1831,17 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             if (showVaultDropConfirmation) {
                 AlertDialog(
                     onDismissRequest = { showVaultDropConfirmation = false },
-                    containerColor = Color(0xFF171D27),
+                    containerColor = LuoThemeColor(Color(0xFF171D27)),
                     title = { Text("Secure this memory?", color = GallerySilver) },
                     text = { Text("Luo Vault will open its secure import flow. The original gallery item is not deleted by this gesture.", color = GalleryMuted) },
-                    confirmButton = { TextButton(onClick = { showVaultDropConfirmation = false; VaultIntents.openUris(context, listOf(item.uri)) }) { Text("Continue to Vault", color = Color(0xFF9BCBEE)) } },
+                    confirmButton = { TextButton(onClick = { showVaultDropConfirmation = false; VaultIntents.openUris(context, listOf(item.uri)) }) { Text("Continue to Vault", color = LuoThemeColor(Color(0xFF9BCBEE))) } },
                     dismissButton = { TextButton(onClick = { showVaultDropConfirmation = false }) { Text("Cancel") } }
                 )
             }
             if (showPeopleDropDialog) {
                 AlertDialog(
                     onDismissRequest = { showPeopleDropDialog = false },
-                    containerColor = Color(0xFF171D27),
+                    containerColor = LuoThemeColor(Color(0xFF171D27)),
                     title = { Text("Tag a person", color = GallerySilver) },
                     text = {
                         Column {
@@ -1855,7 +1855,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                             peopleDropDraft = ""
                             showPeopleDropDialog = false
                             Toast.makeText(context, "Person tag saved on this device", Toast.LENGTH_SHORT).show()
-                        }) { Text("Save tag", color = Color(0xFF9BCBEE)) }
+                        }) { Text("Save tag", color = LuoThemeColor(Color(0xFF9BCBEE))) }
                     },
                     dismissButton = { TextButton(onClick = { showPeopleDropDialog = false }) { Text("Cancel") } }
                 )
@@ -1868,25 +1868,25 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                     Surface(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).heightIn(max = 680.dp),
                         shape = RoundedCornerShape(26.dp),
-                        color = Color(0xF51A202A),
-                        border = BorderStroke(1.dp, Color(0x448CCBFF)),
+                        color = LuoThemeColor(Color(0xF51A202A)),
+                        border = BorderStroke(1.dp, LuoThemeColor(Color(0x448CCBFF))),
                         shadowElevation = 24.dp
                     ) {
                         Column(Modifier.fillMaxWidth().padding(19.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = Color(0x223F8BC8),
-                                    border = BorderStroke(1.dp, Color(0x448CCBFF)),
+                                    color = LuoThemeColor(Color(0x223F8BC8)),
+                                    border = BorderStroke(1.dp, LuoThemeColor(Color(0x448CCBFF))),
                                     modifier = Modifier.size(42.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Rounded.Info, null, tint = Color(0xFF9BCBEE), modifier = Modifier.size(20.dp))
+                                        Icon(Icons.Rounded.Info, null, tint = LuoThemeColor(Color(0xFF9BCBEE)), modifier = Modifier.size(20.dp))
                                     }
                                 }
                                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                                     Text("Media details", color = GallerySilver, fontSize = 19.sp, fontWeight = FontWeight.Medium)
-                                    Text(if (item.video) "VIDEO INFORMATION" else "PHOTO INFORMATION", color = Color(0xFF8CCBFF), fontSize = 9.sp, letterSpacing = 1.5.sp)
+                                    Text(if (item.video) "VIDEO INFORMATION" else "PHOTO INFORMATION", color = LuoThemeColor(Color(0xFF8CCBFF)), fontSize = 9.sp, letterSpacing = 1.5.sp)
                                 }
                                 IconButton(onClick = { showDetails = false }) {
                                     Icon(Icons.Rounded.Close, "Close details", tint = GalleryMuted)
@@ -1894,9 +1894,9 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                             }
                             Spacer(Modifier.height(14.dp))
                             Surface(
-                                color = Color(0x1FFFFFFF),
+                                color = LuoThemeColor(Color(0x1FFFFFFF)),
                                 shape = RoundedCornerShape(15.dp),
-                                border = BorderStroke(1.dp, Color(0x22FFFFFF)),
+                                border = BorderStroke(1.dp, LuoThemeColor(Color(0x22FFFFFF))),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(Modifier.padding(12.dp)) {
@@ -1912,18 +1912,18 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                             ) {
                                 if (details == null) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        CircularProgressIndicator(color = Color(0xFF8CCBFF), modifier = Modifier.size(17.dp), strokeWidth = 2.dp)
+                                        CircularProgressIndicator(color = LuoThemeColor(Color(0xFF8CCBFF)), modifier = Modifier.size(17.dp), strokeWidth = 2.dp)
                                         Text("Reading embedded metadata…", color = GalleryMuted, fontSize = 12.sp, modifier = Modifier.padding(start = 10.dp))
                                     }
                                 } else {
                                     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                                        Surface(Modifier.weight(1f), color = Color(0x1E8CCBFF), shape = RoundedCornerShape(12.dp)) {
+                                        Surface(Modifier.weight(1f), color = LuoThemeColor(Color(0x1E8CCBFF)), shape = RoundedCornerShape(12.dp)) {
                                             Column(Modifier.padding(10.dp)) {
                                                 Text("RESOLUTION", color = GalleryMuted, fontSize = 8.sp, letterSpacing = 1.sp)
                                                 Text(if (details.width > 0 && details.height > 0) "${details.width} × ${details.height}" else "Unavailable", color = GallerySilver, fontSize = 12.sp)
                                             }
                                         }
-                                        Surface(Modifier.weight(1f), color = Color(0x1E8CCBFF), shape = RoundedCornerShape(12.dp)) {
+                                        Surface(Modifier.weight(1f), color = LuoThemeColor(Color(0x1E8CCBFF)), shape = RoundedCornerShape(12.dp)) {
                                             Column(Modifier.padding(10.dp)) {
                                                 Text("FILE SIZE", color = GalleryMuted, fontSize = 8.sp, letterSpacing = 1.sp)
                                                 Text(details.sizeBytes?.let(::galleryFileSize) ?: "Unavailable", color = GallerySilver, fontSize = 12.sp)
@@ -1957,10 +1957,10 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                 shape = RoundedCornerShape(14.dp)
                             ) {
                                 Box(
-                                    Modifier.fillMaxSize().background(Color(0xFF20384E), RoundedCornerShape(14.dp)),
+                                    Modifier.fillMaxSize().background(LuoThemeColor(Color(0xFF20384E)), RoundedCornerShape(14.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text("Done", color = Color(0xFFDCEEFF), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Done", color = LuoThemeColor(Color(0xFFDCEEFF)), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -1971,7 +1971,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
         if (bulkDeleteConfirmation) {
         AlertDialog(
             onDismissRequest = { bulkDeleteConfirmation = false },
-            containerColor = Color(0xFF1A1F27),
+            containerColor = LuoThemeColor(Color(0xFF1A1F27)),
             title = {
                 Text(
                     when {
@@ -2014,7 +2014,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                             Toast.LENGTH_LONG
                         ).show()
                     }
-                }) { Text(if (filter == "TRASH") "Delete permanently" else "Continue", color = Color(0xFFFFB4AB)) }
+                }) { Text(if (filter == "TRASH") "Delete permanently" else "Continue", color = LuoThemeColor(Color(0xFFFFB4AB))) }
             },
             dismissButton = {
                 TextButton(onClick = { bulkDeleteConfirmation = false }) { Text("Cancel", color = GalleryMuted) }
@@ -2037,7 +2037,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                                 Icon(Icons.Rounded.Collections, null, tint = GallerySilver)
                                 Spacer(Modifier.width(8.dp))
                                 Text(collection, color = GallerySilver, modifier = Modifier.weight(1f))
-                                Text("Add", color = Color(0xFF8CCBFF), fontSize = 11.sp)
+                                Text("Add", color = LuoThemeColor(Color(0xFF8CCBFF)), fontSize = 11.sp)
                             }
                         }
                     }
@@ -2059,14 +2059,14 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             dismissButton = {
                 TextButton(onClick = { showCollectionDialog = false }) { Text("Cancel", color = GalleryMuted) }
             },
-            containerColor = Color(0xFF171B22)
+            containerColor = LuoThemeColor(Color(0xFF171B22))
         )
     }
     if (manageCollectionName != null) {
         val currentName = manageCollectionName!!
         AlertDialog(
             onDismissRequest = { manageCollectionName = null },
-            containerColor = Color(0xFF171B22),
+            containerColor = LuoThemeColor(Color(0xFF171B22)),
             title = { Text("Manage collection", color = GallerySilver) },
             text = {
                 Column {
@@ -2125,7 +2125,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                         if (selectedAlbum == currentName) selectedAlbum = "ALL"
                         manageCollectionName = null
                         Toast.makeText(context, "Collection removed · original media kept", Toast.LENGTH_SHORT).show()
-                    }) { Text("Delete collection", color = Color(0xFFFFA2A2)) }
+                    }) { Text("Delete collection", color = LuoThemeColor(Color(0xFFFFA2A2))) }
                     TextButton(onClick = { manageCollectionName = null }) { Text("Close", color = GalleryMuted) }
                 }
             }
@@ -2135,7 +2135,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
             val itemToDelete = deleteConfirmation!!
             AlertDialog(
                 onDismissRequest = { deleteConfirmation = null },
-                containerColor = Color(0xFF1A1F27),
+                containerColor = LuoThemeColor(Color(0xFF1A1F27)),
                 title = { Text(if (itemToDelete.isTrashed) "Delete permanently?" else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) "Move to Recently Deleted?" else "Delete this media?", color = GallerySilver) },
                 text = { Text(
                     if (itemToDelete.isTrashed) "This permanently removes the item from your device. This cannot be undone."
@@ -2147,7 +2147,7 @@ private fun LuoGalleryScreen(onClose: () -> Unit, initialUri: Uri? = null) {
                     TextButton(onClick = {
                         deleteConfirmation = null
                         requestDelete(itemToDelete)
-                    }) { Text("Delete", color = Color(0xFFFFA2A2)) }
+                    }) { Text("Delete", color = LuoThemeColor(Color(0xFFFFA2A2))) }
                 },
                 dismissButton = {
                     TextButton(onClick = { deleteConfirmation = null }) { Text("Cancel", color = GalleryMuted) }
@@ -2206,7 +2206,7 @@ private fun GalleryVideoPlayer(
             exoPlayer.release()
         }
     }
-    Box(Modifier.fillMaxSize().background(Color(0xFF05070A))) {
+    Box(Modifier.fillMaxSize().background(LuoThemeColor(Color(0xFF05070A)))) {
         AndroidView(
             factory = { viewContext -> PlayerView(viewContext).apply { this.player = exoPlayer; useController = false; setShutterBackgroundColor(android.graphics.Color.TRANSPARENT) } },
             update = { it.player = exoPlayer; it.useController = false },
@@ -2223,7 +2223,7 @@ private fun GalleryVideoPlayer(
         ) {
             Column(
                 Modifier.fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE8090B10), Color(0xF5090B10))))
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, LuoThemeColor(Color(0xE8090B10)), LuoThemeColor(Color(0xF5090B10)))))
                     .padding(horizontal = 17.dp, vertical = 12.dp)
             ) {
                 Slider(
@@ -2240,9 +2240,9 @@ private fun GalleryVideoPlayer(
                     },
                     enabled = durationMs > 0L,
                     colors = SliderDefaults.colors(
-                        thumbColor = Color(0xFFB8DEFF),
-                        activeTrackColor = Color(0xFF8CCBFF),
-                        inactiveTrackColor = Color(0x55FFFFFF)
+                        thumbColor = LuoThemeColor(Color(0xFFB8DEFF)),
+                        activeTrackColor = LuoThemeColor(Color(0xFF8CCBFF)),
+                        inactiveTrackColor = LuoThemeColor(Color(0x55FFFFFF))
                     ),
                     modifier = Modifier.fillMaxWidth().height(22.dp)
                 )
