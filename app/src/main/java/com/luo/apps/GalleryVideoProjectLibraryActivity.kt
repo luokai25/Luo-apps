@@ -165,11 +165,11 @@ private fun GalleryVideoProjectLibraryScreen(onClose: () -> Unit) {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = ProjectLibrarySurface),
                         shape = RoundedCornerShape(20.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x223F536A))
+                        border = androidx.compose.foundation.BorderStroke(1.dp, LuoThemeColor(Color(0x223F536A)))
                     ) {
                         Column(Modifier.fillMaxWidth().padding(15.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(44.dp).background(Color(0x223C82B8), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                                Box(Modifier.size(44.dp).background(LuoThemeColor(Color(0x223C82B8)), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
                                     Icon(Icons.Rounded.Movie, null, tint = ProjectLibraryBlue, modifier = Modifier.size(22.dp))
                                 }
                                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -188,7 +188,7 @@ private fun GalleryVideoProjectLibraryScreen(onClose: () -> Unit) {
                                     onClick = { continueProject(project) },
                                     modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp),
                                     contentPadding = PaddingValues(vertical = 9.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = ProjectLibraryBlue, contentColor = Color(0xFF081018))
+                                    colors = ButtonDefaults.buttonColors(containerColor = ProjectLibraryBlue, contentColor = LuoThemeColor(Color(0xFF081018)))
                                 ) { Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(4.dp)); Text("Continue", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                                 OutlinedButton(onClick = { renaming = project; renameText = project.projectName }, shape = RoundedCornerShape(13.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp)) {
                                     Icon(Icons.Rounded.Edit, "Rename", modifier = Modifier.size(16.dp))
@@ -202,7 +202,7 @@ private fun GalleryVideoProjectLibraryScreen(onClose: () -> Unit) {
                                 }, shape = RoundedCornerShape(13.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp)) {
                                     Icon(Icons.Rounded.ContentCopy, "Duplicate", modifier = Modifier.size(16.dp))
                                 }
-                                OutlinedButton(onClick = { deleting = project }, shape = RoundedCornerShape(13.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp), colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFFA2A2))) {
+                                OutlinedButton(onClick = { deleting = project }, shape = RoundedCornerShape(13.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp), colors = ButtonDefaults.outlinedButtonColors(contentColor = LuoThemeColor(Color(0xFFFFA2A2)))) {
                                     Icon(Icons.Rounded.DeleteOutline, "Delete", modifier = Modifier.size(16.dp))
                                 }
                             }
@@ -247,7 +247,7 @@ private fun GalleryVideoProjectLibraryScreen(onClose: () -> Unit) {
                         deleting = null
                         refresh()
                     }
-                }) { Text("Delete", color = Color(0xFFFF8C8C)) }
+                }) { Text("Delete", color = LuoThemeColor(Color(0xFFFF8C8C))) }
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } }
         )
