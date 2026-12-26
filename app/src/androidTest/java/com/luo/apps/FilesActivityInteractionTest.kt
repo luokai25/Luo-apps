@@ -18,24 +18,26 @@ class FilesActivityInteractionTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val device = UiDevice.getInstance(instrumentation)
-        val shell = instrumentation.uiAutomation
         val packageName = context.packageName
         val fixtureRoot = "/sdcard/LuoFilesInstrumentedTest-" + System.currentTimeMillis()
         val fixtureFolder = "$fixtureRoot/Workspace"
         val fixtureFile = "$fixtureFolder/Readable-note.txt"
         val createdFolder = "$fixtureFolder/CreatedByUITest"
 
-        fun runShell(command: String): String {
-            val output = shell.executeShellCommand(command)
-            return android.os.ParcelFileDescriptor.AutoCloseInputStream(output).use {
-                it.bufferedReader().readText()
-            }
-        }
-        runShell("appops set $packageName MANAGE_EXTERNAL_STORAGE allow")
-        val fixtureSetup = runShell("mkdir -p $fixtureFolder 2>&1 && echo 'Original content visible to the user.' > $fixtureFile 2>&1; echo setup-exit:$?; ls -ld $fixtureFolder $fixtureFile 2>&1")
-        assertTrue("Test fixture must be created. Shell result: $fixtureSetup", fixtureSetup.contains("setup-exit:0") && fixtureSetup.contains("Readable-note.txt"))
+        // UiDevice executes commands through adb shell and returns stdout directly. Using
+        // UiAutomation.executeShellCommand here produced an empty stream on the API 31 runner.
+        fun runShell(command: String): String = device.executeShellCommand(command)
 
         try {
+            val appOp = runShell("appops set $packageName MANAGE_EXTERNAL_STORAGE allow; echo appop-exit:\$?")
+            assertTrue("All-files access test app-op must be granted: $appOp", appOp.contains("appop-exit:0"))
+
+            val fixtureSetup = runShell(
+                "mkdir -p '$fixtureFolder' && printf '%s' 'Original content visible to the user.' > '$fixtureFile' && " +
+                    "test -f '$fixtureFile' && echo fixture-ready"
+            )
+            assertTrue("Test fixture must be created: $fixtureSetup", fixtureSetup.contains("fixture-ready"))
+
             context.startActivity(Intent(context, FilesActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             assertTrue("Files home should open", device.wait(Until.hasObject(By.text("Search files and folders")), 20_000))
 
@@ -58,7 +60,7 @@ class FilesActivityInteractionTest {
             editor.text = "Edited content saved by Luo Files."
             device.findObject(By.text("Save changes")).click()
             assertTrue("Editor should save the updated file", device.wait(Until.hasObject(By.text("Edit text")), 5_000))
-            assertEquals("Edited content saved by Luo Files.", runShell("cat $fixtureFile").trim())
+            assertEquals("Edited content saved by Luo Files.", runShell("cat '$fixtureFile'").trim())
             device.findObject(By.text("Close")).click()
 
             // Create-folder action must create a real directory, not only dismiss its dialog.
@@ -67,20 +69,26 @@ class FilesActivityInteractionTest {
             val folderInput = device.findObject(By.clazz("android.widget.EditText"))
             folderInput.text = "CreatedByUITest"
             device.findObject(By.text("Create")).click()
-            Thread.sleep(1_000)
-            assertTrue("Created folder must exist on disk", runShell("test -d $createdFolder && echo ready").contains("ready"))
+            assertTrue(
+                "Created folder must exist on disk",
+                device.wait(Until.hasObject(By.text("CreatedByUITest")), 5_000) &&
+                    runShell("test -d '$createdFolder' && echo ready").contains("ready")
+            )
 
-            // Exercise sort/filter and refresh controls without leaving the workspace.
+            // Exercise filter, sort and refresh controls without leaving the workspace.
             device.findObject(By.text("Favorites")).click()
             device.findObject(By.text("All")).click()
             val recentLabels = device.findObjects(By.text("Recent"))
             if (recentLabels.isNotEmpty()) recentLabels.last().click()
             device.findObject(By.desc("Refresh folder")).click()
-            assertTrue("Files activity must remain open after control interactions", device.wait(Until.hasObject(By.text("Search files and folders")), 5_000))
+            assertTrue(
+                "Files activity must remain open after control interactions",
+                device.wait(Until.hasObject(By.text("Search files and folders")), 5_000)
+            )
         } finally {
-            device.pressBack()
-            runShell("rm -rf $fixtureRoot")
-            runShell("appops set $packageName MANAGE_EXTERNAL_STORAGE default")
+            runCatching { device.pressBack() }
+            runCatching { runShell("rm -rf '$fixtureRoot'") }
+            runCatching { runShell("appops set $packageName MANAGE_EXTERNAL_STORAGE default") }
         }
     }
 }
