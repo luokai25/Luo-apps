@@ -29,7 +29,7 @@ class FilesActivityInteractionTest {
         fun runShell(command: String): String = device.executeShellCommand(command)
 
         try {
-            val appOp = runShell("appops set $packageName MANAGE_EXTERNAL_STORAGE allow; echo appop-exit:\$?")
+            val appOp = runShell("appops set $packageName MANAGE_EXTERNAL_STORAGE allow; echo appop-exit:${'$?'}")
             assertTrue("All-files access test app-op must be granted: $appOp", appOp.contains("appop-exit:0"))
 
             val fixtureSetup = runShell(
