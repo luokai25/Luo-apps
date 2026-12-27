@@ -71,6 +71,11 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: |
+            set -e
+            gradle installDebug installDebugAndroidTest
+            adb shell appops set com.luo.apps MANAGE_EXTERNAL_STORAGE allow
+            adb shell mkdir -p /sdcard/LuoFilesInstrumentedTest/Workspace
+            adb shell "printf '%s' 'Original content visible to the user.' > /sdcard/LuoFilesInstrumentedTest/Workspace/Readable-note.txt"
             set +e
             gradle connectedDebugAndroidTest --stacktrace
             result=$?
@@ -105,6 +110,11 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: |
+            set -e
+            gradle installDebug installDebugAndroidTest
+            adb shell appops set com.luo.apps MANAGE_EXTERNAL_STORAGE allow
+            adb shell mkdir -p /sdcard/LuoFilesInstrumentedTest/Workspace
+            adb shell "printf '%s' 'Original content visible to the user.' > /sdcard/LuoFilesInstrumentedTest/Workspace/Readable-note.txt"
             set +e
             gradle connectedDebugAndroidTest --stacktrace
             result=$?
