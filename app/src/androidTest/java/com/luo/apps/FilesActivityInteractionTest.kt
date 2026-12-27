@@ -1,6 +1,7 @@
 package com.luo.apps
 
 import android.content.Intent
+import android.view.KeyEvent
 import android.os.Environment
 import java.io.File
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -41,12 +42,12 @@ class FilesActivityInteractionTest {
             // Search must find the fixture and keep the file list readable.
             val search = device.findObject(By.clazz("android.widget.EditText"))
             assertTrue("Search field should be present", search != null)
+            search.click()
             search.text = "Workspace"
             assertTrue("Search should show the matching folder", device.wait(Until.hasObject(By.text("Workspace")), 5_000))
-            // Keep the matching query active and dismiss only the IME. This tests
-            // opening a real search result without relying on a clear-button gesture
-            // whose behavior differs across Android keyboard implementations.
-            device.pressBack()
+            // Submit the single-line search using its IME action. Back can be
+            // interpreted as activity navigation on some Android 15 keyboards.
+            device.pressKeyCode(KeyEvent.KEYCODE_ENTER)
             assertTrue("Workspace search result should remain visible", device.wait(Until.hasObject(By.text("Workspace")), 5_000))
             device.findObject(By.text("Workspace")).click()
 
