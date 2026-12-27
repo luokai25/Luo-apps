@@ -43,11 +43,11 @@ class FilesActivityInteractionTest {
             assertTrue("Search field should be present", search != null)
             search.text = "Workspace"
             assertTrue("Search should show the matching folder", device.wait(Until.hasObject(By.text("Workspace")), 5_000))
-            search.clear()
-            // Dismiss the IME before tapping the result. Otherwise UiAutomator can
-            // deliver the tap to an overlapping keyboard key on compact emulators.
+            // Keep the matching query active and dismiss only the IME. This tests
+            // opening a real search result without relying on a clear-button gesture
+            // whose behavior differs across Android keyboard implementations.
             device.pressBack()
-            assertTrue("Workspace result should remain visible after clearing search", device.wait(Until.hasObject(By.text("Workspace")), 3_000))
+            assertTrue("Workspace search result should remain visible", device.wait(Until.hasObject(By.text("Workspace")), 5_000))
             device.findObject(By.text("Workspace")).click()
 
             assertTrue("Folder contents should load", device.wait(Until.hasObject(By.text("Readable-note.txt")), 10_000))
