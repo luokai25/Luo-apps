@@ -59,7 +59,9 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Run full instrumentation suite (Luo Word, scanner and crypto) on Android 12 API 31
+      - name: Run full instrumentation suite on Android 12 API 31
+        id: android12
+        continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 31
@@ -68,9 +70,30 @@ jobs:
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: gradle connectedDebugAndroidTest
+          script: |
+            gradle connectedDebugAndroidTest --stacktrace
+            result=$?
+            if [ "$result" -ne 0 ]; then
+              adb logcat -d -v threadtime > /tmp/luo-android12-logcat.txt || true
+            fi
+            exit "$result"
 
-      - name: Run full instrumentation suite (Luo Word, scanner and crypto) on Android 15 API 35
+      - name: Preserve Android 12 instrumentation diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Luo-Android12-Test-Diagnostics-${{ github.run_number }}
+          path: |
+            app/build/outputs/androidTest-results/connected/**
+            app/build/reports/androidTests/connected/**
+            /tmp/luo-android12-logcat.txt
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Run full instrumentation suite on Android 15 API 35
+        id: android15
+        if: always()
+        continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -79,13 +102,46 @@ jobs:
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: gradle connectedDebugAndroidTest
+          script: |
+            gradle connectedDebugAndroidTest --stacktrace
+            result=$?
+            if [ "$result" -ne 0 ]; then
+              adb logcat -d -v threadtime > /tmp/luo-android15-logcat.txt || true
+            fi
+            exit "$result"
+
+      - name: Preserve Android 15 instrumentation diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Luo-Android15-Test-Diagnostics-${{ github.run_number }}
+          path: |
+            app/build/outputs/androidTest-results/connected/**
+            app/build/reports/androidTests/connected/**
+            /tmp/luo-android15-logcat.txt
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Build debug APK
+        if: always()
         run: gradle assembleDebug
-      - uses: actions/upload-artifact@v7
+
+      - name: Upload debug APK
+        if: always()
+        uses: actions/upload-artifact@v7
         with:
           name: Luo-Apps-${{ github.run_number }}
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Enforce Android instrumentation results
+        if: always()
+        env:
+          ANDROID12_RESULT: ${{ steps.android12.outcome }}
+          ANDROID15_RESULT: ${{ steps.android15.outcome }}
+        run: |
+          echo "Android 12 instrumentation: $ANDROID12_RESULT"
+          echo "Android 15 instrumentation: $ANDROID15_RESULT"
+          test "$ANDROID12_RESULT" = success
+          test "$ANDROID15_RESULT" = success
