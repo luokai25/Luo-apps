@@ -71,8 +71,10 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: |
+            set +e
             gradle connectedDebugAndroidTest --stacktrace
             result=$?
+            set -e
             if [ "$result" -ne 0 ]; then
               adb logcat -d -v threadtime > /tmp/luo-android12-logcat.txt || true
             fi
@@ -103,8 +105,10 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: |
+            set +e
             gradle connectedDebugAndroidTest --stacktrace
             result=$?
+            set -e
             if [ "$result" -ne 0 ]; then
               adb logcat -d -v threadtime > /tmp/luo-android15-logcat.txt || true
             fi
