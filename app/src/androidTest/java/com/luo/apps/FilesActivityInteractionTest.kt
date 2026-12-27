@@ -1,6 +1,8 @@
 package com.luo.apps
 
 import android.content.Intent
+import android.os.Environment
+import java.io.File
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -19,24 +21,19 @@ class FilesActivityInteractionTest {
         val context = instrumentation.targetContext
         val device = UiDevice.getInstance(instrumentation)
         val packageName = context.packageName
-        val fixtureRoot = "/sdcard/LuoFilesInstrumentedTest-" + System.currentTimeMillis()
-        val fixtureFolder = "$fixtureRoot/Workspace"
-        val fixtureFile = "$fixtureFolder/Readable-note.txt"
-        val createdFolder = "$fixtureFolder/CreatedByUITest"
-
-        // UiDevice executes commands through adb shell and returns stdout directly. Using
-        // UiAutomation.executeShellCommand here produced an empty stream on the API 31 runner.
-        fun runShell(command: String): String = device.executeShellCommand(command)
+        val fixtureRoot = File("/sdcard/LuoFilesInstrumentedTest")
+        val fixtureFolder = File(fixtureRoot, "Workspace")
+        val fixtureFile = File(fixtureFolder, "Readable-note.txt")
+        val createdFolder = File(fixtureFolder, "CreatedByUITest")
 
         try {
-            val appOp = runShell("appops set $packageName MANAGE_EXTERNAL_STORAGE allow; echo appop-exit:${'$'}?")
-            assertTrue("All-files access test app-op must be granted: $appOp", appOp.contains("appop-exit:0"))
-
-            val fixtureSetup = runShell(
-                "mkdir -p '$fixtureFolder' && printf '%s' 'Original content visible to the user.' > '$fixtureFile' && " +
-                    "test -f '$fixtureFile' && echo fixture-ready"
+            assertTrue(
+                "CI must grant all-files access before instrumentation starts",
+                Environment.isExternalStorageManager()
             )
-            assertTrue("Test fixture must be created: $fixtureSetup", fixtureSetup.contains("fixture-ready"))
+            fixtureRoot.deleteRecursively()
+            assertTrue("Test fixture folder must be created", fixtureFolder.mkdirs())
+            fixtureFile.writeText("Original content visible to the user.")
 
             context.startActivity(Intent(context, FilesActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             assertTrue("Files home should open", device.wait(Until.hasObject(By.text("Search files and folders")), 20_000))
@@ -60,7 +57,7 @@ class FilesActivityInteractionTest {
             editor.text = "Edited content saved by Luo Files."
             device.findObject(By.text("Save changes")).click()
             assertTrue("Editor should save the updated file", device.wait(Until.hasObject(By.text("Edit text")), 5_000))
-            assertEquals("Edited content saved by Luo Files.", runShell("cat '$fixtureFile'").trim())
+            assertEquals("Edited content saved by Luo Files.", fixtureFile.readText().trim())
             device.findObject(By.text("Close")).click()
 
             // Create-folder action must create a real directory, not only dismiss its dialog.
@@ -72,7 +69,7 @@ class FilesActivityInteractionTest {
             assertTrue(
                 "Created folder must exist on disk",
                 device.wait(Until.hasObject(By.text("CreatedByUITest")), 5_000) &&
-                    runShell("test -d '$createdFolder' && echo ready").contains("ready")
+                    createdFolder.isDirectory
             )
 
             // Exercise filter, sort and refresh controls without leaving the workspace.
@@ -87,8 +84,7 @@ class FilesActivityInteractionTest {
             )
         } finally {
             runCatching { device.pressBack() }
-            runCatching { runShell("rm -rf '$fixtureRoot'") }
-            runCatching { runShell("appops set $packageName MANAGE_EXTERNAL_STORAGE default") }
+            runCatching { fixtureRoot.deleteRecursively() }
         }
     }
 }
