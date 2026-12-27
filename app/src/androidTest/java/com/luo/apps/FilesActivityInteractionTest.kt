@@ -20,7 +20,6 @@ class FilesActivityInteractionTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val device = UiDevice.getInstance(instrumentation)
-        val packageName = context.packageName
         val fixtureRoot = File("/sdcard/LuoFilesInstrumentedTest")
         val fixtureFolder = File(fixtureRoot, "Workspace")
         val fixtureFile = File(fixtureFolder, "Readable-note.txt")
@@ -34,6 +33,7 @@ class FilesActivityInteractionTest {
             fixtureRoot.deleteRecursively()
             assertTrue("Test fixture folder must be created", fixtureFolder.mkdirs())
             fixtureFile.writeText("Original content visible to the user.")
+            assertTrue("Test fixture file must exist before Files opens", fixtureFile.isFile)
 
             context.startActivity(Intent(context, FilesActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             assertTrue("Files home should open", device.wait(Until.hasObject(By.text("Search files and folders")), 20_000))
@@ -44,6 +44,10 @@ class FilesActivityInteractionTest {
             search.text = "Workspace"
             assertTrue("Search should show the matching folder", device.wait(Until.hasObject(By.text("Workspace")), 5_000))
             search.clear()
+            // Dismiss the IME before tapping the result. Otherwise UiAutomator can
+            // deliver the tap to an overlapping keyboard key on compact emulators.
+            device.pressBack()
+            assertTrue("Workspace result should remain visible after clearing search", device.wait(Until.hasObject(By.text("Workspace")), 3_000))
             device.findObject(By.text("Workspace")).click()
 
             assertTrue("Folder contents should load", device.wait(Until.hasObject(By.text("Readable-note.txt")), 10_000))
